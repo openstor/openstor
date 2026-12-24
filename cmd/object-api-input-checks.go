@@ -48,7 +48,7 @@ func checkBucketAndObjectNames(ctx context.Context, bucket, object string) error
 		globalLogger.LogIf(ctx, types.ObjectNameInvalid{Bucket: bucket, Object: object})
 		return types.ObjectNameInvalid{Bucket: bucket, Object: object}
 	}
-	if !IsValidObjectPrefix(object) {
+	if !types.IsValidObjectPrefix(object) {
 		globalLogger.LogIf(ctx, types.ObjectNameInvalid{Bucket: bucket, Object: object})
 		return types.ObjectNameInvalid{Bucket: bucket, Object: object}
 	}
@@ -70,7 +70,7 @@ func checkListObjsArgs(ctx context.Context, bucket, prefix, marker string, obj g
 		return err
 	}
 	// Validates object prefix validity after bucket exists.
-	if !IsValidObjectPrefix(prefix) {
+	if !types.IsValidObjectPrefix(prefix) {
 		globalLogger.LogIf(ctx, types.ObjectNameInvalid{
 			Bucket: bucket,
 			Object: prefix,
@@ -157,12 +157,12 @@ func checkObjectArgs(ctx context.Context, bucket, object string, obj types.Objec
 		return err
 	}
 
-	if err := checkObjectNameForLengthAndSlash(bucket, object); err != nil {
+	if err := types.CheckObjectNameForLengthAndSlash(bucket, object); err != nil {
 		return err
 	}
 
 	// Validates object name validity after bucket exists.
-	if !IsValidObjectName(object) {
+	if !types.IsValidObjectName(object) {
 		return types.ObjectNameInvalid{
 			Bucket: bucket,
 			Object: object,
@@ -183,11 +183,11 @@ func checkPutObjectArgs(ctx context.Context, bucket, object string, obj getBucke
 		return err
 	}
 
-	if err := checkObjectNameForLengthAndSlash(bucket, object); err != nil {
+	if err := types.CheckObjectNameForLengthAndSlash(bucket, object); err != nil {
 		return err
 	}
 	if len(object) == 0 ||
-		!IsValidObjectPrefix(object) {
+		!types.IsValidObjectPrefix(object) {
 		return types.ObjectNameInvalid{
 			Bucket: bucket,
 			Object: object,

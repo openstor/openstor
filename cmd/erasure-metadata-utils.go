@@ -34,7 +34,7 @@ import (
 func reduceErrs(errs []error, ignoredErrs []error) (maxCount int, maxErr error) {
 	errorCounts := make(map[error]int)
 	for _, err := range errs {
-		if IsErrIgnored(err, ignoredErrs...) {
+		if types.IsErrIgnored(err, ignoredErrs...) {
 			continue
 		}
 		errorCounts[err]++
@@ -115,7 +115,7 @@ func readAllFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, obje
 			}
 			metadataArray[index], err = disks[index].ReadVersion(ctx, bucket, object, versionID, readData)
 			if err != nil {
-				if !IsErr(err, []error{types.ErrFileNotFound, types.ErrVolumeNotFound, types.ErrFileVersionNotFound, types.ErrDiskNotFound}...) {
+				if !types.IsErr(err, []error{types.ErrFileNotFound, types.ErrVolumeNotFound, types.ErrFileVersionNotFound, types.ErrDiskNotFound}...) {
 					globalLogger.LogOnceIf(ctx, fmt.Errorf("Drive %s, path (%s/%s) returned an error (%w)",
 						disks[index], bucket, object, err),
 						disks[index].String())

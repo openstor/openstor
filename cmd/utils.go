@@ -54,21 +54,6 @@ const (
 	slashSeparator = "/"
 )
 
-// IsErrIgnored returns whether given error is ignored or not.
-func IsErrIgnored(err error, ignoredErrs ...error) bool {
-	return IsErr(err, ignoredErrs...)
-}
-
-// IsErr returns whether given error is exact error.
-func IsErr(err error, errs ...error) bool {
-	for _, exactErr := range errs {
-		if errors.Is(err, exactErr) {
-			return true
-		}
-	}
-	return false
-}
-
 func request2BucketObjectName(r *http.Request) (bucketName, objectName string) {
 	path, err := getResource(r.URL.Path, r.Host, globalDomainNames)
 	if err != nil {
@@ -178,11 +163,6 @@ func isMaxObjectSize(size int64) bool {
 // // Check if part size is more than maximum allowed size.
 func isMaxAllowedPartSize(size int64) bool {
 	return size > globalMaxPartSize
-}
-
-// Check if part size is more than or equal to minimum allowed size.
-func isMinAllowedPartSize(size int64) bool {
-	return size >= globalMinPartSize
 }
 
 // isMaxPartNumber - Check if part ID is greater than the maximum allowed ID.
@@ -433,7 +413,7 @@ func GenETag() string {
 
 // ToS3ETag - return checksum to ETag
 func ToS3ETag(etag string) string {
-	etag = canonicalizeETag(etag)
+	etag = types.CanonicalizeETag(etag)
 
 	if !strings.HasSuffix(etag, "-1") {
 		// Tools like s3cmd uses ETag as checksum of data to validate.
@@ -662,36 +642,6 @@ func NewRemoteTargetHTTPTransport() *http.Transport {
 		DisableCompression: true,
 	}
 	return tr
-}
-
-// Load the json (typically from disk file).
-func jsonLoad(r io.ReadSeeker, data interface{}) error {
-	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	return json.NewDecoder(r).Decode(data)
-}
-
-// Save to disk file in json format.
-func jsonSave(f interface {
-	io.WriteSeeker
-	Truncate(int64) error
-}, data interface{}) error {
-	b, err := json.Marshal(data)
-	if err != nil {
-		return err
-	}
-	if err = f.Truncate(0); err != nil {
-		return err
-	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err != nil {
-		return err
-	}
-	return nil
 }
 
 // ceilFrac takes a numerator and denominator representing a fraction

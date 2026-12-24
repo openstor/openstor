@@ -21,18 +21,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-)
-
-var (
-	etagRegex = regexp.MustCompile("\"*?([^\"]*?)\"*?$")
 )
 
 // Validates the preconditions for CopyObjectPart, returns true if CopyObjectPart
@@ -109,7 +103,7 @@ func checkCopyObjectPreconditions(ctx context.Context, w http.ResponseWriter, r 
 	// same as the one specified; otherwise return a 412 (precondition failed).
 	ifMatchETagHeader := r.Header.Get(xhttp.AmzCopySourceIfMatch)
 	if ifMatchETagHeader != "" {
-		if !isETagEqual(objInfo.ETag, ifMatchETagHeader) {
+		if !types.IsETagEqual(objInfo.ETag, ifMatchETagHeader) {
 			// If the object ETag does not match with the specified ETag.
 			writeHeaders()
 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
@@ -121,7 +115,7 @@ func checkCopyObjectPreconditions(ctx context.Context, w http.ResponseWriter, r 
 	// one specified otherwise, return a 304 (not modified).
 	ifNoneMatchETagHeader := r.Header.Get(xhttp.AmzCopySourceIfNoneMatch)
 	if ifNoneMatchETagHeader != "" {
-		if isETagEqual(objInfo.ETag, ifNoneMatchETagHeader) {
+		if types.IsETagEqual(objInfo.ETag, ifNoneMatchETagHeader) {
 			// If the object ETag matches with the specified ETag.
 			writeHeaders()
 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
@@ -203,7 +197,7 @@ func checkPreconditions(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	// otherwise return a 412 (precondition failed).
 	ifMatchETagHeader := r.Header.Get(xhttp.IfMatch)
 	if ifMatchETagHeader != "" {
-		if !isETagEqual(objInfo.ETag, ifMatchETagHeader) {
+		if !types.IsETagEqual(objInfo.ETag, ifMatchETagHeader) {
 			// If the object ETag does not match with the specified ETag.
 			writeHeaders()
 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
@@ -215,7 +209,7 @@ func checkPreconditions(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	// one specified otherwise, return a 304 (not modified).
 	ifNoneMatchETagHeader := r.Header.Get(xhttp.IfNoneMatch)
 	if ifNoneMatchETagHeader != "" {
-		if isETagEqual(objInfo.ETag, ifNoneMatchETagHeader) {
+		if types.IsETagEqual(objInfo.ETag, ifNoneMatchETagHeader) {
 			// If the object ETag matches with the specified ETag.
 			writeHeaders()
 			w.WriteHeader(http.StatusNotModified)
@@ -231,18 +225,6 @@ func ifModifiedSince(objTime time.Time, givenTime time.Time) bool {
 	// The Date-Modified header truncates sub-second precision, so
 	// use mtime < t+1s instead of mtime <= t to check for unmodified.
 	return objTime.After(givenTime.Add(1 * time.Second))
-}
-
-// canonicalizeETag returns ETag with leading and trailing double-quotes removed,
-// if any present
-func canonicalizeETag(etag string) string {
-	return etagRegex.ReplaceAllString(etag, "$1")
-}
-
-// isETagEqual return true if the canonical representations of two ETag strings
-// are equal, false otherwise
-func isETagEqual(left, right string) bool {
-	return canonicalizeETag(left) == canonicalizeETag(right)
 }
 
 // setPutObjHeaders sets all the necessary headers returned back
@@ -278,7 +260,7 @@ func setPutObjHeaders(w http.ResponseWriter, objInfo types.ObjectInfo, isDelete 
 				ctx, cancel := context.WithTimeout(GlobalContext, 5*time.Second)
 				fresh, err := objAPI.GetObjectInfo(ctx, objInfo.Bucket, objInfo.Name, types.ObjectOptions{VersionID: objInfo.VersionID})
 				cancel()
-				if err != nil || !xlmeta.SameTransitionSource(fresh, &objInfo) {
+				if err != nil || !types.SameTransitionSource(fresh, &objInfo) {
 					return
 				}
 				objInfo.IsLatest, objInfo.NumVersions, objInfo.SuccessorModTime = fresh.IsLatest, fresh.NumVersions, fresh.SuccessorModTime

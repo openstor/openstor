@@ -114,7 +114,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 
 	m := &formatErasureV1{}
 	m.Format = formatBackendErasure
-	m.Version = formatMetaVersionV1
+	m.Version = types.FormatMetaVersionV1
 	m.Erasure.Version = formatErasureVersionV1
 	m.Erasure.Disk = mustGetUUID()
 	m.Erasure.JBOD = []string{m.Erasure.Disk, mustGetUUID(), mustGetUUID(), mustGetUUID()}
@@ -128,7 +128,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
+	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, types.FormatConfigFile), b, os.FileMode(0644)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,7 +136,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	migratedVersion, err := formatGetBackendErasureVersion(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile))
+	migratedVersion, err := formatGetBackendErasureVersion(types.PathJoin(rootPath, types.OpenStorMetaBucket, types.FormatConfigFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatalf("expected version: %s, got: %s", formatErasureVersionV3, migratedVersion)
 	}
 
-	b, err = os.ReadFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile))
+	b, err = os.ReadFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, types.FormatConfigFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 
 	m = &formatErasureV1{}
 	m.Format = "unknown"
-	m.Version = formatMetaVersionV1
+	m.Version = types.FormatMetaVersionV1
 	m.Erasure.Version = formatErasureVersionV1
 	m.Erasure.Disk = mustGetUUID()
 	m.Erasure.JBOD = []string{m.Erasure.Disk, mustGetUUID(), mustGetUUID(), mustGetUUID()}
@@ -175,7 +175,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
+	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, types.FormatConfigFile), b, os.FileMode(0644)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -185,7 +185,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 
 	m = &formatErasureV1{}
 	m.Format = formatBackendErasure
-	m.Version = formatMetaVersionV1
+	m.Version = types.FormatMetaVersionV1
 	m.Erasure.Version = "30"
 	m.Erasure.Disk = mustGetUUID()
 	m.Erasure.JBOD = []string{m.Erasure.Disk, mustGetUUID(), mustGetUUID(), mustGetUUID()}
@@ -195,7 +195,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
+	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, types.FormatConfigFile), b, os.FileMode(0644)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -213,7 +213,7 @@ func TestCheckFormatErasureValue(t *testing.T) {
 		// Invalid Erasure format version "2".
 		{
 			&formatErasureV3{
-				formatMetaV1: formatMetaV1{
+				FormatMetaV1: types.FormatMetaV1{
 					Version: "2",
 					Format:  "Erasure",
 				},
@@ -231,7 +231,7 @@ func TestCheckFormatErasureValue(t *testing.T) {
 		// Invalid Erasure format "Unknown".
 		{
 			&formatErasureV3{
-				formatMetaV1: formatMetaV1{
+				FormatMetaV1: types.FormatMetaV1{
 					Version: "1",
 					Format:  "Unknown",
 				},
@@ -249,7 +249,7 @@ func TestCheckFormatErasureValue(t *testing.T) {
 		// Invalid Erasure format version "0".
 		{
 			&formatErasureV3{
-				formatMetaV1: formatMetaV1{
+				FormatMetaV1: types.FormatMetaV1{
 					Version: "1",
 					Format:  "Erasure",
 				},

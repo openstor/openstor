@@ -20,6 +20,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	"github.com/openstor/openstor/internal/rest"
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	xnet "github.com/openstor/openstor/pkg/net"
@@ -563,7 +564,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 func TestBucketConfigCapabilityAndCondition(t *testing.T) {
 	savedObj := newObjectLayerFn()
 	t.Cleanup(func() { setObjectLayer(savedObj) })
-	setObjectLayer(&FSObjects{})
+	setObjectLayer(&fs.FSObjects{})
 	if !bucketConfigSupported(bucketPolicyConfig) || bucketConfigSupported(bucketVersioningConfig) {
 		t.Fatal("incorrect FS capability")
 	}

@@ -429,7 +429,7 @@ func getResource(path string, host string, domains []string) (string, error) {
 		}
 	}
 	for _, domain := range domains {
-		if host == openstorReservedBucket+"."+domain {
+		if host == types.OpenStorReservedBucket+"."+domain {
 			continue
 		}
 		if !strings.HasSuffix(host, "."+domain) {

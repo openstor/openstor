@@ -30,7 +30,6 @@ import (
 
 const (
 	dataUsageObjName   = ".usage.json"
-	dataUsageCacheName = ".usage-cache.bin"
 	dataUsageBloomName = ".bloomcycle.bin"
 )
 

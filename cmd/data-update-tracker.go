@@ -160,7 +160,7 @@ func (d *dataUpdateTracker) latestWithDir(dir string) uint64 {
 		}
 		return d.current()
 	}
-	if isReservedOrInvalidBucket(bucket, false) {
+	if types.IsReservedOrInvalidBucket(bucket, false) {
 		if d.debug {
 			console.Debugf(dateUpdateTrackerLogPrefix+" isReservedOrInvalidBucket: %v, entry: %v\n", bucket, dir)
 		}
@@ -217,7 +217,7 @@ func (d *dataUpdateTracker) load(ctx context.Context, drives ...string) {
 		cacheFormatPath := types.PathJoin(drive, dataUpdateTrackerFilename)
 		f, err := os.Open(cacheFormatPath)
 		if err != nil {
-			if osIsNotExist(err) {
+			if types.IsNotExist(err) {
 				continue
 			}
 			globalLogger.LogIf(ctx, err)
@@ -282,7 +282,7 @@ func (d *dataUpdateTracker) startSaver(ctx context.Context, interval time.Durati
 			cacheFormatPath := types.PathJoin(drive, dataUpdateTrackerFilename)
 			err := os.WriteFile(cacheFormatPath, buf.Bytes(), os.ModePerm)
 			if err != nil {
-				if osIsNotExist(err) {
+				if types.IsNotExist(err) {
 					continue
 				}
 				globalLogger.LogIf(ctx, err)
@@ -478,7 +478,7 @@ func (d *dataUpdateTracker) startCollector(ctx context.Context) {
 			continue
 		}
 
-		if isReservedOrInvalidBucket(bucket, false) {
+		if types.IsReservedOrInvalidBucket(bucket, false) {
 			if d.debug {
 				console.Debugf(color.Green("dataUpdateTracker:")+" isReservedOrInvalidBucket: %v, entry: %v\n", bucket, in)
 			}
@@ -510,7 +510,7 @@ func (d *dataUpdateTracker) markDirty(in string) {
 		return
 	}
 
-	if isReservedOrInvalidBucket(bucket, false) {
+	if types.IsReservedOrInvalidBucket(bucket, false) {
 		if d.debug && false {
 			console.Debugf(dateUpdateTrackerLogPrefix+" isReservedOrInvalidBucket: %v, entry: %v\n", bucket, in)
 		}

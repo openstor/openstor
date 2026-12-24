@@ -23,7 +23,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 )
 
-// Tests - mkdirAll()
+// Tests - types.MkdirAll()
 func TestOSMkdirAll(t *testing.T) {
 	// create xlStorage test setup
 	_, path, err := newXLStorageTestSetup()
@@ -32,20 +32,20 @@ func TestOSMkdirAll(t *testing.T) {
 	}
 	defer os.RemoveAll(path)
 
-	if err = mkdirAll("", 0777); err != types.ErrInvalidArgument {
+	if err = types.MkdirAll("", 0777); err != types.ErrInvalidArgument {
 		t.Fatal("Unexpected error", err)
 	}
 
-	if err = mkdirAll(types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), 0777); err != types.ErrFileNameTooLong {
+	if err = types.MkdirAll(types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), 0777); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
 
-	if err = mkdirAll(types.PathJoin(path, "success-vol", "success-object"), 0777); err != nil {
+	if err = types.MkdirAll(types.PathJoin(path, "success-vol", "success-object"), 0777); err != nil {
 		t.Fatal("Unexpected error", err)
 	}
 }
 
-// Tests - renameAll()
+// Tests - types.RenameAll()
 func TestOSRenameAll(t *testing.T) {
 	// create xlStorage test setup
 	_, path, err := newXLStorageTestSetup()
@@ -54,25 +54,25 @@ func TestOSRenameAll(t *testing.T) {
 	}
 	defer os.RemoveAll(path)
 
-	if err = mkdirAll(types.PathJoin(path, "testvolume1"), 0777); err != nil {
+	if err = types.MkdirAll(types.PathJoin(path, "testvolume1"), 0777); err != nil {
 		t.Fatal(err)
 	}
-	if err = renameAll("", "foo"); err != types.ErrInvalidArgument {
+	if err = types.RenameAll("", "foo"); err != types.ErrInvalidArgument {
 		t.Fatal(err)
 	}
-	if err = renameAll("foo", ""); err != types.ErrInvalidArgument {
+	if err = types.RenameAll("foo", ""); err != types.ErrInvalidArgument {
 		t.Fatal(err)
 	}
-	if err = renameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != nil {
+	if err = types.RenameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != nil {
 		t.Fatal(err)
 	}
-	if err = renameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNotFound {
+	if err = types.RenameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNotFound {
 		t.Fatal(err)
 	}
-	if err = renameAll(types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNameTooLong {
+	if err = types.RenameAll(types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
-	if err = renameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != types.ErrFileNameTooLong {
+	if err = types.RenameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
 }

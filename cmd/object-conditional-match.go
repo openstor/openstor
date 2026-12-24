@@ -227,7 +227,7 @@ func checkObjectWritePreconditions(ctx context.Context, bucket, object string, o
 	// FS can synthesize metadata for files created outside the object API.
 	// Its placeholder validator and directory entries are not authoritative
 	// object snapshots, including for wildcard conditions and tag policies.
-	if current.IsDir || current.ETag == "" || current.ETag == defaultEtag {
+	if current.IsDir || current.ETag == "" || current.ETag == types.FSDefaultETag {
 		return types.NotImplemented{Message: "If-Match requires authoritative current object metadata"}
 	}
 	// Historical compressed PUT responses and GET/HEAD validators are not

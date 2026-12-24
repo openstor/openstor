@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -100,7 +101,7 @@ func setPartsCountHeaders(w http.ResponseWriter, objInfo types.ObjectInfo) {
 
 func consoleVersionAuthorizationSupported() bool {
 	switch object := newObjectLayerFn().(type) {
-	case *FSObjects:
+	case *fs.FSObjects:
 		return object != nil
 	case *erasureServerPools:
 		return object != nil

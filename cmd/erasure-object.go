@@ -107,7 +107,7 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 		}
 		return fileInfoToObjectInfo(fi, srcBucket, srcObject), types.ToObjectErr(types.ErrMethodNotAllowed, srcBucket, srcObject)
 	}
-	if !xlmeta.SameTransitionSource(fileInfoToObjectInfo(fi, srcBucket, srcObject), dstOpts.TransitionExpected) {
+	if !types.SameTransitionSource(fileInfoToObjectInfo(fi, srcBucket, srcObject), dstOpts.TransitionExpected) {
 		return oi, types.PreConditionFailed{}
 	}
 	expected := dstOpts.CopySourceExpected
@@ -117,7 +117,7 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 		identityOnly = true
 	}
 	currentCopySource := fileInfoToObjectInfo(fi, srcBucket, srcObject)
-	if !sameCopySource(currentCopySource, expected, identityOnly) {
+	if !types.SameCopySource(currentCopySource, expected, identityOnly) {
 		return oi, types.PreConditionFailed{}
 	}
 	if srcInfo.VersionOnly && fi.TransitionStatus != "" {
@@ -619,7 +619,7 @@ func rename(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEntry, 
 				return types.ErrDiskNotFound
 			}
 			if err := disks[index].RenameFile(ctx, srcBucket, srcEntry, dstBucket, dstEntry); err != nil {
-				if !IsErrIgnored(err, ignoredErr...) {
+				if !types.IsErrIgnored(err, ignoredErr...) {
 					return err
 				}
 			}
@@ -823,13 +823,13 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 		if readErr != nil {
 			return types.ObjectInfo{}, readErr
 		}
-		if !sameCopySource(current, opts.CopySourceExpected, opts.CopySourceIdentityOnly) {
+		if !types.SameCopySource(current, opts.CopySourceExpected, opts.CopySourceIdentityOnly) {
 			return types.ObjectInfo{}, types.PreConditionFailed{}
 		}
 	}
 	if opts.TransitionExpected != nil {
 		current, readErr := er.getObjectInfo(ctx, bucket, object, types.ObjectOptions{VersionID: opts.VersionID, NoLock: true})
-		if readErr != nil || !xlmeta.SameTransitionSource(current, opts.TransitionExpected) {
+		if readErr != nil || !types.SameTransitionSource(current, opts.TransitionExpected) {
 			return types.ObjectInfo{}, types.PreConditionFailed{}
 		}
 	}
@@ -837,7 +837,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 		if opts.TransitionExpected == nil || opts.TransitionRestore.TransitionStatus != lifecycle.TransitionComplete {
 			return types.ObjectInfo{}, types.PreConditionFailed{}
 		}
-		if n != opts.TransitionRestore.Size || !xlmeta.SameTransitionSource(*opts.TransitionRestore, opts.TransitionExpected) {
+		if n != opts.TransitionRestore.Size || !types.SameTransitionSource(*opts.TransitionRestore, opts.TransitionExpected) {
 			return types.ObjectInfo{}, types.PreConditionFailed{}
 		}
 		opts.MTime = opts.TransitionRestore.ModTime
@@ -1226,7 +1226,7 @@ func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string
 			return objInfo, gerr
 		}
 	}
-	if !xlmeta.SameTransitionSource(goi, opts.TransitionExpected) {
+	if !types.SameTransitionSource(goi, opts.TransitionExpected) {
 		return objInfo, types.PreConditionFailed{}
 	}
 	if opts.TransitionStatus == "" && (opts.VersionID != "" || !opts.Versioned && (!opts.VersionSuspended || normalizeTransitionVersion(goi.VersionID) == "")) {
@@ -1411,7 +1411,7 @@ func (er erasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 		}
 		return types.ObjectInfo{}, types.ToObjectErr(types.ErrMethodNotAllowed, bucket, object)
 	}
-	if !xlmeta.SameTransitionSource(fileInfoToObjectInfo(fi, bucket, object), opts.TransitionExpected) {
+	if !types.SameTransitionSource(fileInfoToObjectInfo(fi, bucket, object), opts.TransitionExpected) {
 		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 

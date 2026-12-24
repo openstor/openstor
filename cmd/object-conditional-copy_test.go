@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -34,10 +35,10 @@ func TestConditionalCopyCapability(t *testing.T) {
 		distributed bool
 		want        bool
 	}{
-		{name: "filesystem", object: &FSObjects{}, want: true},
+		{name: "filesystem", object: &fs.FSObjects{}, want: true},
 		{name: "single-pool", object: &erasureServerPools{serverPools: []*erasureSets{{}}}, want: true},
 		{name: "multiple-pools", object: &erasureServerPools{serverPools: []*erasureSets{{}, {}}}},
-		{name: "distributed", object: &FSObjects{}, distributed: true},
+		{name: "distributed", object: &fs.FSObjects{}, distributed: true},
 		{name: "uninitialized"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -59,7 +60,7 @@ func TestConditionalCopyCapability(t *testing.T) {
 }
 
 func TestConditionalCopyConditionValidation(t *testing.T) {
-	setObjectLayer(&FSObjects{})
+	setObjectLayer(&fs.FSObjects{})
 	globalIsDistErasure = false
 	t.Cleanup(func() { setObjectLayer(nil); globalIsDistErasure = false })
 
@@ -469,7 +470,7 @@ func TestAPIConditionalCopyEncryption(t *testing.T) {
 				if after.Body.String() != "encrypted source bytes" || conditionalMatchResponseHeader(after.Header(), "X-Amz-Meta-Description") != "preserved" {
 					t.Fatal("conditional copy changed decrypted bytes or metadata")
 				}
-				if canonicalizeETag(result.ETag) != canonicalizeETag(conditionalMatchResponseHeader(after.Header(), xhttp.ETag)) {
+				if types.CanonicalizeETag(result.ETag) != types.CanonicalizeETag(conditionalMatchResponseHeader(after.Header(), xhttp.ETag)) {
 					t.Fatalf("copy response ETag does not identify encrypted target: %s", result.ETag)
 				}
 			})

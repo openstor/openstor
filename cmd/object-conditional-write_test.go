@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
 )
@@ -22,7 +23,7 @@ func TestConditionalCreateDestinationLock(t *testing.T) {
 func TestConditionalWriteCapabilitiesFailClosed(t *testing.T) {
 	savedObject := newObjectLayerFn()
 	t.Cleanup(func() { setObjectLayer(savedObject) })
-	setObjectLayer(&FSObjects{})
+	setObjectLayer(&fs.FSObjects{})
 	if !conditionalWritesSupported() {
 		t.Fatal("filesystem capability is missing")
 	}

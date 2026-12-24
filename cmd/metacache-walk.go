@@ -64,9 +64,9 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 	// Stat a volume entry.
 	_, err = os.Lstat(volumeDir)
 	if err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		return err
@@ -210,7 +210,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 					meta.Name = strings.TrimSuffix(meta.Name, types.DirSuffixWithSlash) + slashSeparator
 				}
 				out <- meta
-			case osIsNotExist(err):
+			case types.IsNotExist(err):
 				// NOT an object, append to stack (with slash)
 				// If dirObject, but no metadata (which is unexpected) we skip it.
 				if !isDirObj {
@@ -218,7 +218,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 						dirStack = append(dirStack, meta.Name+slashSeparator)
 					}
 				}
-			case isSysErrNotDir(err):
+			case types.IsSysErrNotDir(err):
 				// skip
 			default:
 				globalLogger.LogIf(ctx, err)

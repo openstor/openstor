@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -24,7 +25,7 @@ func TestConditionalDeleteCapabilities(t *testing.T) {
 		setObjectLayer(object)
 		globalIsDistErasure = distributed
 	})
-	setObjectLayer(&FSObjects{})
+	setObjectLayer(&fs.FSObjects{})
 	globalIsDistErasure = false
 	if !conditionalDeleteSupported() {
 		t.Fatal("filesystem conditional deletion is missing")

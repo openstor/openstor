@@ -122,7 +122,7 @@ func testAPISignedHeaderCopyIsolation(obj types.ObjectLayer, instanceType, bucke
 			var etag string
 			for name, values := range w.Header() {
 				if strings.EqualFold(name, xhttp.ETag) && len(values) == 1 {
-					etag = canonicalizeETag(values[0])
+					etag = types.CanonicalizeETag(values[0])
 				}
 			}
 			if etag == "" {

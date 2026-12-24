@@ -517,13 +517,13 @@ func extractHealInitParams(vars map[string]string, qParams url.Values, r io.Read
 			err = ErrHealMissingBucket
 			return
 		}
-	} else if isReservedOrInvalidBucket(hip.bucket, false) {
+	} else if types.IsReservedOrInvalidBucket(hip.bucket, false) {
 		err = ErrInvalidBucketName
 		return
 	}
 
 	// empty prefix is valid.
-	if !IsValidObjectPrefix(hip.objPrefix) {
+	if !types.IsValidObjectPrefix(hip.objPrefix) {
 		err = ErrInvalidObjectName
 		return
 	}

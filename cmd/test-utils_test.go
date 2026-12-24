@@ -57,6 +57,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/rest"
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -248,7 +249,7 @@ func prepareFS(tb testing.TB) (types.ObjectLayer, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	obj, err := NewFSObjectLayer(GlobalContext, fsDirs[0])
+	obj, err := fs.New(GlobalContext, fsDirs[0], newFSConfig())
 	if err != nil {
 		return nil, "", err
 	}
@@ -304,7 +305,7 @@ func prepareErasure16(ctx context.Context) (types.ObjectLayer, []string, error) 
 // Initialize FS objects.
 func initFSObjects(disk string, t *testing.T) (obj types.ObjectLayer) {
 	var err error
-	obj, err = NewFSObjectLayer(GlobalContext, disk)
+	obj, err = fs.New(GlobalContext, disk, newFSConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1490,7 +1491,7 @@ func newTestObjectLayer(ctx context.Context, endpointServerPools types.EndpointS
 	// For FS only, directly use the disk.
 	if endpointServerPools.NEndpoints() == 1 {
 		// Initialize new FS object layer.
-		return NewFSObjectLayer(ctx, endpointServerPools[0].Endpoints[0].Path)
+		return fs.New(ctx, endpointServerPools[0].Endpoints[0].Path, newFSConfig())
 	}
 
 	z, err := newErasureServerPools(ctx, endpointServerPools)
@@ -2225,3 +2226,6 @@ func uploadTestObject(t *testing.T, apiRouter http.Handler, creds auth.Credentia
 		checkRespErr(rec, http.StatusOK)
 	}
 }
+
+// volume is the fixed test volume name shared by storage tests.
+const volume = "testvolume"

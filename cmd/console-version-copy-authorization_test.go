@@ -286,7 +286,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 							if err := xml.Unmarshal(recorder.Body.Bytes(), &response); err != nil || response.ETag == "" {
 								t.Fatalf("invalid successful copy part result: %s, %v", recorder.Body.String(), err)
 							}
-							if _, err := obj.CompleteMultipartUpload(ctx, destination, object, uploadID, []types.CompletePart{{PartNumber: 1, ETag: canonicalizeETag(response.ETag)}}, types.ObjectOptions{Versioned: true, VersionID: test.destinationVersion}); err != nil {
+							if _, err := obj.CompleteMultipartUpload(ctx, destination, object, uploadID, []types.CompletePart{{PartNumber: 1, ETag: types.CanonicalizeETag(response.ETag)}}, types.ObjectOptions{Versioned: true, VersionID: test.destinationVersion}); err != nil {
 								t.Fatal(err)
 							}
 						}

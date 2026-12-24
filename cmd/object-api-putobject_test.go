@@ -419,7 +419,7 @@ func testObjectAPIMultipartPutObjectStaleFiles(obj types.ObjectLayer, instanceTy
 		files, err := os.ReadDir(tmpMetaDir)
 		if err != nil {
 			// Its OK to have non-existen tmpMetaDir.
-			if osIsNotExist(err) {
+			if types.IsNotExist(err) {
 				continue
 			}
 

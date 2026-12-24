@@ -148,8 +148,8 @@ func (er erasureObjects) cleanupStaleUploadsOnDisk(ctx context.Context, disk typ
 	now := time.Now()
 	diskPath := disk.Endpoint().Path
 
-	readDirFn(types.PathJoin(diskPath, types.OpenStorMetaMultipartBucket), func(shaDir string, _ os.FileMode) error {
-		return readDirFn(types.PathJoin(diskPath, types.OpenStorMetaMultipartBucket, shaDir), func(uploadIDDir string, _ os.FileMode) error {
+	types.ReadDirFn(types.PathJoin(diskPath, types.OpenStorMetaMultipartBucket), func(shaDir string, _ os.FileMode) error {
+		return types.ReadDirFn(types.PathJoin(diskPath, types.OpenStorMetaMultipartBucket, shaDir), func(uploadIDDir string, _ os.FileMode) error {
 			uploadIDPath := types.PathJoin(shaDir, uploadIDDir)
 			fi, err := disk.ReadVersion(ctx, types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
 			if err != nil {
@@ -164,7 +164,7 @@ func (er erasureObjects) cleanupStaleUploadsOnDisk(ctx context.Context, disk typ
 		})
 	})
 
-	readDirFn(types.PathJoin(diskPath, types.OpenStorMetaTmpBucket), func(tmpDir string, _ os.FileMode) error {
+	types.ReadDirFn(types.PathJoin(diskPath, types.OpenStorMetaTmpBucket), func(tmpDir string, _ os.FileMode) error {
 		if tmpDir == ".trash/" { // do not remove .trash/ here, it has its own routines
 			return nil
 		}
@@ -757,7 +757,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	defer ObjectPathUpdated(types.PathJoin(bucket, object))
 
 	// Calculate s3 compatible md5sum for complete multipart.
-	s3MD5 := getCompleteMultipartMD5(parts)
+	s3MD5 := types.CompleteMultipartMD5(parts)
 
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
 
@@ -814,7 +814,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 		}
 
 		// ensure that part ETag is canonicalized to strip off extraneous quotes
-		part.ETag = canonicalizeETag(part.ETag)
+		part.ETag = types.CanonicalizeETag(part.ETag)
 		if currentFI.Parts[partIdx].ETag != part.ETag {
 			invp := types.InvalidPart{
 				PartNumber: part.PartNumber,
@@ -825,7 +825,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 		}
 
 		// All parts except the last part has to be atleast 5MB.
-		if (i < len(parts)-1) && !isMinAllowedPartSize(currentFI.Parts[partIdx].ActualSize) {
+		if (i < len(parts)-1) && !types.IsMinAllowedPartSize(currentFI.Parts[partIdx].ActualSize) {
 			return oi, types.PartTooSmall{
 				PartNumber: part.PartNumber,
 				PartSize:   currentFI.Parts[partIdx].ActualSize,

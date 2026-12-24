@@ -4561,6 +4561,12 @@
         "file": "internal/storage/types/typed_errors.go",
         "name": "ErrUploadIDNotFound",
         "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/multipart_helpers.go",
+        "name": "etagRegex",
+        "reason": "compiled immutable ETag canonicalization regexp"
       }
     ],
     "serviceLocatorAllowlist": []
@@ -4657,7 +4663,9 @@
           "pkg/hash",
           "pkg/madmin",
           "pkg/bucket/replication",
-          "pkg/bucket/lifecycle"
+          "pkg/bucket/lifecycle",
+          "pkg/disk",
+          "pkg/trie"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/",

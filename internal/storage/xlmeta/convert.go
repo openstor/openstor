@@ -71,7 +71,7 @@ func ToObjectInfo(fi types.FileInfo, bucket, object string, opts ToObjectInfoOpt
 		}
 	}
 	objInfo.BackendType = types.BackendErasure
-	objInfo.ETag = ExtractETag(fi.Metadata)
+	objInfo.ETag = types.ExtractETag(fi.Metadata)
 	if tags := fi.Metadata[xhttp.AmzObjectTagging]; len(tags) != 0 {
 		objInfo.UserTags = tags
 	}
@@ -81,7 +81,7 @@ func ToObjectInfo(fi types.FileInfo, bucket, object string, opts ToObjectInfoOpt
 	}
 	objInfo.TransitionStatus = fi.TransitionStatus
 	objInfo.TransitionedObject = ParseTransitionedObject(fi.Metadata)
-	objInfo.UserDefined = CleanMetadata(fi.Metadata)
+	objInfo.UserDefined = types.CleanMetadata(fi.Metadata)
 	objInfo.Parts = fi.Parts
 	if fi.TransitionStatus == lifecycle.TransitionComplete {
 		if parts := ParseTransitionRestoreParts(fi.Metadata); parts != nil {
@@ -102,48 +102,6 @@ func ToObjectInfo(fi types.FileInfo, bucket, object string, opts ToObjectInfoOpt
 		objInfo.RestoreExpires = exp
 	}
 	return objInfo
-}
-
-// CleanMetadata removes internal metadata fields from a copy.
-func CleanMetadata(metadata map[string]string) map[string]string {
-	metadata = RemoveStandardStorageClass(metadata)
-	return CleanMetadataKeys(metadata, "md5Sum", "etag", "expires", xhttp.AmzObjectTagging, "last-modified")
-}
-
-// RemoveStandardStorageClass filters the STANDARD storage class field.
-func RemoveStandardStorageClass(metadata map[string]string) map[string]string {
-	if metadata[xhttp.AmzStorageClass] == "STANDARD" {
-		delete(metadata, xhttp.AmzStorageClass)
-	}
-	return metadata
-}
-
-// CleanMetadataKeys returns a copy with the named keys removed.
-func CleanMetadataKeys(metadata map[string]string, keyNames ...string) map[string]string {
-	var newMeta = make(map[string]string, len(metadata))
-	for k, v := range metadata {
-		skip := false
-		for _, key := range keyNames {
-			if k == key {
-				skip = true
-				break
-			}
-		}
-		if skip {
-			continue
-		}
-		newMeta[k] = v
-	}
-	return newMeta
-}
-
-// ExtractETag extracts the persisted ETag from metadata.
-func ExtractETag(metadata map[string]string) string {
-	etag, ok := metadata["md5Sum"]
-	if !ok {
-		etag = metadata["etag"]
-	}
-	return etag
 }
 
 // ParseTransitionedObject parses and validates a persisted transition reference.
@@ -217,21 +175,6 @@ func ValidTransitionRestoreParts(parts []types.ObjectPartInfo, expectedSize int6
 		previous = part.Number
 	}
 	return expectedSize < 0 || size == expectedSize
-}
-
-// SameTransitionSource compares source identity for transition operations.
-func SameTransitionSource(current types.ObjectInfo, expected *types.ObjectInfo) bool {
-	if expected == nil {
-		return true
-	}
-	version := func(v string) string {
-		if v == types.NullVersionID {
-			return ""
-		}
-		return v
-	}
-	return !current.DeleteMarker && version(current.VersionID) == version(expected.VersionID) &&
-		current.ModTime.Equal(expected.ModTime) && current.ETag == expected.ETag && current.Size == expected.Size
 }
 
 // RemoveRestoreHeader removes any x-amz-restore key case-insensitively.

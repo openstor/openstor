@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -353,7 +354,7 @@ func vhostBucketMiddleware(c fiber.Ctx) error {
 	}
 	for _, domainName := range globalDomainNames {
 		if IsKubernetes() {
-			if host == openstorReservedBucket+"."+domainName {
+			if host == types.OpenStorReservedBucket+"."+domainName {
 				return c.Next()
 			}
 		}

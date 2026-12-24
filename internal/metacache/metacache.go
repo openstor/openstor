@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 const slashSeparator = "/"
@@ -44,7 +45,7 @@ const (
 	maxRunningAge = time.Minute
 
 	// BlockSize is the number of file/directory entries to have in each block.
-	BlockSize = 5000
+	BlockSize = types.MetaCacheBlockSize
 
 	// sharePrefix controls whether prefixes on dirty paths are always shared.
 	// This will make `test/a` and `test/b` share listings if they are concurrent.

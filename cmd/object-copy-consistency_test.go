@@ -170,7 +170,7 @@ func TestSelfCopyHTTPRepresentation(t *testing.T) {
 					t.Fatalf("self-copy changed bytes or failed metadata replacement: length=%d headers=%v", after.Body.Len(), after.Header())
 				}
 				afterETag := conditionalMatchResponseHeader(after.Header(), xhttp.ETag)
-				if afterETag == "" || canonicalizeETag(copiedInfo.ETag) != canonicalizeETag(afterETag) {
+				if afterETag == "" || types.CanonicalizeETag(copiedInfo.ETag) != types.CanonicalizeETag(afterETag) {
 					t.Fatalf("copy ETag %s does not identify the stored response %s", copiedInfo.ETag, afterETag)
 				}
 				if mode == "compressed" {

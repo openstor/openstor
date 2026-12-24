@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/disk"
 	trace "github.com/openstor/openstor/pkg/trace"
 )
@@ -100,7 +101,7 @@ func OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
 // os.Lstat()
 func Access(name string) error {
 	defer updateOSMetrics(osMetricAccess, name)()
-	return access(name)
+	return types.Access(name)
 }
 
 // Open captures time taken to call os.Open

@@ -189,7 +189,7 @@ func listAllBuckets(ctx context.Context, storageDisks []types.StorageAPI, healBu
 				// StorageAPI can send volume names which are
 				// incompatible with buckets - these are
 				// skipped, like the meta-bucket.
-				if isReservedOrInvalidBucket(volInfo.Name, false) {
+				if types.IsReservedOrInvalidBucket(volInfo.Name, false) {
 					continue
 				}
 				mu.Lock()
@@ -215,7 +215,7 @@ func shouldHealObjectOnDisk(erErr, dataErr error, meta types.FileInfo, quorumMod
 	}
 	if erErr == nil {
 		// If xl.meta was read fine but there may be problem with the part.N files.
-		if IsErr(dataErr, []error{types.ErrFileNotFound, types.ErrFileVersionNotFound, types.ErrFileCorrupt}...) {
+		if types.IsErr(dataErr, []error{types.ErrFileNotFound, types.ErrFileVersionNotFound, types.ErrFileCorrupt}...) {
 			return true
 		}
 		if !quorumModTime.Equal(meta.ModTime) {
@@ -788,7 +788,7 @@ func isObjectDangling(metaArr []types.FileInfo, errs []error, dataErrs []error) 
 		// double counting when both parts and er.meta
 		// are not available.
 		if errs[i] != dataErrs[i] {
-			if IsErr(dataErrs[i], []error{types.ErrFileNotFound, types.ErrFileVersionNotFound}...) {
+			if types.IsErr(dataErrs[i], []error{types.ErrFileNotFound, types.ErrFileVersionNotFound}...) {
 				notFoundParts++
 			}
 		}

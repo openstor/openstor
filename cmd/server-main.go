@@ -36,6 +36,7 @@ import (
 
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/rest"
+	"github.com/openstor/openstor/internal/storage/fs"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
@@ -630,7 +631,7 @@ func newObjectLayer(ctx context.Context, endpointServerPools types.EndpointServe
 	// For FS only, directly use the disk.
 	if endpointServerPools.NEndpoints() == 1 {
 		// Initialize new FS object layer.
-		return NewFSObjectLayer(ctx, endpointServerPools[0].Endpoints[0].Path)
+		return fs.New(ctx, endpointServerPools[0].Endpoints[0].Path, newFSConfig())
 	}
 
 	return newErasureServerPools(ctx, endpointServerPools)

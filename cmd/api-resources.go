@@ -20,6 +20,8 @@ import (
 	"encoding/base64"
 	"net/url"
 	"strconv"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Parse bucket url queries
@@ -33,7 +35,7 @@ func getListObjectsV1Args(values url.Values) (prefix, marker, delimiter string, 
 			return
 		}
 	} else {
-		maxkeys = maxObjectList
+		maxkeys = types.MaxObjectList
 	}
 
 	prefix = trimLeadingSlash(values.Get("prefix"))
@@ -53,7 +55,7 @@ func getListBucketObjectVersionsArgs(values url.Values) (prefix, marker, delimit
 			return
 		}
 	} else {
-		maxkeys = maxObjectList
+		maxkeys = types.MaxObjectList
 	}
 
 	prefix = trimLeadingSlash(values.Get("prefix"))
@@ -83,7 +85,7 @@ func getListObjectsV2Args(values url.Values) (prefix, token, startAfter, delimit
 			return
 		}
 	} else {
-		maxkeys = maxObjectList
+		maxkeys = types.MaxObjectList
 	}
 
 	prefix = trimLeadingSlash(values.Get("prefix"))

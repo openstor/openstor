@@ -1747,7 +1747,7 @@ func testObjectCompleteMultipartUpload(obj types.ObjectLayer, instanceType strin
 			},
 		},
 	}
-	s3MD5 := getCompleteMultipartMD5(inputParts[3].parts)
+	s3MD5 := types.CompleteMultipartMD5(inputParts[3].parts)
 
 	// Test cases with sample input values for CompleteMultipartUpload.
 	testCases := []struct {

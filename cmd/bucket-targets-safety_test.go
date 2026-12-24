@@ -20,6 +20,7 @@ import (
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
@@ -495,7 +496,7 @@ func TestBucketTargetLifecycleCapabilityFilesystem(t *testing.T) {
 func TestBucketTargetUnsupportedTopologyAndCanceledMutation(t *testing.T) {
 	obj, sys, bucket := targetTestSetup(t)
 	target := targetTestDestination(t, "Cold")
-	for _, unsupported := range []types.ObjectLayer{&FSObjects{}, &struct{ types.ObjectLayer }{ObjectLayer: obj}, &erasureServerPools{serverPools: []*erasureSets{{}, {}}}} {
+	for _, unsupported := range []types.ObjectLayer{&fs.FSObjects{}, &struct{ types.ObjectLayer }{ObjectLayer: obj}, &erasureServerPools{serverPools: []*erasureSets{{}, {}}}} {
 		setObjectLayer(unsupported)
 		if err := sys.SetTarget(context.Background(), bucket, &target, false); err == nil {
 			t.Fatal("unsupported ILM topology accepted")

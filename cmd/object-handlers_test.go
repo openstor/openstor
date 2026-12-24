@@ -1541,7 +1541,7 @@ func testAPICopyObjectPartHandlerSanity(obj types.ObjectLayer, instanceType, buc
 
 		parts = append(parts, types.CompletePart{
 			PartNumber: partNumber,
-			ETag:       canonicalizeETag(resp.ETag),
+			ETag:       types.CanonicalizeETag(resp.ETag),
 		})
 	}
 
@@ -2592,7 +2592,7 @@ func testAPICompleteMultipartHandler(obj types.ObjectLayer, instanceType, bucket
 	}
 
 	// on successful complete multipart operation the s3MD5 for the parts uploaded will be returned.
-	s3MD5 := getCompleteMultipartMD5(inputParts[3].parts)
+	s3MD5 := types.CompleteMultipartMD5(inputParts[3].parts)
 
 	// generating the response body content for the success case.
 	successResponse := generateCompleteMultipartUploadResponse(bucketName, objectName, getGetObjectURL("", bucketName, objectName), s3MD5)

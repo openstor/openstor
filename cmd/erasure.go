@@ -316,9 +316,9 @@ func (er erasureObjects) cleanupDeletedObjects(ctx context.Context) {
 			go func(disk types.StorageAPI) {
 				defer wg.Done()
 				diskPath := disk.Endpoint().Path
-				readDirFn(types.PathJoin(diskPath, types.OpenStorMetaTmpDeletedBucket), func(ddir string, _ os.FileMode) error {
+				types.ReadDirFn(types.PathJoin(diskPath, types.OpenStorMetaTmpDeletedBucket), func(ddir string, _ os.FileMode) error {
 					wait := er.deletedCleanupSleeper.Timer(ctx)
-					removeAll(types.PathJoin(diskPath, types.OpenStorMetaTmpDeletedBucket, ddir))
+					types.RemoveAll(types.PathJoin(diskPath, types.OpenStorMetaTmpDeletedBucket, ddir))
 					wait()
 					return nil
 				})
@@ -361,7 +361,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 
 	// Load bucket totals
 	oldCache := types.DataUsageCache{}
-	if err := oldCache.Load(ctx, er, dataUsageCacheName); err != nil {
+	if err := oldCache.Load(ctx, er, types.DataUsageCacheName); err != nil {
 		return err
 	}
 
@@ -417,7 +417,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 				if cache.Info.LastUpdate.Equal(lastSave) {
 					continue
 				}
-				globalLogger.LogIf(ctx, cache.Save(ctx, er, dataUsageCacheName))
+				globalLogger.LogIf(ctx, cache.Save(ctx, er, types.DataUsageCacheName))
 				updates <- cache.Clone()
 				lastSave = cache.Info.LastUpdate
 			case v, ok := <-bucketResults:
@@ -425,7 +425,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 					// Save final state...
 					cache.Info.NextCycle++
 					cache.Info.LastUpdate = time.Now()
-					globalLogger.LogIf(ctx, cache.Save(ctx, er, dataUsageCacheName))
+					globalLogger.LogIf(ctx, cache.Save(ctx, er, types.DataUsageCacheName))
 					updates <- cache
 					return
 				}
@@ -456,7 +456,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 				}
 
 				// Load cache for bucket
-				cacheName := types.PathJoin(bucket.Name, dataUsageCacheName)
+				cacheName := types.PathJoin(bucket.Name, types.DataUsageCacheName)
 				cache := types.DataUsageCache{}
 				globalLogger.LogIf(ctx, cache.Load(ctx, er, cacheName))
 				if cache.Info.Name == "" {

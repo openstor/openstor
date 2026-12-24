@@ -52,7 +52,7 @@ func listServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, with
 	// List all kvs
 	marker := ""
 	for {
-		res, err := objAPI.ListObjects(ctx, types.OpenStorMetaBucket, openstorConfigHistoryPrefix, marker, "", maxObjectList)
+		res, err := objAPI.ListObjects(ctx, types.OpenStorMetaBucket, openstorConfigHistoryPrefix, marker, "", types.MaxObjectList)
 		if err != nil {
 			return nil, err
 		}

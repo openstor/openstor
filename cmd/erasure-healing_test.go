@@ -76,7 +76,7 @@ func TestHealing(t *testing.T) {
 
 	// Remove the object - to simulate the case where the disk was down when the object
 	// was created.
-	err = removeAll(types.PathJoin(disk.String(), bucket, object))
+	err = types.RemoveAll(types.PathJoin(disk.String(), bucket, object))
 	if err != nil {
 		t.Fatal(err)
 	}

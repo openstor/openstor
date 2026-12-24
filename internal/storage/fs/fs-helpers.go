@@ -1,0 +1,510 @@
+/*
+ * MinIO Cloud Storage, (C) 2016, 2017, 2018 MinIO, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package fs
+
+import (
+	"context"
+	"io"
+	"os"
+	pathutil "path"
+	"runtime"
+	"strings"
+
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/lock"
+)
+
+// Removes only the file at given path does not remove
+// any parent directories, handles long paths for
+// windows automatically.
+func (fs *FSObjects) fsRemoveFile(ctx context.Context, filePath string) (err error) {
+	if filePath == "" {
+		fs.logIf(ctx, types.ErrInvalidArgument)
+		return types.ErrInvalidArgument
+	}
+
+	if err = types.CheckPathLength(filePath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	if err = os.Remove(filePath); err != nil {
+		if err = types.ToFileErr(err); err != types.ErrFileNotFound {
+			fs.logIf(ctx, err)
+		}
+	}
+
+	return err
+}
+
+// Removes all files and folders at a given path, handles
+// long paths for windows automatically.
+func (fs *FSObjects) fsRemoveAll(ctx context.Context, dirPath string) (err error) {
+	if dirPath == "" {
+		fs.logIf(ctx, types.ErrInvalidArgument)
+		return types.ErrInvalidArgument
+	}
+
+	if err = types.CheckPathLength(dirPath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	if err = types.RemoveAll(dirPath); err != nil {
+		if types.IsPermission(err) {
+			fs.logIf(ctx, types.ErrVolumeAccessDenied)
+			return types.ErrVolumeAccessDenied
+		} else if types.IsSysErrNotEmpty(err) {
+			fs.logIf(ctx, types.ErrVolumeNotEmpty)
+			return types.ErrVolumeNotEmpty
+		}
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	return nil
+}
+
+// Removes a directory only if its empty, handles long
+// paths for windows automatically.
+func (fs *FSObjects) fsRemoveDir(ctx context.Context, dirPath string) (err error) {
+	if dirPath == "" {
+		fs.logIf(ctx, types.ErrInvalidArgument)
+		return types.ErrInvalidArgument
+	}
+
+	if err = types.CheckPathLength(dirPath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	if err = os.Remove((dirPath)); err != nil {
+		if types.IsNotExist(err) {
+			return types.ErrVolumeNotFound
+		} else if types.IsSysErrNotEmpty(err) {
+			return types.ErrVolumeNotEmpty
+		}
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	return nil
+}
+
+// Creates a new directory, parent dir should exist
+// otherwise returns an error. If directory already
+// exists returns an error. Windows long paths
+// are handled automatically.
+func (fs *FSObjects) fsMkdir(ctx context.Context, dirPath string) (err error) {
+	if dirPath == "" {
+		fs.logIf(ctx, types.ErrInvalidArgument)
+		return types.ErrInvalidArgument
+	}
+
+	if err = types.CheckPathLength(dirPath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	if err = os.Mkdir((dirPath), 0777); err != nil {
+		switch {
+		case types.IsExist(err):
+			return types.ErrVolumeExists
+		case types.IsPermission(err):
+			fs.logIf(ctx, types.ErrDiskAccessDenied)
+			return types.ErrDiskAccessDenied
+		case types.IsSysErrNotDir(err):
+			// File path cannot be verified since
+			// one of the parents is a file.
+			fs.logIf(ctx, types.ErrDiskAccessDenied)
+			return types.ErrDiskAccessDenied
+		case types.IsSysErrPathNotFound(err):
+			// Add specific case for windows.
+			fs.logIf(ctx, types.ErrDiskAccessDenied)
+			return types.ErrDiskAccessDenied
+		default:
+			fs.logIf(ctx, err)
+			return err
+		}
+	}
+
+	return nil
+}
+
+// fsStat is a low level call which validates input arguments
+// and checks input length upto supported maximum. Does
+// not perform any higher layer interpretation of files v/s
+// directories. For higher level interpretation look at
+// fsStatFileDir, fsStatFile, fsStatDir.
+func (fs *FSObjects) fsStat(ctx context.Context, statLoc string) (os.FileInfo, error) {
+	if statLoc == "" {
+		fs.logIf(ctx, types.ErrInvalidArgument)
+		return nil, types.ErrInvalidArgument
+	}
+	if err := types.CheckPathLength(statLoc); err != nil {
+		fs.logIf(ctx, err)
+		return nil, err
+	}
+	fi, err := os.Stat(statLoc)
+	if err != nil {
+		return nil, err
+	}
+
+	return fi, nil
+}
+
+// Lookup if volume exists, returns volume attributes upon success.
+func (fs *FSObjects) fsStatVolume(ctx context.Context, volume string) (os.FileInfo, error) {
+	fi, err := fs.fsStat(ctx, volume)
+	if err != nil {
+		if types.IsNotExist(err) {
+			return nil, types.ErrVolumeNotFound
+		} else if types.IsPermission(err) {
+			return nil, types.ErrVolumeAccessDenied
+		}
+		return nil, err
+	}
+
+	if !fi.IsDir() {
+		return nil, types.ErrVolumeAccessDenied
+	}
+
+	return fi, nil
+}
+
+// Lookup if directory exists, returns directory attributes upon success.
+func (fs *FSObjects) fsStatDir(ctx context.Context, statDir string) (os.FileInfo, error) {
+	fi, err := fs.fsStat(ctx, statDir)
+	if err != nil {
+		err = types.ToFileErr(err)
+		if err != types.ErrFileNotFound {
+			fs.logIf(ctx, err)
+		}
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, types.ErrFileNotFound
+	}
+	return fi, nil
+}
+
+// Lookup if file exists, returns file attributes upon success.
+func (fs *FSObjects) fsStatFile(ctx context.Context, statFile string) (os.FileInfo, error) {
+	fi, err := fs.fsStat(ctx, statFile)
+	if err != nil {
+		err = types.ToFileErr(err)
+		if err != types.ErrFileNotFound {
+			fs.logIf(ctx, err)
+		}
+		return nil, err
+	}
+	if fi.IsDir() {
+		return nil, types.ErrFileNotFound
+	}
+	return fi, nil
+}
+
+// Returns if the filePath is a regular file.
+func (fs *FSObjects) fsIsFile(ctx context.Context, filePath string) bool {
+	fi, err := fs.fsStat(ctx, filePath)
+	if err != nil {
+		return false
+	}
+	return fi.Mode().IsRegular()
+}
+
+// Opens the file at given path, optionally from an offset. Upon success returns
+// a readable stream and the size of the readable stream.
+func (fs *FSObjects) fsOpenFile(ctx context.Context, readPath string, offset int64) (io.ReadCloser, int64, error) {
+	if readPath == "" || offset < 0 {
+		fs.logIf(ctx, types.ErrInvalidArgument)
+		return nil, 0, types.ErrInvalidArgument
+	}
+	if err := types.CheckPathLength(readPath); err != nil {
+		fs.logIf(ctx, err)
+		return nil, 0, err
+	}
+
+	fr, err := os.Open(readPath)
+	if err != nil {
+		return nil, 0, types.ToFileErr(err)
+	}
+
+	// Stat to get the size of the file at path.
+	st, err := fr.Stat()
+	if err != nil {
+		err = types.ToFileErr(err)
+		if err != types.ErrFileNotFound {
+			fs.logIf(ctx, err)
+		}
+		return nil, 0, err
+	}
+
+	// Verify if its not a regular file, since subsequent Seek is undefined.
+	if !st.Mode().IsRegular() {
+		return nil, 0, types.ErrIsNotRegular
+	}
+
+	// Seek to the requested offset.
+	if offset > 0 {
+		_, err = fr.Seek(offset, io.SeekStart)
+		if err != nil {
+			fs.logIf(ctx, err)
+			return nil, 0, err
+		}
+	}
+
+	// Success.
+	return fr, st.Size(), nil
+}
+
+// Creates a file and copies data from incoming reader.
+func (fs *FSObjects) fsCreateFile(ctx context.Context, filePath string, reader io.Reader, fallocSize int64) (int64, error) {
+	if filePath == "" || reader == nil {
+		fs.logIf(ctx, types.ErrInvalidArgument)
+		return 0, types.ErrInvalidArgument
+	}
+
+	if err := types.CheckPathLength(filePath); err != nil {
+		fs.logIf(ctx, err)
+		return 0, err
+	}
+
+	if err := types.MkdirAll(pathutil.Dir(filePath), 0777); err != nil {
+		switch {
+		case types.IsPermission(err):
+			return 0, types.ErrFileAccessDenied
+		case types.IsExist(err):
+			return 0, types.ErrFileAccessDenied
+		case types.IsSysErrIO(err):
+			return 0, types.ErrFaultyDisk
+		case types.IsSysErrInvalidArg(err):
+			return 0, types.ErrUnsupportedDisk
+		case types.IsSysErrNoSpace(err):
+			return 0, types.ErrDiskFull
+		}
+		return 0, err
+	}
+
+	flags := os.O_CREATE | os.O_WRONLY
+	if fs.cfg.OSync {
+		flags = flags | os.O_SYNC
+	}
+	writer, err := lock.Open(filePath, flags, 0666)
+	if err != nil {
+		return 0, types.ToFileErr(err)
+	}
+	defer writer.Close()
+
+	// Fallocate only if the size is final object is known.
+	if fallocSize > 0 {
+		if err = fsFAllocate(int(writer.Fd()), 0, fallocSize); err != nil {
+			fs.logIf(ctx, err)
+			return 0, err
+		}
+	}
+
+	bytesWritten, err := io.Copy(writer, reader)
+	if err != nil {
+		fs.logIf(ctx, err)
+		return 0, err
+	}
+
+	return bytesWritten, nil
+}
+
+// fsFAllocate is similar to Fallocate but provides a convenient
+// wrapper to handle various operating system specific errors.
+func fsFAllocate(fd int, offset int64, length int64) (err error) {
+	e := Fallocate(fd, offset, length)
+	if e != nil {
+		switch {
+		case types.IsSysErrNoSpace(e):
+			err = types.ErrDiskFull
+		case types.IsSysErrNoSys(e) || types.IsSysErrOpNotSupported(e):
+			// Ignore errors when Fallocate is not supported in the current system
+		case types.IsSysErrInvalidArg(e):
+			// Workaround for Windows Docker Engine 19.03.8.
+			// See https://github.com/openstor/openstor/issues/9726
+		case types.IsSysErrIO(e):
+			err = e
+		default:
+			// For errors: EBADF, EINTR, EINVAL, ENODEV, EPERM, ESPIPE  and ETXTBSY
+			// Appending was failed anyway, returns unexpected error
+			err = types.ErrUnexpected
+		}
+		return err
+	}
+
+	return nil
+}
+
+// Renames source path to destination path, fails if the destination path
+// parents are not already created.
+func (fs *FSObjects) fsSimpleRenameFile(ctx context.Context, sourcePath, destPath string) error {
+	if err := types.CheckPathLength(sourcePath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+	if err := types.CheckPathLength(destPath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	if err := os.Rename(sourcePath, destPath); err != nil {
+		fs.logIf(ctx, err)
+		return types.ToFileErr(err)
+	}
+
+	return nil
+}
+
+// Renames source path to destination path, creates all the
+// missing parents if they don't exist.
+func (fs *FSObjects) fsRenameFile(ctx context.Context, sourcePath, destPath string) error {
+	if err := types.CheckPathLength(sourcePath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+	if err := types.CheckPathLength(destPath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	if err := types.RenameAll(sourcePath, destPath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	return nil
+}
+
+func deleteFile(basePath, deletePath string, recursive bool) error {
+	if basePath == "" || deletePath == "" {
+		return nil
+	}
+	isObjectDir := types.HasSuffix(deletePath, types.SlashSeparator)
+	basePath = pathutil.Clean(basePath)
+	deletePath = pathutil.Clean(deletePath)
+	if !strings.HasPrefix(deletePath, basePath) || deletePath == basePath {
+		return nil
+	}
+
+	var err error
+	if recursive {
+		os.RemoveAll(deletePath)
+	} else {
+		err = os.Remove(deletePath)
+	}
+	if err != nil {
+		switch {
+		case types.IsSysErrNotEmpty(err):
+			// if object is a directory, but if its not empty
+			// return FileNotFound to indicate its an empty prefix.
+			if isObjectDir {
+				return types.ErrFileNotFound
+			}
+			// Ignore errors if the directory is not empty. The server relies on
+			// this functionality, and sometimes uses recursion that should not
+			// error on parent directories.
+			return nil
+		case types.IsNotExist(err):
+			return types.ErrFileNotFound
+		case types.IsPermission(err):
+			return types.ErrFileAccessDenied
+		case types.IsSysErrIO(err):
+			return types.ErrFaultyDisk
+		default:
+			return err
+		}
+	}
+
+	deletePath = pathutil.Dir(deletePath)
+
+	// Delete parent directory obviously not recursively. Errors for
+	// parent directories shouldn't trickle down.
+	deleteFile(basePath, deletePath, false)
+
+	return nil
+}
+
+// fsDeleteFile is a wrapper for deleteFile(), after checking the path length.
+func (fs *FSObjects) fsDeleteFile(ctx context.Context, basePath, deletePath string) error {
+	if err := types.CheckPathLength(basePath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	if err := types.CheckPathLength(deletePath); err != nil {
+		fs.logIf(ctx, err)
+		return err
+	}
+
+	if err := deleteFile(basePath, deletePath, false); err != nil {
+		if err != types.ErrFileNotFound {
+			fs.logIf(ctx, err)
+		}
+		return err
+	}
+	return nil
+}
+
+// fsRemoveMeta safely removes a locked file and takes care of Windows special case
+func (fs *FSObjects) fsRemoveMeta(ctx context.Context, basePath, deletePath, tmpDir string) error {
+	// Special case for windows please read through.
+	if runtime.GOOS == "windows" {
+		// Ordinarily windows does not permit deletion or renaming of files still
+		// in use, but if all open handles to that file were opened with FILE_SHARE_DELETE
+		// then it can permit renames and deletions of open files.
+		//
+		// There are however some gotchas with this, and it is worth listing them here.
+		// Firstly, Windows never allows you to really delete an open file, rather it is
+		// flagged as delete pending and its entry in its directory remains visible
+		// (though no new file handles may be opened to it) and when the very last
+		// open handle to the file in the system is closed, only then is it truly
+		// deleted. Well, actually only sort of truly deleted, because Windows only
+		// appears to remove the file entry from the directory, but in fact that
+		// entry is merely hidden and actually still exists and attempting to create
+		// a file with the same name will return an access denied error. How long it
+		// silently exists for depends on a range of factors, but put it this way:
+		// if your code loops creating and deleting the same file name as you might
+		// when operating a lock file, you're going to see lots of random spurious
+		// access denied errors and truly dismal lock file performance compared to POSIX.
+		//
+		// We work-around these un-POSIX file semantics by taking a dual step to
+		// deleting files. Firstly, it renames the file to tmp location into multipartTmpBucket
+		// We always open files with FILE_SHARE_DELETE permission enabled, with that
+		// flag Windows permits renaming and deletion, and because the name was changed
+		// to a very random name somewhere not in its origin directory before deletion,
+		// you don't see those unexpected random errors when creating files with the
+		// same name as a recently deleted file as you do anywhere else on Windows.
+		// Because the file is probably not in its original containing directory any more,
+		// deletions of that directory will not fail with "directory not empty" as they
+		// otherwise normally would either.
+
+		tmpPath := types.PathJoin(tmpDir, newUUID())
+
+		fs.fsRenameFile(ctx, deletePath, tmpPath)
+
+		// Proceed to deleting the directory if empty
+		fs.fsDeleteFile(ctx, basePath, pathutil.Dir(deletePath))
+
+		// Finally delete the renamed file.
+		return fs.fsDeleteFile(ctx, tmpDir, tmpPath)
+	}
+	return fs.fsDeleteFile(ctx, basePath, deletePath)
+}

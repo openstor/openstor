@@ -29,7 +29,6 @@ import (
 	"github.com/openstor/openstor/internal/config/compress"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/trie"
 )
 
@@ -143,7 +142,7 @@ func TestIsValidObjectName(t *testing.T) {
 	}
 
 	for i, testCase := range testCases {
-		isValidObjectName := IsValidObjectName(testCase.objectName)
+		isValidObjectName := types.IsValidObjectName(testCase.objectName)
 		if testCase.shouldPass && !isValidObjectName {
 			t.Errorf("Test case %d: Expected \"%s\" to be a valid object name", i+1, testCase.objectName)
 		}
@@ -171,7 +170,7 @@ func TestGetCompleteMultipartMD5(t *testing.T) {
 	}
 
 	for i, test := range testCases {
-		result := getCompleteMultipartMD5(test.parts)
+		result := types.CompleteMultipartMD5(test.parts)
 		if result != test.expectedResult {
 			t.Fatalf("test %d failed: expected: result=%v, got=%v", i+1, test.expectedResult, result)
 		}
@@ -240,7 +239,7 @@ func TestRemoveStandardStorageClass(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		if got := xlmeta.RemoveStandardStorageClass(tt.metadata); !reflect.DeepEqual(got, tt.want) {
+		if got := types.RemoveStandardStorageClass(tt.metadata); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("Test %s failed, expected %v, got %v", tt.name, tt.want, got)
 		}
 	}
@@ -271,7 +270,7 @@ func TestCleanMetadata(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		if got := xlmeta.CleanMetadata(tt.metadata); !reflect.DeepEqual(got, tt.want) {
+		if got := types.CleanMetadata(tt.metadata); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("Test %s failed, expected %v, got %v", tt.name, tt.want, got)
 		}
 	}
@@ -306,7 +305,7 @@ func TestCleanMetadataKeys(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		if got := xlmeta.CleanMetadataKeys(tt.metadata, tt.keys...); !reflect.DeepEqual(got, tt.want) {
+		if got := types.CleanMetadataKeys(tt.metadata, tt.keys...); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("Test %s failed, expected %v, got %v", tt.name, tt.want, got)
 		}
 	}
@@ -453,7 +452,7 @@ func BenchmarkGetPartFileWithTrie(b *testing.B) {
 	}
 
 	for i := 1; i <= 10000; i++ {
-		partFile := getPartFile(entriesTrie, i, "8a034f82cb9cb31140d87d3ce2a9ede3")
+		partFile := types.PartFile(entriesTrie, i, "8a034f82cb9cb31140d87d3ce2a9ede3")
 		if partFile == "" {
 			b.Fatal("partFile returned is empty")
 		}

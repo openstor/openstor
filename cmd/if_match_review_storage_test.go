@@ -279,18 +279,18 @@ func TestSelfCopyReviewUsesPersistedStorageClass(t *testing.T) {
 	if raw.StorageClass == lookup.StorageClass {
 		t.Fatal("fixture did not produce different raw and derived storage classes")
 	}
-	if !sameCopySource(lookup, &raw, false) || !sameCopySource(raw, &lookup, false) {
+	if !types.SameCopySource(lookup, &raw, false) || !types.SameCopySource(raw, &lookup, false) {
 		t.Fatal("derived lifecycle storage class changed an otherwise identical source snapshot")
 	}
 
 	persisted := lookup.Clone()
 	persisted.UserDefined[xhttp.AmzStorageClass] = "REDUCED_REDUNDANCY"
-	if sameCopySource(persisted, &raw, false) {
+	if types.SameCopySource(persisted, &raw, false) {
 		t.Fatal("a changed persisted storage class escaped the source snapshot check")
 	}
 	persisted = lookup.Clone()
 	persisted.TransitionedObject.StorageClass = "ANOTHER-TIER"
-	if sameCopySource(persisted, &raw, false) {
+	if types.SameCopySource(persisted, &raw, false) {
 		t.Fatal("a changed persisted transition reference escaped the source snapshot check")
 	}
 }

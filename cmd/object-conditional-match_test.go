@@ -20,6 +20,7 @@ import (
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -114,7 +115,7 @@ func TestConditionalMatchCapabilities(t *testing.T) {
 		setObjectLayer(object)
 		globalIsDistErasure = distributed
 	})
-	setObjectLayer(&FSObjects{})
+	setObjectLayer(&fs.FSObjects{})
 	globalIsDistErasure = false
 	if !conditionalMatchWritesSupported() {
 		t.Fatal("FS must advertise conditional match writes")
@@ -197,7 +198,7 @@ func TestConditionalMatchLockedCheck(t *testing.T) {
 	}
 	current.UserDefined = nil
 	opts.IfMatch.Any = true
-	for _, invalid := range []types.ObjectInfo{{ETag: defaultEtag}, {}, {ETag: "directory", IsDir: true}} {
+	for _, invalid := range []types.ObjectInfo{{ETag: types.FSDefaultETag}, {}, {ETag: "directory", IsDir: true}} {
 		current = invalid
 		if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); toAPIErrorCode(ctx, err) != ErrNotImplemented {
 			t.Fatalf("non-authoritative wildcard accepted: %+v/%v", invalid, err)
@@ -497,7 +498,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 								t.Fatalf("part %s: %d %s", key, response.Code, response.Body.String())
 							}
 							payload := `<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>` + conditionalMatchResponseHeader(response.Header(), xhttp.ETag) + `</ETag></Part></CompleteMultipartUpload>`
-							partETag := canonicalizeETag(conditionalMatchResponseHeader(response.Header(), xhttp.ETag))
+							partETag := types.CanonicalizeETag(conditionalMatchResponseHeader(response.Header(), xhttp.ETag))
 							listed := httptest.NewRecorder()
 							router.ServeHTTP(listed, conditionalMatchRequest(t, "v4", http.MethodGet, getCompleteMultipartUploadURL("http://openstor.test", bucket, key, created.UploadID), "", credentials, readHeaders))
 							var listResult struct {
@@ -505,7 +506,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 									ETag string `xml:"ETag"`
 								} `xml:"Part"`
 							}
-							if err := xml.Unmarshal(listed.Body.Bytes(), &listResult); err != nil || listed.Code != http.StatusOK || len(listResult.Parts) != 1 || canonicalizeETag(listResult.Parts[0].ETag) != partETag {
+							if err := xml.Unmarshal(listed.Body.Bytes(), &listResult); err != nil || listed.Code != http.StatusOK || len(listResult.Parts) != 1 || types.CanonicalizeETag(listResult.Parts[0].ETag) != partETag {
 								t.Fatalf("list part validator %s: %d %s / %v", key, listed.Code, listed.Body.String(), err)
 							}
 							response = httptest.NewRecorder()

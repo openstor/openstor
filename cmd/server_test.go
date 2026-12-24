@@ -2566,9 +2566,9 @@ func (s *TestSuiteCommon) TestObjectMultipart(c *check) {
 	c.Assert(response.StatusCode, http.StatusOK)
 	var parts []types.CompletePart
 	for _, part := range completeUploads.Parts {
-		part.ETag = canonicalizeETag(part.ETag)
+		part.ETag = types.CanonicalizeETag(part.ETag)
 		parts = append(parts, part)
 	}
-	etag := getCompleteMultipartMD5(parts)
-	c.Assert(canonicalizeETag(response.Header.Get(xhttp.ETag)), etag)
+	etag := types.CompleteMultipartMD5(parts)
+	c.Assert(types.CanonicalizeETag(response.Header.Get(xhttp.ETag)), etag)
 }

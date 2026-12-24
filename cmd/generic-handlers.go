@@ -167,8 +167,7 @@ func containsReservedMetadata(header http.Header) bool {
 
 // Reserved bucket.
 const (
-	openstorReservedBucket     = "openstor"
-	openstorReservedBucketPath = types.SlashSeparator + openstorReservedBucket
+	openstorReservedBucketPath = types.SlashSeparator + types.OpenStorReservedBucket
 )
 
 //nolint:unused
@@ -259,7 +258,7 @@ func setReservedBucketHandler(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// For all other requests reject access to reserved buckets
 		bucketName, _ := request2BucketObjectName(r)
-		if isOpenStorReservedBucket(bucketName) || isOpenStorMetaBucket(bucketName) {
+		if types.IsOpenStorReservedBucket(bucketName) || types.IsOpenStorMetaBucket(bucketName) {
 			if !guessIsRPCReq(r) && !guessIsHealthCheckReq(r) && !guessIsMetricsReq(r) && !isAdminReq(r) {
 				writeErrorResponse(r.Context(), w, errorCodes.ToAPIErr(ErrAllAccessDisabled), r.URL)
 				return
@@ -366,21 +365,6 @@ const (
 	dotComponent    = "."
 )
 
-// Check if the incoming path has bad path components,
-// such as ".." and "."
-func hasBadPathComponent(path string) bool {
-	path = strings.TrimSpace(path)
-	for _, p := range strings.Split(path, types.SlashSeparator) {
-		switch strings.TrimSpace(p) {
-		case dotdotComponent:
-			return true
-		case dotComponent:
-			return true
-		}
-	}
-	return false
-}
-
 // Check if client is sending a malicious request.
 func hasMultipleAuth(r *http.Request) bool {
 	authTypeCount := 0
@@ -399,7 +383,7 @@ func hasMultipleAuth(r *http.Request) bool {
 func setRequestValidityHandler(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Check for bad components in URL path.
-		if hasBadPathComponent(r.URL.Path) {
+		if types.HasBadPathComponent(r.URL.Path) {
 			writeErrorResponse(r.Context(), w, errorCodes.ToAPIErr(ErrInvalidResourceName), r.URL)
 			atomic.AddUint64(&globalHTTPStats.rejectedRequestsInvalid, 1)
 			return
@@ -407,7 +391,7 @@ func setRequestValidityHandler(h http.Handler) http.Handler {
 		// Check for bad components in URL query values.
 		for _, vv := range r.URL.Query() {
 			for _, v := range vv {
-				if hasBadPathComponent(v) {
+				if types.HasBadPathComponent(v) {
 					writeErrorResponse(r.Context(), w, errorCodes.ToAPIErr(ErrInvalidResourceName), r.URL)
 					atomic.AddUint64(&globalHTTPStats.rejectedRequestsInvalid, 1)
 					return

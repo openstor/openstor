@@ -277,7 +277,7 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				default:
 				}
 				stored := ifMatchBackendContents(t, obj, bucket, key, body)
-				if want := getCompleteMultipartMD5(parts); first.info.ETag != want || stored.ETag != want {
+				if want := types.CompleteMultipartMD5(parts); first.info.ETag != want || stored.ETag != want {
 					t.Fatalf("duplicate completion damaged the winning validator: first=%s stored=%s want=%s", first.info.ETag, stored.ETag, want)
 				}
 			})

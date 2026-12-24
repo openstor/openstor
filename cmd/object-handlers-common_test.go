@@ -18,9 +18,11 @@ package cmd
 
 import (
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
-// Tests - canonicalizeETag()
+// Tests - types.CanonicalizeETag()
 func TestCanonicalizeETag(t *testing.T) {
 	testCases := []struct {
 		etag              string
@@ -44,7 +46,7 @@ func TestCanonicalizeETag(t *testing.T) {
 		},
 	}
 	for _, test := range testCases {
-		etag := canonicalizeETag(test.etag)
+		etag := types.CanonicalizeETag(test.etag)
 		if test.canonicalizedETag != etag {
 			t.Fatalf("Expected %s , got %s", test.canonicalizedETag, etag)
 

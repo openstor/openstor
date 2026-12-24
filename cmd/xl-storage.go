@@ -120,78 +120,9 @@ type xlStorage struct {
 	sync.RWMutex
 }
 
-// checkPathLength - returns error if given path name length more than 255
-func checkPathLength(pathName string) error {
-	// Apple OS X path length is limited to 1016
-	if runtime.GOOS == "darwin" && len(pathName) > 1016 {
-		return types.ErrFileNameTooLong
-	}
-
-	// Disallow more than 1024 characters on windows, there
-	// are no known name_max limits on Windows.
-	if runtime.GOOS == "windows" && len(pathName) > 1024 {
-		return types.ErrFileNameTooLong
-	}
-
-	// On Unix we reject paths if they are just '.', '..' or '/'
-	if pathName == "." || pathName == ".." || pathName == slashSeparator {
-		return types.ErrFileAccessDenied
-	}
-
-	// Check each path segment length is > 255 on all Unix
-	// platforms, look for this value as NAME_MAX in
-	// /usr/include/linux/limits.h
-	var count int64
-	for _, p := range pathName {
-		switch p {
-		case '/':
-			count = 0 // Reset
-		case '\\':
-			if runtime.GOOS == globalWindowsOSName {
-				count = 0
-			}
-		default:
-			count++
-			if count > 255 {
-				return types.ErrFileNameTooLong
-			}
-		}
-	} // Success.
-	return nil
-}
-
-func getValidPath(path string) (string, error) {
-	if path == "" {
-		return path, types.ErrInvalidArgument
-	}
-
-	var err error
-	// Disallow relative paths, figure out absolute paths.
-	path, err = filepath.Abs(path)
-	if err != nil {
-		return path, err
-	}
-
-	fi, err := Lstat(path)
-	if err != nil && !osIsNotExist(err) {
-		return path, err
-	}
-	if osIsNotExist(err) {
-		// Disk not found create it.
-		if err = reliableMkdirAll(path, 0777); err != nil {
-			return path, err
-		}
-	}
-	if fi != nil && !fi.IsDir() {
-		return path, types.ErrDiskNotDir
-	}
-
-	return path, nil
-}
-
 // isDirEmpty - returns whether given directory is empty or not.
 func isDirEmpty(dirname string) bool {
-	entries, err := readDirN(dirname, 1)
+	entries, err := types.ReadDirN(dirname, 1)
 	if err != nil {
 		if err != types.ErrFileNotFound {
 			globalLogger.LogIf(GlobalContext, err)
@@ -214,7 +145,7 @@ func newLocalXLStorage(path string) (*xlStorage, error) {
 func newXLStorage(ep types.Endpoint) (*xlStorage, error) {
 	path := ep.Path
 	var err error
-	if path, err = getValidPath(path); err != nil {
+	if path, err = types.GetValidPath(path); err != nil {
 		return nil, err
 	}
 
@@ -300,24 +231,6 @@ func newXLStorage(ep types.Endpoint) (*xlStorage, error) {
 
 	// Success.
 	return p, nil
-}
-
-// getDiskInfo returns given disk information.
-func getDiskInfo(diskPath string) (di disk.Info, err error) {
-	if err = checkPathLength(diskPath); err == nil {
-		di, err = disk.GetInfo(diskPath)
-	}
-
-	switch {
-	case osIsNotExist(err):
-		err = types.ErrDiskNotFound
-	case isSysErrTooLong(err):
-		err = types.ErrFileNameTooLong
-	case isSysErrIO(err):
-		err = types.ErrFaultyDisk
-	}
-
-	return di, err
 }
 
 // Implements stringer compatible interface.
@@ -461,7 +374,7 @@ func (s *xlStorage) DiskInfo(context.Context) (info types.DiskInfo, err error) {
 				MountPath: s.diskPath,
 				Endpoint:  s.endpoint.String(),
 			}
-			di, err := getDiskInfo(s.diskPath)
+			di, err := types.GetDiskInfo(s.diskPath)
 			if err != nil {
 				return dcinfo, err
 			}
@@ -529,23 +442,23 @@ func (s *xlStorage) GetDiskID() (string, error) {
 	}
 	s.Unlock()
 
-	formatFile := types.PathJoin(s.diskPath, types.OpenStorMetaBucket, formatConfigFile)
+	formatFile := types.PathJoin(s.diskPath, types.OpenStorMetaBucket, types.FormatConfigFile)
 	fi, err := Lstat(formatFile)
 	if err != nil {
 		// If the disk is still not initialized.
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			if err = Access(s.diskPath); err == nil {
 				// Disk is present but missing `format.json`
 				return "", types.ErrUnformattedDisk
 			}
-			if osIsNotExist(err) {
+			if types.IsNotExist(err) {
 				return "", types.ErrDiskNotFound
-			} else if osIsPermission(err) {
+			} else if types.IsPermission(err) {
 				return "", types.ErrDiskAccessDenied
 			}
 			globalLogger.LogIf(GlobalContext, err) // log unexpected errors
 			return "", types.ErrCorruptedFormat
-		} else if osIsPermission(err) {
+		} else if types.IsPermission(err) {
 			return "", types.ErrDiskAccessDenied
 		}
 		globalLogger.LogIf(GlobalContext, err) // log unexpected errors
@@ -563,19 +476,19 @@ func (s *xlStorage) GetDiskID() (string, error) {
 	b, err := xioutil.ReadFile(formatFile)
 	if err != nil {
 		// If the disk is still not initialized.
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			if err = Access(s.diskPath); err == nil {
 				// Disk is present but missing `format.json`
 				return "", types.ErrUnformattedDisk
 			}
-			if osIsNotExist(err) {
+			if types.IsNotExist(err) {
 				return "", types.ErrDiskNotFound
-			} else if osIsPermission(err) {
+			} else if types.IsPermission(err) {
 				return "", types.ErrDiskAccessDenied
 			}
 			globalLogger.LogIf(GlobalContext, err) // log unexpected errors
 			return "", types.ErrCorruptedFormat
-		} else if osIsPermission(err) {
+		} else if types.IsPermission(err) {
 			return "", types.ErrDiskAccessDenied
 		}
 		globalLogger.LogIf(GlobalContext, err) // log unexpected errors
@@ -633,13 +546,13 @@ func (s *xlStorage) MakeVol(_ context.Context, volume string) error {
 
 	if err = Access(volumeDir); err != nil {
 		// Volume does not exist we proceed to create.
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			// Make a volume entry, with mode 0777 mkdir honors system umask.
-			err = reliableMkdirAll(volumeDir, 0777)
+			err = types.ReliableMkdirAll(volumeDir, 0777)
 		}
-		if osIsPermission(err) {
+		if types.IsPermission(err) {
 			return types.ErrDiskAccessDenied
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		return err
@@ -656,10 +569,10 @@ func (s *xlStorage) ListVols(context.Context) (volsInfo []types.VolInfo, err err
 
 // List all the volumes from diskPath.
 func listVols(dirPath string) ([]types.VolInfo, error) {
-	if err := checkPathLength(dirPath); err != nil {
+	if err := types.CheckPathLength(dirPath); err != nil {
 		return nil, err
 	}
-	entries, err := readDir(dirPath)
+	entries, err := types.ReadDir(dirPath)
 	if err != nil {
 		return nil, types.ErrDiskNotFound
 	}
@@ -689,11 +602,11 @@ func (s *xlStorage) StatVol(_ context.Context, volume string) (vol types.VolInfo
 	st, err = Lstat(volumeDir)
 	if err != nil {
 		switch {
-		case osIsNotExist(err):
+		case types.IsNotExist(err):
 			return types.VolInfo{}, types.ErrVolumeNotFound
-		case osIsPermission(err):
+		case types.IsPermission(err):
 			return types.VolInfo{}, types.ErrDiskAccessDenied
-		case isSysErrIO(err):
+		case types.IsSysErrIO(err):
 			return types.VolInfo{}, types.ErrFaultyDisk
 		default:
 			return types.VolInfo{}, err
@@ -724,13 +637,13 @@ func (s *xlStorage) DeleteVol(_ context.Context, volume string, forceDelete bool
 
 	if err != nil {
 		switch {
-		case osIsNotExist(err):
+		case types.IsNotExist(err):
 			return types.ErrVolumeNotFound
-		case isSysErrNotEmpty(err):
+		case types.IsSysErrNotEmpty(err):
 			return types.ErrVolumeNotEmpty
-		case osIsPermission(err):
+		case types.IsPermission(err):
 			return types.ErrDiskAccessDenied
-		case isSysErrIO(err):
+		case types.IsSysErrIO(err):
 			return types.ErrFaultyDisk
 		default:
 			return err
@@ -769,16 +682,16 @@ func (s *xlStorage) ListDir(_ context.Context, volume, dirPath string, count int
 
 	dirPathAbs := types.PathJoin(volumeDir, dirPath)
 	if count > 0 {
-		entries, err = readDirN(dirPathAbs, count)
+		entries, err = types.ReadDirN(dirPathAbs, count)
 	} else {
-		entries, err = readDir(dirPathAbs)
+		entries, err = types.ReadDir(dirPathAbs)
 	}
 	if err != nil {
 		if err == types.ErrFileNotFound {
 			if ierr := Access(volumeDir); ierr != nil {
-				if osIsNotExist(ierr) {
+				if types.IsNotExist(ierr) {
 					return nil, types.ErrVolumeNotFound
-				} else if isSysErrIO(ierr) {
+				} else if types.IsSysErrIO(ierr) {
 					return nil, types.ErrFaultyDisk
 				}
 			}
@@ -875,7 +788,7 @@ func (s *xlStorage) DeleteVersion(ctx context.Context, volume, path string, fi t
 		// just update the metadata and avoid deleting data dir.
 		if dataDir != "" && fi.TransitionStatus != lifecycle.TransitionPending {
 			dataPath = types.PathJoin(volumeDir, path, dataDir)
-			if err = checkPathLength(dataPath); err != nil {
+			if err = types.CheckPathLength(dataPath); err != nil {
 				return err
 			}
 		}
@@ -896,7 +809,7 @@ func (s *xlStorage) DeleteVersion(ctx context.Context, volume, path string, fi t
 		// The durable reference is committed before local data is removed.
 		// A failed cleanup leaves a readable remote object and can be retried.
 		if dataPath != "" {
-			if err = renameAll(dataPath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID())); err != nil && err != types.ErrFileNotFound {
+			if err = types.RenameAll(dataPath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID())); err != nil && err != types.ErrFileNotFound {
 				return err
 			}
 		}
@@ -905,10 +818,10 @@ func (s *xlStorage) DeleteVersion(ctx context.Context, volume, path string, fi t
 
 	// Move everything to trash.
 	filePath := retainSlash(types.PathJoin(volumeDir, path))
-	if err = checkPathLength(filePath); err != nil {
+	if err = types.CheckPathLength(filePath); err != nil {
 		return err
 	}
-	err = renameAll(filePath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID()))
+	err = types.RenameAll(filePath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID()))
 
 	// Delete parents if needed.
 	filePath = retainSlash(pathutil.Dir(types.PathJoin(volumeDir, path)))
@@ -1122,25 +1035,25 @@ func (s *xlStorage) readAllData(volumeDir string, filePath string, requireDirect
 		r, err = OpenFile(filePath, readMode, 0)
 	}
 	if err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			// Check if the object doesn't exist because its bucket
 			// is missing in order to return the correct error.
-			if err = Access(volumeDir); err != nil && osIsNotExist(err) {
+			if err = Access(volumeDir); err != nil && types.IsNotExist(err) {
 				return nil, types.ErrVolumeNotFound
 			}
 			return nil, types.ErrFileNotFound
-		} else if osIsPermission(err) {
+		} else if types.IsPermission(err) {
 			return nil, types.ErrFileAccessDenied
-		} else if isSysErrNotDir(err) || isSysErrIsDir(err) {
+		} else if types.IsSysErrNotDir(err) || types.IsSysErrIsDir(err) {
 			return nil, types.ErrFileNotFound
-		} else if isSysErrHandleInvalid(err) {
+		} else if types.IsSysErrHandleInvalid(err) {
 			// This case is special and needs to be handled for windows.
 			return nil, types.ErrFileNotFound
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return nil, types.ErrFaultyDisk
-		} else if isSysErrTooManyFiles(err) {
+		} else if types.IsSysErrTooManyFiles(err) {
 			return nil, types.ErrTooManyOpenFiles
-		} else if isSysErrInvalidArg(err) {
+		} else if types.IsSysErrInvalidArg(err) {
 			st, _ := Lstat(filePath)
 			if st != nil && st.IsDir() {
 				// Linux returns InvalidArg for directory O_DIRECT
@@ -1156,7 +1069,7 @@ func (s *xlStorage) readAllData(volumeDir string, filePath string, requireDirect
 	defer r.Close()
 	buf, err = io.ReadAll(r)
 	if err != nil {
-		err = osErrToFileErr(err)
+		err = types.ToFileErr(err)
 	}
 
 	return buf, err
@@ -1179,7 +1092,7 @@ func (s *xlStorage) ReadAll(_ context.Context, volume string, path string) (buf 
 
 	// Validate file path length, before reading.
 	filePath := types.PathJoin(volumeDir, path)
-	if err = checkPathLength(filePath); err != nil {
+	if err = types.CheckPathLength(filePath); err != nil {
 		return nil, err
 	}
 
@@ -1220,11 +1133,11 @@ func (s *xlStorage) ReadFile(_ context.Context, volume string, path string, offs
 
 	// Stat a volume entry.
 	if err = Access(volumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return 0, types.ErrVolumeNotFound
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return 0, types.ErrFaultyDisk
-		} else if osIsPermission(err) {
+		} else if types.IsPermission(err) {
 			return 0, types.ErrFileAccessDenied
 		}
 		return 0, err
@@ -1232,7 +1145,7 @@ func (s *xlStorage) ReadFile(_ context.Context, volume string, path string, offs
 
 	// Validate effective path length before reading.
 	filePath := types.PathJoin(volumeDir, path)
-	if err = checkPathLength(filePath); err != nil {
+	if err = types.CheckPathLength(filePath); err != nil {
 		return 0, err
 	}
 
@@ -1240,15 +1153,15 @@ func (s *xlStorage) ReadFile(_ context.Context, volume string, path string, offs
 	file, err := Open(filePath)
 	if err != nil {
 		switch {
-		case osIsNotExist(err):
+		case types.IsNotExist(err):
 			return 0, types.ErrFileNotFound
-		case osIsPermission(err):
+		case types.IsPermission(err):
 			return 0, types.ErrFileAccessDenied
-		case isSysErrNotDir(err):
+		case types.IsSysErrNotDir(err):
 			return 0, types.ErrFileAccessDenied
-		case isSysErrIO(err):
+		case types.IsSysErrIO(err):
 			return 0, types.ErrFaultyDisk
-		case isSysErrTooManyFiles(err):
+		case types.IsSysErrTooManyFiles(err):
 			return 0, types.ErrTooManyOpenFiles
 		default:
 			return 0, err
@@ -1301,21 +1214,21 @@ func (s *xlStorage) ReadFile(_ context.Context, volume string, path string, offs
 func (s *xlStorage) openFile(filePath string, mode int) (f *os.File, err error) {
 	// Create top level directories if they don't exist.
 	// with mode 0777 mkdir honors system umask.
-	if err = mkdirAll(pathutil.Dir(filePath), 0777); err != nil {
-		return nil, osErrToFileErr(err)
+	if err = types.MkdirAll(pathutil.Dir(filePath), 0777); err != nil {
+		return nil, types.ToFileErr(err)
 	}
 
 	w, err := OpenFile(filePath, mode|writeMode, 0666)
 	if err != nil {
 		// File path cannot be verified since one of the parents is a file.
 		switch {
-		case isSysErrIsDir(err):
+		case types.IsSysErrIsDir(err):
 			return nil, types.ErrIsNotRegular
-		case osIsPermission(err):
+		case types.IsPermission(err):
 			return nil, types.ErrFileAccessDenied
-		case isSysErrIO(err):
+		case types.IsSysErrIO(err):
 			return nil, types.ErrFaultyDisk
-		case isSysErrTooManyFiles(err):
+		case types.IsSysErrTooManyFiles(err):
 			return nil, types.ErrTooManyOpenFiles
 		default:
 			return nil, err
@@ -1352,7 +1265,7 @@ func (o *odirectReader) Read(buf []byte) (n int, err error) {
 		o.buf = *o.bufp
 		n, err = o.f.Read(o.buf)
 		if err != nil && err != io.EOF {
-			if isSysErrInvalidArg(err) {
+			if types.IsSysErrInvalidArg(err) {
 				if err = disk.DisableDirectIO(o.f); err != nil {
 					o.err = err
 					return n, err
@@ -1413,7 +1326,7 @@ func (s *xlStorage) ReadFileStream(_ context.Context, volume, path string, offse
 
 	// Validate effective path length before reading.
 	filePath := types.PathJoin(volumeDir, path)
-	if err = checkPathLength(filePath); err != nil {
+	if err = types.CheckPathLength(filePath); err != nil {
 		return nil, err
 	}
 
@@ -1427,20 +1340,20 @@ func (s *xlStorage) ReadFileStream(_ context.Context, volume, path string, offse
 	}
 	if err != nil {
 		switch {
-		case osIsNotExist(err):
-			if err = Access(volumeDir); err != nil && osIsNotExist(err) {
+		case types.IsNotExist(err):
+			if err = Access(volumeDir); err != nil && types.IsNotExist(err) {
 				return nil, types.ErrVolumeNotFound
 			}
 			return nil, types.ErrFileNotFound
-		case osIsPermission(err):
+		case types.IsPermission(err):
 			return nil, types.ErrFileAccessDenied
-		case isSysErrNotDir(err):
+		case types.IsSysErrNotDir(err):
 			return nil, types.ErrFileAccessDenied
-		case isSysErrIO(err):
+		case types.IsSysErrIO(err):
 			return nil, types.ErrFaultyDisk
-		case isSysErrTooManyFiles(err):
+		case types.IsSysErrTooManyFiles(err):
 			return nil, types.ErrTooManyOpenFiles
-		case isSysErrInvalidArg(err):
+		case types.IsSysErrInvalidArg(err):
 			return nil, types.ErrUnsupportedDisk
 		default:
 			return nil, err
@@ -1526,7 +1439,7 @@ func (s *xlStorage) CreateFile(_ context.Context, volume, path string, fileSize 
 	}
 
 	filePath := types.PathJoin(volumeDir, path)
-	if err = checkPathLength(filePath); err != nil {
+	if err = types.CheckPathLength(filePath); err != nil {
 		return err
 	}
 
@@ -1536,7 +1449,7 @@ func (s *xlStorage) CreateFile(_ context.Context, volume, path string, fileSize 
 			if volume == types.OpenStorMetaTmpBucket {
 				// only cleanup parent path if the
 				// parent volume name is openstorMetaTmpBucket
-				removeAll(parentFilePath)
+				types.RemoveAll(parentFilePath)
 			}
 		}
 	}()
@@ -1552,7 +1465,7 @@ func (s *xlStorage) CreateFile(_ context.Context, volume, path string, fileSize 
 
 		written, err := io.Copy(w, r)
 		if err != nil {
-			return osErrToFileErr(err)
+			return types.ToFileErr(err)
 		}
 
 		if written < fileSize {
@@ -1566,13 +1479,13 @@ func (s *xlStorage) CreateFile(_ context.Context, volume, path string, fileSize 
 
 	// Create top level directories if they don't exist.
 	// with mode 0777 mkdir honors system umask.
-	if err = mkdirAll(parentFilePath, 0777); err != nil {
-		return osErrToFileErr(err)
+	if err = types.MkdirAll(parentFilePath, 0777); err != nil {
+		return types.ToFileErr(err)
 	}
 
 	w, err := OpenFileDirectIO(filePath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0666)
 	if err != nil {
-		return osErrToFileErr(err)
+		return types.ToFileErr(err)
 	}
 
 	defer func() {
@@ -1607,7 +1520,7 @@ func (s *xlStorage) WriteAll(_ context.Context, volume string, path string, b []
 	}
 
 	filePath := types.PathJoin(volumeDir, path)
-	if err = checkPathLength(filePath); err != nil {
+	if err = types.CheckPathLength(filePath); err != nil {
 		return err
 	}
 
@@ -1642,18 +1555,18 @@ func (s *xlStorage) AppendFile(_ context.Context, volume string, path string, bu
 
 	// Stat a volume entry.
 	if err = Access(volumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
-		} else if osIsPermission(err) {
+		} else if types.IsPermission(err) {
 			return types.ErrVolumeAccessDenied
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		return err
 	}
 
 	filePath := types.PathJoin(volumeDir, path)
-	if err = checkPathLength(filePath); err != nil {
+	if err = types.CheckPathLength(filePath); err != nil {
 		return err
 	}
 
@@ -1696,7 +1609,7 @@ func (s *xlStorage) CheckParts(_ context.Context, volume string, path string, fi
 
 	// Stat a volume entry.
 	if err = Access(volumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
 		}
 		return err
@@ -1705,12 +1618,12 @@ func (s *xlStorage) CheckParts(_ context.Context, volume string, path string, fi
 	for _, part := range fi.Parts {
 		partPath := types.PathJoin(path, fi.DataDir, fmt.Sprintf("part.%d", part.Number))
 		filePath := types.PathJoin(volumeDir, partPath)
-		if err = checkPathLength(filePath); err != nil {
+		if err = types.CheckPathLength(filePath); err != nil {
 			return err
 		}
 		st, err := Lstat(filePath)
 		if err != nil {
-			return osErrToFileErr(err)
+			return types.ToFileErr(err)
 		}
 		if st.Mode().IsDir() {
 			return types.ErrFileNotFound
@@ -1746,7 +1659,7 @@ func (s *xlStorage) CheckFile(_ context.Context, volume string, path string) err
 		}
 
 		filePath := types.PathJoin(volumeDir, p, xlStorageFormatFile)
-		if err := checkPathLength(filePath); err != nil {
+		if err := types.CheckPathLength(filePath); err != nil {
 			return err
 		}
 		st, _ := Lstat(filePath)
@@ -1790,13 +1703,13 @@ func (s *xlStorage) deleteFile(basePath, deletePath string, recursive bool) erro
 
 	var err error
 	if recursive {
-		err = renameAll(deletePath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID()))
+		err = types.RenameAll(deletePath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID()))
 	} else {
 		err = Remove(deletePath)
 	}
 	if err != nil {
 		switch {
-		case isSysErrNotEmpty(err):
+		case types.IsSysErrNotEmpty(err):
 			// if object is a directory, but if its not empty
 			// return FileNotFound to indicate its an empty prefix.
 			if isObjectDir {
@@ -1806,11 +1719,11 @@ func (s *xlStorage) deleteFile(basePath, deletePath string, recursive bool) erro
 			// this functionality, and sometimes uses recursion that should not
 			// error on parent directories.
 			return nil
-		case osIsNotExist(err):
+		case types.IsNotExist(err):
 			return types.ErrFileNotFound
-		case osIsPermission(err):
+		case types.IsPermission(err):
 			return types.ErrFileAccessDenied
-		case isSysErrIO(err):
+		case types.IsSysErrIO(err):
 			return types.ErrFaultyDisk
 		default:
 			return err
@@ -1838,11 +1751,11 @@ func (s *xlStorage) Delete(_ context.Context, volume string, path string, recurs
 
 	// Stat a volume entry.
 	if err = Access(volumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
-		} else if osIsPermission(err) {
+		} else if types.IsPermission(err) {
 			return types.ErrVolumeAccessDenied
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		return err
@@ -1851,7 +1764,7 @@ func (s *xlStorage) Delete(_ context.Context, volume string, path string, recurs
 	// Following code is needed so that we retain SlashSeparator suffix if any in
 	// path argument.
 	filePath := types.PathJoin(volumeDir, path)
-	if err = checkPathLength(filePath); err != nil {
+	if err = types.CheckPathLength(filePath); err != nil {
 		return err
 	}
 
@@ -1877,7 +1790,7 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 	defer func() {
 		if err == nil {
 			if s.globalSync {
-				globalSync()
+				types.SyncDisk()
 			}
 		}
 	}()
@@ -1894,18 +1807,18 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 
 	// Stat a volume entry.
 	if err = Access(srcVolumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		return err
 	}
 
 	if err = Access(dstVolumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		return err
@@ -1921,26 +1834,26 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 		srcDataPath = retainSlash(types.PathJoin(srcVolumeDir, srcPath, dataDir))
 		// make sure to always use path.Join here, do not use pathJoin as
 		// it would additionally add `/` at the end and it comes in the
-		// way of renameAll(), parentDir creation.
+		// way of types.RenameAll(), parentDir creation.
 		dstDataPath = pathutil.Join(dstVolumeDir, dstPath, dataDir)
 	}
 
-	if err = checkPathLength(srcFilePath); err != nil {
+	if err = types.CheckPathLength(srcFilePath); err != nil {
 		return err
 	}
 
-	if err = checkPathLength(dstFilePath); err != nil {
+	if err = types.CheckPathLength(dstFilePath); err != nil {
 		return err
 	}
 
 	dstBuf, err := xioutil.ReadFile(dstFilePath)
 	if err != nil {
-		if !osIsNotExist(err) {
-			return osErrToFileErr(err)
+		if !types.IsNotExist(err) {
+			return types.ToFileErr(err)
 		}
 		// Verification to ensure that we don't have objects already created
 		// at this location with directories we do not understand.
-		entries, err := readDirN(pathutil.Dir(dstFilePath), 1)
+		entries, err := types.ReadDirN(pathutil.Dir(dstFilePath), 1)
 		if err != nil && err != types.ErrFileNotFound {
 			return err
 		}
@@ -1987,7 +1900,7 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 		intent := previous.Metadata[types.TransitionDeleteIntentKey]
 		if fi.TransitionStatus == "" || !sameDestination ||
 			(intent != "" && intent != fi.Metadata[types.TransitionDeleteIntentKey]) ||
-			!xlmeta.SameTransitionSource(fileInfoToObjectInfo(fi, dstVolume, dstPath), &previousInfo) {
+			!types.SameTransitionSource(fileInfoToObjectInfo(fi, dstVolume, dstPath), &previousInfo) {
 			return types.ErrMethodNotAllowed
 		}
 	}
@@ -2036,22 +1949,22 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 		}
 
 		if oldDstDataPath != "" {
-			renameAll(oldDstDataPath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID()))
+			types.RenameAll(oldDstDataPath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID()))
 		}
 
 		// renameAll only for objects that have xl.meta not saved inline.
 		if len(fi.Data) == 0 && fi.Size > 0 {
-			renameAll(dstDataPath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID()))
-			if err = renameAll(srcDataPath, dstDataPath); err != nil {
+			types.RenameAll(dstDataPath, pathutil.Join(s.diskPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID()))
+			if err = types.RenameAll(srcDataPath, dstDataPath); err != nil {
 				globalLogger.LogIf(ctx, err)
-				return osErrToFileErr(err)
+				return types.ToFileErr(err)
 			}
 		}
 
 		// Commit meta-file
-		if err = renameAll(srcFilePath, dstFilePath); err != nil {
+		if err = types.RenameAll(srcFilePath, dstFilePath); err != nil {
 			globalLogger.LogIf(ctx, err)
-			return osErrToFileErr(err)
+			return types.ToFileErr(err)
 		}
 	} else {
 		// Write meta-file directly, no data
@@ -2089,18 +2002,18 @@ func (s *xlStorage) RenameFile(_ context.Context, srcVolume, srcPath, dstVolume,
 	}
 	// Stat a volume entry.
 	if err = Access(srcVolumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		return err
 	}
 
 	if err = Access(dstVolumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		return err
@@ -2113,11 +2026,11 @@ func (s *xlStorage) RenameFile(_ context.Context, srcVolume, srcPath, dstVolume,
 		return types.ErrFileAccessDenied
 	}
 	srcFilePath := pathutil.Join(srcVolumeDir, srcPath)
-	if err = checkPathLength(srcFilePath); err != nil {
+	if err = types.CheckPathLength(srcFilePath); err != nil {
 		return err
 	}
 	dstFilePath := pathutil.Join(dstVolumeDir, dstPath)
-	if err = checkPathLength(dstFilePath); err != nil {
+	if err = types.CheckPathLength(dstFilePath); err != nil {
 		return err
 	}
 	if srcIsDir {
@@ -2125,11 +2038,11 @@ func (s *xlStorage) RenameFile(_ context.Context, srcVolume, srcPath, dstVolume,
 		// we still need to allow overwriting an empty directory since it represents
 		// an object empty directory.
 		dirInfo, err := Lstat(dstFilePath)
-		if isSysErrIO(err) {
+		if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
 		}
 		if err != nil {
-			if !osIsNotExist(err) {
+			if !types.IsNotExist(err) {
 				return err
 			}
 		} else {
@@ -2137,7 +2050,7 @@ func (s *xlStorage) RenameFile(_ context.Context, srcVolume, srcPath, dstVolume,
 				return types.ErrFileAccessDenied
 			}
 			if err = Remove(dstFilePath); err != nil {
-				if isSysErrNotEmpty(err) {
+				if types.IsSysErrNotEmpty(err) {
 					return types.ErrFileAccessDenied
 				}
 				return err
@@ -2145,8 +2058,8 @@ func (s *xlStorage) RenameFile(_ context.Context, srcVolume, srcPath, dstVolume,
 		}
 	}
 
-	if err = renameAll(srcFilePath, dstFilePath); err != nil {
-		return osErrToFileErr(err)
+	if err = types.RenameAll(srcFilePath, dstFilePath); err != nil {
+		return types.ToFileErr(err)
 	}
 
 	// Remove parent dir of the source file if empty
@@ -2160,7 +2073,7 @@ func (s *xlStorage) bitrotVerify(partPath string, partSize int64, algo types.Bit
 	// Open the file for reading.
 	file, err := Open(partPath)
 	if err != nil {
-		return osErrToFileErr(err)
+		return types.ToFileErr(err)
 	}
 
 	// Close the file descriptor.
@@ -2188,11 +2101,11 @@ func (s *xlStorage) VerifyFile(_ context.Context, volume, path string, fi types.
 
 	// Stat a volume entry.
 	if err = Access(volumeDir); err != nil {
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return types.ErrVolumeNotFound
-		} else if isSysErrIO(err) {
+		} else if types.IsSysErrIO(err) {
 			return types.ErrFaultyDisk
-		} else if osIsPermission(err) {
+		} else if types.IsPermission(err) {
 			return types.ErrVolumeAccessDenied
 		}
 		return err
@@ -2206,7 +2119,7 @@ func (s *xlStorage) VerifyFile(_ context.Context, volume, path string, fi types.
 			erasure.ShardFileSize(part.Size),
 			checksumInfo.Algorithm,
 			checksumInfo.Hash, erasure.ShardSize()); err != nil {
-			if !IsErr(err, []error{types.ErrFileNotFound, types.ErrVolumeNotFound, types.ErrFileCorrupt}...) {
+			if !types.IsErr(err, []error{types.ErrFileNotFound, types.ErrVolumeNotFound, types.ErrFileCorrupt}...) {
 				logger.GetReqInfo(s.ctx).AppendTags("disk", s.String())
 				globalLogger.LogIf(s.ctx, err)
 			}

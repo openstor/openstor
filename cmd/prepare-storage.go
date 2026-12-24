@@ -118,18 +118,18 @@ func formatErasureCleanupTmpLocalEndpoints(endpoints types.Endpoints) error {
 			// In this example, `33a58b40-aecc-4c9f-a22f-ff17bfa33b62` directory contains
 			// temporary objects from one of the previous runs of openstor server.
 			tmpOld := types.PathJoin(epPath, types.OpenStorMetaTmpBucket+"-old", mustGetUUID())
-			if err := renameAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket), tmpOld); err != nil && err != types.ErrFileNotFound {
+			if err := types.RenameAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket), tmpOld); err != nil && err != types.ErrFileNotFound {
 				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaTmpBucket), tmpOld,
-					osErrToFileErr(err))
+					types.ToFileErr(err))
 			}
 
 			// Renames and schedules for puring all bucket metacache.
 			renameAllBucketMetacache(epPath)
 
 			// Removal of tmp-old folder is backgrounded completely.
-			go removeAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket+"-old"))
+			go types.RemoveAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket+"-old"))
 
-			if err := mkdirAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket), 0777); err != nil {
+			if err := types.MkdirAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket), 0777); err != nil {
 				return fmt.Errorf("unable to create (%s) %w", types.PathJoin(epPath, types.OpenStorMetaTmpBucket), err)
 			}
 			return nil

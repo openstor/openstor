@@ -142,7 +142,7 @@ func setReservedBucketHandlerFiber(c fiber.Ctx) error {
 		return err
 	}
 	bucketName, _ := request2BucketObjectName(r)
-	if isOpenStorReservedBucket(bucketName) || isOpenStorMetaBucket(bucketName) {
+	if types.IsOpenStorReservedBucket(bucketName) || types.IsOpenStorMetaBucket(bucketName) {
 		if !guessIsRPCReq(r) && !guessIsHealthCheckReq(r) && !guessIsMetricsReq(r) && !isAdminReq(r) {
 			writeErrorResponseFiber(c.Context(), c, errorCodes.ToAPIErr(ErrAllAccessDisabled))
 			return nil
@@ -227,14 +227,14 @@ func setRequestValidityHandlerFiber(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if hasBadPathComponent(r.URL.Path) {
+	if types.HasBadPathComponent(r.URL.Path) {
 		writeErrorResponseFiber(c.Context(), c, errorCodes.ToAPIErr(ErrInvalidResourceName))
 		atomic.AddUint64(&globalHTTPStats.rejectedRequestsInvalid, 1)
 		return nil
 	}
 	for _, vv := range r.URL.Query() {
 		for _, v := range vv {
-			if hasBadPathComponent(v) {
+			if types.HasBadPathComponent(v) {
 				writeErrorResponseFiber(c.Context(), c, errorCodes.ToAPIErr(ErrInvalidResourceName))
 				atomic.AddUint64(&globalHTTPStats.rejectedRequestsInvalid, 1)
 				return nil

@@ -27,6 +27,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 )
 
@@ -1356,7 +1357,7 @@ func testListObjectVersions(obj types.ObjectLayer, instanceType string, t1 TestE
 // Initialize FS backend for the benchmark.
 func initFSObjectsB(disk string, t *testing.B) (obj types.ObjectLayer) {
 	var err error
-	obj, err = NewFSObjectLayer(GlobalContext, disk)
+	obj, err = fs.New(GlobalContext, disk, newFSConfig())
 	if err != nil {
 		t.Fatal("Unexpected err: ", err)
 	}

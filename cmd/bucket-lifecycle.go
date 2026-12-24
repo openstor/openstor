@@ -31,7 +31,6 @@ import (
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/event"
@@ -313,7 +312,7 @@ func deleteTransitionedObject(ctx context.Context, objectAPI types.ObjectLayer, 
 	if err != nil {
 		return err
 	}
-	if len(expected) != 0 && !xlmeta.SameTransitionSource(oi, &expected[0]) || !lcOpts.ModTime.IsZero() && !lcOpts.ModTime.Equal(oi.ModTime) {
+	if len(expected) != 0 && !types.SameTransitionSource(oi, &expected[0]) || !lcOpts.ModTime.IsZero() && !lcOpts.ModTime.Equal(oi.ModTime) {
 		return types.PreConditionFailed{}
 	}
 	if oi.TransitionStatus == "" {
@@ -430,7 +429,7 @@ func transitionObject(ctx context.Context, objectAPI types.ObjectLayer, queued t
 	if err != nil {
 		return err
 	}
-	if !xlmeta.SameTransitionSource(oi, &prepared) || oi.TransitionStatus != lifecycle.TransitionComplete &&
+	if !types.SameTransitionSource(oi, &prepared) || oi.TransitionStatus != lifecycle.TransitionComplete &&
 		(oi.TransitionStatus != lifecycle.TransitionPending || oi.TransitionedObject == nil ||
 			prepared.TransitionedObject == nil || *oi.TransitionedObject != *prepared.TransitionedObject) {
 		return types.PreConditionFailed{}

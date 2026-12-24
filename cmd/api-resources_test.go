@@ -66,7 +66,7 @@ func TestListObjectsV2Resources(t *testing.T) {
 			startAfter:   "start-after",
 			delimiter:    types.SlashSeparator,
 			fetchOwner:   true,
-			maxKeys:      maxObjectList,
+			maxKeys:      types.MaxObjectList,
 			encodingType: "gzip",
 			errCode:      ErrNone,
 		},
@@ -152,7 +152,7 @@ func TestListObjectsV1Resources(t *testing.T) {
 			prefix:       "photos/",
 			marker:       "test",
 			delimiter:    types.SlashSeparator,
-			maxKeys:      maxObjectList,
+			maxKeys:      types.MaxObjectList,
 			encodingType: "gzip",
 		},
 	}

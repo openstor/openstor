@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/env"
 )
 
@@ -36,7 +37,7 @@ import (
 func IsDocker() bool {
 	if env.Get("OPENSTOR_CI_CD", "") == "" {
 		_, err := os.Stat("/.dockerenv")
-		if osIsNotExist(err) {
+		if types.IsNotExist(err) {
 			return false
 		}
 
@@ -79,7 +80,7 @@ func IsKubernetes() bool {
 func IsBOSH() bool {
 	// "/var/vcap/bosh" exists in BOSH deployed instance.
 	_, err := os.Stat("/var/vcap/bosh")
-	if osIsNotExist(err) {
+	if types.IsNotExist(err) {
 		return false
 	}
 
@@ -98,7 +99,7 @@ func getHelmVersion(helmInfoFilePath string) string {
 	if err != nil {
 		// Log errors and return "" as OpenStor can be deployed
 		// without Helm charts as well.
-		if !osIsNotExist(err) {
+		if !types.IsNotExist(err) {
 			reqInfo := (&logger.ReqInfo{}).AppendTags("helmInfoFilePath", helmInfoFilePath)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
 			globalLogger.LogIf(ctx, err)

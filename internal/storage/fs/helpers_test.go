@@ -1,0 +1,566 @@
+/*
+ * MinIO Cloud Storage, (C) 2016, 2017 MinIO, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package fs
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path"
+	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/lock"
+)
+
+func TestFSRenameFile(t *testing.T) {
+	// create xlStorage test setup
+	_, path, err := newTestFSDirSetup()
+	if err != nil {
+		t.Fatalf("Unable to create xlStorage test setup, %s", err)
+	}
+	defer os.RemoveAll(path)
+
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "testvolume1")); err != nil {
+		t.Fatal(err)
+	}
+	if err = testFSObjects().fsRenameFile(context.Background(), types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != nil {
+		t.Fatal(err)
+	}
+	if err = testFSObjects().fsRenameFile(context.Background(), types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNotFound {
+		t.Fatal(err)
+	}
+	if err = testFSObjects().fsRenameFile(context.Background(), types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNameTooLong {
+		t.Fatal("Unexpected error", err)
+	}
+	if err = testFSObjects().fsRenameFile(context.Background(), types.PathJoin(path, "testvolume1"), types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != types.ErrFileNameTooLong {
+		t.Fatal("Unexpected error", err)
+	}
+}
+
+func TestFSStats(t *testing.T) {
+	// create xlStorage test setup
+	_, path, err := newTestFSDirSetup()
+	if err != nil {
+		t.Fatalf("Unable to create xlStorage test setup, %s", err)
+	}
+	defer os.RemoveAll(path)
+
+	// Setup test environment.
+
+	if err = testFSObjects().fsMkdir(context.Background(), ""); err != types.ErrInvalidArgument {
+		t.Fatal("Unexpected error", err)
+	}
+
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != types.ErrFileNameTooLong {
+		t.Fatal("Unexpected error", err)
+	}
+
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "success-vol")); err != nil {
+		t.Fatalf("Unable to create volume, %s", err)
+	}
+
+	var reader = bytes.NewReader([]byte("Hello, world"))
+	if _, err = testFSObjects().fsCreateFile(context.Background(), types.PathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
+		t.Fatalf("Unable to create file, %s", err)
+	}
+	// Seek back.
+	reader.Seek(0, 0)
+
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "success-vol", "success-file")); err != types.ErrVolumeExists {
+		t.Fatal("Unexpected error", err)
+	}
+
+	if _, err = testFSObjects().fsCreateFile(context.Background(), types.PathJoin(path, "success-vol", "path/to/success-file"), reader, 0); err != nil {
+		t.Fatalf("Unable to create file, %s", err)
+	}
+	// Seek back.
+	reader.Seek(0, 0)
+
+	testCases := []struct {
+		srcFSPath   string
+		srcVol      string
+		srcPath     string
+		expectedErr error
+	}{
+		// Test case - 1.
+		// Test case with valid inputs, expected to pass.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "success-file",
+			expectedErr: nil,
+		},
+		// Test case - 2.
+		// Test case with valid inputs, expected to pass.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "path/to/success-file",
+			expectedErr: nil,
+		},
+		// Test case - 3.
+		// Test case with non-existent file.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "nonexistent-file",
+			expectedErr: types.ErrFileNotFound,
+		},
+		// Test case - 4.
+		// Test case with non-existent file path.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "path/2/success-file",
+			expectedErr: types.ErrFileNotFound,
+		},
+		// Test case - 5.
+		// Test case with path being a directory.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "path",
+			expectedErr: types.ErrFileNotFound,
+		},
+		// Test case - 6.
+		// Test case with src path segment > 255.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+		// Test case - 7.
+		// Test case validate only srcVol exists.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			expectedErr: nil,
+		},
+		// Test case - 8.
+		// Test case validate only srcVol doesn't exist.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol-non-existent",
+			expectedErr: types.ErrVolumeNotFound,
+		},
+		// Test case - 9.
+		// Test case validate invalid argument.
+		{
+			expectedErr: types.ErrInvalidArgument,
+		},
+	}
+
+	for i, testCase := range testCases {
+		if testCase.srcPath != "" {
+			if _, err := testFSObjects().fsStatFile(context.Background(), types.PathJoin(testCase.srcFSPath, testCase.srcVol,
+				testCase.srcPath)); err != testCase.expectedErr {
+				t.Fatalf("TestErasureStorage case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
+			}
+		} else {
+			if _, err := testFSObjects().fsStatVolume(context.Background(), types.PathJoin(testCase.srcFSPath, testCase.srcVol)); err != testCase.expectedErr {
+				t.Fatalf("TestFS case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
+			}
+		}
+	}
+}
+
+func TestFSCreateAndOpen(t *testing.T) {
+	// Setup test environment.
+	_, path, err := newTestFSDirSetup()
+	if err != nil {
+		t.Fatalf("Unable to create xlStorage test setup, %s", err)
+	}
+	defer os.RemoveAll(path)
+
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "success-vol")); err != nil {
+		t.Fatalf("Unable to create directory, %s", err)
+	}
+
+	if _, err = testFSObjects().fsCreateFile(context.Background(), "", nil, 0); err != types.ErrInvalidArgument {
+		t.Fatal("Unexpected error", err)
+	}
+
+	if _, _, err = testFSObjects().fsOpenFile(context.Background(), "", -1); err != types.ErrInvalidArgument {
+		t.Fatal("Unexpected error", err)
+	}
+
+	var reader = bytes.NewReader([]byte("Hello, world"))
+	if _, err = testFSObjects().fsCreateFile(context.Background(), types.PathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
+		t.Fatalf("Unable to create file, %s", err)
+	}
+	// Seek back.
+	reader.Seek(0, 0)
+
+	testCases := []struct {
+		srcVol      string
+		srcPath     string
+		expectedErr error
+	}{
+		// Test case - 1.
+		// Test case with segment of the volume name > 255.
+		{
+			srcVol:      "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+			srcPath:     "success-file",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+		// Test case - 2.
+		// Test case with src path segment > 255.
+		{
+			srcVol:      "success-vol",
+			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+	}
+
+	for i, testCase := range testCases {
+		_, err = testFSObjects().fsCreateFile(context.Background(), types.PathJoin(path, testCase.srcVol, testCase.srcPath), reader, 0)
+		if err != testCase.expectedErr {
+			t.Errorf("Test case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
+		}
+		_, _, err = testFSObjects().fsOpenFile(context.Background(), types.PathJoin(path, testCase.srcVol, testCase.srcPath), 0)
+		if err != testCase.expectedErr {
+			t.Errorf("Test case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
+		}
+	}
+
+	// Attempt to open a directory.
+	if _, _, err = testFSObjects().fsOpenFile(context.Background(), types.PathJoin(path), 0); err != types.ErrIsNotRegular {
+		t.Fatal("Unexpected error", err)
+	}
+}
+
+func TestFSDeletes(t *testing.T) {
+	// create xlStorage test setup
+	_, path, err := newTestFSDirSetup()
+	if err != nil {
+		t.Fatalf("Unable to create xlStorage test setup, %s", err)
+	}
+	defer os.RemoveAll(path)
+
+	// Setup test environment.
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "success-vol")); err != nil {
+		t.Fatalf("Unable to create directory, %s", err)
+	}
+
+	var reader = bytes.NewReader([]byte("Hello, world"))
+	if _, err = testFSObjects().fsCreateFile(context.Background(), types.PathJoin(path, "success-vol", "success-file"), reader, reader.Size()); err != nil {
+		t.Fatalf("Unable to create file, %s", err)
+	}
+	// Seek back.
+	reader.Seek(0, io.SeekStart)
+
+	// folder is not empty
+	err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "success-vol", "not-empty"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(types.PathJoin(path, "success-vol", "not-empty", "file"), []byte("data"), 0777)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// recursive
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "success-vol", "parent")); err != nil {
+		t.Fatal(err)
+	}
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "success-vol", "parent", "dir")); err != nil {
+		t.Fatal(err)
+	}
+
+	testCases := []struct {
+		basePath    string
+		srcVol      string
+		srcPath     string
+		expectedErr error
+	}{
+		// valid case with existing volume and file to delete.
+		{
+			basePath:    path,
+			srcVol:      "success-vol",
+			srcPath:     "success-file",
+			expectedErr: nil,
+		},
+		// The file was deleted in the last case, so Delete should fail.
+		{
+			basePath:    path,
+			srcVol:      "success-vol",
+			srcPath:     "success-file",
+			expectedErr: types.ErrFileNotFound,
+		},
+		// Test case with segment of the volume name > 255.
+		{
+			basePath:    path,
+			srcVol:      "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+			srcPath:     "success-file",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+		// Test case with src path segment > 255.
+		{
+			basePath:    path,
+			srcVol:      "success-vol",
+			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+		// Base path is way too long.
+		{
+			basePath:    "path03333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333",
+			srcVol:      "success-vol",
+			srcPath:     "object",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+		// Directory is not empty. Should give nil, but won't delete.
+		{
+			basePath:    path,
+			srcVol:      "success-vol",
+			srcPath:     "not-empty",
+			expectedErr: nil,
+		},
+		// Should delete recursively.
+		{
+			basePath:    path,
+			srcVol:      "success-vol",
+			srcPath:     types.PathJoin("parent", "dir"),
+			expectedErr: nil,
+		},
+	}
+
+	for i, testCase := range testCases {
+		if err = testFSObjects().fsDeleteFile(context.Background(), testCase.basePath, types.PathJoin(testCase.basePath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
+			t.Errorf("Test case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
+		}
+	}
+}
+
+func BenchmarkFSDeleteFile(b *testing.B) {
+	// create xlStorage test setup
+	_, path, err := newTestFSDirSetup()
+	if err != nil {
+		b.Fatalf("Unable to create xlStorage test setup, %s", err)
+	}
+	defer os.RemoveAll(path)
+
+	// Setup test environment.
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "benchmark")); err != nil {
+		b.Fatalf("Unable to create directory, %s", err)
+	}
+
+	benchDir := types.PathJoin(path, "benchmark")
+	filename := types.PathJoin(benchDir, "file.txt")
+
+	b.ResetTimer()
+	// We need to create and delete the file sequentially inside the benchmark.
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		err = os.WriteFile(filename, []byte("data"), 0777)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+
+		err = testFSObjects().fsDeleteFile(context.Background(), benchDir, filename)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// Tests fs removes.
+func TestFSRemoves(t *testing.T) {
+	// create xlStorage test setup
+	_, path, err := newTestFSDirSetup()
+	if err != nil {
+		t.Fatalf("Unable to create xlStorage test setup, %s", err)
+	}
+	defer os.RemoveAll(path)
+
+	// Setup test environment.
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(path, "success-vol")); err != nil {
+		t.Fatalf("Unable to create directory, %s", err)
+	}
+
+	var reader = bytes.NewReader([]byte("Hello, world"))
+	if _, err = testFSObjects().fsCreateFile(context.Background(), types.PathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
+		t.Fatalf("Unable to create file, %s", err)
+	}
+	// Seek back.
+	reader.Seek(0, 0)
+
+	if _, err = testFSObjects().fsCreateFile(context.Background(), types.PathJoin(path, "success-vol", "success-file-new"), reader, 0); err != nil {
+		t.Fatalf("Unable to create file, %s", err)
+	}
+	// Seek back.
+	reader.Seek(0, 0)
+
+	testCases := []struct {
+		srcFSPath   string
+		srcVol      string
+		srcPath     string
+		expectedErr error
+	}{
+		// Test case - 1.
+		// valid case with existing volume and file to delete.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "success-file",
+			expectedErr: nil,
+		},
+		// Test case - 2.
+		// The file was deleted in the last case, so Delete should fail.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "success-file",
+			expectedErr: types.ErrFileNotFound,
+		},
+		// Test case - 3.
+		// Test case with segment of the volume name > 255.
+		{
+			srcFSPath:   path,
+			srcVol:      "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+			srcPath:     "success-file",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+		// Test case - 4.
+		// Test case with src path segment > 255.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+		// Test case - 5.
+		// Test case with src path empty.
+		{
+			srcFSPath:   path,
+			srcVol:      "success-vol",
+			expectedErr: types.ErrVolumeNotEmpty,
+		},
+		// Test case - 6.
+		// Test case with src path empty.
+		{
+			srcFSPath:   path,
+			srcVol:      "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+			expectedErr: types.ErrFileNameTooLong,
+		},
+		// Test case - 7.
+		// Test case with src path empty.
+		{
+			srcFSPath:   path,
+			srcVol:      "non-existent",
+			expectedErr: types.ErrVolumeNotFound,
+		},
+		// Test case - 8.
+		// Test case with src and volume path empty.
+		{
+			expectedErr: types.ErrInvalidArgument,
+		},
+	}
+
+	for i, testCase := range testCases {
+		if testCase.srcPath != "" {
+			if err = testFSObjects().fsRemoveFile(context.Background(), types.PathJoin(testCase.srcFSPath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
+				t.Errorf("Test case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
+			}
+		} else {
+			if err = testFSObjects().fsRemoveDir(context.Background(), types.PathJoin(testCase.srcFSPath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
+				t.Error(err)
+			}
+		}
+	}
+
+	if err = testFSObjects().fsRemoveAll(context.Background(), types.PathJoin(path, "success-vol")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = testFSObjects().fsRemoveAll(context.Background(), ""); err != types.ErrInvalidArgument {
+		t.Fatal(err)
+	}
+
+	if err = testFSObjects().fsRemoveAll(context.Background(), "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"); err != types.ErrFileNameTooLong {
+		t.Fatal(err)
+	}
+}
+
+func TestFSRemoveMeta(t *testing.T) {
+	// create xlStorage test setup
+	_, fsPath, err := newTestFSDirSetup()
+	if err != nil {
+		t.Fatalf("Unable to create xlStorage test setup, %s", err)
+	}
+	defer os.RemoveAll(fsPath)
+
+	// Setup test environment.
+	if err = testFSObjects().fsMkdir(context.Background(), types.PathJoin(fsPath, "success-vol")); err != nil {
+		t.Fatalf("Unable to create directory, %s", err)
+	}
+
+	filePath := types.PathJoin(fsPath, "success-vol", "success-file")
+
+	var reader = bytes.NewReader([]byte("Hello, world"))
+	if _, err = testFSObjects().fsCreateFile(context.Background(), filePath, reader, 0); err != nil {
+		t.Fatalf("Unable to create file, %s", err)
+	}
+
+	rwPool := &fsIOPool{
+		readersMap: make(map[string]*lock.RLockedFile),
+	}
+
+	if _, err := rwPool.Open(filePath); err != nil {
+		t.Fatalf("Unable to lock file %s", filePath)
+	}
+
+	defer rwPool.Close(filePath)
+
+	tmpDir, tmpErr := os.MkdirTemp(os.TempDir(), "openstor-")
+	if tmpErr != nil {
+		t.Fatal(tmpErr)
+	}
+
+	if err := testFSObjects().fsRemoveMeta(context.Background(), fsPath, filePath, tmpDir); err != nil {
+		t.Fatalf("Unable to remove file, %s", err)
+	}
+
+	if _, err := os.Stat((filePath)); !types.IsNotExist(err) {
+		t.Fatalf("`%s` file found though it should have been deleted.", filePath)
+	}
+
+	if _, err := os.Stat((path.Dir(filePath))); !types.IsNotExist(err) {
+		t.Fatalf("`%s` parent directory found though it should have been deleted.", filePath)
+	}
+}
+
+func TestFSIsFile(t *testing.T) {
+	dirPath, err := os.MkdirTemp(os.TempDir(), "openstor-")
+	if err != nil {
+		t.Fatalf("Unable to create tmp directory %s", err)
+	}
+	defer os.RemoveAll(dirPath)
+
+	filePath := types.PathJoin(dirPath, "tmpfile")
+
+	if err = os.WriteFile(filePath, nil, 0777); err != nil {
+		t.Fatalf("Unable to create file %s", filePath)
+	}
+
+	if !testFSObjects().fsIsFile(context.Background(), filePath) {
+		t.Fatalf("Expected %s to be a file", filePath)
+	}
+}

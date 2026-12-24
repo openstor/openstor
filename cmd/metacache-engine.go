@@ -231,7 +231,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 	// See if we have the listing stored.
 	if !o.Create && !o.DiscardResult() {
 		entries, err := er.streamMetadataParts(ctx, o)
-		if IsErr(err, []error{
+		if types.IsErr(err, []error{
 			nil,
 			context.Canceled,
 			context.DeadlineExceeded,

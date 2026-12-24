@@ -20,26 +20,20 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
-	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
-	"runtime"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/s2"
 	"github.com/klauspost/readahead"
-	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor/internal/config/compress"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/ioutil"
-	"github.com/openstor/openstor/pkg/trie"
 	"github.com/openstor/openstor/pkg/wildcard"
 )
 
@@ -138,60 +132,6 @@ func IsValidBucketName(bucket string) bool {
 //
 // - Backslash ("\")
 //
-// additionally openstor does not support object names with trailing SlashSeparator.
-func IsValidObjectName(object string) bool {
-	if len(object) == 0 {
-		return false
-	}
-	if types.HasSuffix(object, types.SlashSeparator) {
-		return false
-	}
-	return IsValidObjectPrefix(object)
-}
-
-// IsValidObjectPrefix verifies whether the prefix is a valid object name.
-// Its valid to have a empty prefix.
-func IsValidObjectPrefix(object string) bool {
-	if hasBadPathComponent(object) {
-		return false
-	}
-	if !utf8.ValidString(object) {
-		return false
-	}
-	if strings.Contains(object, `//`) {
-		return false
-	}
-	return true
-}
-
-// checkObjectNameForLengthAndSlash -check for the validity of object name length and prefis as slash
-func checkObjectNameForLengthAndSlash(bucket, object string) error {
-	// Check for the length of object name
-	if len(object) > 1024 {
-		return types.ObjectNameTooLong{
-			Bucket: bucket,
-			Object: object,
-		}
-	}
-	// Check for slash as prefix in object name
-	if types.HasPrefix(object, types.SlashSeparator) {
-		return types.ObjectNamePrefixAsSlash{
-			Bucket: bucket,
-			Object: object,
-		}
-	}
-	if runtime.GOOS == globalWindowsOSName {
-		// Explicitly disallowed characters on windows.
-		// Avoids most problematic names.
-		if strings.ContainsAny(object, `:*?"|<>`) {
-			return types.ObjectNameInvalid{
-				Bucket: bucket,
-				Object: object,
-			}
-		}
-	}
-	return nil
-}
 
 // SlashSeparator - slash separator.
 const SlashSeparator = "/"
@@ -217,21 +157,6 @@ func mustGetUUID() string {
 	}
 
 	return u.String()
-}
-
-// Create an s3 compatible MD5sum for complete multipart transaction.
-func getCompleteMultipartMD5(parts []types.CompletePart) string {
-	var finalMD5Bytes []byte
-	for _, part := range parts {
-		md5Bytes, err := hex.DecodeString(canonicalizeETag(part.ETag))
-		if err != nil {
-			finalMD5Bytes = append(finalMD5Bytes, []byte(part.ETag)...)
-		} else {
-			finalMD5Bytes = append(finalMD5Bytes, md5Bytes...)
-		}
-	}
-	s3MD5 := fmt.Sprintf("%s-%d", getMD5Hash(finalMD5Bytes), len(parts))
-	return s3MD5
 }
 
 // Clean unwanted fields from metadata
@@ -261,35 +186,6 @@ func getCompleteMultipartMD5(parts []types.CompletePart) string {
 // to do case insensitive checks.
 
 // Validates if two strings are equal.
-
-// Ignores all reserved bucket names or invalid bucket names.
-func isReservedOrInvalidBucket(bucketEntry string, strict bool) bool {
-	if bucketEntry == "" {
-		return true
-	}
-
-	bucketEntry = strings.TrimSuffix(bucketEntry, types.SlashSeparator)
-	if strict {
-		if err := s3utils.CheckValidBucketNameStrict(bucketEntry); err != nil {
-			return true
-		}
-	} else {
-		if err := s3utils.CheckValidBucketName(bucketEntry); err != nil {
-			return true
-		}
-	}
-	return isOpenStorMetaBucket(bucketEntry) || isOpenStorReservedBucket(bucketEntry)
-}
-
-// Returns true if input bucket is a reserved openstor meta bucket '.openstor.sys'.
-func isOpenStorMetaBucket(bucketName string) bool {
-	return bucketName == types.OpenStorMetaBucket
-}
-
-// Returns true if input bucket is a reserved openstor bucket 'openstor'.
-func isOpenStorReservedBucket(bucketName string) bool {
-	return bucketName == openstorReservedBucket
-}
 
 // IsCompressed returns true if the object is marked as compressed.
 
@@ -360,15 +256,6 @@ func hasPattern(patterns []string, matchStr string) bool {
 		}
 	}
 	return false
-}
-
-// Returns the part file name which matches the partNumber and etag.
-func getPartFile(entriesTrie *trie.Trie, partNumber int, etag string) (partFile string) {
-	for _, match := range entriesTrie.PrefixMatch(fmt.Sprintf("%.5d.%s.", partNumber, etag)) {
-		partFile = match
-		break
-	}
-	return partFile
 }
 
 func partNumberToRangeSpec(oi types.ObjectInfo, partNumber int) *types.HTTPRangeSpec {

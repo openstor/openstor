@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 
 	homedir "github.com/mitchellh/go-homedir"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 const (
@@ -91,7 +92,7 @@ func mkdirAllIgnorePerm(path string) error {
 	if err != nil {
 		// It is possible in kubernetes like deployments this directory
 		// is already mounted and is not writable, ignore any write errors.
-		if osIsPermission(err) {
+		if types.IsPermission(err) {
 			err = nil
 		}
 	}

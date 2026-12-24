@@ -999,8 +999,8 @@ func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, pre
 }
 
 func maxKeysPlusOne(maxKeys int, addOne bool) int {
-	if maxKeys < 0 || maxKeys > maxObjectList {
-		maxKeys = maxObjectList
+	if maxKeys < 0 || maxKeys > types.MaxObjectList {
+		maxKeys = types.MaxObjectList
 	}
 	if addOne {
 		maxKeys++
@@ -1427,7 +1427,7 @@ func (z *erasureServerPools) ListBuckets(ctx context.Context) (buckets []types.B
 func (z *erasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmin.HealResultItem, error) {
 	var err error
 	// Acquire lock on format.json
-	formatLock := z.NewNSLock(types.OpenStorMetaBucket, formatConfigFile)
+	formatLock := z.NewNSLock(types.OpenStorMetaBucket, types.FormatConfigFile)
 	ctx, err = formatLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return madmin.HealResultItem{}, err

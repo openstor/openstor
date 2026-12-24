@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/fs"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 )
@@ -36,7 +37,7 @@ func bucketMetadataTransactionKey(bucket string) string {
 
 func bucketMetadataTransactionSupported(object types.ObjectLayer) bool {
 	switch object.(type) {
-	case *FSObjects, *erasureServerPools:
+	case *fs.FSObjects, *erasureServerPools:
 		return true
 	default:
 		return false
@@ -50,7 +51,7 @@ func bucketMetadataErasureBackend(object types.ObjectLayer) bool {
 
 func bucketConfigSupported(file string) bool {
 	switch obj := newObjectLayerFn().(type) {
-	case *FSObjects:
+	case *fs.FSObjects:
 		return file == bucketPolicyConfig || file == bucketLifecycleConfig
 	case *erasureServerPools:
 		return obj.SinglePool() && (file == bucketPolicyConfig || file == bucketLifecycleConfig || file == bucketVersioningConfig)

@@ -35,12 +35,12 @@ import (
 func renameAllBucketMetacache(epPath string) error {
 	// Rename all previous `.openstor.sys/buckets/<bucketname>/.metacache` to
 	// to `.openstor.sys/tmp/` for deletion.
-	return readDirFn(types.PathJoin(epPath, types.OpenStorMetaBucket, types.BucketMetaPrefix), func(name string, typ os.FileMode) error {
+	return types.ReadDirFn(types.PathJoin(epPath, types.OpenStorMetaBucket, types.BucketMetaPrefix), func(name string, typ os.FileMode) error {
 		if typ == os.ModeDir {
 			tmpMetacacheOld := pathutil.Join(epPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID())
-			if err := renameAll(types.PathJoin(epPath, types.OpenStorMetaBucket, metacache.PrefixForID(name, slashSeparator)), tmpMetacacheOld); err != nil && err != types.ErrFileNotFound {
+			if err := types.RenameAll(types.PathJoin(epPath, types.OpenStorMetaBucket, metacache.PrefixForID(name, slashSeparator)), tmpMetacacheOld); err != nil && err != types.ErrFileNotFound {
 				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaBucket+metacache.PrefixForID(types.OpenStorMetaBucket, slashSeparator)), tmpMetacacheOld,
-					osErrToFileErr(err))
+					types.ToFileErr(err))
 			}
 		}
 		return nil
@@ -121,7 +121,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o metacache.ListPathO
 		o.OldestCycle = globalNotificationSys.findEarliestCleanBloomFilter(ctx, path.Join(o.Bucket, o.BaseDir))
 		var cache metacache.Cache
 		rpc := globalNotificationSys.restClientFromHash(o.Bucket)
-		if isReservedOrInvalidBucket(o.Bucket, false) {
+		if types.IsReservedOrInvalidBucket(o.Bucket, false) {
 			rpc = nil
 			o.Transient = true
 		}

@@ -82,3 +82,16 @@ func PathsJoinPrefix(prefix string, elem ...string) (paths []string) {
 	}
 	return paths
 }
+
+// MetaCacheBlockSize is the number of entries in a metacache listing block.
+const MetaCacheBlockSize = 5000
+
+// MaxObjectList is the maximum number of objects returned in one list response.
+const MaxObjectList = MetaCacheBlockSize - (MetaCacheBlockSize / 10)
+
+// DataUsageCacheName is the data usage cache object name.
+const DataUsageCacheName = ".usage-cache.bin"
+
+// FSDefaultETag is the placeholder ETag used for FS directory markers and
+// pre-existing files without metadata.
+const FSDefaultETag = "00000000000000000000000000000000-1"

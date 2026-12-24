@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor/internal/storage/fs"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
@@ -26,7 +27,7 @@ func TestConditionalMatchCORS(t *testing.T) {
 		setObjectLayer(objectLayer)
 		globalIsDistErasure = distributed
 	})
-	setObjectLayer(&FSObjects{})
+	setObjectLayer(&fs.FSObjects{})
 	globalIsDistErasure = false
 
 	app := newFiberApp()

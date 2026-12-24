@@ -73,7 +73,7 @@ type formatErasureVersionDetect struct {
 // under `.openstor.sys` and actual data namespace.
 // formatErasureV1 - structure holds format config version '1'.
 type formatErasureV1 struct {
-	formatMetaV1
+	types.FormatMetaV1
 	Erasure struct {
 		Version string `json:"version"` // Version of 'xl' format.
 		Disk    string `json:"disk"`    // Disk field carries assigned disk uuid.
@@ -89,7 +89,7 @@ type formatErasureV1 struct {
 // The V2 format to support "large bucket" support where a bucket
 // can span multiple erasure sets.
 type formatErasureV2 struct {
-	formatMetaV1
+	types.FormatMetaV1
 	Erasure struct {
 		Version string `json:"version"` // Version of 'xl' format.
 		This    string `json:"this"`    // This field carries assigned disk uuid.
@@ -108,7 +108,7 @@ type formatErasureV2 struct {
 // In .openstor.sys/multipart we have:
 // sha256(bucket/object)/uploadID/[xl.meta, part.1, part.2 ....]
 type formatErasureV3 struct {
-	formatMetaV1
+	types.FormatMetaV1
 	Erasure struct {
 		Version string `json:"version"` // Version of 'xl' format.
 		This    string `json:"this"`    // This field carries assigned disk uuid.
@@ -137,7 +137,7 @@ func (f *formatErasureV3) Clone() *formatErasureV3 {
 // Returns formatErasure.Erasure.Version
 func newFormatErasureV3(numSets int, setLen int) *formatErasureV3 {
 	format := &formatErasureV3{}
-	format.Version = formatMetaVersionV1
+	format.Version = types.FormatMetaVersionV1
 	format.Format = formatBackendErasure
 	format.ID = mustGetUUID()
 	format.Erasure.Version = formatErasureVersionV3
@@ -156,7 +156,7 @@ func newFormatErasureV3(numSets int, setLen int) *formatErasureV3 {
 // Returns format Erasure version after reading `format.json`, returns
 // successfully the version only if the backend is Erasure.
 func formatGetBackendErasureVersion(formatPath string) (string, error) {
-	meta := &formatMetaV1{}
+	meta := &types.FormatMetaV1{}
 	b, err := xioutil.ReadFile(formatPath)
 	if err != nil {
 		return "", err
@@ -164,8 +164,8 @@ func formatGetBackendErasureVersion(formatPath string) (string, error) {
 	if err = json.Unmarshal(b, meta); err != nil {
 		return "", err
 	}
-	if meta.Version != formatMetaVersionV1 {
-		return "", fmt.Errorf(`format.Version expected: %s, got: %s`, formatMetaVersionV1, meta.Version)
+	if meta.Version != types.FormatMetaVersionV1 {
+		return "", fmt.Errorf(`format.Version expected: %s, got: %s`, types.FormatMetaVersionV1, meta.Version)
 	}
 	if meta.Format != formatBackendErasure {
 		return "", fmt.Errorf(`found backend type %s, expected %s`, meta.Format, formatBackendErasure)
@@ -182,7 +182,7 @@ func formatGetBackendErasureVersion(formatPath string) (string, error) {
 // this code calls migration in sequence, such as V1 is migrated to V2
 // first before it V2 migrates to V3.n
 func formatErasureMigrate(export string) error {
-	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, formatConfigFile)
+	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, types.FormatConfigFile)
 	version, err := formatGetBackendErasureVersion(formatPath)
 	if err != nil {
 		return fmt.Errorf("Disk %s: %w", export, err)
@@ -216,7 +216,7 @@ func formatErasureMigrateV1ToV2(export, version string) error {
 		return fmt.Errorf(`format version expected %s, found %s`, formatErasureVersionV1, version)
 	}
 
-	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, formatConfigFile)
+	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, types.FormatConfigFile)
 
 	formatV1 := &formatErasureV1{}
 	b, err := xioutil.ReadFile(formatPath)
@@ -228,7 +228,7 @@ func formatErasureMigrateV1ToV2(export, version string) error {
 	}
 
 	formatV2 := &formatErasureV2{}
-	formatV2.Version = formatMetaVersionV1
+	formatV2.Version = types.FormatMetaVersionV1
 	formatV2.Format = formatBackendErasure
 	formatV2.Erasure.Version = formatErasureVersionV2
 	formatV2.Erasure.DistributionAlgo = formatErasureVersionV2DistributionAlgoV1
@@ -250,7 +250,7 @@ func formatErasureMigrateV2ToV3(export, version string) error {
 		return fmt.Errorf(`format version expected %s, found %s`, formatErasureVersionV2, version)
 	}
 
-	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, formatConfigFile)
+	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, types.FormatConfigFile)
 	formatV2 := &formatErasureV2{}
 	b, err := xioutil.ReadFile(formatPath)
 	if err != nil {
@@ -261,11 +261,11 @@ func formatErasureMigrateV2ToV3(export, version string) error {
 		return err
 	}
 
-	if err = removeAll(types.PathJoin(export, types.OpenStorMetaMultipartBucket)); err != nil {
+	if err = types.RemoveAll(types.PathJoin(export, types.OpenStorMetaMultipartBucket)); err != nil {
 		return err
 	}
 
-	if err = mkdirAll(types.PathJoin(export, types.OpenStorMetaMultipartBucket), 0755); err != nil {
+	if err = types.MkdirAll(types.PathJoin(export, types.OpenStorMetaMultipartBucket), 0755); err != nil {
 		return err
 	}
 
@@ -368,7 +368,7 @@ func saveFormatErasure(disk types.StorageAPI, format *formatErasureV3, heal bool
 	}
 
 	// Rename file `uuid.json` --> `format.json`.
-	if err = disk.RenameFile(context.TODO(), types.OpenStorMetaBucket, tmpFormat, types.OpenStorMetaBucket, formatConfigFile); err != nil {
+	if err = disk.RenameFile(context.TODO(), types.OpenStorMetaBucket, tmpFormat, types.OpenStorMetaBucket, types.FormatConfigFile); err != nil {
 		return err
 	}
 
@@ -402,7 +402,7 @@ func isHiddenDirectories(vols ...types.VolInfo) bool {
 
 // loadFormatErasure - loads format.json from disk.
 func loadFormatErasure(disk types.StorageAPI) (format *formatErasureV3, err error) {
-	buf, err := disk.ReadAll(context.TODO(), types.OpenStorMetaBucket, formatConfigFile)
+	buf, err := disk.ReadAll(context.TODO(), types.OpenStorMetaBucket, types.FormatConfigFile)
 	if err != nil {
 		// 'file not found' and 'volume not found' as
 		// same. 'volume not found' usually means its a fresh disk.
@@ -436,7 +436,7 @@ func loadFormatErasure(disk types.StorageAPI) (format *formatErasureV3, err erro
 // Valid formatErasure basic versions.
 func checkFormatErasureValue(formatErasure *formatErasureV3, disk types.StorageAPI) error {
 	// Validate format version and format type.
-	if formatErasure.Version != formatMetaVersionV1 {
+	if formatErasure.Version != types.FormatMetaVersionV1 {
 		return fmt.Errorf("Unsupported version of backend format [%s] found on %s", formatErasure.Version, disk)
 	}
 	if formatErasure.Format != formatBackendErasure {

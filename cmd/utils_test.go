@@ -76,7 +76,7 @@ func TestMinAllowedPartSize(t *testing.T) {
 	}
 
 	for i, s := range sizes {
-		isMin := isMinAllowedPartSize(s.size)
+		isMin := types.IsMinAllowedPartSize(s.size)
 		if isMin != s.isMin {
 			t.Errorf("Test %d: Expected %t, got %t", i+1, s.isMin, isMin)
 		}
@@ -329,17 +329,17 @@ func TestContains(t *testing.T) {
 
 // Test jsonLoad.
 func TestJSONLoad(t *testing.T) {
-	format := newFormatFSV1()
+	format := types.FormatMetaV1{Version: types.FormatMetaVersionV1, Format: "fs", ID: "test-id"}
 	b, err := json.Marshal(format)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var gotFormat formatFSV1
-	if err = jsonLoad(bytes.NewReader(b), &gotFormat); err != nil {
+	var gotFormat types.FormatMetaV1
+	if err = types.JSONLoad(bytes.NewReader(b), &gotFormat); err != nil {
 		t.Fatal(err)
 	}
-	if *format != gotFormat {
-		t.Fatal("jsonLoad() failed to decode json")
+	if format != gotFormat {
+		t.Fatal("types.JSONLoad() failed to decode json")
 	}
 }
 
@@ -351,16 +351,16 @@ func TestJSONSave(t *testing.T) {
 	}
 	defer os.Remove(f.Name())
 
-	// Test to make sure formatFSSave overwrites and does not append.
-	format := newFormatFSV1()
-	if err = jsonSave(f, format); err != nil {
+	// Test to make sure types.JSONSave overwrites and does not append.
+	format := types.FormatMetaV1{Version: types.FormatMetaVersionV1, Format: "fs", ID: "test-id"}
+	if err = types.JSONSave(f, format); err != nil {
 		t.Fatal(err)
 	}
 	fi1, err := f.Stat()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = jsonSave(f, format); err != nil {
+	if err = types.JSONSave(f, format); err != nil {
 		t.Fatal(err)
 	}
 	fi2, err := f.Stat()
@@ -368,7 +368,7 @@ func TestJSONSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fi1.Size() != fi2.Size() {
-		t.Fatal("Size should not differs after jsonSave()", fi1.Size(), fi2.Size(), f.Name())
+		t.Fatal("Size should not differs after types.JSONSave()", fi1.Size(), fi2.Size(), f.Name())
 	}
 }
 
@@ -419,7 +419,7 @@ func TestIsErrIgnored(t *testing.T) {
 		},
 	}
 	for i, testCase := range testCases {
-		if ok := IsErrIgnored(testCase.err, ignoredErrs...); ok != testCase.ignored {
+		if ok := types.IsErrIgnored(testCase.err, ignoredErrs...); ok != testCase.ignored {
 			t.Errorf("Test: %d, Expected %t, got %t", i+1, testCase.ignored, ok)
 		}
 	}

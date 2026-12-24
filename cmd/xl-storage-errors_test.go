@@ -21,35 +21,37 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 func TestSysErrors(t *testing.T) {
 	pathErr := &os.PathError{Err: syscall.ENAMETOOLONG}
-	ok := isSysErrTooLong(pathErr)
+	ok := types.IsSysErrTooLong(pathErr)
 	if !ok {
 		t.Fatalf("Unexpected error expecting %s", syscall.ENAMETOOLONG)
 	}
 	pathErr = &os.PathError{Err: syscall.ENOTDIR}
-	ok = isSysErrNotDir(pathErr)
+	ok = types.IsSysErrNotDir(pathErr)
 	if !ok {
 		t.Fatalf("Unexpected error expecting %s", syscall.ENOTDIR)
 	}
 	if runtime.GOOS != globalWindowsOSName {
 		pathErr = &os.PathError{Err: syscall.ENOTEMPTY}
-		ok = isSysErrNotEmpty(pathErr)
+		ok = types.IsSysErrNotEmpty(pathErr)
 		if !ok {
 			t.Fatalf("Unexpected error expecting %s", syscall.ENOTEMPTY)
 		}
 	} else {
 		pathErr = &os.PathError{Err: syscall.Errno(0x91)}
-		ok = isSysErrNotEmpty(pathErr)
+		ok = types.IsSysErrNotEmpty(pathErr)
 		if !ok {
 			t.Fatal("Unexpected error expecting 0x91")
 		}
 	}
 	if runtime.GOOS == globalWindowsOSName {
 		pathErr = &os.PathError{Err: syscall.Errno(0x03)}
-		ok = isSysErrPathNotFound(pathErr)
+		ok = types.IsSysErrPathNotFound(pathErr)
 		if !ok {
 			t.Fatal("Unexpected error expecting 0x03")
 		}

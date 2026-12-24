@@ -419,7 +419,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 
 		cache := types.DataUsageEntry{}
 
-		err := readDirFn(path.Join(f.root, folder.name), func(entName string, typ os.FileMode) error {
+		err := types.ReadDirFn(path.Join(f.root, folder.name), func(entName string, typ os.FileMode) error {
 			// Parse
 			entName = pathClean(path.Join(folder.name, entName))
 			if entName == "" {
@@ -436,7 +436,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 				return types.ErrDoneForNow
 			}
 
-			if isReservedOrInvalidBucket(bucket, false) {
+			if types.IsReservedOrInvalidBucket(bucket, false) {
 				if f.dataUsageScannerDebug {
 					console.Debugf(scannerLogPrefix+" invalid bucket: %v, entry: %v\n", bucket, entName)
 				}
@@ -715,7 +715,7 @@ func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder,
 
 		if typ&os.ModeDir != 0 {
 			dirStack = append(dirStack, entName)
-			err := readDirFn(path.Join(dirStack...), addDir)
+			err := types.ReadDirFn(path.Join(dirStack...), addDir)
 			dirStack = dirStack[:len(dirStack)-1]
 			scannerSleeper.Sleep(ctx, dataScannerSleepPerFolder)
 			return err
@@ -772,7 +772,7 @@ func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder,
 
 		return nil
 	}
-	err := readDirFn(path.Join(dirStack...), addDir)
+	err := types.ReadDirFn(path.Join(dirStack...), addDir)
 	if err != nil {
 		return nil, err
 	}

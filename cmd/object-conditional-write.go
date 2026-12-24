@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 )
 
@@ -15,7 +16,7 @@ const conditionalWritesHeader = "X-OpenStor-Conditional-Writes"
 // Multi-pool placement needs a separate lock design.
 func conditionalWritesSupported() bool {
 	switch obj := newObjectLayerFn().(type) {
-	case *FSObjects:
+	case *fs.FSObjects:
 		return true
 	case *erasureServerPools:
 		return obj.SinglePool()
@@ -40,20 +41,8 @@ func conditionalWriteOptions(r *http.Request) (bool, APIErrorCode) {
 	return true, ErrNone
 }
 
-// Called only with the destination namespace write lock already held.
-func requireNewObject(ctx context.Context, bucket, object string, get func(context.Context, string, string) (types.ObjectInfo, error)) error {
-	_, err := get(ctx, bucket, object)
-	if err == nil {
-		return types.PreConditionFailed{}
-	}
-	if types.IsErrObjectNotFound(types.ToObjectErr(err, bucket, object)) {
-		return nil
-	}
-	return err
-}
-
 func requireNewErasureObject(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
-	return requireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (types.ObjectInfo, error) {
+	return types.RequireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (types.ObjectInfo, error) {
 		return get(ctx, bucket, object, types.ObjectOptions{NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended})
 	})
 }
