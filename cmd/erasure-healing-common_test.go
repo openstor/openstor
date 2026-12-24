@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // validates functionality provided to find most common

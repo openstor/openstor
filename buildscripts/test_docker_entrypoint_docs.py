@@ -29,12 +29,12 @@ class DockerDocumentationTests(unittest.TestCase):
             "#!" + sys.executable + "\n"
             "import json, os, pathlib, sys\n"
             "pathlib.Path(os.environ['DOC_TEST_RECORD']).write_text(json.dumps({"
-            "'args': sys.argv[1:], 'user': os.environ.get('OTTERIO_ROOT_USER'), "
-            "'password': os.environ.get('OTTERIO_ROOT_PASSWORD')}))\n",
+            "'args': sys.argv[1:], 'user': os.environ.get('OPENSTOR_ROOT_USER'), "
+            "'password': os.environ.get('OPENSTOR_ROOT_PASSWORD')}))\n",
             encoding="utf-8",
         )
         docker.chmod(0o755)
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("OTTERIO_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("OPENSTOR_")}
         self.env.update(PATH=str(self.temp) + os.pathsep + os.environ.get("PATH", ""),
                         DOC_TEST_RECORD=str(self.record))
         text = (ROOT / "docs/erasure/README.md").read_text(encoding="utf-8")
@@ -49,7 +49,7 @@ class DockerDocumentationTests(unittest.TestCase):
                               text=True, capture_output=True, timeout=10)
 
     def configured_call(self, shell="sh"):
-        result = self.execute({"OTTERIO_ROOT_USER": USER, "OTTERIO_ROOT_PASSWORD": PASSWORD}, shell)
+        result = self.execute({"OPENSTOR_ROOT_USER": USER, "OPENSTOR_ROOT_PASSWORD": PASSWORD}, shell)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(self.record.read_text(encoding="utf-8"))
 
@@ -57,16 +57,16 @@ class DockerDocumentationTests(unittest.TestCase):
         call = self.configured_call()
         args = call["args"]
         variables = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-e"]
-        self.assertIn("OTTERIO_ROOT_USER", variables)
-        self.assertIn("OTTERIO_ROOT_PASSWORD", variables)
+        self.assertIn("OPENSTOR_ROOT_USER", variables)
+        self.assertIn("OPENSTOR_ROOT_PASSWORD", variables)
         self.assertEqual(call["user"], USER)
         self.assertEqual(call["password"], PASSWORD)
-        self.assertNotIn("OTTERIO_ALLOW_DEFAULT_CREDENTIALS", self.example)
+        self.assertNotIn("OPENSTOR_ALLOW_DEFAULT_CREDENTIALS", self.example)
 
     def test_erasure_requires_both_credentials_before_docker(self):
-        for credentials in ({}, {"OTTERIO_ROOT_USER": USER},
-                            {"OTTERIO_ROOT_PASSWORD": PASSWORD},
-                            {"OTTERIO_ROOT_USER": USER, "OTTERIO_ROOT_PASSWORD": ""}):
+        for credentials in ({}, {"OPENSTOR_ROOT_USER": USER},
+                            {"OPENSTOR_ROOT_PASSWORD": PASSWORD},
+                            {"OPENSTOR_ROOT_USER": USER, "OPENSTOR_ROOT_PASSWORD": ""}):
             with self.subTest(credentials=list(credentials)):
                 result = self.execute(credentials)
                 self.assertNotEqual(result.returncode, 0)
@@ -95,8 +95,8 @@ class DockerDocumentationTests(unittest.TestCase):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         block = next(block for block in shell_blocks(text) if "--console-certs-dir /" in block)
         args = shlex.split(block.replace("\\\n", " "))
-        self.assertEqual(args[args.index("--certs-dir") + 1], "/etc/otterio/certs/s3")
-        self.assertEqual(args[args.index("--console-certs-dir") + 1], "/etc/otterio/certs/console")
+        self.assertEqual(args[args.index("--certs-dir") + 1], "/etc/openstor/certs/s3")
+        self.assertEqual(args[args.index("--console-certs-dir") + 1], "/etc/openstor/certs/console")
         self.assertLess(args.index("--console-certs-dir"), args.index("/data"))
 
     def test_ci_watches_the_linked_erasure_guide(self):

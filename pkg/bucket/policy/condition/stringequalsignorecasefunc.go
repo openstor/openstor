@@ -21,7 +21,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
 )
 
 func toStringEqualsIgnoreCaseFuncString(n name, key Key, values set.StringSet) string {

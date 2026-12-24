@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 func TestTransitionStorageClassHeaderSurvivesRuleRemoval(t *testing.T) {

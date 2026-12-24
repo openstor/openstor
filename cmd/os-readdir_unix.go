@@ -3,7 +3,7 @@
 
 /*
  * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -76,7 +76,7 @@ func parseDirEnt(buf []byte) (consumed int, name []byte, typ os.FileMode, err er
 		typ = os.ModeSymlink
 	default:
 		// Skip all other file types. Revisit if/when this code needs
-		// to handle such files, OtterIO is only interested in
+		// to handle such files, OpenStor is only interested in
 		// files and directories.
 		typ = unexpectedFileMode
 	}

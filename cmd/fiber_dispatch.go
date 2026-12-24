@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,7 +26,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // queryRegexCache memoizes anchored query-value patterns. The patterns are
@@ -62,7 +62,7 @@ type routeRule struct {
 	queries           map[string]string // key -> value pattern; empty value means key must exist with any value
 	headerRegex       map[string]*regexp.Regexp
 	requireEmptyQuery bool
-	handler           OtterioHandler
+	handler           OpenStorHandler
 	apiName           string
 	traceHeaders      bool
 	maxClients        bool
@@ -153,7 +153,7 @@ func queryRules(keys ...string) map[string]string {
 	return m
 }
 
-func wrapS3Handler(api string, traceHeaders bool, h OtterioHandler) OtterioHandler {
+func wrapS3Handler(api string, traceHeaders bool, h OpenStorHandler) OpenStorHandler {
 	wrapped := h
 	wrapped = maxClientsFiber(api, wrapped)
 	wrapped = collectAPIStatsFiber(api, wrapped)
@@ -165,11 +165,11 @@ func wrapS3Handler(api string, traceHeaders bool, h OtterioHandler) OtterioHandl
 	return wrapped
 }
 
-func wrapInternalHandler(h OtterioHandler) OtterioHandler {
+func wrapInternalHandler(h OpenStorHandler) OpenStorHandler {
 	return httpTraceHdrsFiber(h)
 }
 
-func httpTraceAllFiber(f OtterioHandler) OtterioHandler {
+func httpTraceAllFiber(f OpenStorHandler) OpenStorHandler {
 	return func(c fiber.Ctx) error {
 		if globalTrace.NumSubscribers() == 0 {
 			return f(c)
@@ -180,7 +180,7 @@ func httpTraceAllFiber(f OtterioHandler) OtterioHandler {
 	}
 }
 
-func httpTraceHdrsFiber(f OtterioHandler) OtterioHandler {
+func httpTraceHdrsFiber(f OpenStorHandler) OpenStorHandler {
 	return func(c fiber.Ctx) error {
 		if globalTrace.NumSubscribers() == 0 {
 			return f(c)
@@ -191,7 +191,7 @@ func httpTraceHdrsFiber(f OtterioHandler) OtterioHandler {
 	}
 }
 
-func collectAPIStatsFiber(api string, f OtterioHandler) OtterioHandler {
+func collectAPIStatsFiber(api string, f OpenStorHandler) OpenStorHandler {
 	return func(c fiber.Ctx) error {
 		globalHTTPStats.currentS3Requests.Inc(api)
 		start := time.Now()
@@ -236,7 +236,7 @@ func collectAPIStatsFiber(api string, f OtterioHandler) OtterioHandler {
 	}
 }
 
-func maxClientsFiber(_ string, f OtterioHandler) OtterioHandler {
+func maxClientsFiber(_ string, f OpenStorHandler) OpenStorHandler {
 	return func(c fiber.Ctx) error {
 		pool, deadline := globalAPIConfig.getRequestsPool()
 		if pool == nil {
@@ -278,7 +278,7 @@ func maxClientsFiber(_ string, f OtterioHandler) OtterioHandler {
 	}
 }
 
-func methodNotAllowedHandlerFiber(_ string) OtterioHandler {
+func methodNotAllowedHandlerFiber(_ string) OpenStorHandler {
 	return func(c fiber.Ctx) error {
 		if c.Method() == fiber.MethodOptions {
 			return nil
@@ -287,23 +287,23 @@ func methodNotAllowedHandlerFiber(_ string) OtterioHandler {
 		reqURL := requestURL(c)
 		switch {
 		case strings.HasPrefix(c.Path(), peerRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", peerRESTVersion, version, ReleaseTag)
+			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", peerRESTVersion, version, ReleaseTag)
 			writeErrorResponseStringFiber(c.Context(), c, APIError{
-				Code:           "XOtterioPeerVersionMismatch",
+				Code:           "XOpenStorPeerVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: fiber.StatusUpgradeRequired,
 			})
 		case strings.HasPrefix(c.Path(), storageRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", storageRESTVersion, version, ReleaseTag)
+			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", storageRESTVersion, version, ReleaseTag)
 			writeErrorResponseStringFiber(c.Context(), c, APIError{
-				Code:           "XOtterioStorageVersionMismatch",
+				Code:           "XOpenStorStorageVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: fiber.StatusUpgradeRequired,
 			})
 		case strings.HasPrefix(c.Path(), lockRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", lockRESTVersion, version, ReleaseTag)
+			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", lockRESTVersion, version, ReleaseTag)
 			writeErrorResponseStringFiber(c.Context(), c, APIError{
-				Code:           "XOtterioLockVersionMismatch",
+				Code:           "XOpenStorLockVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: fiber.StatusUpgradeRequired,
 			})
@@ -312,12 +312,12 @@ func methodNotAllowedHandlerFiber(_ string) OtterioHandler {
 			if version == "v1" {
 				desc = fmt.Sprintf("Server expects client requests with 'admin' API version '%s', found '%s', please upgrade the client to latest releases", madmin.AdminAPIVersion, version)
 			} else if version == madmin.AdminAPIVersion {
-				desc = fmt.Sprintf("This 'admin' API is not supported by server in '%s'", getOtterioMode())
+				desc = fmt.Sprintf("This 'admin' API is not supported by server in '%s'", getOpenStorMode())
 			} else {
 				desc = fmt.Sprintf("Unexpected client 'admin' API version found '%s', expected '%s', please downgrade the client to older releases", version, madmin.AdminAPIVersion)
 			}
 			writeErrorResponseJSONFiber(c.Context(), c, APIError{
-				Code:           "XOtterioAdminVersionMismatch",
+				Code:           "XOpenStorAdminVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: fiber.StatusUpgradeRequired,
 			})
@@ -353,7 +353,7 @@ func vhostBucketMiddleware(c fiber.Ctx) error {
 	}
 	for _, domainName := range globalDomainNames {
 		if IsKubernetes() {
-			if host == otterioReservedBucket+"."+domainName {
+			if host == openstorReservedBucket+"."+domainName {
 				return c.Next()
 			}
 		}

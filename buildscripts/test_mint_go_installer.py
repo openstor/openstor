@@ -9,8 +9,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALLER = ROOT / "mint/build/minio-go/install.sh"
-SDK = "github.com/soulteary/otterio-sdk/v7"
+INSTALLER = ROOT / "mint/build/openstor-sdk/install.sh"
+SDK = "github.com/openstor/openstor-sdk/v8"
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "POSIX Mint installer")
@@ -20,11 +20,11 @@ class MintGoInstallerTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.core = self.root / "core"
-        self.module = self.core / "minio-go"
+        self.module = self.core / "openstor-sdk"
         self.module.mkdir(parents=True)
         self.mod = self.module / "go.mod"
         self.sums = self.module / "go.sum"
-        self.mod.write_text(f"module mint.minio.io/minio-go\n\ngo 1.27.1\n\nrequire {SDK} v7.3.1 // indirect\n")
+        self.mod.write_text(f"module github.com/openstor/openstor/mint/run/core/openstor-sdk\n\ngo 1.27.1\n\nrequire {SDK} v8.0.0 // indirect\n")
         self.sums.write_text("committed checksums\n")
         self.source = self.root / "verified sdk source"
         self.source.mkdir()
@@ -43,7 +43,7 @@ with open(os.environ["MINT_FAKE_LOG"], "a") as log:
     log.write(json.dumps({"args": args, "cwd": str(module), "env": {
         name: os.environ.get(name) for name in ("GO111MODULE", "GOWORK", "CGO_ENABLED")
     }}) + "\\n")
-sdk = "github.com/soulteary/otterio-sdk/v7"
+sdk = "github.com/openstor/openstor-sdk/v8"
 match = re.search(re.escape(sdk) + r" (v\\S+)", (module / "go.mod").read_text())
 if not match:
     sys.exit("missing pinned SDK")
@@ -64,7 +64,7 @@ elif args and args[0] == "build":
     if "github.com/minio/" in (module / "main.go").read_text():
         sys.exit("readonly build rejects upstream imports")
     (module / args[args.index("-o") + 1]).write_text("built harness")
-elif args == ["version", "-m", "minio-go"]:
+elif args == ["version", "-m", "openstor-sdk"]:
     inventory = os.environ.get("MINT_FAKE_INVENTORY")
     print(inventory if inventory is not None else "\\tdep\\t" + sdk + "\\t" + version + "\\th1:fixture")
 else:
@@ -89,17 +89,17 @@ else:
         return [json.loads(line) for line in self.commands.read_text().splitlines()]
 
     def test_uses_verified_fork_source_and_manifest_pin(self):
-        for version in ("v7.3.1", "v7.8.9"):
+        for version in ("v8.0.0", "v8.8.9"):
             with self.subTest(version=version):
                 self.commands.unlink(missing_ok=True)
-                self.mod.write_text(f"module mint.minio.io/minio-go\n\ngo 1.27.1\n\nrequire {SDK} {version}\n")
+                self.mod.write_text(f"module github.com/openstor/openstor/mint/run/core/openstor-sdk\n\ngo 1.27.1\n\nrequire {SDK} {version}\n")
                 result = self.install()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = self.calls()
                 self.assertIn(["mod", "download", SDK + "@" + version], [call["args"] for call in calls])
-                self.assertIn(["build", "-mod=readonly", "-o", "minio-go", "main.go"], [call["args"] for call in calls])
+                self.assertIn(["build", "-mod=readonly", "-o", "openstor-sdk", "main.go"], [call["args"] for call in calls])
                 self.assertEqual((self.module / "main.go").read_bytes(), (self.source / "functional_tests.go").read_bytes())
-                self.assertTrue((self.module / "minio-go").exists())
+                self.assertTrue((self.module / "openstor-sdk").exists())
                 for call in calls:
                     self.assertEqual(Path(call["cwd"]), self.module.resolve())
                     self.assertEqual(call["env"], {"GO111MODULE": "on", "GOWORK": "off", "CGO_ENABLED": "0"})
@@ -111,7 +111,7 @@ else:
         self.assertEqual(len(self.calls()), 1)
 
     def test_missing_sdk_pin_does_not_download_or_build(self):
-        self.mod.write_text("module mint.minio.io/minio-go\n\ngo 1.27.1\n")
+        self.mod.write_text("module github.com/openstor/openstor/mint/run/core/openstor-sdk\n\ngo 1.27.1\n")
         self.assertNotEqual(self.install().returncode, 0)
         self.assertEqual(len(self.calls()), 1)
 
@@ -132,20 +132,20 @@ else:
         result = self.install()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("readonly build rejects upstream imports", result.stderr)
-        self.assertFalse((self.module / "minio-go").exists())
+        self.assertFalse((self.module / "openstor-sdk").exists())
 
     def test_inventory_requires_exact_fork_sdk_and_no_upstream_or_replacement(self):
         inventories = (
-            "dep github.com/minio/minio-go/v7 v7.3.1 h1:fixture",
-            f"dep {SDK} v7.3.0 h1:fixture",
-            f"dep {SDK} v7.3.1 h1:fixture\\ndep github.com/minio/md5-simd v1.1.0 h1:fixture",
-            f"dep {SDK} v7.3.1 h1:fixture\\n=> ../local-sdk (devel)",
+            "dep github.com/minio/minio-go/v7 v8.0.0 h1:fixture",
+            f"dep {SDK} v8.0.1 h1:fixture",
+            f"dep {SDK} v8.0.0 h1:fixture\\ndep github.com/minio/md5-simd v1.1.0 h1:fixture",
+            f"dep {SDK} v8.0.0 h1:fixture\\n=> ../local-sdk (devel)",
         )
         for inventory in inventories:
             with self.subTest(inventory=inventory):
                 result = self.install(MINT_FAKE_INVENTORY=inventory.replace("\\n", "\n"))
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Mint binary must link the pinned OtterIO SDK", result.stderr)
+                self.assertIn("Mint binary must link the pinned OpenStor SDK", result.stderr)
 
 
 if __name__ == "__main__":

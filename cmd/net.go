@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2017 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,10 +25,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/cmd/logger"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/cmd/logger"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 // IPv4 addresses of local host.
@@ -158,15 +158,15 @@ func sortIPs(ipList []string) []string {
 
 func getAPIEndpoints() (apiEndpoints []string) {
 	var ipList []string
-	if globalOtterioHost == "" {
+	if globalOpenStorHost == "" {
 		ipList = sortIPs(mustGetLocalIP4().ToSlice())
 		ipList = append(ipList, mustGetLocalIP6().ToSlice()...)
 	} else {
-		ipList = []string{globalOtterioHost}
+		ipList = []string{globalOpenStorHost}
 	}
 
 	for _, ip := range ipList {
-		endpoint := fmt.Sprintf("%s://%s", getURLScheme(globalIsTLS), net.JoinHostPort(ip, globalOtterioPort))
+		endpoint := fmt.Sprintf("%s://%s", getURLScheme(globalIsTLS), net.JoinHostPort(ip, globalOpenStorPort))
 		apiEndpoints = append(apiEndpoints, endpoint)
 	}
 

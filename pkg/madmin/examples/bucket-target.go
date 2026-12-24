@@ -3,7 +3,7 @@
 
 /*
  * MinIO Cloud Storage, (C) 2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,8 +26,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func main() {
@@ -35,8 +35,8 @@ func main() {
 	// dummy values, please replace them with original values.
 
 	// API requests are secure (HTTPS) if secure=true and insecure (HTTP) otherwise.
-	// New returns an OtterIO Admin client object.
-	madmClnt, err := madmin.New("your-otterio.example.com:9000", "YOUR-ACCESSKEYID", "YOUR-SECRETACCESSKEY", true)
+	// New returns an OpenStor Admin client object.
+	madmClnt, err := madmin.New("your-openstor.example.com:9000", "YOUR-ACCESSKEYID", "YOUR-SECRETACCESSKEY", true)
 	if err != nil {
 		log.Fatalln(err)
 	}
@@ -67,14 +67,14 @@ func main() {
 	if err != nil {
 		log.Fatalln(err)
 	}
-	target := madmin.BucketTarget{Endpoint: "site2:9000", Credentials: creds, SourceBucket: "srcbucket", TargetBucket: "destbucket", IsSSL: false, Arn: "arn:otterio:ilm:us-east-1:3cbe15b8-82b9-44bc-a737-db9051ab359a:srcbucket"}
+	target := madmin.BucketTarget{Endpoint: "site2:9000", Credentials: creds, SourceBucket: "srcbucket", TargetBucket: "destbucket", IsSSL: false, Arn: "arn:openstor:ilm:us-east-1:3cbe15b8-82b9-44bc-a737-db9051ab359a:srcbucket"}
 	// update credentials on bucket target
 	if _, err := madmClnt.UpdateBucketTarget(ctx, &target); err != nil {
 		log.Fatalln(err)
 	}
 
 	// Remove bucket target
-	arn := "arn:otterio:replica::ac66b2cf-dd8f-4e7e-a882-9a64132f0d59:dest"
+	arn := "arn:openstor:replica::ac66b2cf-dd8f-4e7e-a882-9a64132f0d59:dest"
 	if err := madmClnt.RemoveBucketTarget(ctx, "srcbucket", arn); err != nil {
 		log.Fatalln(err)
 	}

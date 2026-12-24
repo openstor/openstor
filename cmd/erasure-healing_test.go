@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Tests both object and bucket healing.

@@ -11,10 +11,10 @@ SCRIPT = Path(__file__).with_name("gen-ldflags.go").resolve()
 class BuildMetadataTests(unittest.TestCase):
     def run_generator(self, commit):
         env = dict(os.environ, GO111MODULE="off", GOTOOLCHAIN="local")
-        for name in ("OTTERIO_BUILD_COMMIT", "OTTERIO_RELEASE", "OTTERIO_HOTFIX"):
+        for name in ("OPENSTOR_BUILD_COMMIT", "OPENSTOR_RELEASE", "OPENSTOR_HOTFIX"):
             env.pop(name, None)
         if commit is not None:
-            env["OTTERIO_BUILD_COMMIT"] = commit
+            env["OPENSTOR_BUILD_COMMIT"] = commit
         with tempfile.TemporaryDirectory() as directory:
             return subprocess.run(
                 ["go", "run", str(SCRIPT), "2026-10-04T00:00:00Z"],
@@ -40,7 +40,7 @@ class BuildMetadataTests(unittest.TestCase):
             with self.subTest(value=value):
                 result = self.run_generator(value)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("OTTERIO_BUILD_COMMIT must be", result.stderr)
+                self.assertIn("OPENSTOR_BUILD_COMMIT must be", result.stderr)
 
     def test_gitless_build_requires_explicit_override(self):
         result = self.run_generator(None)

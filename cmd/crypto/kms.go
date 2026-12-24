@@ -22,15 +22,22 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"path"
 
-	"github.com/soulteary/otterio-kits/sio"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/kms"
+	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/kms"
 )
 
 // Context is a list of key-value pairs cryptographically
 // associated with a certain object.
 type Context = kms.Context
+
+// ObjectBindingContext returns the canonical binding context for a
+// (bucket, object) pair used by SSE-S3 key wrapping.
+func ObjectBindingContext(bucket, object string) Context {
+	return Context{bucket: path.Join(bucket, object)}
+}
 
 // KMS represents an active and authenticated connection
 // to a Key-Management-Service. It supports generating
@@ -90,7 +97,7 @@ func (m *masterKeyKMS) DecryptKey(keyID string, sealedKey []byte, ctx Context) (
 	var key [32]byte
 	out, err := sio.DecryptBuffer(key[:0], sealedKey, sio.Config{Key: derivedKey[:]})
 	if err != nil || len(out) != 32 {
-		return nil, err // TODO(aead): upgrade sio to use sio.Error
+		return nil, err
 	}
 	return key[:], nil
 }

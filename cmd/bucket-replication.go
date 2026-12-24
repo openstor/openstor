@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,31 +26,22 @@ import (
 	"sync"
 	"time"
 
-	otterio "github.com/soulteary/otterio-sdk/v7"
-	otteriogo "github.com/soulteary/otterio-sdk/v7"
-	"github.com/soulteary/otterio-sdk/v7/pkg/encrypt"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bucket/bandwidth"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
-	"github.com/soulteary/otterio/pkg/event"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	openstor "github.com/openstor/openstor-sdk/v8"
+	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bucket/bandwidth"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/event"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // gets replication config associated to a given bucket name.
 func getReplicationConfig(ctx context.Context, bucketName string) (rc *replication.Config, err error) {
-	if globalIsGateway {
-		objAPI := newObjectLayerFn()
-		if objAPI == nil {
-			return nil, errServerNotInitialized
-		}
-
-		return nil, BucketReplicationConfigNotFound{Bucket: bucketName}
-	}
-
 	return globalBucketMetadataSys.GetReplicationConfig(ctx, bucketName)
 }
 
@@ -83,7 +74,7 @@ func validateReplicationDestination(ctx context.Context, bucket string, rCfg *re
 	c, ok := globalBucketTargetSys.arnRemotesMap[rCfg.RoleArn]
 	if ok {
 		if c.EndpointURL().String() == clnt.EndpointURL().String() {
-			sameTarget, _ := isLocalHost(clnt.EndpointURL().Hostname(), clnt.EndpointURL().Port(), globalOtterioPort)
+			sameTarget, _ := isLocalHost(clnt.EndpointURL().Hostname(), clnt.EndpointURL().Port(), globalOpenStorPort)
 			return sameTarget, nil
 		}
 	}
@@ -102,9 +93,6 @@ func mustReplicate(ctx context.Context, r *http.Request, bucket, object string, 
 // mustReplicater returns 2 booleans - true if object meets replication criteria and true if replication is to be done in
 // a synchronous manner.
 func mustReplicater(ctx context.Context, bucket, object string, meta map[string]string, replStatus string) (replicate bool, sync bool) {
-	if globalIsGateway {
-		return replicate, sync
-	}
 	if rs, ok := meta[xhttp.AmzBucketReplicationStatus]; ok {
 		replStatus = rs
 	}
@@ -208,7 +196,7 @@ func checkReplicateDelete(ctx context.Context, bucket string, dobj ObjectToDelet
 }
 
 // replicate deletes to the designated replication target if replication configuration
-// has delete marker replication or delete replication (OtterIO extension to allow deletes where version id
+// has delete marker replication or delete replication (OpenStor extension to allow deletes where version id
 // is specified) enabled.
 // Similar to bucket replication for PUT operation, soft delete (a.k.a setting delete marker) and
 // permanent deletes (by specifying a version ID in the delete operation) have three states "Pending", "Complete"
@@ -258,12 +246,12 @@ func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectA
 		return
 	}
 
-	rmErr := tgt.RemoveObject(ctx, rcfg.GetDestination().Bucket, dobj.ObjectName, otteriogo.RemoveObjectOptions{
+	rmErr := tgt.RemoveObject(ctx, rcfg.GetDestination().Bucket, dobj.ObjectName, openstorgo.RemoveObjectOptions{
 		VersionID: versionID,
-		Internal: otteriogo.AdvancedRemoveOptions{
+		Internal: openstorgo.AdvancedRemoveOptions{
 			ReplicationDeleteMarker: dobj.DeleteMarkerVersionID != "",
 			ReplicationMTime:        dobj.DeleteMarkerMTime.Time,
-			ReplicationStatus:       otteriogo.ReplicationStatusReplica,
+			ReplicationStatus:       openstorgo.ReplicationStatusReplica,
 			ReplicationRequest:      true, // always set this to distinguish between `mc mirror` replication and serverside
 		},
 	})
@@ -369,8 +357,8 @@ func getCopyObjMetadata(oi ObjectInfo, dest replication.Destination) map[string]
 	if sc != "" {
 		meta[xhttp.AmzStorageClass] = sc
 	}
-	meta[xhttp.OtterIOSourceETag] = oi.ETag
-	meta[xhttp.OtterIOSourceMTime] = oi.ModTime.Format(time.RFC3339Nano)
+	meta[xhttp.OpenStorSourceETag] = oi.ETag
+	meta[xhttp.OpenStorSourceMTime] = oi.ModTime.Format(time.RFC3339Nano)
 	meta[xhttp.AmzBucketReplicationStatus] = replication.Replica.String()
 	return meta
 }
@@ -395,7 +383,7 @@ func (m caseInsensitiveMap) Lookup(key string) (string, bool) {
 	return "", false
 }
 
-func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo ObjectInfo) (putOpts otteriogo.PutObjectOptions, err error) {
+func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo ObjectInfo) (putOpts openstorgo.PutObjectOptions, err error) {
 	meta := make(map[string]string)
 	for k, v := range objInfo.UserDefined {
 		if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
@@ -411,14 +399,14 @@ func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo
 	if sc == "" {
 		sc = objInfo.StorageClass
 	}
-	putOpts = otteriogo.PutObjectOptions{
+	putOpts = openstorgo.PutObjectOptions{
 		UserMetadata:    meta,
 		ContentType:     objInfo.ContentType,
 		ContentEncoding: objInfo.ContentEncoding,
 		StorageClass:    sc,
-		Internal: otteriogo.AdvancedPutOptions{
+		Internal: openstorgo.AdvancedPutOptions{
 			SourceVersionID:    objInfo.VersionID,
-			ReplicationStatus:  otteriogo.ReplicationStatusReplica,
+			ReplicationStatus:  openstorgo.ReplicationStatusReplica,
 			SourceMTime:        objInfo.ModTime,
 			SourceETag:         objInfo.ETag,
 			ReplicationRequest: true, // always set this to distinguish between `mc mirror` replication and serverside
@@ -442,7 +430,7 @@ func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo
 		putOpts.CacheControl = cc
 	}
 	if mode, ok := lkMap.Lookup(xhttp.AmzObjectLockMode); ok {
-		rmode := otteriogo.RetentionMode(mode)
+		rmode := openstorgo.RetentionMode(mode)
 		putOpts.Mode = rmode
 	}
 	if retainDateStr, ok := lkMap.Lookup(xhttp.AmzObjectLockRetainUntilDate); ok {
@@ -453,7 +441,7 @@ func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo
 		putOpts.RetainUntilDate = rdate
 	}
 	if lhold, ok := lkMap.Lookup(xhttp.AmzObjectLockLegalHold); ok {
-		putOpts.LegalHold = otteriogo.LegalHoldStatus(lhold)
+		putOpts.LegalHold = openstorgo.LegalHoldStatus(lhold)
 	}
 	if crypto.S3.IsEncrypted(objInfo.UserDefined) {
 		putOpts.ServerSideEncryption = encrypt.NewSSE()
@@ -480,7 +468,7 @@ func equals(k1 string, keys ...string) bool {
 }
 
 // returns replicationAction by comparing metadata between source and target
-func getReplicationAction(oi1 ObjectInfo, oi2 otterio.ObjectInfo) replicationAction {
+func getReplicationAction(oi1 ObjectInfo, oi2 openstor.ObjectInfo) replicationAction {
 	// needs full replication
 	if oi1.ETag != oi2.ETag ||
 		oi1.VersionID != oi2.VersionID ||
@@ -633,9 +621,9 @@ func replicateObject(ctx context.Context, ri ReplicateObjectInfo, objectAPI Obje
 	}
 
 	rtype := replicateAll
-	oi, err := tgt.StatObject(ctx, dest.Bucket, object, otteriogo.StatObjectOptions{
+	oi, err := tgt.StatObject(ctx, dest.Bucket, object, openstorgo.StatObjectOptions{
 		VersionID: objInfo.VersionID,
-		Internal: otteriogo.AdvancedGetOptions{
+		Internal: openstorgo.AdvancedGetOptions{
 			ReplicationProxyRequest: "false",
 		}})
 	if err == nil {
@@ -648,16 +636,16 @@ func replicateObject(ctx context.Context, ri ReplicateObjectInfo, objectAPI Obje
 	}
 	replicationStatus := replication.Completed
 	// use core client to avoid doing multipart on PUT
-	c := &otteriogo.Core{Client: tgt.Client}
+	c := &openstorgo.Core{Client: tgt.Client}
 	if rtype != replicateAll {
 		// replicate metadata for object tagging/copy with metadata replacement
-		srcOpts := otteriogo.CopySrcOptions{
+		srcOpts := openstorgo.CopySrcOptions{
 			Bucket:    dest.Bucket,
 			Object:    object,
 			VersionID: objInfo.VersionID,
 		}
-		dstOpts := otteriogo.PutObjectOptions{
-			Internal: otteriogo.AdvancedPutOptions{
+		dstOpts := openstorgo.PutObjectOptions{
+			Internal: openstorgo.AdvancedPutOptions{
 				SourceVersionID:    objInfo.VersionID,
 				ReplicationRequest: true, // always set this to distinguish between `mc mirror` replication and serverside
 			}}
@@ -949,10 +937,10 @@ func proxyGetToReplicationTarget(ctx context.Context, bucket, object string, rs 
 	if err != nil {
 		return nil, false
 	}
-	gopts := otteriogo.GetObjectOptions{
+	gopts := openstorgo.GetObjectOptions{
 		VersionID:            opts.VersionID,
 		ServerSideEncryption: opts.ServerSideEncryption,
-		Internal: otteriogo.AdvancedGetOptions{
+		Internal: openstorgo.AdvancedGetOptions{
 			ReplicationProxyRequest: "true",
 		},
 	}
@@ -966,7 +954,7 @@ func proxyGetToReplicationTarget(ctx context.Context, bucket, object string, rs 
 	if err = gopts.SetMatchETag(oi.ETag); err != nil {
 		return nil, false
 	}
-	c := otteriogo.Core{Client: tgt.Client}
+	c := openstorgo.Core{Client: tgt.Client}
 	obj, _, _, err := c.GetObject(ctx, bucket, object, gopts)
 	if err != nil {
 		return nil, false
@@ -994,7 +982,7 @@ func isProxyable(ctx context.Context, bucket string) bool {
 func proxyHeadToRepTarget(ctx context.Context, bucket, object string, opts ObjectOptions) (tgt *TargetClient, oi ObjectInfo, proxy bool, err error) {
 	// this option is set when active-active replication is in place between site A -> B,
 	// and site B does not have the object yet.
-	if opts.ProxyRequest || (opts.ProxyHeaderSet && !opts.ProxyRequest) { // true only when site B sets OtterIOSourceProxyRequest header
+	if opts.ProxyRequest || (opts.ProxyHeaderSet && !opts.ProxyRequest) { // true only when site B sets OpenStorSourceProxyRequest header
 		return nil, oi, false, nil
 	}
 	cfg, err := getReplicationConfig(ctx, bucket)
@@ -1021,10 +1009,10 @@ func proxyHeadToRepTarget(ctx context.Context, bucket, object string, opts Objec
 		return nil, oi, false, fmt.Errorf("target is offline or not configured")
 	}
 
-	gopts := otteriogo.GetObjectOptions{
+	gopts := openstorgo.GetObjectOptions{
 		VersionID:            opts.VersionID,
 		ServerSideEncryption: opts.ServerSideEncryption,
-		Internal: otteriogo.AdvancedGetOptions{
+		Internal: openstorgo.AdvancedGetOptions{
 			ReplicationProxyRequest: "true",
 		},
 	}

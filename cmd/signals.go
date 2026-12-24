@@ -23,7 +23,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/soulteary/otterio/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger"
 )
 
 func handleSignals() {

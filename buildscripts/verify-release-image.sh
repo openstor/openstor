@@ -5,7 +5,7 @@ set -euo pipefail
 export IMAGE_REF="$1"
 export SMOKE_ROOT
 SMOKE_ROOT="$(mktemp -d)"
-export SMOKE_CONTAINER="otterio-release-smoke-${RANDOM}-${RANDOM}"
+export SMOKE_CONTAINER="openstor-release-smoke-${RANDOM}-${RANDOM}"
 cleanup() {
   docker rm -f "$SMOKE_CONTAINER" >/dev/null 2>&1 || true
   rm -rf "$SMOKE_ROOT"
@@ -15,7 +15,7 @@ cat > "$SMOKE_ROOT/launcher" <<'SH'
 #!/bin/sh
 exec docker run --rm --name "$SMOKE_CONTAINER" --network host \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -e OTTERIO_ACCESS_KEY -e OTTERIO_SECRET_KEY -e OTTERIO_BROWSER \
+  -e OPENSTOR_ACCESS_KEY -e OPENSTOR_SECRET_KEY \
   --mount "type=bind,src=$SMOKE_ROOT,dst=$SMOKE_ROOT" \
   "$IMAGE_REF" "$@"
 SH

@@ -29,11 +29,11 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/color"
-	"github.com/soulteary/otterio/pkg/console"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/color"
+	"github.com/openstor/openstor/pkg/console"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -90,7 +90,7 @@ func loadHealingTracker(ctx context.Context, disk StorageAPI) (*healingTracker, 
 	if err != nil {
 		return nil, err
 	}
-	b, err := disk.ReadAll(ctx, otterioMetaBucket,
+	b, err := disk.ReadAll(ctx, openstorMetaBucket,
 		pathJoin(bucketMetaPrefix, slashSeparator, healingTrackerFilename))
 	if err != nil {
 		return nil, err
@@ -151,14 +151,14 @@ func (h *healingTracker) save(ctx context.Context) error {
 		return err
 	}
 	globalBackgroundHealState.updateHealStatus(h)
-	return h.disk.WriteAll(ctx, otterioMetaBucket,
+	return h.disk.WriteAll(ctx, openstorMetaBucket,
 		pathJoin(bucketMetaPrefix, slashSeparator, healingTrackerFilename),
 		htrackerBytes)
 }
 
 // delete the tracker on disk.
 func (h *healingTracker) delete(ctx context.Context) error {
-	return h.disk.Delete(ctx, otterioMetaBucket,
+	return h.disk.Delete(ctx, openstorMetaBucket,
 		pathJoin(bucketMetaPrefix, slashSeparator, healingTrackerFilename),
 		false)
 }
@@ -375,18 +375,18 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 			buckets, _ := z.ListBuckets(ctx)
 
 			buckets = append(buckets, BucketInfo{
-				Name: pathJoin(otterioMetaBucket, otterioConfigPrefix),
+				Name: pathJoin(openstorMetaBucket, openstorConfigPrefix),
 			})
 
 			// Buckets data are dispersed in multiple zones/sets, make
 			// sure to heal all bucket metadata configuration.
 			buckets = append(buckets, []BucketInfo{
-				{Name: pathJoin(otterioMetaBucket, bucketMetaPrefix)},
+				{Name: pathJoin(openstorMetaBucket, bucketMetaPrefix)},
 			}...)
 
 			// Heal latest buckets first.
 			sort.Slice(buckets, func(i, j int) bool {
-				a, b := strings.HasPrefix(buckets[i].Name, otterioMetaBucket), strings.HasPrefix(buckets[j].Name, otterioMetaBucket)
+				a, b := strings.HasPrefix(buckets[i].Name, openstorMetaBucket), strings.HasPrefix(buckets[j].Name, openstorMetaBucket)
 				if a != b {
 					return a
 				}

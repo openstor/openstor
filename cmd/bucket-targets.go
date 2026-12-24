@@ -28,14 +28,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	otterio "github.com/soulteary/otterio-sdk/v7"
-	otteriogo "github.com/soulteary/otterio-sdk/v7"
-	"github.com/soulteary/otterio-sdk/v7/pkg/credentials"
-	"github.com/soulteary/otterio/cmd/crypto"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/versioning"
-	"github.com/soulteary/otterio/pkg/madmin"
+	openstor "github.com/openstor/openstor-sdk/v8"
+	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
+	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/versioning"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -93,12 +93,6 @@ func (sys *BucketTargetSys) ListBucketTargets(_ context.Context, bucket string) 
 
 // SetTarget validates and persists a target before publishing its client.
 func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *madmin.BucketTarget, update bool) error {
-	if globalIsGateway {
-		if tgt != nil && tgt.Type == madmin.ILMService {
-			return NotImplemented{}
-		}
-		return nil
-	}
 	if tgt == nil || !tgt.Type.IsValid() || tgt.Credentials == nil {
 		return BucketRemoteArnTypeInvalid{Bucket: bucket}
 	}
@@ -220,7 +214,7 @@ func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, t
 		return BucketRemoteTargetNotFound{Bucket: tgt.TargetBucket}
 	}
 	if found, err := clnt.BucketExists(ctx, tgt.TargetBucket); err != nil || !found {
-		if !found && err == nil || otterio.ToErrorResponse(err).Code == "NoSuchBucket" {
+		if !found && err == nil || openstor.ToErrorResponse(err).Code == "NoSuchBucket" {
 			return BucketRemoteTargetNotFound{Bucket: tgt.TargetBucket}
 		}
 		return BucketRemoteConnectionErr{Bucket: tgt.TargetBucket, Err: err}
@@ -248,9 +242,6 @@ func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, t
 
 // RemoveTarget keeps destinations referenced by durable pending/completed jobs.
 func (sys *BucketTargetSys) RemoveTarget(ctx context.Context, bucket, arnStr string) error {
-	if globalIsGateway {
-		return nil
-	}
 	arn, err := madmin.ParseARN(arnStr)
 	if err != nil || !arn.Type.IsValid() {
 		return BucketRemoteArnInvalid{Bucket: bucket}
@@ -351,7 +342,7 @@ func targetConfigured(meta BucketMetadata, target madmin.BucketTarget) bool {
 	return false
 }
 
-// GetRemoteTargetClient returns otterio-go client for replication target instance
+// GetRemoteTargetClient returns openstor-go client for replication target instance
 func (sys *BucketTargetSys) GetRemoteTargetClient(_ context.Context, arn string) *TargetClient {
 	sys.RLock()
 	defer sys.RUnlock()
@@ -422,11 +413,6 @@ func NewBucketTargetSys() *BucketTargetSys {
 func (sys *BucketTargetSys) Init(ctx context.Context, buckets []BucketInfo, objAPI ObjectLayer) error {
 	if objAPI == nil {
 		return errServerNotInitialized
-	}
-
-	// In gateway mode, bucket targets is not supported.
-	if globalIsGateway {
-		return nil
 	}
 
 	// Load bucket targets once during boot in background.
@@ -531,7 +517,7 @@ func (sys *BucketTargetSys) load(ctx context.Context, buckets []BucketInfo, _ Ob
 var getRemoteTargetInstanceTransport http.RoundTripper
 var getRemoteTargetInstanceTransportOnce sync.Once
 
-// Returns a otterio-go Client configured to access remote host described in replication target config.
+// Returns a openstor-go Client configured to access remote host described in replication target config.
 func (sys *BucketTargetSys) getRemoteTargetClient(tcfg *madmin.BucketTarget) (*TargetClient, error) {
 	if tcfg == nil || tcfg.Credentials == nil {
 		return nil, errInvalidArgument
@@ -542,7 +528,7 @@ func (sys *BucketTargetSys) getRemoteTargetClient(tcfg *madmin.BucketTarget) (*T
 	getRemoteTargetInstanceTransportOnce.Do(func() {
 		getRemoteTargetInstanceTransport = NewRemoteTargetHTTPTransport()
 	})
-	api, err := otterio.New(tcfg.Endpoint, &otteriogo.Options{
+	api, err := openstor.New(tcfg.Endpoint, &openstorgo.Options{
 		Creds:     creds,
 		Secure:    tcfg.Secure,
 		Region:    tcfg.Region,
@@ -638,7 +624,7 @@ func parseBucketTargetConfig(bucket string, cdata, cmetadata []byte) (*madmin.Bu
 
 // TargetClient is the struct for remote target client.
 type TargetClient struct {
-	*otteriogo.Client
+	*openstorgo.Client
 	up                  int32
 	healthCheckDuration time.Duration
 	bucket              string // remote bucket target

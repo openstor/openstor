@@ -33,7 +33,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soulteary/otterio/pkg/dsync"
+	"github.com/openstor/openstor/pkg/dsync"
 )
 
 const numberOfNodes = 5

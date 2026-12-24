@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	dsync "github.com/soulteary/otterio/pkg/dsync"
+	dsync "github.com/openstor/openstor/pkg/dsync"
 )
 
 const (

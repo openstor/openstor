@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015, 2016, 2017 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,10 +37,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/s3utils"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
+	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 // AWS Signature Version '4' constants.
@@ -152,9 +152,8 @@ func getSignature(signingKey []byte, stringToSign string) string {
 
 // Check to see if Policy is signed correctly.
 func doesPolicySignatureMatch(formValues http.Header) (auth.Credentials, APIErrorCode) {
-	// For SignV2 - Signature field will be valid
 	if _, ok := formValues["Signature"]; ok {
-		return doesPolicySignatureV2Match(formValues)
+		return auth.Credentials{}, ErrSignatureVersionNotSupported
 	}
 	return doesPolicySignatureV4Match(formValues)
 }
@@ -164,7 +163,7 @@ func doesPolicySignatureMatch(formValues http.Header) (auth.Credentials, APIErro
 // according to the AWS S3 signature V4 spec.
 func compareSignatureV4(sig1, sig2 string) bool {
 	// The CTC using []byte(str) works because the hex encoding
-	// is unique for a sequence of bytes. See also compareSignatureV2.
+	// is unique for a sequence of bytes.
 	return subtle.ConstantTimeCompare([]byte(sig1), []byte(sig2)) == 1
 }
 

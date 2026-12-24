@@ -35,10 +35,10 @@ import (
 const (
 	pass             = "PASS" // Indicate that a test passed
 	fail             = "FAIL" // Indicate that a test failed
-	livenessPath     = "/otterio/health/live"
-	readinessPath    = "/otterio/health/ready"
-	prometheusPath   = "/otterio/prometheus/metrics"
-	prometheusPathV2 = "/otterio/v2/metrics/cluster"
+	livenessPath     = "/openstor/health/live"
+	readinessPath    = "/openstor/health/ready"
+	prometheusPath   = "/openstor/prometheus/metrics"
+	prometheusPathV2 = "/openstor/v2/metrics/cluster"
 	timeout          = time.Duration(30 * time.Second)
 )
 
@@ -111,7 +111,7 @@ func testLivenessEndpoint(endpoint string) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		// Status not 200 OK
-		failureLog(function, nil, startTime, "", fmt.Sprintf("GET /otterio/health/live returned %s", resp.Status), err).Fatal()
+		failureLog(function, nil, startTime, "", fmt.Sprintf("GET /openstor/health/live returned %s", resp.Status), err).Fatal()
 	}
 
 	defer resp.Body.Close()
@@ -139,7 +139,7 @@ func testReadinessEndpoint(endpoint string) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		// Status not 200 OK
-		failureLog(function, nil, startTime, "", "GET /otterio/health/ready returned non OK status", err).Fatal()
+		failureLog(function, nil, startTime, "", "GET /openstor/health/ready returned non OK status", err).Fatal()
 	}
 
 	defer resp.Body.Close()
@@ -190,7 +190,7 @@ func testPrometheusEndpoint(endpoint string) {
 
 	if resp.StatusCode != http.StatusOK {
 		// Status not 200 OK
-		failureLog(function, nil, startTime, "", "GET /otterio/prometheus/metrics returned non OK status", err).Fatal()
+		failureLog(function, nil, startTime, "", "GET /openstor/prometheus/metrics returned non OK status", err).Fatal()
 	}
 
 	defer resp.Body.Close()
@@ -237,7 +237,7 @@ func testPrometheusEndpointV2(endpoint string) {
 
 	if resp.StatusCode != http.StatusOK {
 		// Status not 200 OK
-		failureLog(function, nil, startTime, "", "GET /otterio/prometheus/metrics returned non OK status", err).Fatal()
+		failureLog(function, nil, startTime, "", "GET /openstor/prometheus/metrics returned non OK status", err).Fatal()
 	}
 
 	defer resp.Body.Close()

@@ -27,8 +27,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/soulteary/otterio/cmd/config"
 )
 
 // Tests validate bucket LocationConstraint.
@@ -38,7 +36,7 @@ func TestIsValidLocationConstraint(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatal(err)
 	}
 
@@ -71,20 +69,20 @@ func TestIsValidLocationConstraint(t *testing.T) {
 		expectedCode       APIErrorCode
 	}{
 		// Test case - 1.
-		{createExpectedRequest(&http.Request{}, "eu-central-1"), globalOtterioDefaultRegion, ErrNone},
+		{createExpectedRequest(&http.Request{}, "eu-central-1"), globalOpenStorDefaultRegion, ErrNone},
 		// Test case - 2.
 		// In case of empty request body ErrNone is returned.
-		{createExpectedRequest(&http.Request{}, ""), globalOtterioDefaultRegion, ErrNone},
+		{createExpectedRequest(&http.Request{}, ""), globalOpenStorDefaultRegion, ErrNone},
 		// Test case - 3
 		// In case of garbage request body ErrMalformedXML is returned.
-		{badRequest, globalOtterioDefaultRegion, ErrMalformedXML},
+		{badRequest, globalOpenStorDefaultRegion, ErrMalformedXML},
 		// Test case - 4
 		// In case of invalid XML request body ErrMalformedXML is returned.
-		{malformedReq, globalOtterioDefaultRegion, ErrMalformedXML},
+		{malformedReq, globalOpenStorDefaultRegion, ErrMalformedXML},
 	}
 
 	for i, testCase := range testCases {
-		config.SetRegion(globalServerConfig, testCase.serverConfigRegion)
+		setTestConfigRegion(globalServerConfig, testCase.serverConfigRegion)
 		_, actualCode := parseLocationConstraint(testCase.request)
 		if testCase.expectedCode != actualCode {
 			t.Errorf("Test %d: Expected the APIErrCode to be %d, but instead found %d", i+1, testCase.expectedCode, actualCode)
@@ -158,12 +156,12 @@ func TestExtractMetadataHeaders(t *testing.T) {
 		// Validate that there are all headers extracted
 		{
 			header: http.Header{
-				"X-Amz-Meta-Appid":     []string{"amz-meta"},
-				"X-Otterio-Meta-Appid": []string{"otterio-meta"},
+				"X-Amz-Meta-Appid":      []string{"amz-meta"},
+				"X-OpenStor-Meta-Appid": []string{"openstor-meta"},
 			},
 			metadata: map[string]string{
-				"X-Amz-Meta-Appid":     "amz-meta",
-				"X-Otterio-Meta-Appid": "otterio-meta",
+				"X-Amz-Meta-Appid":      "amz-meta",
+				"X-OpenStor-Meta-Appid": "openstor-meta",
 			},
 			shouldFail: false,
 		},
@@ -238,7 +236,7 @@ func TestGetResource(t *testing.T) {
 // GHSA-3rh2-v3gr-35p9 (SSE metadata injection). Even when the reserved-header
 // middleware is bypassed (e.g. because a future router forgets to mount it),
 // extractMetadataFromMime must drop any user-supplied key whose canonical or
-// "X-Amz-Meta-" wrapped form falls inside the OtterIO/MinIO internal
+// "X-Amz-Meta-" wrapped form falls inside the OpenStor/MinIO internal
 // namespace, so a malicious client cannot taint freshly uploaded objects with
 // fake SSE bookkeeping that would render them unreadable.
 func TestExtractMetadataReservedPrefixStripped(t *testing.T) {
@@ -249,20 +247,20 @@ func TestExtractMetadataReservedPrefixStripped(t *testing.T) {
 		keysShouldVanish []string
 	}{
 		{
-			name: "wrapped-otterio-internal-iv",
+			name: "wrapped-openstor-internal-iv",
 			header: http.Header{
-				"X-Amz-Meta-X-Otterio-Internal-Server-Side-Encryption-Iv": []string{"AAAA"},
+				"X-Amz-Meta-X-OpenStor-Internal-Server-Side-Encryption-Iv": []string{"AAAA"},
 				"X-Amz-Meta-Appid": []string{"app"},
 			},
 			keysShouldStay:   []string{"X-Amz-Meta-Appid"},
-			keysShouldVanish: []string{"X-Amz-Meta-X-Otterio-Internal-Server-Side-Encryption-Iv"},
+			keysShouldVanish: []string{"X-Amz-Meta-X-OpenStor-Internal-Server-Side-Encryption-Iv"},
 		},
 		{
-			name: "wrapped-otterio-internal-sealed-key-lowercase",
+			name: "wrapped-openstor-internal-sealed-key-lowercase",
 			header: http.Header{
-				"x-amz-meta-x-otterio-internal-server-side-encryption-sealed-key": []string{"BBBB"},
+				"x-amz-meta-x-openstor-internal-server-side-encryption-sealed-key": []string{"BBBB"},
 			},
-			keysShouldVanish: []string{"x-amz-meta-x-otterio-internal-server-side-encryption-sealed-key"},
+			keysShouldVanish: []string{"x-amz-meta-x-openstor-internal-server-side-encryption-sealed-key"},
 		},
 		{
 			name: "wrapped-minio-internal-legacy",
@@ -272,13 +270,13 @@ func TestExtractMetadataReservedPrefixStripped(t *testing.T) {
 			keysShouldVanish: []string{"X-Amz-Meta-X-Minio-Internal-Server-Side-Encryption-Iv"},
 		},
 		{
-			name: "bare-otterio-internal-via-extractor",
+			name: "bare-openstor-internal-via-extractor",
 			header: http.Header{
-				"X-Otterio-Internal-Server-Side-Encryption-Iv": []string{"DDDD"},
+				"X-OpenStor-Internal-Server-Side-Encryption-Iv": []string{"DDDD"},
 				"X-Amz-Meta-Appid": []string{"app"},
 			},
 			keysShouldStay:   []string{"X-Amz-Meta-Appid"},
-			keysShouldVanish: []string{"X-Otterio-Internal-Server-Side-Encryption-Iv"},
+			keysShouldVanish: []string{"X-OpenStor-Internal-Server-Side-Encryption-Iv"},
 		},
 		{
 			name: "benign-meta-with-internal-substring",
@@ -317,13 +315,13 @@ func TestHasReservedMetadataPrefix(t *testing.T) {
 		key      string
 		reserved bool
 	}{
-		{"X-Otterio-Internal-Server-Side-Encryption-Iv", true},
-		{"x-otterio-internal-foo", true},
-		{"X-Amz-Meta-X-Otterio-Internal-Server-Side-Encryption-Iv", true},
+		{"X-OpenStor-Internal-Server-Side-Encryption-Iv", true},
+		{"x-openstor-internal-foo", true},
+		{"X-Amz-Meta-X-OpenStor-Internal-Server-Side-Encryption-Iv", true},
 		{"X-Minio-Internal-Server-Side-Encryption-Iv", true},
 		{"X-Amz-Meta-X-Minio-Internal-Server-Side-Encryption-Iv", true},
 		{"X-Amz-Meta-Appid", false},
-		{"X-Otterio-Meta-Appid", false},
+		{"X-OpenStor-Meta-Appid", false},
 		{"X-Amz-Meta-Internal", false},
 		{"Content-Type", false},
 	}

@@ -22,9 +22,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // BucketQuotaSys - map of bucket and quota configuration.
@@ -34,14 +34,6 @@ type BucketQuotaSys struct {
 
 // Get - Get quota configuration.
 func (sys *BucketQuotaSys) Get(bucketName string) (*madmin.BucketQuota, error) {
-	if globalIsGateway {
-		objAPI := newObjectLayerFn()
-		if objAPI == nil {
-			return nil, errServerNotInitialized
-		}
-		return &madmin.BucketQuota{}, nil
-	}
-
 	return globalBucketMetadataSys.GetQuotaConfig(bucketName)
 }
 
@@ -150,7 +142,7 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI ObjectLayer, bucket s
 	// ModTime to find the oldest objects in bucket to delete. In
 	// the context of bucket quota enforcement - number of hits are
 	// irrelevant.
-	scorer, err := newFileScorer(toFree, time.Now().Unix(), 1)
+	scorer, err := newQuotaObjectScorer(toFree, time.Now().Unix(), 1)
 	if err != nil {
 		logger.LogIf(ctx, err)
 		return

@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,12 +25,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/event"
+	"github.com/openstor/openstor/pkg/event"
 )
 
 const (
 	retryInterval = 3 * time.Second
-	storePrefix   = "otterio"
+	storePrefix   = "openstor"
 )
 
 // errNotConnected - indicates that the target connection is not active.

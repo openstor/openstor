@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func relationshipServiceFixture(t *testing.T) (*IAMSys, iamMutationGuard) {

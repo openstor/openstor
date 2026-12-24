@@ -26,14 +26,14 @@ import (
 	"path"
 	"sync"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/mimedb"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/mimedb"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // list all errors which can be ignored in object operations.
@@ -454,7 +454,7 @@ func (er erasureObjects) getObjectFileInfo(ctx context.Context, bucket, object s
 	}
 
 	if reducedErr := reduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
-		if reducedErr == errErasureReadQuorum && bucket != otterioMetaBucket {
+		if reducedErr == errErasureReadQuorum && bucket != openstorMetaBucket {
 			if _, ok := isObjectDangling(metaArr, errs, nil); ok {
 				reducedErr = errFileNotFound
 				if opts.VersionID != "" {
@@ -759,7 +759,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	var online int
 	defer func() {
 		if online != len(onlineDisks) {
-			er.deleteObject(context.Background(), otterioMetaTmpBucket, tempObj, writeQuorum)
+			er.deleteObject(context.Background(), openstorMetaTmpBucket, tempObj, writeQuorum)
 		}
 	}()
 
@@ -783,14 +783,14 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 			writers[i] = newStreamingBitrotWriterBuffer(inlineBuffers[i], DefaultBitrotAlgorithm, erasure.ShardSize())
 			continue
 		}
-		writers[i] = newBitrotWriter(disk, otterioMetaTmpBucket, tempErasureObj,
+		writers[i] = newBitrotWriter(disk, openstorMetaTmpBucket, tempErasureObj,
 			shardFileSize, DefaultBitrotAlgorithm, erasure.ShardSize(), false)
 	}
 
 	n, erasureErr := erasure.Encode(ctx, data, writers, buffer, writeQuorum)
 	closeBitrotWriters(writers)
 	if erasureErr != nil {
-		return ObjectInfo{}, toObjectErr(erasureErr, otterioMetaTmpBucket, tempErasureObj)
+		return ObjectInfo{}, toObjectErr(erasureErr, openstorMetaTmpBucket, tempErasureObj)
 	}
 
 	// Should return IncompleteBody{} error when reader has fewer bytes
@@ -913,7 +913,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	}
 
 	// Rename the successfully written temporary object to final location.
-	if onlineDisks, err = renameData(ctx, onlineDisks, otterioMetaTmpBucket, tempObj, partsMetadata, bucket, object, writeQuorum); err != nil {
+	if onlineDisks, err = renameData(ctx, onlineDisks, openstorMetaTmpBucket, tempObj, partsMetadata, bucket, object, writeQuorum); err != nil {
 		logger.LogIf(ctx, err)
 		return ObjectInfo{}, toObjectErr(err, bucket, object)
 	}
@@ -965,7 +965,7 @@ func (er erasureObjects) deleteObjectVersion(ctx context.Context, bucket, object
 func (er erasureObjects) deleteEmptyDir(ctx context.Context, bucket, object string) error {
 	defer ObjectPathUpdated(pathJoin(bucket, object))
 
-	if bucket == otterioMetaTmpBucket {
+	if bucket == openstorMetaTmpBucket {
 		return nil
 	}
 
@@ -994,13 +994,13 @@ func (er erasureObjects) deleteObject(ctx context.Context, bucket, object string
 
 	disks := er.getDisks()
 	tmpObj := mustGetUUID()
-	if bucket == otterioMetaTmpBucket {
+	if bucket == openstorMetaTmpBucket {
 		tmpObj = object
 	} else {
 		// Rename the current object while requiring write quorum, but also consider
 		// that a non found object in a given disk as a success since it already
 		// confirms that the object doesn't have a part in that disk (already removed)
-		disks, err = rename(ctx, disks, bucket, object, otterioMetaTmpBucket, tmpObj, true, writeQuorum,
+		disks, err = rename(ctx, disks, bucket, object, openstorMetaTmpBucket, tmpObj, true, writeQuorum,
 			[]error{errFileNotFound})
 		if err != nil {
 			return toObjectErr(err, bucket, object)
@@ -1014,7 +1014,7 @@ func (er erasureObjects) deleteObject(ctx context.Context, bucket, object string
 			if disks[index] == nil {
 				return errDiskNotFound
 			}
-			return disks[index].Delete(ctx, otterioMetaTmpBucket, tmpObj, true)
+			return disks[index].Delete(ctx, openstorMetaTmpBucket, tmpObj, true)
 		}, index)
 	}
 

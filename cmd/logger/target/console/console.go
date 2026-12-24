@@ -22,10 +22,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/cmd/logger/message/log"
-	"github.com/soulteary/otterio/pkg/color"
-	"github.com/soulteary/otterio/pkg/console"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger/message/log"
+	"github.com/openstor/openstor/pkg/color"
+	"github.com/openstor/openstor/pkg/console"
 )
 
 // Target implements loggerTarget to send log

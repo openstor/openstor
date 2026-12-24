@@ -1,5 +1,5 @@
 // MinIO Cloud Storage, (C) 2021 MinIO, Inc.
-// Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+// Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -21,7 +21,7 @@ package hash
 import (
 	"hash"
 
-	sha256 "github.com/soulteary/otterio-kits/sha256-simd"
+	sha256 "github.com/openstor/openstor-kits/sha256-simd"
 )
 
 // newSHA256 returns a new hash.Hash computing the SHA256 checksum.

@@ -22,9 +22,9 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // BackendType - represents different backend types.
@@ -37,8 +37,6 @@ const (
 	BackendFS = BackendType(madmin.FS)
 	// Multi disk BackendErasure (single, distributed) backend.
 	BackendErasure = BackendType(madmin.Erasure)
-	// Gateway backend.
-	BackendGateway = BackendType(madmin.Gateway)
 	// Add your own backend.
 )
 
@@ -98,7 +96,7 @@ type ObjectInfo struct {
 	// Hex encoded unique entity tag of the object.
 	ETag string
 
-	// The ETag stored in the gateway backend
+	// The ETag stored in the backend
 	InnerETag string
 
 	// Version ID of this object.
@@ -132,11 +130,6 @@ type ObjectInfo struct {
 
 	// Date and time at which the object is no longer able to be cached
 	Expires time.Time
-
-	// CacheStatus sets status of whether this is a cache hit/miss
-	CacheStatus CacheStatusType
-	// CacheLookupStatus sets whether a cacheable response is present in the cache
-	CacheLookupStatus CacheStatusType
 
 	// Specify object storage class
 	StorageClass string
@@ -195,8 +188,6 @@ func (o ObjectInfo) Clone() (cinfo ObjectInfo) {
 		ContentType:        o.ContentType,
 		ContentEncoding:    o.ContentEncoding,
 		Expires:            o.Expires,
-		CacheStatus:        o.CacheStatus,
-		CacheLookupStatus:  o.CacheLookupStatus,
 		StorageClass:       o.StorageClass,
 		ReplicationStatus:  o.ReplicationStatus,
 		UserTags:           o.UserTags,
@@ -377,7 +368,7 @@ type ListObjectVersionsInfo struct {
 	// request to get next set of objects.
 	//
 	// NOTE: AWS S3 returns NextMarker only if you have delimiter request parameter specified,
-	//       OtterIO always returns NextMarker.
+	//       OpenStor always returns NextMarker.
 	NextMarker string
 
 	// NextVersionIDMarker may be set of IsTruncated is true
@@ -403,7 +394,7 @@ type ListObjectsInfo struct {
 	// request to get next set of objects.
 	//
 	// NOTE: AWS S3 returns NextMarker only if you have delimiter request parameter specified,
-	//       OtterIO always returns NextMarker.
+	//       OpenStor always returns NextMarker.
 	NextMarker string
 
 	// List of objects info for this request.

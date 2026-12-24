@@ -23,7 +23,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/auth"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 // Test S3 Bucket lifecycle APIs with wrong credentials

@@ -23,8 +23,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/env"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/env"
 )
 
 // API sub-system constants
@@ -38,21 +38,21 @@ const (
 	apiExtendListCacheLife     = "extend_list_cache_life"
 	apiReplicationWorkers      = "replication_workers"
 
-	EnvAPIRequestsMax             = "OTTERIO_API_REQUESTS_MAX"
-	EnvAPIRequestsDeadline        = "OTTERIO_API_REQUESTS_DEADLINE"
-	EnvAPIClusterDeadline         = "OTTERIO_API_CLUSTER_DEADLINE"
-	EnvAPICorsAllowOrigin         = "OTTERIO_API_CORS_ALLOW_ORIGIN"
-	EnvAPIRemoteTransportDeadline = "OTTERIO_API_REMOTE_TRANSPORT_DEADLINE"
-	EnvAPIListQuorum              = "OTTERIO_API_LIST_QUORUM"
-	EnvAPIExtendListCacheLife     = "OTTERIO_API_EXTEND_LIST_CACHE_LIFE"
-	EnvAPISecureCiphers           = "OTTERIO_API_SECURE_CIPHERS"
-	EnvAPIReplicationWorkers      = "OTTERIO_API_REPLICATION_WORKERS"
+	EnvAPIRequestsMax             = "OPENSTOR_API_REQUESTS_MAX"
+	EnvAPIRequestsDeadline        = "OPENSTOR_API_REQUESTS_DEADLINE"
+	EnvAPIClusterDeadline         = "OPENSTOR_API_CLUSTER_DEADLINE"
+	EnvAPICorsAllowOrigin         = "OPENSTOR_API_CORS_ALLOW_ORIGIN"
+	EnvAPIRemoteTransportDeadline = "OPENSTOR_API_REMOTE_TRANSPORT_DEADLINE"
+	EnvAPIListQuorum              = "OPENSTOR_API_LIST_QUORUM"
+	EnvAPIExtendListCacheLife     = "OPENSTOR_API_EXTEND_LIST_CACHE_LIFE"
+	EnvAPISecureCiphers           = "OPENSTOR_API_SECURE_CIPHERS"
+	EnvAPIReplicationWorkers      = "OPENSTOR_API_REPLICATION_WORKERS"
 )
 
 // Deprecated key and ENVs
 const (
 	apiReadyDeadline    = "ready_deadline"
-	EnvAPIReadyDeadline = "OTTERIO_API_READY_DEADLINE"
+	EnvAPIReadyDeadline = "OPENSTOR_API_READY_DEADLINE"
 )
 
 // DefaultKVS - default storage class config

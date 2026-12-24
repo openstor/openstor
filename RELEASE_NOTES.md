@@ -1,9 +1,9 @@
-# OtterIO policy condition hardening
+# OpenStor policy condition hardening
 
 This release follows
-[RELEASE.2026-12-11T19-27-54Z](https://github.com/soulteary/otterio/releases/tag/RELEASE.2026-12-11T19-27-54Z)
+[RELEASE.2026-12-11T19-27-54Z](https://github.com/openstor/openstor/releases/tag/RELEASE.2026-12-11T19-27-54Z)
 and closes a policy condition-source mismatch in the server
-([#60](https://github.com/soulteary/otterio/pull/60)). Storage, configuration
+([#60](https://github.com/openstor/openstor/pull/60)). Storage, configuration
 and S3 wire formats are unchanged.
 
 ## What changed
@@ -41,7 +41,7 @@ metadata, the object's user metadata; it does not expose object contents. The
 same lookup-order issue let a client header shadow a server-derived condition
 value such as `aws:SourceIp`, so policies relying on those conditions must be
 treated as affected until the server is upgraded. The issue was reported
-privately; no OtterIO CVE has been assigned.
+privately; no OpenStor CVE has been assigned.
 
 ## Upgrade and rollback
 
@@ -57,6 +57,6 @@ configuration before rollout. The
 [Console migration and rollback guide](docs/console-migration-preparation.md)
 and the [release procedure](docs/releasing.md) continue to apply. The release
 body includes the full English Console migration announcement. Publication
-requires acceptance of the exact packaged OtterIO/OC pair, immutable images,
+requires acceptance of the exact packaged OpenStor/OC pair, immutable images,
 manifests, release notes and the existing native/HTTPS/OIDC, permissions,
 S3/Range, readiness and migration/rollback scope.

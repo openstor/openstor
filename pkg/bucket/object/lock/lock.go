@@ -27,8 +27,8 @@ import (
 	"time"
 
 	"github.com/beevik/ntp"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/env"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/env"
 )
 
 // RetMode - object retention mode.
@@ -117,7 +117,7 @@ var (
 )
 
 const (
-	ntpServerEnv = "OTTERIO_NTP_SERVER"
+	ntpServerEnv = "OPENSTOR_NTP_SERVER"
 )
 
 var (

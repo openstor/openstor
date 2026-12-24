@@ -22,7 +22,7 @@ import (
 
 	"sync"
 
-	"github.com/soulteary/otterio/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger"
 )
 
 // Writes in parallel to writers

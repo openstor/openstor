@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,8 +25,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/env"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/env"
 )
 
 // Standard constants for all storage class
@@ -50,11 +50,11 @@ const (
 	ClassDMA      = "dma"
 
 	// Reduced redundancy storage class environment variable
-	RRSEnv = "OTTERIO_STORAGE_CLASS_RRS"
+	RRSEnv = "OPENSTOR_STORAGE_CLASS_RRS"
 	// Standard storage class environment variable
-	StandardEnv = "OTTERIO_STORAGE_CLASS_STANDARD"
+	StandardEnv = "OPENSTOR_STORAGE_CLASS_STANDARD"
 	// DMA storage class environment variable
-	DMAEnv = "OTTERIO_STORAGE_CLASS_DMA"
+	DMAEnv = "OPENSTOR_STORAGE_CLASS_DMA"
 
 	// Supported storage class scheme is EC
 	schemePrefix = "EC"
@@ -226,8 +226,8 @@ func validateParity(ssParity, rrsParity, setDriveCount int) (err error) {
 }
 
 // GetParityForSC - Returns the data and parity drive count based on storage class
-// If storage class is set using the env vars OTTERIO_STORAGE_CLASS_RRS and
-// OTTERIO_STORAGE_CLASS_STANDARD or server config fields corresponding values are
+// If storage class is set using the env vars OPENSTOR_STORAGE_CLASS_RRS and
+// OPENSTOR_STORAGE_CLASS_STANDARD or server config fields corresponding values are
 // returned.
 //
 // -- if input storage class is empty then standard is assumed
@@ -277,7 +277,7 @@ func (sCfg *Config) Snapshot() Config {
 	return *sCfg
 }
 
-// Enabled returns if etcd is enabled.
+// Enabled returns whether storage class configuration is enabled.
 func Enabled(kvs config.KVS) bool {
 	ssc := kvs.Get(ClassStandard)
 	rrsc := kvs.Get(ClassRRS)

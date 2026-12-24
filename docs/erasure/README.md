@@ -1,6 +1,6 @@
-# OtterIO Erasure Code Quickstart Guide
+# OpenStor Erasure Code Quickstart Guide
 
-OtterIO's erasure backend uses Reed-Solomon coding and checksums to recover missing or corrupted object shards. Recovery depends on the number of healthy shards in the object's **erasure set**, not the number of healthy drives in the entire deployment.
+OpenStor's erasure backend uses Reed-Solomon coding and checksums to recover missing or corrupted object shards. Recovery depends on the number of healthy shards in the object's **erasure set**, not the number of healthy drives in the entire deployment.
 
 ## Data, parity, and quorum
 
@@ -28,26 +28,26 @@ The erasure backend uses [HighwayHash checksums](../../cmd/bitrot.go) to detect 
 
 ## How drives are grouped
 
-OtterIO groups drive endpoints into erasure sets of **4 to 16 drives**. Each object is written to one set. For local deployments using automatic grouping, it chooses the largest supported set size that divides the drive count: 18 drives become two sets of 9, and 24 drives become two sets of 12. Distributed endpoint patterns also affect grouping so that the generated layout is symmetric; see the [distributed guide](../distributed/README.md).
+OpenStor groups drive endpoints into erasure sets of **4 to 16 drives**. Each object is written to one set. For local deployments using automatic grouping, it chooses the largest supported set size that divides the drive count: 18 drives become two sets of 9, and 24 drives become two sets of 12. Distributed endpoint patterns also affect grouping so that the generated layout is symmetric; see the [distributed guide](../distributed/README.md).
 
 Use similarly sized drives and map each endpoint to its intended physical drive. Multiple directories on one disk share a failure domain and do not offer independent drive protection. Usable capacity also depends on parity and the smallest drives in each set.
 
 ## Start a local erasure deployment
 
-Install and configure OtterIO using the [Quick Start](../../README.md#quick-start). With non-default root credentials already configured, start a 12-drive deployment:
+Install and configure OpenStor using the [Quick Start](../../README.md#quick-start). With non-default root credentials already configured, start a 12-drive deployment:
 
 ```sh
-otterio server '/data{1...12}'
+openstor server '/data{1...12}'
 ```
 
 For an 8-drive Docker deployment, first configure and securely save a non-default username and password as described in the [Quick Start](../../README.md#quick-start). Reuse the same credentials on restart; this example refuses to run until both values are set. See [Docker security](../../README_DOCKER_SECURITY.md) for `_FILE` secrets and non-root volume permissions. Production deployments should pin a reviewed release tag or digest instead of `latest`.
 
 ```sh
-: "${OTTERIO_ROOT_USER:?Set your saved username first}"
-: "${OTTERIO_ROOT_PASSWORD:?Set your saved password first}"
-export OTTERIO_ROOT_USER OTTERIO_ROOT_PASSWORD
-docker run -p 127.0.0.1:9000:9000 --name otterio \
-  -e OTTERIO_ROOT_USER -e OTTERIO_ROOT_PASSWORD \
+: "${OPENSTOR_ROOT_USER:?Set your saved username first}"
+: "${OPENSTOR_ROOT_PASSWORD:?Set your saved password first}"
+export OPENSTOR_ROOT_USER OPENSTOR_ROOT_PASSWORD
+docker run -p 127.0.0.1:9000:9000 --name openstor \
+  -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   -v /mnt/data1:/data1 \
   -v /mnt/data2:/data2 \
   -v /mnt/data3:/data3 \
@@ -56,7 +56,7 @@ docker run -p 127.0.0.1:9000:9000 --name otterio \
   -v /mnt/data6:/data6 \
   -v /mnt/data7:/data7 \
   -v /mnt/data8:/data8 \
-  soulteary/otterio:latest server '/data{1...8}'
+  openstor/openstor:latest server '/data{1...8}'
 ```
 
 The published port is available only on the Docker host. For remote access, use an authenticated, TLS-protected reverse proxy or a controlled network. Mount each `/mnt/dataN` on the intended drive; eight directories on one disk do not provide eight independent failure domains.

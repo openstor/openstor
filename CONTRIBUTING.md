@@ -1,4 +1,4 @@
-# Contributing to OtterIO
+# Contributing to OpenStor
 
 Start with the [project README](README.md), [documentation index](docs/README.md)
 and [security reporting policy](SECURITY.md). Report suspected vulnerabilities
@@ -12,8 +12,8 @@ upstream MinIO instructions may refer to different commands, APIs or dependencie
 - `cmd/gateway/` registers the remaining NAS and S3 gateways.
 - `pkg/` contains policy, lifecycle, notification, encryption and other
   supporting packages; `internal/clisupport/` maintains CLI compatibility helpers.
-- The standalone Web Console is maintained in [OC](https://github.com/soulteary/oc),
-  outside this server repository. See the [OC Console guide](https://github.com/soulteary/oc/blob/main/docs/console.md).
+- The standalone Web Console is maintained in [OC](https://github.com/openstor/openstor-cli),
+  outside this server repository. See the [OC Console guide](https://github.com/openstor/openstor-cli/blob/main/docs/console.md).
 - `buildscripts/`, `.github/workflows/` and `testdata/cli/` define checks, release
   tooling and the CLI compatibility contract.
 - `docs/` and `docs/zh_CN/` contain operational guides and translations;
@@ -27,18 +27,18 @@ compiler; ordinary server builds use `CGO_ENABLED=0`. The pinned versions in
 
 ```sh
 make build
-./otterio --version
-./otterio server --help
+./openstor --version
+./openstor server --help
 ```
 
-`make build` builds the server binary. Build and run `oc-console` separately for browser access.
+`make build` builds the server binary. Build and run `openstor-console` separately for browser access.
 Configure your own root credentials before starting a manual deployment. Follow
 [Quick Start](README.md#quick-start) for the credential and listener setup.
 
 For an isolated startup and S3 byte-round-trip check:
 
 ```sh
-go run buildscripts/verify-s3-startup.go ./otterio
+go run buildscripts/verify-s3-startup.go ./openstor
 ```
 
 This helper creates temporary storage, chooses a random loopback port, configures
@@ -70,7 +70,7 @@ python3 -m unittest discover -s buildscripts -p 'test_release_*.py' -v
 
 `make test` installs the tool versions declared in the Makefile and may download
 dependencies. It does not run the Python CLI/release suites.
-Container tests that need a compiled CLI use `OTTERIO_TEST_BINARY`; tests without
+Container tests that need a compiled CLI use `OPENSTOR_TEST_BINARY`; tests without
 that input may skip their real-binary cases. Consult
 [container CI](.github/workflows/container-security-checks.yml) for that setup.
 
@@ -80,7 +80,7 @@ For CLI behavior changes, use the archived contract and fixture checks in
 to hide a compatibility failure.
 
 For Web Console changes, follow the contribution and test instructions in
-[OC](https://github.com/soulteary/oc). Server integration changes should preserve
+[OC](https://github.com/openstor/openstor-cli). Server integration changes should preserve
 the S3, Admin and STS protocols, authentication, separate listener addresses and
 independent S3/Admin CA configuration. Verify the affected operations using
 the actual backend identity and permissions.
@@ -93,8 +93,8 @@ all target architectures. Building the Mint SDK program in CI is not a run of
 the entire Mint compatibility suite. See [Go CI](.github/workflows/go.yml).
 
 The legacy `make verify` script uses a fixed port. Both it and
-`make verify-healing` find and stop processes by the name `otterio`. Run them
-only in an isolated runner or container without another OtterIO service. `make verify` currently builds
+`make verify-healing` find and stop processes by the name `openstor`. Run them
+only in an isolated runner or container without another OpenStor service. `make verify` currently builds
 without `-race`; `make verify-healing` builds with it. The healing script checks
 restart/safe-mode scenarios, not a complete object-content recovery test.
 The older `verify` CI job is disabled; the healing job remains active.
@@ -102,8 +102,8 @@ The older `verify` CI job is disabled; the healing job remains active.
 ## Documentation and pull requests
 
 Verify documented flags, environment variables, limits and backend support
-against the current source. Use **OC** for OtterIO administration:
-`/otterio/admin/v3` differs from upstream `mc admin`. A split-listener deployment
+against the current source. Use **OC** for OpenStor administration:
+`/openstor/admin/v3` differs from upstream `mc admin`. A split-listener deployment
 requires a client that can configure separate S3 and admin URLs.
 
 Keep English and Chinese versions consistent when both exist. Prefer relative

@@ -1,10 +1,10 @@
-# 分布式 OtterIO 快速入门
+# 分布式 OpenStor 快速入门
 
-分布式 OtterIO 将多台机器上的硬盘端点组成一个对象存储部署。数据按纠删码集合组织，多个集合组成存储池，一个部署可以包含多个存储池。每个对象保存在一个纠删码集合中，不会复制到所有节点。
+分布式 OpenStor 将多台机器上的硬盘端点组成一个对象存储部署。数据按纠删码集合组织，多个集合组成存储池，一个部署可以包含多个存储池。每个对象保存在一个纠删码集合中，不会复制到所有节点。
 
 ## 数据保护和可用性
 
-OtterIO 使用[纠删码和校验和](../erasure/README.md)在健康分片充足时恢复缺失或损坏的分片。`STANDARD` 默认奇偶校验数为：4–5 盘集合使用 2，6–7 盘集合使用 3，8–16 盘集合使用 4，并非始终为集合盘数的一半。
+OpenStor 使用[纠删码和校验和](../erasure/README.md)在健康分片充足时恢复缺失或损坏的分片。`STANDARD` 默认奇偶校验数为：4–5 盘集合使用 2，6–7 盘集合使用 3，8–16 盘集合使用 4，并非始终为集合盘数的一半。
 
 一个集合有 `N` 块盘、`P` 个奇偶校验分片时，读取需要 `N - P` 个健康分片及可用元数据。写入通常需要 `N - P` 块盘；数据分片与奇偶校验分片数量相等时，还需要一块额外的盘。节点故障容忍能力必须根据**每个节点的硬盘在各个集合中的分布**计算。仅看整个部署在线节点或硬盘的比例不够：故障集中在一个集合时，该集合的对象可能无法访问，而其他集合仍然正常。
 
@@ -14,25 +14,25 @@ OtterIO 使用[纠删码和校验和](../erasure/README.md)在健康分片充足
 
 ## 前提条件
 
-- 按照[快速入门](../../../README.md#quick-start)安装和配置 OtterIO。
-- 每个参与节点使用相同的 OtterIO 版本、已保存的根凭据（`OTTERIO_ROOT_USER`、`OTTERIO_ROOT_PASSWORD`）和端点参数。
+- 按照[快速入门](../../../README.md#quick-start)安装和配置 OpenStor。
+- 每个参与节点使用相同的 OpenStor 版本、已保存的根凭据（`OPENSTOR_ROOT_USER`、`OPENSTOR_ROOT_PASSWORD`）和端点参数。
 - 新部署使用容量接近的物理盘和专用空目录。重启已有部署时复用原目录。同一硬盘上的多个目录共享故障域。
 - 确保每个节点都能解析并访问所有端点，每个节点公开的硬盘路径在该节点上存在。端点协议和端口应保持一致。
 - 保持节点时钟同步。节点间请求校验 15 分钟的时间偏差上限，应使用时间同步服务，让实际偏差远小于该值。
-- 跨越不可信网络的流量需要配置 [TLS](../tls/README.md)。`OTTERIO_DOMAIN` 是可选项，用于配置虚拟主机风格的存储桶访问。
+- 跨越不可信网络的流量需要配置 [TLS](../tls/README.md)。`OPENSTOR_DOMAIN` 是可选项，用于配置虚拟主机风格的存储桶访问。
 
 ## 启动部署
 
 在 4 台主机上运行相同命令。示例中每台主机提供 4 块盘，分别挂载在 `/export1` 到 `/export4`。将 `host1` 到 `host4` 替换为能解析到各节点的名称。HTTP 示例假定使用受控网络，为所有端点配置证书后可改用 `https://`。
 
 ```sh
-: "${OTTERIO_ROOT_USER:?Set the shared saved username first}"
-: "${OTTERIO_ROOT_PASSWORD:?Set the shared saved password first}"
-export OTTERIO_ROOT_USER OTTERIO_ROOT_PASSWORD
-otterio server 'http://host{1...4}:9000/export{1...4}'
+: "${OPENSTOR_ROOT_USER:?Set the shared saved username first}"
+: "${OPENSTOR_ROOT_PASSWORD:?Set the shared saved password first}"
+export OPENSTOR_ROOT_USER OPENSTOR_ROOT_PASSWORD
+openstor server 'http://host{1...4}:9000/export{1...4}'
 ```
 
-使用 OtterIO 的三个点范围语法（`{1...4}`），并为端点模式加上引号。服务端会展开模式，并在 4 到 16 之间选择能整除端点数量、同时满足模式对称性的集合大小。Shell 的 `{1..4}` 是另一种语法，可能改变端点顺序和分组。
+使用 OpenStor 的三个点范围语法（`{1...4}`），并为端点模式加上引号。服务端会展开模式，并在 4 到 16 之间选择能整除端点数量、同时满足模式对称性的集合大小。Shell 的 `{1..4}` 是另一种语法，可能改变端点顺序和分组。
 
 ![多节点、多硬盘分布式部署示意图](../../screenshots/Architecture-diagram_distributed_nm.png)
 
@@ -43,7 +43,7 @@ otterio server 'http://host{1...4}:9000/export{1...4}'
 扩容通过添加新存储池实现，不会增大或重排原硬盘中已记录的纠删码集合。保留原来的端点组，在后面追加新组，并更新所有参与节点的启动命令。例如，为前面的部署再添加 4 台主机：
 
 ```sh
-otterio server 'http://host{1...4}:9000/export{1...4}' \
+openstor server 'http://host{1...4}:9000/export{1...4}' \
   'http://host{5...8}:9000/export{1...4}'
 ```
 
@@ -55,6 +55,6 @@ otterio server 'http://host{1...4}:9000/export{1...4}' \
 
 ## 验证部署
 
-为面向客户端的端点配置 S3 客户端，例如 `oc`、AWS CLI 或 [OtterIO Go SDK](https://github.com/soulteary/otterio-sdk)。验证创建桶、上传、下载内容校验和列举操作。在可丢弃的测试集群中，按集合级读写法定数量测试受控节点故障，并确认节点恢复后的数据状态。
+为面向客户端的端点配置 S3 客户端，例如 `oc`、AWS CLI 或 [OpenStor Go SDK](https://github.com/openstor/openstor-sdk)。验证创建桶、上传、下载内容校验和列举操作。在可丢弃的测试集群中，按集合级读写法定数量测试受控节点故障，并确认节点恢复后的数据状态。
 
-本指南以[端点分组](../../../cmd/endpoint-ellipses.go)、[存储池初始化和放置](../../../cmd/erasure-server-pool.go)及[读写法定数量](../../../cmd/erasure-metadata.go)的实现为依据。上游 MinIO 文档可以帮助理解通用 S3 工作流，但不能定义当前 OtterIO 版本的能力和限制。
+本指南以[端点分组](../../../cmd/endpoint-ellipses.go)、[存储池初始化和放置](../../../cmd/erasure-server-pool.go)及[读写法定数量](../../../cmd/erasure-metadata.go)的实现为依据。上游 MinIO 文档可以帮助理解通用 S3 工作流，但不能定义当前 OpenStor 版本的能力和限制。

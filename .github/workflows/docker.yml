@@ -7,8 +7,8 @@ name: Docker (edge)
 #   - :sha-<short_sha>     immutable tag for traceability
 #
 # Pushed to:
-#   - ghcr.io/<owner>/otterio   (always; uses GITHUB_TOKEN)
-#   - docker.io/<user>/otterio  (only if DOCKERHUB_USERNAME / DOCKERHUB_TOKEN
+#   - ghcr.io/<owner>/openstor   (always; uses GITHUB_TOKEN)
+#   - docker.io/<user>/openstor  (only if DOCKERHUB_USERNAME / DOCKERHUB_TOKEN
 #                                secrets are configured)
 #
 # This is intentionally separate from release.yml: release.yml is tag-driven
@@ -30,7 +30,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE_NAME: otterio
+  IMAGE_NAME: openstor
 
 jobs:
   binaries:
@@ -69,8 +69,8 @@ jobs:
           set -euo pipefail
           LDFLAGS="$(go run buildscripts/gen-ldflags.go)"
           mkdir -p dist
-          for arch in amd64 arm64 ppc64le; do
-            out="dist/otterio-linux-${arch}"
+          for arch in amd64 arm64; do
+            out="dist/openstor-linux-${arch}"
             echo "==> Building ${out}"
             GOOS=linux GOARCH="${arch}" go build \
               -tags kqueue -trimpath -ldflags "${LDFLAGS}" -o "${out}" .
@@ -99,7 +99,7 @@ jobs:
           path: dist
 
       - name: Make Linux binaries executable
-        run: chmod +x dist/otterio-linux-*
+        run: chmod +x dist/openstor-linux-*
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
@@ -153,12 +153,12 @@ jobs:
         with:
           context: .
           file: Dockerfile.ci
-          platforms: linux/amd64,linux/arm64,linux/ppc64le
+          platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
             RELEASE=edge-${{ needs.binaries.outputs.short_sha }}
             RUNTIME_REFRESH=${{ steps.runtime.outputs.key }}
           tags: ${{ steps.tags.outputs.tags }}
           provenance: false
-          cache-from: type=gha,scope=otterio-edge
-          cache-to: type=gha,scope=otterio-edge,mode=max
+          cache-from: type=gha,scope=openstor-edge
+          cache-to: type=gha,scope=openstor-edge,mode=max

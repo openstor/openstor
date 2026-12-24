@@ -17,16 +17,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func targetTestSetup(t *testing.T) (ObjectLayer, *BucketTargetSys, string) {
 	t.Helper()
 	savedObj, savedMeta, savedNotify, savedTargets := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys
-	savedGateway := globalIsGateway
 	savedVersioning := globalBucketVersioningSys
 	ctx, cancel := context.WithCancel(context.Background())
 	disks, err := getRandomDisks(4)
@@ -54,11 +53,9 @@ func targetTestSetup(t *testing.T) (ObjectLayer, *BucketTargetSys, string) {
 		removeRoots(disks)
 		setObjectLayer(savedObj)
 		globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys = savedMeta, savedNotify, savedTargets
-		globalIsGateway = savedGateway
 		globalBucketVersioningSys = savedVersioning
 	})
 	setObjectLayer(obj)
-	globalIsGateway = false
 	globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys = NewBucketMetadataSys(), nil, sys
 	globalBucketVersioningSys = NewBucketVersioningSys()
 	const bucket = "target-safety"
@@ -175,7 +172,7 @@ type targetFailSaveDisk struct {
 }
 
 func (d targetFailSaveDisk) RenameData(ctx context.Context, sv, sp string, fi FileInfo, dv, dp string) error {
-	if d.fail.Load() && dv == otterioMetaBucket && strings.HasSuffix(dp, "/"+bucketMetadataFile) {
+	if d.fail.Load() && dv == openstorMetaBucket && strings.HasSuffix(dp, "/"+bucketMetadataFile) {
 		return errors.New("injected metadata commit failure")
 	}
 	return d.StorageAPI.RenameData(ctx, sv, sp, fi, dv, dp)
@@ -278,7 +275,7 @@ func TestBucketTargetDurableReferencesAndLegacyProtection(t *testing.T) {
 	if err := globalBucketMetadataSys.Update(bucket, bucketTargetsFile, data); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := obj.DeleteObject(ctx, otterioMetaBucket, lifecycleRegistryKey(bucket), ObjectOptions{}); err != nil {
+	if _, err := obj.DeleteObject(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := sys.RemoveTarget(ctx, bucket, legacy.Arn); err == nil {
@@ -318,7 +315,7 @@ func TestBucketTargetRegistryCorruptionAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := obj.PutObject(ctx, otterioMetaBucket, lifecycleRegistryKey(bucket), NewPutObjReader(reader), ObjectOptions{}); err != nil {
+	if _, err := obj.PutObject(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), NewPutObjReader(reader), ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil); err == nil {
@@ -415,13 +412,13 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil); err != nil {
-		r, rerr := obj.GetObjectNInfo(ctx, otterioMetaBucket, lifecycleRegistryKey(bucket), nil, http.Header{}, readLock, ObjectOptions{})
+		r, rerr := obj.GetObjectNInfo(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), nil, http.Header{}, readLock, ObjectOptions{})
 		if rerr != nil {
 			t.Fatal("raw registry open", rerr)
 		}
 		raw, rerr := io.ReadAll(r)
 		r.Close()
-		fi, ferr := obj.(*erasureServerPools).serverPools[0].GetDisks(0)()[0].ReadVersion(ctx, otterioMetaBucket, lifecycleRegistryKey(bucket), "", true)
+		fi, ferr := obj.(*erasureServerPools).serverPools[0].GetDisks(0)()[0].ReadVersion(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), "", true)
 		t.Fatalf("historical index: err=%T %#v rawlen=%d size=%d rawerr=%v fi=%+v ferr=%v", err, err, len(raw), r.ObjInfo.Size, rerr, fi, ferr)
 	}
 	wrapped := &targetGCReadLayer{ObjectLayer: obj, heldKey: oi.Name}
@@ -478,13 +475,13 @@ func TestBucketTargetLifecycleCapabilityFilesystem(t *testing.T) {
 		t.Fatal("filesystem advertised durable tier support")
 	}
 	if !globalIsErasure {
-		req, err := newTestSignedRequestV4(http.MethodGet, "http://source.invalid/otterio/admin/v3/list-remote-targets?bucket=filesystem", 0, nil, globalActiveCred.AccessKey, globalActiveCred.SecretKey, nil)
+		req, err := newTestSignedRequestV4(http.MethodGet, "http://source.invalid/openstor/admin/v3/list-remote-targets?bucket=filesystem", 0, nil, globalActiveCred.AccessKey, globalActiveCred.SecretKey, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		recorder := httptest.NewRecorder()
 		(adminAPIHandlers{}).ListRemoteTargetsHandler(recorder, req)
-		if recorder.Header().Get("X-Otterio-Lifecycle-Transition") != "" {
+		if recorder.Header().Get("X-OpenStor-Lifecycle-Transition") != "" {
 			t.Fatal("filesystem capability header disclosed")
 		}
 	}

@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,7 +21,7 @@ import (
 
 // These tests pin down the CVE-2023-28432 hardening of the bootstrap REST
 // surface. Before the fix, VerifyHandler replied to any caller with the
-// cluster topology (OtterioPlatform / OtterioRuntime / OtterioEndpoints).
+// cluster topology (OpenStorPlatform / OpenStorRuntime / OpenStorEndpoints).
 // After the fix, VerifyHandler must require the same inter-node JWT that
 // peer-rest / storage-rest / lock-rest already validate via
 // storageServerRequestValidate, while HealthHandler must remain anonymous
@@ -38,14 +38,14 @@ func newBootstrapTestRequest() *http.Request {
 	// passes values=nil and produces an empty URL.RawQuery. The audience
 	// inside the inter-node JWT must match RawQuery, so reproduce that
 	// shape here.
-	req := httptest.NewRequest(http.MethodPost, "/otterio/bootstrap/v1/verify", nil)
+	req := httptest.NewRequest(http.MethodPost, "/openstor/bootstrap/v1/verify", nil)
 	req.URL.RawQuery = ""
 	return req
 }
 
 func setBootstrapAuth(req *http.Request, token, requestTime string) {
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-Otterio-Time", requestTime)
+	req.Header.Set("X-OpenStor-Time", requestTime)
 }
 
 // TestBootstrapVerifyRejectsAnonymous covers the headline CVE-2023-28432
@@ -62,7 +62,7 @@ func TestBootstrapVerifyRejectsAnonymous(t *testing.T) {
 		t.Fatalf("expected 403 for anonymous bootstrap verify, got %d (body=%q)", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if strings.Contains(body, "OtterioPlatform") || strings.Contains(body, "OtterioEndpoints") || strings.Contains(body, "OtterioRuntime") {
+	if strings.Contains(body, "OpenStorPlatform") || strings.Contains(body, "OpenStorEndpoints") || strings.Contains(body, "OpenStorRuntime") {
 		t.Fatalf("anonymous response leaked cluster topology fields: %q", body)
 	}
 	if !strings.Contains(body, errNoAuthToken.Error()) {
@@ -90,14 +90,14 @@ func TestBootstrapVerifyRejectsForgedToken(t *testing.T) {
 		t.Fatalf("expected 403 for forged-token bootstrap verify, got %d (body=%q)", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if strings.Contains(body, "OtterioPlatform") || strings.Contains(body, "OtterioEndpoints") || strings.Contains(body, "OtterioRuntime") {
+	if strings.Contains(body, "OpenStorPlatform") || strings.Contains(body, "OpenStorEndpoints") || strings.Contains(body, "OpenStorRuntime") {
 		t.Fatalf("forged-token response leaked cluster topology fields: %q", body)
 	}
 }
 
 // TestBootstrapVerifyRejectsTimeSkew covers the 15-minute skew window
 // enforced by storageServerRequestValidate. A token signed correctly but
-// presented with X-Otterio-Time 30 minutes in the past must still be
+// presented with X-OpenStor-Time 30 minutes in the past must still be
 // rejected, so a leaked token cannot be replayed indefinitely.
 func TestBootstrapVerifyRejectsTimeSkew(t *testing.T) {
 	srv := &bootstrapRESTServer{}
@@ -115,14 +115,14 @@ func TestBootstrapVerifyRejectsTimeSkew(t *testing.T) {
 		t.Fatalf("expected 403 for skewed bootstrap verify, got %d (body=%q)", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if strings.Contains(body, "OtterioPlatform") || strings.Contains(body, "OtterioEndpoints") || strings.Contains(body, "OtterioRuntime") {
+	if strings.Contains(body, "OpenStorPlatform") || strings.Contains(body, "OpenStorEndpoints") || strings.Contains(body, "OpenStorRuntime") {
 		t.Fatalf("skewed response leaked cluster topology fields: %q", body)
 	}
 }
 
 // TestBootstrapVerifyAcceptsValidNodeToken pins the success-path invariant.
 // A token from newAuthToken("") (the exact form bootstrapRESTClient sends)
-// plus a fresh X-Otterio-Time MUST yield 200 and a decodable
+// plus a fresh X-OpenStor-Time MUST yield 200 and a decodable
 // ServerSystemConfig. If this test ever fails after the harden, legitimate
 // inter-node verifyServerSystemConfig will start failing in production.
 func TestBootstrapVerifyAcceptsValidNodeToken(t *testing.T) {
@@ -136,14 +136,14 @@ func TestBootstrapVerifyAcceptsValidNodeToken(t *testing.T) {
 	srv.VerifyHandler(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for valid node-token bootstrap verify, got %d (body=%q, errHdr=%q)", rec.Code, rec.Body.String(), rec.Header().Get("X-Otterio-Bootstrap-Error"))
+		t.Fatalf("expected 200 for valid node-token bootstrap verify, got %d (body=%q, errHdr=%q)", rec.Code, rec.Body.String(), rec.Header().Get("X-OpenStor-Bootstrap-Error"))
 	}
 	var got ServerSystemConfig
 	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
 		t.Fatalf("response body is not a valid ServerSystemConfig JSON: %v (body=%q)", err, rec.Body.String())
 	}
-	if got.OtterioPlatform == "" {
-		t.Fatalf("decoded ServerSystemConfig has empty OtterioPlatform; the success-path response shape changed: %+v", got)
+	if got.OpenStorPlatform == "" {
+		t.Fatalf("decoded ServerSystemConfig has empty OpenStorPlatform; the success-path response shape changed: %+v", got)
 	}
 }
 
@@ -155,7 +155,7 @@ func TestBootstrapVerifyAcceptsValidNodeToken(t *testing.T) {
 // decision.
 func TestBootstrapHealthRemainsAnonymous(t *testing.T) {
 	srv := &bootstrapRESTServer{}
-	req := httptest.NewRequest(http.MethodPost, "/otterio/bootstrap/v1/health", nil)
+	req := httptest.NewRequest(http.MethodPost, "/openstor/bootstrap/v1/health", nil)
 	rec := httptest.NewRecorder()
 
 	srv.HealthHandler(rec, req)

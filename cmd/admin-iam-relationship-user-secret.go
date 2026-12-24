@@ -12,9 +12,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/logger"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Replace only the authoritative current secret. The binding fingerprint also

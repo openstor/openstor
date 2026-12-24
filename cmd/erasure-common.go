@@ -20,7 +20,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 func (er erasureObjects) getLocalDisks() (localDisks []StorageAPI) {

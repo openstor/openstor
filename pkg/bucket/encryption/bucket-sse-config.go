@@ -25,8 +25,6 @@ import (
 const (
 	// AES256 is used with SSE-S3
 	AES256 SSEAlgorithm = "AES256"
-	// AWSKms is used with SSE-KMS
-	AWSKms SSEAlgorithm = "aws:kms"
 )
 
 // SSEAlgorithm - represents valid SSE algorithms supported; currently only AES256 is supported
@@ -39,14 +37,10 @@ func (alg *SSEAlgorithm) UnmarshalXML(d *xml.Decoder, start xml.StartElement) er
 		return err
 	}
 
-	switch s {
-	case string(AES256):
-		*alg = AES256
-	case string(AWSKms):
-		*alg = AWSKms
-	default:
+	if s != string(AES256) {
 		return errors.New("Unknown SSE algorithm")
 	}
+	*alg = AES256
 
 	return nil
 }
@@ -58,8 +52,7 @@ func (alg *SSEAlgorithm) MarshalXML(e *xml.Encoder, start xml.StartElement) erro
 
 // EncryptionAction - for ApplyServerSideEncryptionByDefault XML tag
 type EncryptionAction struct {
-	Algorithm   SSEAlgorithm `xml:"SSEAlgorithm,omitempty"`
-	MasterKeyID string       `xml:"KMSMasterKeyID,omitempty"`
+	Algorithm SSEAlgorithm `xml:"SSEAlgorithm,omitempty"`
 }
 
 // SSERule - for ServerSideEncryptionConfiguration XML tag
@@ -78,9 +71,27 @@ type BucketSSEConfig struct {
 
 // ParseBucketSSEConfig - Decodes given XML to a valid default bucket encryption config
 func ParseBucketSSEConfig(r io.Reader) (*BucketSSEConfig, error) {
-	var config BucketSSEConfig
-	err := xml.NewDecoder(r).Decode(&config)
+	data, err := io.ReadAll(r)
 	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Rules []struct {
+			Default struct {
+				MasterKeyID *string `xml:"KMSMasterKeyID"`
+			} `xml:"ApplyServerSideEncryptionByDefault"`
+		} `xml:"Rule"`
+	}
+	if err := xml.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	for _, rule := range raw.Rules {
+		if rule.Default.MasterKeyID != nil {
+			return nil, errors.New("KMSMasterKeyID is not supported")
+		}
+	}
+	var config BucketSSEConfig
+	if err := xml.Unmarshal(data, &config); err != nil {
 		return nil, err
 	}
 
@@ -91,15 +102,8 @@ func ParseBucketSSEConfig(r io.Reader) (*BucketSSEConfig, error) {
 	}
 
 	for _, rule := range config.Rules {
-		switch rule.DefaultEncryptionAction.Algorithm {
-		case AES256:
-			if rule.DefaultEncryptionAction.MasterKeyID != "" {
-				return nil, errors.New("MasterKeyID is allowed with aws:kms only")
-			}
-		case AWSKms:
-			if rule.DefaultEncryptionAction.MasterKeyID == "" {
-				return nil, errors.New("MasterKeyID is missing with aws:kms")
-			}
+		if rule.DefaultEncryptionAction.Algorithm != AES256 {
+			return nil, errors.New("Unsupported SSE algorithm")
 		}
 	}
 

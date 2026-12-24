@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015, 2016 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,7 +34,6 @@ var globalHandlers = []func(http.Handler) http.Handler{
 	setRequestSizeLimitHandler,
 	setHTTPStatsHandler,
 	setRequestValidityHandler,
-	setBucketForwardingHandler,
 	addSecurityHeaders,
 	addCustomHeaders,
 	setRedirectHandler,

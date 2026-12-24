@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2017 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,16 +23,15 @@ import (
 	"net"
 	"net/http"
 	"reflect"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/handlers"
-	trace "github.com/soulteary/otterio/pkg/trace"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/handlers"
+	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 // recordRequest - records the first recLen bytes
@@ -80,20 +79,9 @@ func (r *recordRequest) Data() []byte {
 	return logger.BodyPlaceHolder
 }
 
-var ldapPwdRegex = regexp.MustCompile("(^.*?)LDAPPassword=([^&]*?)(&(.*?))?$")
-
-// redact LDAP password if part of string
-func redactLDAPPwd(s string) string {
-	parts := ldapPwdRegex.FindStringSubmatch(s)
-	if len(parts) > 0 {
-		return parts[1] + "LDAPPassword=*REDACTED*" + parts[3]
-	}
-	return s
-}
-
 // getOpName sanitizes the operation name for mc
 func getOpName(name string) (op string) {
-	op = strings.TrimPrefix(name, "github.com/soulteary/otterio/cmd.")
+	op = strings.TrimPrefix(name, "github.com/openstor/openstor/cmd.")
 	op = strings.TrimSuffix(op, "Handler-fm")
 	op = strings.Replace(op, "objectAPIHandlers", "s3", 1)
 	op = strings.Replace(op, "adminAPIHandlers", "admin", 1)
@@ -147,7 +135,7 @@ func Trace(f http.HandlerFunc, logBody bool, w http.ResponseWriter, r *http.Requ
 		Proto:    r.Proto,
 		Method:   r.Method,
 		Path:     r.URL.Path,
-		RawQuery: redactLDAPPwd(r.URL.RawQuery),
+		RawQuery: r.URL.RawQuery,
 		Client:   handlers.GetSourceIP(r),
 		Headers:  reqHeaders,
 	}
@@ -223,7 +211,7 @@ func headerByteSize(h http.Header) int {
 }
 
 // TraceFiber gets trace of a Fiber HTTP request.
-func TraceFiber(f OtterioHandler, logBody bool, c fiber.Ctx) trace.Info {
+func TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) trace.Info {
 	name := getOpName(runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name())
 
 	now := time.Now().UTC()
@@ -266,7 +254,7 @@ func TraceFiber(f OtterioHandler, logBody bool, c fiber.Ctx) trace.Info {
 		Proto:    c.Protocol(),
 		Method:   c.Method(),
 		Path:     SlashSeparator + pathJoin(bucket, object),
-		RawQuery: redactLDAPPwd(string(c.Request().URI().QueryString())),
+		RawQuery: string(c.Request().URI().QueryString()),
 		Client:   handlers.GetSourceIPFiber(c),
 		Headers:  reqHeaders,
 	}

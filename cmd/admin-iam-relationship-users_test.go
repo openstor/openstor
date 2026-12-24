@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/valyala/fasthttp"
 )
 
@@ -195,7 +195,7 @@ func TestConsoleIAMRelationshipUserSignedHandler(t *testing.T) {
 			t.Fatal("ambiguous/nonstatus body accepted")
 		}
 	}
-	for _, version := range []string{adminAPIVersionPrefix, adminAPIVersionV2Prefix} {
+	for _, version := range []string{adminAPIVersionPrefix} {
 		var h fasthttp.RequestHeader
 		h.SetMethod("PUT")
 		h.SetRequestURI(adminPathPrefix + version + "/iam-relationship-users?kind=user&target=native")

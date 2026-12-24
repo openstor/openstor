@@ -20,7 +20,7 @@ import (
 	"net/http"
 	"testing"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 // TestSkipContentSha256Cksum - Test validate the logic which decides whether
@@ -112,8 +112,8 @@ func TestIsValidRegion(t *testing.T) {
 	}{
 
 		{"", "", true},
-		{globalOtterioDefaultRegion, "", true},
-		{globalOtterioDefaultRegion, "US", true},
+		{globalOpenStorDefaultRegion, "", true},
+		{globalOpenStorDefaultRegion, "US", true},
 		{"us-west-1", "US", false},
 		{"us-west-1", "us-west-1", true},
 		// "US" was old naming convention for 'us-east-1'.

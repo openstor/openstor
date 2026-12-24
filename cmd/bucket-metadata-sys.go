@@ -24,17 +24,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	"github.com/soulteary/otterio/cmd/logger"
-	bucketsse "github.com/soulteary/otterio/pkg/bucket/encryption"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	objectlock "github.com/soulteary/otterio/pkg/bucket/object/lock"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
-	"github.com/soulteary/otterio/pkg/bucket/versioning"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/cmd/logger"
+	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/bucket/versioning"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // BucketMetadataSys captures all bucket metadata for a given cluster.
@@ -45,9 +45,6 @@ type BucketMetadataSys struct {
 
 // Remove bucket metadata from memory.
 func (sys *BucketMetadataSys) Remove(bucket string) {
-	if globalIsGateway {
-		return
-	}
 	sys.Lock()
 	delete(sys.metadataMap, bucket)
 	globalBucketMonitor.DeleteBucket(bucket)
@@ -60,11 +57,8 @@ func (sys *BucketMetadataSys) Remove(bucket string) {
 // so they should be replaced atomically and not appended to, etc.
 // Data is not persisted to disk.
 func (sys *BucketMetadataSys) Set(bucket string, meta BucketMetadata) {
-	if globalIsGateway {
-		return
-	}
 
-	if bucket != otterioMetaBucket {
+	if bucket != openstorMetaBucket {
 		sys.Lock()
 		sys.metadataMap[bucket] = meta
 		sys.Unlock()
@@ -95,65 +89,13 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 		return NotImplemented{}
 	}
 
-	if globalIsGateway {
-		// This code is needed only for gateway implementations.
-		switch configFile {
-		case bucketSSEConfig:
-			if globalGatewayName == NASBackendGateway {
-				meta, err := loadBucketMetadataUnlocked(ctx, objAPI, bucket)
-				if err != nil {
-					return err
-				}
-				meta.EncryptionConfigXML = configData
-				return meta.Save(ctx, objAPI)
-			}
-		case bucketLifecycleConfig:
-			if globalGatewayName == NASBackendGateway {
-				meta, err := loadBucketMetadataUnlocked(ctx, objAPI, bucket)
-				if err != nil {
-					return err
-				}
-				meta.LifecycleConfigXML = configData
-				return meta.Save(ctx, objAPI)
-			}
-		case bucketTaggingConfig:
-			if globalGatewayName == NASBackendGateway {
-				meta, err := loadBucketMetadataUnlocked(ctx, objAPI, bucket)
-				if err != nil {
-					return err
-				}
-				meta.TaggingConfigXML = configData
-				return meta.Save(ctx, objAPI)
-			}
-		case bucketNotificationConfig:
-			if globalGatewayName == NASBackendGateway {
-				meta, err := loadBucketMetadataUnlocked(ctx, objAPI, bucket)
-				if err != nil {
-					return err
-				}
-				meta.NotificationConfigXML = configData
-				return meta.Save(ctx, objAPI)
-			}
-		case bucketPolicyConfig:
-			if configData == nil {
-				return objAPI.DeleteBucketPolicy(ctx, bucket)
-			}
-			config, err := policy.ParseConfig(bytes.NewReader(configData), bucket)
-			if err != nil {
-				return err
-			}
-			return objAPI.SetBucketPolicy(ctx, bucket, config)
-		}
-		return NotImplemented{}
-	}
-
-	if bucket == otterioMetaBucket {
+	if bucket == openstorMetaBucket {
 		return errInvalidArgument
 	}
 
 	// Serialize the complete metadata read/modify/write, including updates to
 	// different settings. This key differs from the metadata object's own lock.
-	lock := objAPI.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
+	lock := objAPI.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
 	ctx, err := lock.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		return err
@@ -260,7 +202,7 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 // For all other bucket specific metadata, use the relevant
 // calls implemented specifically for each of those features.
 func (sys *BucketMetadataSys) Get(bucket string) (BucketMetadata, error) {
-	if globalIsGateway || bucket == otterioMetaBucket {
+	if bucket == openstorMetaBucket {
 		return newBucketMetadata(bucket), errConfigNotFound
 	}
 
@@ -336,18 +278,6 @@ func (sys *BucketMetadataSys) GetLifecycleConfig(bucket string) (*lifecycle.Life
 // GetNotificationConfig returns configured notification config
 // The returned object may not be modified.
 func (sys *BucketMetadataSys) GetNotificationConfig(bucket string) (*event.Config, error) {
-	if globalIsGateway && globalGatewayName == NASBackendGateway {
-		// Only needed in case of NAS gateway.
-		objAPI := newObjectLayerFn()
-		if objAPI == nil {
-			return nil, errServerNotInitialized
-		}
-		meta, err := loadBucketMetadata(GlobalContext, objAPI, bucket)
-		if err != nil {
-			return nil, err
-		}
-		return meta.notificationConfig, nil
-	}
 
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
@@ -375,13 +305,6 @@ func (sys *BucketMetadataSys) GetSSEConfig(bucket string) (*bucketsse.BucketSSEC
 // GetPolicyConfig returns configured bucket policy
 // The returned object may not be modified.
 func (sys *BucketMetadataSys) GetPolicyConfig(bucket string) (*policy.Policy, error) {
-	if globalIsGateway {
-		objAPI := newObjectLayerFn()
-		if objAPI == nil {
-			return nil, errServerNotInitialized
-		}
-		return objAPI.GetBucketPolicy(GlobalContext, bucket)
-	}
 
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
@@ -458,11 +381,7 @@ func (sys *BucketMetadataSys) GetConfig(bucket string) (BucketMetadata, error) {
 		return newBucketMetadata(bucket), errServerNotInitialized
 	}
 
-	if globalIsGateway {
-		return newBucketMetadata(bucket), NotImplemented{}
-	}
-
-	if bucket == otterioMetaBucket {
+	if bucket == openstorMetaBucket {
 		return newBucketMetadata(bucket), errInvalidArgument
 	}
 
@@ -480,8 +399,8 @@ func (sys *BucketMetadataSys) GetConfig(bucket string) (BucketMetadata, error) {
 func (sys *BucketMetadataSys) loadConfig(ctx context.Context, obj ObjectLayer, bucket string) (BucketMetadata, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if !globalIsGateway && bucketMetadataTransactionSupported(obj) {
-		lock := obj.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
+	if bucketMetadataTransactionSupported(obj) {
+		lock := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
 		locked, err := lock.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
 		if err != nil {
 			return newBucketMetadata(bucket), err
@@ -503,12 +422,6 @@ func (sys *BucketMetadataSys) loadConfig(ctx context.Context, obj ObjectLayer, b
 func (sys *BucketMetadataSys) Init(ctx context.Context, buckets []BucketInfo, objAPI ObjectLayer) error {
 	if objAPI == nil {
 		return errServerNotInitialized
-	}
-
-	// In gateway mode, we don't need to load the policies
-	// from the backend.
-	if globalIsGateway {
-		return nil
 	}
 
 	// Load bucket metadata sys in background

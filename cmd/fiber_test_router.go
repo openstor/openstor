@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,7 +25,7 @@ import (
 	"regexp"
 
 	"github.com/gofiber/fiber/v3"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 	"github.com/valyala/fasthttp"
 )
 
@@ -48,6 +48,8 @@ func registerBucketLevelFuncFiber(objectRules, bucketRules *[]routeRule, api obj
 				map[string]*regexp.Regexp{xhttp.AmzCopySource: fiberAmzCopySourceRegex}))
 		case "PutBucketPolicy":
 			*bucketRules = append(*bucketRules, s3Route([]string{http.MethodPut}, "putbucketpolicy", false, api.PutBucketPolicyHandler, qm("policy", ""), nil))
+		case "PutBucketEncryption":
+			*bucketRules = append(*bucketRules, s3Route([]string{http.MethodPut}, "putbucketencryption", false, api.PutBucketEncryptionHandler, qm("encryption", ""), nil))
 		case "DeleteBucketPolicy":
 			*bucketRules = append(*bucketRules, s3Route([]string{http.MethodDelete}, "deletebucketpolicy", false, api.DeleteBucketPolicyHandler, qm("policy", ""), nil))
 		case "GetBucketPolicy":
@@ -104,9 +106,6 @@ func registerAPIFunctionsFiber(app *fiber.App, objLayer ObjectLayer, apiFunction
 	api := objectAPIHandlers{
 		ObjectAPI: func() ObjectLayer {
 			return globalObjectAPI
-		},
-		CacheAPI: func() CacheObjectLayer {
-			return globalCacheObjectAPI
 		},
 	}
 

@@ -18,13 +18,13 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/s2"
-	"github.com/soulteary/otterio-kits/sio"
-	"github.com/soulteary/otterio/cmd/config/storageclass"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor/cmd/config/storageclass"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func transitionStorageFixture() FileInfo {
@@ -38,7 +38,7 @@ func transitionStorageFixture() FileInfo {
 }
 
 func transitionStorageReference() *TransitionedObject {
-	return &TransitionedObject{ARN: "arn:otterio:ilm::storage-test:archive", Key: "unique/object", VersionID: "remote-version", StorageClass: "ARCHIVE"}
+	return &TransitionedObject{ARN: "arn:openstor:ilm::storage-test:archive", Key: "unique/object", VersionID: "remote-version", StorageClass: "ARCHIVE"}
 }
 
 func TestTransitionStorageMetadataRoundTrip(t *testing.T) {

@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018-2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func registerInternalPOST(app *fiber.App, routePath string, handler OtterioHandler, queries map[string]string) {
+func registerInternalPOST(app *fiber.App, routePath string, handler OpenStorHandler, queries map[string]string) {
 	rules := []routeRule{{
 		methods: []string{http.MethodPost},
 		queries: queries,
@@ -39,16 +39,16 @@ func registerInternalPOST(app *fiber.App, routePath string, handler OtterioHandl
 	})
 }
 
-func internalHdr(h func(http.ResponseWriter, *http.Request)) OtterioHandler {
-	return wrapInternalHandler(toOtterioHandler(h))
+func internalHdr(h func(http.ResponseWriter, *http.Request)) OpenStorHandler {
+	return wrapInternalHandler(toOpenStorHandler(h))
 }
 
-func internalAll(h func(http.ResponseWriter, *http.Request)) OtterioHandler {
-	return httpTraceAllFiber(toOtterioHandler(h))
+func internalAll(h func(http.ResponseWriter, *http.Request)) OpenStorHandler {
+	return httpTraceAllFiber(toOpenStorHandler(h))
 }
 
-func internalRaw(h func(http.ResponseWriter, *http.Request)) OtterioHandler {
-	return toOtterioHandler(h)
+func internalRaw(h func(http.ResponseWriter, *http.Request)) OpenStorHandler {
+	return toOpenStorHandler(h)
 }
 
 // internalRawStream is the streaming counterpart of internalRaw. It must be
@@ -57,15 +57,15 @@ func internalRaw(h func(http.ResponseWriter, *http.Request)) OtterioHandler {
 // mid-handler (responseBodyWriter has no Flush), so such handlers would buffer
 // their output in memory, never deliver it incrementally, defeat their
 // keepalive, and (for infinite streams) never terminate on peer disconnect.
-func internalRawStream(h func(http.ResponseWriter, *http.Request)) OtterioHandler {
-	return toOtterioStreamHandler(h)
+func internalRawStream(h func(http.ResponseWriter, *http.Request)) OpenStorHandler {
+	return toOpenStorStreamHandler(h)
 }
 
 // internalHdrStream is the streaming counterpart of internalHdr; it preserves
 // the header-only trace wrapping (TraceFiber is stream-aware and does not drain
 // a SetBodyStream body) while bridging the handler through the streaming path.
-func internalHdrStream(h func(http.ResponseWriter, *http.Request)) OtterioHandler {
-	return httpTraceHdrsFiber(toOtterioStreamHandler(h))
+func internalHdrStream(h func(http.ResponseWriter, *http.Request)) OpenStorHandler {
+	return httpTraceHdrsFiber(toOpenStorStreamHandler(h))
 }
 
 func registerStorageRESTHandlersFiber(app *fiber.App, endpointServerPools EndpointServerPools) {

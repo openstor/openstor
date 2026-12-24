@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018, 2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,17 +34,17 @@ import (
 	"github.com/bits-and-blooms/bloom/v3"
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/compress/zip"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	bandwidth "github.com/soulteary/otterio/pkg/bandwidth"
-	bucketBandwidth "github.com/soulteary/otterio/pkg/bucket/bandwidth"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/madmin"
-	xnet "github.com/soulteary/otterio/pkg/net"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	bandwidth "github.com/openstor/openstor/pkg/bandwidth"
+	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/madmin"
+	xnet "github.com/openstor/openstor/pkg/net"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // NotificationSys - notification system.
@@ -756,11 +756,6 @@ func (sys *NotificationSys) Init(ctx context.Context, buckets []BucketInfo, objA
 		return errServerNotInitialized
 	}
 
-	// In gateway mode, notifications are not supported - except NAS gateway.
-	if globalIsGateway && !objAPI.IsNotificationSupported() {
-		return nil
-	}
-
 	logger.LogIf(ctx, sys.targetList.Add(globalConfigTargetList.Targets()...))
 
 	// Use a cancellable context derived from the passed-in ctx so that
@@ -1442,12 +1437,12 @@ func (args eventArgs) ToEvent(escape bool) event.Event {
 	uniqueID := fmt.Sprintf("%X", eventTime.UnixNano())
 
 	respElements := map[string]string{
-		"x-amz-request-id":          args.RespElements["requestId"],
-		"x-otterio-origin-endpoint": globalOtterioEndpoint, // OtterIO specific custom elements.
+		"x-amz-request-id":           args.RespElements["requestId"],
+		"x-openstor-origin-endpoint": globalOpenStorEndpoint, // OpenStor specific custom elements.
 	}
 	// Add deployment as part of
 	if globalDeploymentID != "" {
-		respElements["x-otterio-deployment-id"] = globalDeploymentID
+		respElements["x-openstor-deployment-id"] = globalDeploymentID
 	}
 	if args.RespElements["content-length"] != "" {
 		respElements["content-length"] = args.RespElements["content-length"]
@@ -1458,7 +1453,7 @@ func (args eventArgs) ToEvent(escape bool) event.Event {
 	}
 	newEvent := event.Event{
 		EventVersion:      "2.0",
-		EventSource:       "otterio:s3",
+		EventSource:       "openstor:s3",
 		AwsRegion:         args.ReqParams["region"],
 		EventTime:         eventTime.Format(event.AMZTimeFormat),
 		EventName:         args.EventName,
@@ -1500,7 +1495,7 @@ func sendEvent(args eventArgs) {
 	args.Object.Size, _ = args.Object.GetActualSize()
 
 	// avoid generating a notification for REPLICA creation event.
-	if _, ok := args.ReqParams[xhttp.OtterIOSourceReplicationRequest]; ok {
+	if _, ok := args.ReqParams[xhttp.OpenStorSourceReplicationRequest]; ok {
 		return
 	}
 	// remove sensitive encryption entries in metadata.
@@ -1512,7 +1507,7 @@ func sendEvent(args eventArgs) {
 		}
 	}
 
-	// globalNotificationSys is not initialized in gateway mode.
+	// globalNotificationSys may not be initialized during startup.
 	if globalNotificationSys == nil {
 		return
 	}

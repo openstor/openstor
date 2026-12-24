@@ -23,10 +23,10 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/soulteary/otterio/cmd/http"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/rest"
-	"github.com/soulteary/otterio/pkg/dsync"
+	"github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/pkg/dsync"
 )
 
 // lockRESTClient is authenticable lock REST client

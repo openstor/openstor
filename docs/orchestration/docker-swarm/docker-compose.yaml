@@ -1,22 +1,22 @@
 version: '3.7'
 
 services:
-  otterio1:
-    image: soulteary/otterio:latest
-    hostname: otterio1
+  openstor1:
+    image: openstor/openstor:latest
+    hostname: openstor1
     volumes:
-      - otterio1-data:/export
+      - openstor1-data:/export
     ports:
       - "9001:9000"
     networks:
-      # On the internal you are exposed as otterio1/2/3/4 by default
+      # On the internal you are exposed as openstor1/2/3/4 by default
       internal:  {}
-      otterio_distributed:
+      openstor_distributed:
         aliases:
-          - otterio-cluster
+          - openstor-cluster
     environment:
-      OTTERIO_ROOT_USER: ${OTTERIO_ROOT_USER:?Set OTTERIO_ROOT_USER}
-      OTTERIO_ROOT_PASSWORD: ${OTTERIO_ROOT_PASSWORD:?Set OTTERIO_ROOT_PASSWORD}
+      OPENSTOR_ROOT_USER: ${OPENSTOR_ROOT_USER:?Set OPENSTOR_ROOT_USER}
+      OPENSTOR_ROOT_PASSWORD: ${OPENSTOR_ROOT_PASSWORD:?Set OPENSTOR_ROOT_PASSWORD}
     deploy:
       restart_policy:
         delay: 10s
@@ -24,30 +24,30 @@ services:
         window: 60s
       placement:
         constraints:
-          - node.labels.otterio1==true
-    command: server http://otterio{1...4}/export
+          - node.labels.openstor1==true
+    command: server http://openstor{1...4}/export
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/otterio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000/openstor/health/live"]
       interval: 30s
       timeout: 20s
       retries: 3
 
-  otterio2:
-    image: soulteary/otterio:latest
-    hostname: otterio2
+  openstor2:
+    image: openstor/openstor:latest
+    hostname: openstor2
     volumes:
-      - otterio2-data:/export
+      - openstor2-data:/export
     ports:
       - "9002:9000"
     networks:
-      # On the internal you are exposed as otterio1/2/3/4 by default
+      # On the internal you are exposed as openstor1/2/3/4 by default
       internal:  {}
-      otterio_distributed:
+      openstor_distributed:
         aliases:
-          - otterio-cluster
+          - openstor-cluster
     environment:
-      OTTERIO_ROOT_USER: ${OTTERIO_ROOT_USER:?Set OTTERIO_ROOT_USER}
-      OTTERIO_ROOT_PASSWORD: ${OTTERIO_ROOT_PASSWORD:?Set OTTERIO_ROOT_PASSWORD}
+      OPENSTOR_ROOT_USER: ${OPENSTOR_ROOT_USER:?Set OPENSTOR_ROOT_USER}
+      OPENSTOR_ROOT_PASSWORD: ${OPENSTOR_ROOT_PASSWORD:?Set OPENSTOR_ROOT_PASSWORD}
     deploy:
       restart_policy:
         delay: 10s
@@ -55,30 +55,30 @@ services:
         window: 60s
       placement:
         constraints:
-          - node.labels.otterio2==true
-    command: server http://otterio{1...4}/export
+          - node.labels.openstor2==true
+    command: server http://openstor{1...4}/export
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/otterio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000/openstor/health/live"]
       interval: 30s
       timeout: 20s
       retries: 3
 
-  otterio3:
-    image: soulteary/otterio:latest
-    hostname: otterio3
+  openstor3:
+    image: openstor/openstor:latest
+    hostname: openstor3
     volumes:
-      - otterio3-data:/export
+      - openstor3-data:/export
     ports:
       - "9003:9000"
     networks:
-      # On the internal you are exposed as otterio1/2/3/4 by default
+      # On the internal you are exposed as openstor1/2/3/4 by default
       internal:  {}
-      otterio_distributed:
+      openstor_distributed:
         aliases:
-          - otterio-cluster
+          - openstor-cluster
     environment:
-      OTTERIO_ROOT_USER: ${OTTERIO_ROOT_USER:?Set OTTERIO_ROOT_USER}
-      OTTERIO_ROOT_PASSWORD: ${OTTERIO_ROOT_PASSWORD:?Set OTTERIO_ROOT_PASSWORD}
+      OPENSTOR_ROOT_USER: ${OPENSTOR_ROOT_USER:?Set OPENSTOR_ROOT_USER}
+      OPENSTOR_ROOT_PASSWORD: ${OPENSTOR_ROOT_PASSWORD:?Set OPENSTOR_ROOT_PASSWORD}
     deploy:
       restart_policy:
         delay: 10s
@@ -86,30 +86,30 @@ services:
         window: 60s
       placement:
         constraints:
-          - node.labels.otterio3==true
-    command: server http://otterio{1...4}/export
+          - node.labels.openstor3==true
+    command: server http://openstor{1...4}/export
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/otterio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000/openstor/health/live"]
       interval: 1m30s
       timeout: 20s
       retries: 3
 
-  otterio4:
-    image: soulteary/otterio:latest
-    hostname: otterio4
+  openstor4:
+    image: openstor/openstor:latest
+    hostname: openstor4
     volumes:
-      - otterio4-data:/export
+      - openstor4-data:/export
     ports:
       - "9004:9000"
     networks:
-      # On the internal you are exposed as otterio1/2/3/4 by default
+      # On the internal you are exposed as openstor1/2/3/4 by default
       internal:  {}
-      otterio_distributed:
+      openstor_distributed:
         aliases:
-          - otterio-cluster
+          - openstor-cluster
     environment:
-      OTTERIO_ROOT_USER: ${OTTERIO_ROOT_USER:?Set OTTERIO_ROOT_USER}
-      OTTERIO_ROOT_PASSWORD: ${OTTERIO_ROOT_PASSWORD:?Set OTTERIO_ROOT_PASSWORD}
+      OPENSTOR_ROOT_USER: ${OPENSTOR_ROOT_USER:?Set OPENSTOR_ROOT_USER}
+      OPENSTOR_ROOT_PASSWORD: ${OPENSTOR_ROOT_PASSWORD:?Set OPENSTOR_ROOT_PASSWORD}
     deploy:
       restart_policy:
         delay: 10s
@@ -117,24 +117,24 @@ services:
         window: 60s
       placement:
         constraints:
-          - node.labels.otterio4==true
-    command: server http://otterio{1...4}/export
+          - node.labels.openstor4==true
+    command: server http://openstor{1...4}/export
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/otterio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000/openstor/health/live"]
       interval: 30s
       timeout: 20s
       retries: 3
 
 volumes:
-  otterio1-data:
+  openstor1-data:
 
-  otterio2-data:
+  openstor2-data:
 
-  otterio3-data:
+  openstor3-data:
 
-  otterio4-data:
+  openstor4-data:
 
 networks:
-  otterio_distributed:
+  openstor_distributed:
     driver: overlay
   internal: {}

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/hash"
+	"github.com/openstor/openstor/pkg/hash"
 )
 
 func TestConditionalCreateDestinationLock(t *testing.T) {
@@ -19,37 +19,21 @@ func TestConditionalCreateDestinationLock(t *testing.T) {
 }
 
 func TestConditionalWriteCapabilitiesFailClosed(t *testing.T) {
-	savedObject, savedCache, savedGateway := newObjectLayerFn(), newCachedObjectLayerFn(), globalIsGateway
-	t.Cleanup(func() {
-		setObjectLayer(savedObject)
-		setCacheObjectLayer(savedCache)
-		globalIsGateway = savedGateway
-	})
+	savedObject := newObjectLayerFn()
+	t.Cleanup(func() { setObjectLayer(savedObject) })
 	setObjectLayer(&FSObjects{})
-	setCacheObjectLayer(nil)
-	globalIsGateway = false
 	if !conditionalWritesSupported() {
 		t.Fatal("filesystem capability is missing")
 	}
-	setCacheObjectLayer(&cacheObjects{commitWriteback: true})
-	if conditionalWritesSupported() {
-		t.Fatal("write-back cache must not promise atomic origin checks")
-	}
 	r := httptest.NewRequest(http.MethodPut, "/", nil)
 	r.Header.Set("If-None-Match", "*")
-	if _, code := conditionalWriteOptions(r); code != ErrNotImplemented {
-		t.Fatal("write-back conditional request must be rejected")
+	if _, code := conditionalWriteOptions(r); code != ErrNone {
+		t.Fatalf("filesystem conditional request rejected: %v", code)
 	}
-	setCacheObjectLayer(&cacheObjects{})
+	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}}})
 	if !conditionalWritesSupported() {
-		t.Fatal("write-through capability is missing")
+		t.Fatal("single-pool erasure capability is missing")
 	}
-	setCacheObjectLayer(nil)
-	globalIsGateway = true
-	if conditionalWritesSupported() {
-		t.Fatal("gateway capability must be rejected")
-	}
-	globalIsGateway = false
 	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}, {}}})
 	if conditionalWritesSupported() {
 		t.Fatal("multi-pool placement must not promise atomic existence checks")

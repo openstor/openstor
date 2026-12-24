@@ -1,11 +1,11 @@
 # Bucket Lifecycle Configuration
 
-OtterIO applies bucket lifecycle rules to expire current objects, remove noncurrent versions and eligible delete markers, and transition object data to a configured remote bucket. These actions run in the background; reaching a deadline makes an object eligible for processing, rather than guaranteeing completion at that instant.
+OpenStor applies bucket lifecycle rules to expire current objects, remove noncurrent versions and eligible delete markers, and transition object data to a configured remote bucket. These actions run in the background; reaching a deadline makes an object eligible for processing, rather than guaranteeing completion at that instant.
 
 ## Prerequisites
 
-- Install and configure OtterIO using the [Quick Start](../../../README.md#quick-start).
-- For the command examples, install the AWS CLI and configure credentials and region for your OtterIO server. Replace `http://127.0.0.1:9000` and `testbucket` with your endpoint and an existing test bucket. Use HTTPS for remote endpoints.
+- Install and configure OpenStor using the [Quick Start](../../../README.md#quick-start).
+- For the command examples, install the AWS CLI and configure credentials and region for your OpenStor server. Replace `http://127.0.0.1:9000` and `testbucket` with your endpoint and an existing test bucket. Use HTTPS for remote endpoints.
 - [Versioning](../versioning/README.md) is required for noncurrent-version rules. Lifecycle tier transitions currently require **native, single-pool, local erasure storage**. Filesystem mode, distributed erasure storage, multiple server pools, and gateways do not support configuring ILM targets or transition rules.
 
 ## Expire current objects
@@ -67,7 +67,7 @@ The following `lifecycle.json` removes versions under `user-uploads/` 365 days a
 
 ## Transition data to a remote bucket
 
-Configure a bucket-scoped remote target with the OtterIO admin API before adding transition rules. [`madmin.AdminClient.SetRemoteTarget`](../../../pkg/madmin/remote-target-commands.go) accepts a `BucketTarget` with `Type: madmin.ILMService`, a nonempty `Label`, the destination endpoint and bucket, and destination credentials. The destination bucket must already exist; if the source bucket has versioning enabled, destination versioning must also be enabled. A transition cannot target the source bucket itself.
+Configure a bucket-scoped remote target with the OpenStor admin API before adding transition rules. [`madmin.AdminClient.SetRemoteTarget`](../../../pkg/madmin/remote-target-commands.go) accepts a `BucketTarget` with `Type: madmin.ILMService`, a nonempty `Label`, the destination endpoint and bucket, and destination credentials. The destination bucket must already exist; if the source bucket has versioning enabled, destination versioning must also be enabled. A transition cannot target the source bucket itself.
 
 In S3 lifecycle XML, `StorageClass` names that target's label. It does not configure local Reed-Solomon parity; [local storage classes](../../erasure/storage-class/README.md) use a separate configuration. For a target labelled `ARCHIVE`, this rule transitions current objects under `logs/` after 30 days and noncurrent versions after 7 days:
 
@@ -88,7 +88,7 @@ In S3 lifecycle XML, `StorageClass` names that target's label. It does not confi
 
 Send this XML through a signed S3 `PutBucketLifecycleConfiguration` request or an SDK that supports your target label. The server supports one current transition and one noncurrent transition per rule. Use a positive `Days` or a midnight-UTC `Date` for the current transition, and positive `NoncurrentDays` for the noncurrent transition. Delete markers are not transitioned. When multiple actions are due, object/version expiration takes precedence over restored-copy cleanup, which takes precedence over transition; within each action class, the earliest deadline wins.
 
-OtterIO persists a destination reference with each source version before uploading: the target ARN, a unique remote key, the remote version ID where applicable, and the storage-class label. It commits the completed reference before removing local data. Pending transitions can resume during background scanning after a restart, even if the originating rule has been removed. Reads use the saved destination rather than choosing a target from the current rules.
+OpenStor persists a destination reference with each source version before uploading: the target ARN, a unique remote key, the remote version ID where applicable, and the storage-class label. It commits the completed reference before removing local data. Pending transitions can resume during background scanning after a restart, even if the originating rule has been removed. Reads use the saved destination rather than choosing a target from the current rules.
 
 Keep the destination bucket, its data, and its credentials available for as long as source versions reference it. Target removal or changes to its endpoint, bucket, or label are rejected while active rules or persisted transition references depend on it. Permanent deletion cleans up the remote object before removing the local reference; a failed remote cleanup leaves enough state for a retry. Creating a source delete marker retains the older version and its remote data. Legacy transition records without a saved destination require an unambiguous matching rule and target; missing or ambiguous configuration causes an error.
 
@@ -110,6 +110,6 @@ A new restore returns HTTP 202 and runs asynchronously. Inspect the `Restore` fi
 
 ## References
 
-- [OtterIO lifecycle rule evaluation](../../../pkg/bucket/lifecycle/lifecycle.go)
-- [OtterIO transition and restore implementation](../../../cmd/bucket-lifecycle.go)
-- [AWS CLI lifecycle request format](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-lifecycle-configuration.html) and [restore command](https://docs.aws.amazon.com/cli/latest/reference/s3api/restore-object.html) (client syntax; AWS service capabilities differ from OtterIO)
+- [OpenStor lifecycle rule evaluation](../../../pkg/bucket/lifecycle/lifecycle.go)
+- [OpenStor transition and restore implementation](../../../cmd/bucket-lifecycle.go)
+- [AWS CLI lifecycle request format](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-lifecycle-configuration.html) and [restore command](https://docs.aws.amazon.com/cli/latest/reference/s3api/restore-object.html) (client syntax; AWS service capabilities differ from OpenStor)

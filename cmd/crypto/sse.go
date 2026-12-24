@@ -1,5 +1,5 @@
 // MinIO Cloud Storage, (C) 2015, 2016, 2017, 2018 MinIO, Inc.
-// Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+// Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -22,10 +22,10 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/soulteary/otterio-kits/sio"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/fips"
-	"github.com/soulteary/otterio/pkg/ioutil"
+	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/fips"
+	"github.com/openstor/openstor/pkg/ioutil"
 )
 
 const (
@@ -36,14 +36,13 @@ const (
 	// InsecureSealAlgorithm is the legacy encryption/sealing algorithm used
 	// to derive & seal the key-encryption-key and to en/decrypt the object data.
 	// This algorithm should not be used for new objects because its key derivation
-	// is not optimal. See: https://github.com/soulteary/otterio/pull/6121
+	// is not optimal. See: https://github.com/openstor/openstor/pull/6121
 	InsecureSealAlgorithm = "DARE-SHA256"
 )
 
 // Type represents an AWS SSE type:
 //   - SSE-C
 //   - SSE-S3
-//   - SSE-KMS
 type Type interface {
 	fmt.Stringer
 
@@ -61,8 +60,6 @@ func IsRequested(h http.Header) (Type, bool) {
 	switch {
 	case S3.IsRequested(h):
 		return S3, true
-	case S3KMS.IsRequested(h):
-		return S3KMS, true
 	case SSEC.IsRequested(h):
 		return SSEC, true
 	default:

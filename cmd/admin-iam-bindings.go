@@ -19,16 +19,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
-const iamBindingCapability = "X-Otterio-IAM-Bindings"
-const iamBindingCondition = "X-Otterio-IAM-If-Match"
-const iamBindingRevision = "X-Otterio-IAM-Revision"
+const iamBindingCapability = "X-OpenStor-IAM-Bindings"
+const iamBindingCondition = "X-OpenStor-IAM-If-Match"
+const iamBindingRevision = "X-OpenStor-IAM-Revision"
 
 var errIAMBindingConflict = errors.New("IAM bindings changed")
 var errIAMCreateExists = errors.New("IAM target already exists")
@@ -54,13 +54,13 @@ type iamBindingSnapshot struct {
 
 // This protocol deliberately covers one native IAM writer. Process-local IAM
 // locks cannot implement a distributed compare-and-swap against asynchronous
-// peers or shared etcd. Legacy readers and writers remain compatible.
+// peers or shared external storage.
 func iamBindingSupported() bool {
-	return globalPolicyOPA == nil && iamBindingSupportedFor(globalIAMSys, globalIsDistErasure, globalEtcdClient != nil)
+	return iamBindingSupportedFor(globalIAMSys, globalIsDistErasure, false)
 }
 
 func iamBindingSupportedFor(sys *IAMSys, distributed, externalStore bool) bool {
-	if sys == nil || !sys.Initialized() || distributed || externalStore || sys.usersSysType != OtterIOUsersSysType {
+	if sys == nil || !sys.Initialized() || distributed || externalStore {
 		return false
 	}
 	_, ok := sys.store.(*IAMObjectStore)
@@ -100,7 +100,7 @@ func iamBindingsRevision(kind, target string, policies []string, identity any) s
 func (sys *IAMSys) nativeBindingsLocked(kind, target string) (iamBindingSnapshot, error) {
 	result := iamBindingSnapshot{Kind: kind, Target: target, Policies: []string{}, Conditional: true}
 	var identity any
-	if sys.usersSysType != OtterIOUsersSysType || !validIAMBindingName(target) {
+	if !validIAMBindingName(target) {
 		return result, errIAMActionNotAllowed
 	}
 	if kind == "user" {
@@ -270,7 +270,7 @@ func (sys *IAMSys) createNativeIAM(kind, target string, args iamCreateRequest, g
 	if !sys.Initialized() {
 		return errServerNotInitialized
 	}
-	if sys.usersSysType != OtterIOUsersSysType || !validIAMBindingName(target) {
+	if !validIAMBindingName(target) {
 		return errIAMActionNotAllowed
 	}
 	sys.store.lock()
@@ -359,7 +359,7 @@ func (a adminAPIHandlers) IAMCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		w.Header().Set("X-Otterio-IAM-Create", "v1")
+		w.Header().Set("X-OpenStor-IAM-Create", "v1")
 		writeSuccessResponseJSON(w, encodeResponseJSON(struct {
 			Kind       string `json:"kind"`
 			Target     string `json:"target"`
@@ -393,7 +393,7 @@ func (a adminAPIHandlers) IAMCreate(w http.ResponseWriter, r *http.Request) {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
-	w.Header().Set("X-Otterio-IAM-Create", "v1")
+	w.Header().Set("X-OpenStor-IAM-Create", "v1")
 	writeSuccessNoContent(w)
 }
 
@@ -401,7 +401,7 @@ func (sys *IAMSys) rotateNativeIAMSecret(target, secret string, guards ...iamMut
 	if !sys.Initialized() {
 		return errServerNotInitialized
 	}
-	if sys.usersSysType != OtterIOUsersSysType || !validIAMBindingName(target) || !auth.IsSecretKeyValid(secret) || len(secret) > 128 || !utf8.ValidString(secret) || strings.ContainsAny(secret, "\x00\r\n") {
+	if !validIAMBindingName(target) || !auth.IsSecretKeyValid(secret) || len(secret) > 128 || !utf8.ValidString(secret) || strings.ContainsAny(secret, "\x00\r\n") {
 		return errInvalidArgument
 	}
 	sys.store.lock()
@@ -451,7 +451,7 @@ func (a adminAPIHandlers) IAMUserSecret(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if r.Method == http.MethodGet {
-		w.Header().Set("X-Otterio-IAM-User-Secret", "v1")
+		w.Header().Set("X-OpenStor-IAM-User-Secret", "v1")
 		writeSuccessResponseJSON(w, encodeResponseJSON(struct {
 			Kind       string `json:"kind"`
 			Target     string `json:"target"`
@@ -482,7 +482,7 @@ func (a adminAPIHandlers) IAMUserSecret(w http.ResponseWriter, r *http.Request) 
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
-	w.Header().Set("X-Otterio-IAM-User-Secret", "v1")
+	w.Header().Set("X-OpenStor-IAM-User-Secret", "v1")
 	writeSuccessNoContent(w)
 }
 
@@ -503,7 +503,7 @@ func (sys *IAMSys) checkIAMMutationGuardsLocked(guards []iamMutationGuard) error
 		return errIAMActionNotAllowed
 	}
 	for _, guard := range guards {
-		if globalPolicyOPA != nil || guard.credential.IsTemp() || guard.credential.IsServiceAccount() {
+		if guard.credential.IsTemp() || guard.credential.IsServiceAccount() {
 			return errIAMActionNotAllowed
 		}
 		current := globalActiveCred

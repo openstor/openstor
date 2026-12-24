@@ -22,14 +22,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/ellipses"
-	"github.com/soulteary/otterio/pkg/env"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/ellipses"
+	"github.com/openstor/openstor/pkg/env"
 )
 
 // This file implements and supports ellipses pattern for
-// `otterio server` command line arguments.
+// `openstor server` command line arguments.
 
 // Endpoint set represents parsed ellipses values, also provides
 // methods to get the sets of endpoints.
@@ -328,7 +328,7 @@ func GetAllSets(args ...string) ([][]string, error) {
 
 // Override set drive count for manual distribution.
 const (
-	EnvErasureSetDriveCount = "OTTERIO_ERASURE_SET_DRIVE_COUNT"
+	EnvErasureSetDriveCount = "OPENSTOR_ERASURE_SET_DRIVE_COUNT"
 )
 
 var (

@@ -3,7 +3,7 @@
 
 /*
  * MinIO Cloud Storage, (C) 2019,2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,8 +32,8 @@ import (
 	"net/url"
 	"strings"
 
-	otterio "github.com/soulteary/otterio-sdk/v7"
-	"github.com/soulteary/otterio-sdk/v7/pkg/credentials"
+	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 )
 
 // JWTToken - parses the output from IDP access token.
@@ -51,7 +51,7 @@ var (
 
 func init() {
 	flag.StringVar(&stsEndpoint, "sts-ep", "http://localhost:9000", "STS endpoint")
-	flag.StringVar(&idpEndpoint, "idp-ep", "http://localhost:8080/auth/realms/otterio/protocol/openid-connect/token", "IDP token endpoint")
+	flag.StringVar(&idpEndpoint, "idp-ep", "http://localhost:8080/auth/realms/openstor/protocol/openid-connect/token", "IDP token endpoint")
 	flag.StringVar(&clientID, "cid", "", "Client ID")
 	flag.StringVar(&clientSecret, "csec", "", "Client secret")
 }
@@ -102,12 +102,12 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Uncomment this to use OtterIO API operations by initializing otterio
+	// Uncomment this to use OpenStor API operations by initializing openstor
 	// client with obtained credentials.
 
-	opts := &otterio.Options{
+	opts := &openstor.Options{
 		Creds:        sts,
-		BucketLookup: otterio.BucketLookupAuto,
+		BucketLookup: openstor.BucketLookupAuto,
 	}
 
 	u, err := url.Parse(stsEndpoint)
@@ -115,13 +115,13 @@ func main() {
 		log.Fatal(err)
 	}
 
-	clnt, err := otterio.New(u.Host, opts)
+	clnt, err := openstor.New(u.Host, opts)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	d := bytes.NewReader([]byte("Hello, World"))
-	n, err := clnt.PutObject(context.Background(), "my-bucketname", "my-objectname", d, d.Size(), otterio.PutObjectOptions{})
+	n, err := clnt.PutObject(context.Background(), "my-bucketname", "my-objectname", d, d.Size(), openstor.PutObjectOptions{})
 	if err != nil {
 		log.Fatalln(err)
 	}

@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"github.com/soulteary/otterio/internal/clisupport"
+	"github.com/openstor/openstor/internal/clisupport"
 	"github.com/urfave/cli/v3"
 )
 
@@ -49,14 +49,4 @@ func cliAncestorIsSet(command *cli.Command, name string, skip int) bool {
 
 func cliParentIsSet(command *cli.Command, name string) bool {
 	return cliAncestorIsSet(command, name, 1)
-}
-
-// GatewayServerAddress preserves the gateway parent's non-default address
-// precedence. It is shared with gateway implementations before startup.
-func GatewayServerAddress(command *cli.Command) string {
-	value := cliParentString(command, "address")
-	if value == "" || value == ":"+GlobalOtterioDefaultPort {
-		value = command.String("address")
-	}
-	return value
 }

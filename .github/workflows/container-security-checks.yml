@@ -30,55 +30,55 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: |
-          mkdir -p "$RUNNER_TEMP/otterio-cli"
-          go build -ldflags "$(go run buildscripts/gen-ldflags.go)" -o "$RUNNER_TEMP/otterio-cli/otterio" .
+          mkdir -p "$RUNNER_TEMP/openstor-cli"
+          go build -ldflags "$(go run buildscripts/gen-ldflags.go)" -o "$RUNNER_TEMP/openstor-cli/openstor" .
       - name: Test secrets, argument classification and real CLI help
         env:
-          OTTERIO_TEST_BINARY: ${{ runner.temp }}/otterio-cli/otterio
+          OPENSTOR_TEST_BINARY: ${{ runner.temp }}/openstor-cli/openstor
         run: python3 -m unittest discover -s buildscripts -p 'test_docker_entrypoint*.py' -v
       - name: Validate the secure Compose profile without starting containers
         env:
-          OTTERIO_IMAGE: ghcr.io/soulteary/otterio:test-only
-          OTTERIO_ROOT_USER: test-only-admin
-          OTTERIO_DATA_DIR: /tmp/otterio-test-data
-          OTTERIO_ROOT_PASSWORD_PATH: /tmp/otterio-test-password
+          OPENSTOR_IMAGE: ghcr.io/openstor/openstor:test-only
+          OPENSTOR_ROOT_USER: test-only-admin
+          OPENSTOR_DATA_DIR: /tmp/openstor-test-data
+          OPENSTOR_ROOT_PASSWORD_PATH: /tmp/openstor-test-password
         run: |
-          mkdir -p "$OTTERIO_DATA_DIR"
-          printf '%s\n' test-only-password > "$OTTERIO_ROOT_PASSWORD_PATH"
+          mkdir -p "$OPENSTOR_DATA_DIR"
+          printf '%s\n' test-only-password > "$OPENSTOR_ROOT_PASSWORD_PATH"
           docker compose -f docker-compose.secure.yml config --quiet
       - name: Boot the actual secure Compose profile and check both listeners
         env:
-          OTTERIO_IMAGE: otterio-secure-smoke:local
-          OTTERIO_ROOT_USER: test-only-admin
-          OTTERIO_UID: '10001'
-          OTTERIO_GID: '10001'
+          OPENSTOR_IMAGE: openstor-secure-smoke:local
+          OPENSTOR_ROOT_USER: test-only-admin
+          OPENSTOR_UID: '10001'
+          OPENSTOR_GID: '10001'
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp "$RUNNER_TEMP/otterio-cli/otterio" dist/otterio-linux-amd64
+          cp "$RUNNER_TEMP/openstor-cli/openstor" dist/openstor-linux-amd64
           docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 \
-            --build-arg RELEASE=compose-smoke -t "$OTTERIO_IMAGE" .
-          export OTTERIO_DATA_DIR="$(mktemp -d)"
-          export OTTERIO_ROOT_PASSWORD_PATH="$(mktemp)"
-          compose=(docker compose -p otterio-secure-smoke -f docker-compose.secure.yml)
+            --build-arg RELEASE=compose-smoke -t "$OPENSTOR_IMAGE" .
+          export OPENSTOR_DATA_DIR="$(mktemp -d)"
+          export OPENSTOR_ROOT_PASSWORD_PATH="$(mktemp)"
+          compose=(docker compose -p openstor-secure-smoke -f docker-compose.secure.yml)
           cleanup() {
             status=$?
             trap - EXIT
             "${compose[@]}" logs --no-color || true
             "${compose[@]}" down --volumes --remove-orphans || true
-            sudo rm -rf -- "$OTTERIO_DATA_DIR" "$OTTERIO_ROOT_PASSWORD_PATH"
+            sudo rm -rf -- "$OPENSTOR_DATA_DIR" "$OPENSTOR_ROOT_PASSWORD_PATH"
             exit "$status"
           }
           trap cleanup EXIT
-          printf '%s\n' test-only-password > "$OTTERIO_ROOT_PASSWORD_PATH"
-          sudo chown 10001:10001 "$OTTERIO_DATA_DIR" "$OTTERIO_ROOT_PASSWORD_PATH"
-          sudo chmod 0700 "$OTTERIO_DATA_DIR"
-          sudo chmod 0400 "$OTTERIO_ROOT_PASSWORD_PATH"
+          printf '%s\n' test-only-password > "$OPENSTOR_ROOT_PASSWORD_PATH"
+          sudo chown 10001:10001 "$OPENSTOR_DATA_DIR" "$OPENSTOR_ROOT_PASSWORD_PATH"
+          sudo chmod 0700 "$OPENSTOR_DATA_DIR"
+          sudo chmod 0400 "$OPENSTOR_ROOT_PASSWORD_PATH"
           "${compose[@]}" up -d --pull never
           ready=false
           for attempt in $(seq 1 60); do
-            if curl -fsS --max-time 2 http://127.0.0.1:9000/otterio/health/ready >/dev/null 2>&1 && \
-               curl -fsS --max-time 2 http://127.0.0.1:9001/otterio/health/ready >/dev/null 2>&1; then
+            if curl -fsS --max-time 2 http://127.0.0.1:9000/openstor/health/ready >/dev/null 2>&1 && \
+               curl -fsS --max-time 2 http://127.0.0.1:9001/openstor/health/ready >/dev/null 2>&1; then
               ready=true
               break
             fi
@@ -86,19 +86,19 @@ jobs:
           done
           test "$ready" = true || { echo '::error::Secure Compose listeners did not become ready.'; exit 1; }
           # The management listener stays available; legacy Web surfaces do not.
-          admin_status="$(curl -sS --max-time 5 -o "$RUNNER_TEMP/otterio-admin.txt" -w '%{http_code}' \
-            http://127.0.0.1:9001/otterio/admin/v3/info)"
+          admin_status="$(curl -sS --max-time 5 -o "$RUNNER_TEMP/openstor-admin.txt" -w '%{http_code}' \
+            http://127.0.0.1:9001/openstor/admin/v3/info)"
           test "$admin_status" = 403
           for listener in 9000 9001; do
-            for route in /otterio/ /otterio/webrpc /otterio/upload/probe/key /otterio/download/probe/key /otterio/zip; do
-              status="$(curl -sS --max-time 5 -A 'Mozilla/5.0 (OtterIO Compose smoke test)' \
-                -o "$RUNNER_TEMP/otterio-web.txt" -w '%{http_code}' "http://127.0.0.1:$listener$route")"
+            for route in /openstor/ /openstor/webrpc /openstor/upload/probe/key /openstor/download/probe/key /openstor/zip; do
+              status="$(curl -sS --max-time 5 -A 'Mozilla/5.0 (OpenStor Compose smoke test)' \
+                -o "$RUNNER_TEMP/openstor-web.txt" -w '%{http_code}' "http://127.0.0.1:$listener$route")"
               test "$status" != 200
-              ! grep -qi '<html' "$RUNNER_TEMP/otterio-web.txt"
-              ! grep -qi '"jsonrpc"' "$RUNNER_TEMP/otterio-web.txt"
+              ! grep -qi '<html' "$RUNNER_TEMP/openstor-web.txt"
+              ! grep -qi '"jsonrpc"' "$RUNNER_TEMP/openstor-web.txt"
             done
           done
-          container_id="$("${compose[@]}" ps -q otterio)"
+          container_id="$("${compose[@]}" ps -q openstor)"
           test -n "$container_id"
           test "$(docker inspect --format '{{.Config.User}}' "$container_id")" = '10001:10001'
           test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$container_id")" = true

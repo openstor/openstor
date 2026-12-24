@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,11 +28,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	b "github.com/soulteary/otterio/pkg/bucket/bandwidth"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/madmin"
-	trace "github.com/soulteary/otterio/pkg/trace"
+	"github.com/openstor/openstor/cmd/logger"
+	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/madmin"
+	trace "github.com/openstor/openstor/pkg/trace"
 	"github.com/tinylib/msgp/msgp"
 )
 
@@ -292,7 +292,7 @@ func (s *peerRESTServer) StartProfilingHandler(w http.ResponseWriter, r *http.Re
 	globalProfilerMu.Lock()
 	defer globalProfilerMu.Unlock()
 	if globalProfiler == nil {
-		globalProfiler = make(map[string]otterioProfiler, 10)
+		globalProfiler = make(map[string]openstorProfiler, 10)
 	}
 
 	// Stop profiler of all types if already running

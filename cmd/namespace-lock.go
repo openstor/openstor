@@ -28,9 +28,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/dsync"
-	"github.com/soulteary/otterio/pkg/lsync"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/dsync"
+	"github.com/openstor/openstor/pkg/lsync"
 )
 
 // local lock servers
@@ -272,7 +272,7 @@ func getSource(n int) string {
 	if ok {
 		filename = pathutil.Base(filename)
 		funcName = strings.TrimPrefix(runtime.FuncForPC(pc).Name(),
-			"github.com/soulteary/otterio/cmd.")
+			"github.com/openstor/openstor/cmd.")
 	} else {
 		filename = "<unknown>"
 		lineNum = 0

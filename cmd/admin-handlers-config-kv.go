@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,18 +26,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/cmd/config/cache"
-	"github.com/soulteary/otterio/cmd/config/etcd"
-	xldap "github.com/soulteary/otterio/cmd/config/identity/ldap"
-	"github.com/soulteary/otterio/cmd/config/identity/openid"
-	"github.com/soulteary/otterio/cmd/config/policy/opa"
-	"github.com/soulteary/otterio/cmd/config/storageclass"
-	"github.com/soulteary/otterio/cmd/crypto"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/cmd/config/identity/openid"
+	"github.com/openstor/openstor/cmd/config/storageclass"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func validateAdminReqConfigKV(ctx context.Context, w http.ResponseWriter, r *http.Request) (auth.Credentials, ObjectLayer) {
@@ -58,7 +53,7 @@ func validateAdminReqConfigKV(ctx context.Context, w http.ResponseWriter, r *htt
 	return cred, objectAPI
 }
 
-// DelConfigKVHandler - DELETE /otterio/admin/v3/del-config-kv
+// DelConfigKVHandler - DELETE /openstor/admin/v3/del-config-kv
 func (a adminAPIHandlers) DelConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "DeleteConfigKV")
 
@@ -100,7 +95,7 @@ func (a adminAPIHandlers) DelConfigKVHandler(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// SetConfigKVHandler - PUT /otterio/admin/v3/set-config-kv
+// SetConfigKVHandler - PUT /openstor/admin/v3/set-config-kv
 func (a adminAPIHandlers) SetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "SetConfigKV")
 
@@ -172,7 +167,7 @@ func (a adminAPIHandlers) SetConfigKVHandler(w http.ResponseWriter, r *http.Requ
 	writeSuccessResponseHeadersOnly(w)
 }
 
-// GetConfigKVHandler - GET /otterio/admin/v3/get-config-kv?key={key}
+// GetConfigKVHandler - GET /openstor/admin/v3/get-config-kv?key={key}
 func (a adminAPIHandlers) GetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "GetConfigKV")
 
@@ -331,7 +326,7 @@ func (a adminAPIHandlers) ListConfigHistoryKVHandler(w http.ResponseWriter, r *h
 	writeSuccessResponseJSON(w, econfigData)
 }
 
-// HelpConfigKVHandler - GET /otterio/admin/v3/help-config-kv?subSys={subSys}&key={key}
+// HelpConfigKVHandler - GET /openstor/admin/v3/help-config-kv?subSys={subSys}&key={key}
 func (a adminAPIHandlers) HelpConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "HelpConfigKV")
 
@@ -357,7 +352,7 @@ func (a adminAPIHandlers) HelpConfigKVHandler(w http.ResponseWriter, r *http.Req
 	w.(http.Flusher).Flush()
 }
 
-// SetConfigHandler - PUT /otterio/admin/v3/config
+// SetConfigHandler - PUT /openstor/admin/v3/config
 func (a adminAPIHandlers) SetConfigHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "SetConfig")
 
@@ -413,8 +408,8 @@ func (a adminAPIHandlers) SetConfigHandler(w http.ResponseWriter, r *http.Reques
 	writeSuccessResponseHeadersOnly(w)
 }
 
-// GetConfigHandler - GET /otterio/admin/v3/config
-// Get config.json of this otterio setup.
+// GetConfigHandler - GET /openstor/admin/v3/config
+// Get config.json of this openstor setup.
 func (a adminAPIHandlers) GetConfigHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "GetConfig")
 
@@ -442,22 +437,10 @@ func (a adminAPIHandlers) GetConfigHandler(w http.ResponseWriter, r *http.Reques
 		for target, kv := range v {
 			off := kv.Get(config.Enable) == config.EnableOff
 			switch hkv.Key {
-			case config.EtcdSubSys:
-				off = !etcd.Enabled(kv)
-			case config.CacheSubSys:
-				off = !cache.Enabled(kv)
 			case config.StorageClassSubSys:
 				off = !storageclass.Enabled(kv)
-			case config.KmsVaultSubSys:
-				off = !crypto.EnabledVault(kv)
-			case config.KmsKesSubSys:
-				off = !crypto.EnabledKes(kv)
-			case config.PolicyOPASubSys:
-				off = !opa.Enabled(kv)
 			case config.IdentityOpenIDSubSys:
 				off = !openid.Enabled(kv)
-			case config.IdentityLDAPSubSys:
-				off = !xldap.Enabled(kv)
 			}
 			if off {
 				s.WriteString(config.KvComment)

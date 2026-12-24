@@ -23,18 +23,17 @@ import (
 	"runtime"
 	"strings"
 
-	humanize "github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/cmd/logger"
-	color "github.com/soulteary/otterio/pkg/color"
-	"github.com/soulteary/otterio/pkg/madmin"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/cmd/logger"
+	color "github.com/openstor/openstor/pkg/color"
+	"github.com/openstor/openstor/pkg/madmin"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 // Documentation links, these are part of message printing code.
 const (
-	ocQuickStartGuide     = "https://github.com/soulteary/oc#readme"
-	goQuickStartGuide     = "https://github.com/soulteary/otterio-sdk#readme"
+	ocQuickStartGuide     = "https://github.com/openstor/openstor-cli#readme"
+	goQuickStartGuide     = "https://github.com/openstor/openstor-sdk#readme"
 	jsQuickStartGuide     = "https://github.com/minio/minio-js#readme"
 	javaQuickStartGuide   = "https://github.com/minio/minio-java#readme"
 	pyQuickStartGuide     = "https://github.com/minio/minio-py#readme"
@@ -61,12 +60,6 @@ func printStartupMessage(apiEndpoints []string, err error) {
 	}
 
 	strippedAPIEndpoints := stripStandardPorts(apiEndpoints)
-	// If cache layer is enabled, print cache capacity.
-	cachedObjAPI := newCachedObjectLayerFn()
-	if cachedObjAPI != nil {
-		printCacheStorageInfo(cachedObjAPI.StorageInfo(GlobalContext))
-	}
-
 	// Object layer is initialized then print StorageInfo.
 	objAPI := newObjectLayerFn()
 	if objAPI != nil {
@@ -78,7 +71,7 @@ func printStartupMessage(apiEndpoints []string, err error) {
 
 	// Prints `mc` cli configuration message chooses
 	// first endpoint as default.
-	printCLIAccessMsg(strippedAPIEndpoints[0], "myotterio")
+	printCLIAccessMsg(strippedAPIEndpoints[0], "myopenstor")
 
 	// Prints documentation message.
 	printObjectAPIMsg()
@@ -119,7 +112,7 @@ func stripStandardPorts(apiEndpoints []string) (newAPIEndpoints []string) {
 		if err != nil {
 			continue
 		}
-		if globalOtterioHost == "" && isNotIPv4(u.Host) {
+		if globalOpenStorHost == "" && isNotIPv4(u.Host) {
 			// Skip all non-IPv4 endpoints when we bind to all interfaces.
 			continue
 		}
@@ -149,8 +142,8 @@ func printServerCommonMsg(apiEndpoints []string) {
 	}
 	printEventNotifiers()
 
-	if globalOtterioConsoleEndpoint != "" {
-		logStartupMessage(color.Blue("Admin API: ") + color.Bold(globalOtterioConsoleEndpoint))
+	if globalOpenStorConsoleEndpoint != "" {
+		logStartupMessage(color.Blue("Admin API: ") + color.Bold(globalOpenStorConsoleEndpoint))
 	}
 }
 
@@ -179,7 +172,7 @@ func printCLIAccessMsg(endPoint string, alias string) {
 	// Get saved credentials.
 	cred := globalActiveCred
 
-	// Configure 'mc', following block prints platform specific information for otterio client.
+	// Configure 'mc', following block prints platform specific information for openstor client.
 	if color.IsTerminal() && !globalCLIContext.Anonymous {
 		logStartupMessage(color.Blue("\nCommand-line Access: ") + ocQuickStartGuide)
 		if runtime.GOOS == globalWindowsOSName {
@@ -231,13 +224,6 @@ func printStorageInfo(storageInfo StorageInfo) {
 		}
 		logStartupMessage(msg)
 	}
-}
-
-func printCacheStorageInfo(storageInfo CacheStorageInfo) {
-	msg := fmt.Sprintf("%s %s Free, %s Total", color.Blue("Cache Capacity:"),
-		humanize.IBytes(storageInfo.Free),
-		humanize.IBytes(storageInfo.Total))
-	logStartupMessage(msg)
 }
 
 // Prints the certificate expiry message.

@@ -23,23 +23,13 @@ const (
 
 // Top level common ENVs
 const (
-	EnvAccessKey       = "OTTERIO_ACCESS_KEY"
-	EnvSecretKey       = "OTTERIO_SECRET_KEY"
-	EnvRootUser        = "OTTERIO_ROOT_USER"
-	EnvRootPassword    = "OTTERIO_ROOT_PASSWORD"
-	EnvAccessKeyOld    = "OTTERIO_ACCESS_KEY_OLD"
-	EnvSecretKeyOld    = "OTTERIO_SECRET_KEY_OLD"
-	EnvRootUserOld     = "OTTERIO_ROOT_USER_OLD"
-	EnvRootPasswordOld = "OTTERIO_ROOT_PASSWORD_OLD"
-	EnvBrowser         = "OTTERIO_BROWSER"
-	EnvDomain          = "OTTERIO_DOMAIN"
-	EnvRegionName      = "OTTERIO_REGION_NAME"
-	EnvPublicIPs       = "OTTERIO_PUBLIC_IPS"
-	EnvFSOSync         = "OTTERIO_FS_OSYNC"
-	EnvArgs            = "OTTERIO_ARGS"
-	EnvDNSWebhook      = "OTTERIO_DNS_WEBHOOK_ENDPOINT"
-
-	EnvEndpoints = "OTTERIO_ENDPOINTS" // legacy
-	EnvWorm      = "OTTERIO_WORM"      // legacy
-	EnvRegion    = "OTTERIO_REGION"    // legacy
+	EnvAccessKey    = "OPENSTOR_ACCESS_KEY"
+	EnvSecretKey    = "OPENSTOR_SECRET_KEY"
+	EnvRootUser     = "OPENSTOR_ROOT_USER"
+	EnvRootPassword = "OPENSTOR_ROOT_PASSWORD"
+	EnvDomain       = "OPENSTOR_DOMAIN"
+	EnvRegionName   = "OPENSTOR_REGION_NAME"
+	EnvPublicIPs    = "OPENSTOR_PUBLIC_IPS"
+	EnvFSOSync      = "OPENSTOR_FS_OSYNC"
+	EnvArgs         = "OPENSTOR_ARGS"
 )

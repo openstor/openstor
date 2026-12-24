@@ -15,7 +15,7 @@ import (
 )
 
 func TestDarwinRestartSupervisor(t *testing.T) {
-	if root := os.Getenv("OTTERIO_SUPERVISOR_TEST_DIR"); root != "" {
+	if root := os.Getenv("OPENSTOR_SUPERVISOR_TEST_DIR"); root != "" {
 		if !supervisedWorker() {
 			if err := os.WriteFile(filepath.Join(root, "parent"), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
 				panic(err)
@@ -26,7 +26,7 @@ func TestDarwinRestartSupervisor(t *testing.T) {
 		if string(parent) != os.Getenv(supervisorParentEnv) {
 			panic("public process changed")
 		}
-		if os.Getenv("OTTERIO_SUPERVISOR_TEST_SIGNAL") == "1" {
+		if os.Getenv("OPENSTOR_SUPERVISOR_TEST_SIGNAL") == "1" {
 			signals := make(chan os.Signal, 1)
 			signal.Notify(signals, syscall.SIGTERM)
 			os.WriteFile(filepath.Join(root, "ready"), []byte(strconv.Itoa(os.Getpid())), 0600)
@@ -55,13 +55,13 @@ func TestDarwinRestartSupervisor(t *testing.T) {
 			defer cancel()
 			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestDarwinRestartSupervisor$")
 			for _, value := range os.Environ() {
-				if !strings.HasPrefix(value, "GODEBUG=") && !strings.HasPrefix(value, "OTTERIO_SUPERVISOR_TEST_") && !strings.HasPrefix(value, supervisorParentEnv+"=") {
+				if !strings.HasPrefix(value, "GODEBUG=") && !strings.HasPrefix(value, "OPENSTOR_SUPERVISOR_TEST_") && !strings.HasPrefix(value, supervisorParentEnv+"=") {
 					command.Env = append(command.Env, value)
 				}
 			}
-			command.Env = append(command.Env, "OTTERIO_SUPERVISOR_TEST_DIR="+root)
+			command.Env = append(command.Env, "OPENSTOR_SUPERVISOR_TEST_DIR="+root)
 			if forwarding {
-				command.Env = append(command.Env, "OTTERIO_SUPERVISOR_TEST_SIGNAL=1")
+				command.Env = append(command.Env, "OPENSTOR_SUPERVISOR_TEST_SIGNAL=1")
 				if err := command.Start(); err != nil {
 					t.Fatal(err)
 				}

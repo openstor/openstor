@@ -8,14 +8,14 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // This is deliberately separate from conditionalWritesHeader: its v1 contract
 // continues to mean create-only PUT and CompleteMultipartUpload.
-const conditionalMatchWritesHeader = "X-Otterio-Conditional-Match"
+const conditionalMatchWritesHeader = "X-OpenStor-Conditional-Match"
 
 // ObjectIfMatchCondition describes a condition on the current destination,
 // never an explicitly selected historical version. Authorize runs under the
@@ -178,7 +178,7 @@ func setObjectWriteConditions(ctx context.Context, r *http.Request, bucket, obje
 	}
 	// Replication/import writes can select historical versions or replace
 	// identity metadata; those are not current-object conditional writes.
-	if opts.VersionID != "" || r.URL.Query().Get(xhttp.VersionID) != "" || hasAnyOtterIOSourceHeader(r.Header) {
+	if opts.VersionID != "" || r.URL.Query().Get(xhttp.VersionID) != "" || hasAnyOpenStorSourceHeader(r.Header) {
 		return ErrNotImplemented
 	}
 	if code = requireSignedObjectIfMatch(r); code != ErrNone {

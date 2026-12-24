@@ -26,10 +26,10 @@ import (
 // TestFSFormatFS - tests initFormatFS, formatMetaGetFormatBackendFS, formatFSGetVersion.
 func TestFSFormatFS(t *testing.T) {
 	// Prepare for testing
-	disk := filepath.Join(globalTestTmpDir, "otterio-"+nextSuffix())
+	disk := filepath.Join(globalTestTmpDir, "openstor-"+nextSuffix())
 	defer os.RemoveAll(disk)
 
-	fsFormatPath := pathJoin(disk, otterioMetaBucket, formatConfigFile)
+	fsFormatPath := pathJoin(disk, openstorMetaBucket, formatConfigFile)
 
 	// Assign a new UUID.
 	uuid := mustGetUUID()

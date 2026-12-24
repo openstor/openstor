@@ -21,7 +21,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/lock"
+	"github.com/openstor/openstor/pkg/lock"
 )
 
 // Tests long path calls.

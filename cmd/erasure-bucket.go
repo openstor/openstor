@@ -20,9 +20,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/s3utils"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // list all errors that can be ignore in a bucket operation.
@@ -149,7 +149,7 @@ func deleteDanglingBucket(ctx context.Context, storageDisks []StorageAPI, dErrs 
 				_ = storageDisks[index].DeleteVol(ctx, bucket, false)
 
 				// Cleanup all the previously incomplete multiparts.
-				_ = storageDisks[index].Delete(ctx, otterioMetaMultipartBucket, bucket, true)
+				_ = storageDisks[index].Delete(ctx, openstorMetaMultipartBucket, bucket, true)
 			}
 		}
 	}
@@ -170,7 +170,7 @@ func (er erasureObjects) DeleteBucket(ctx context.Context, bucket string, forceD
 				if err := storageDisks[index].DeleteVol(ctx, bucket, forceDelete); err != nil {
 					return err
 				}
-				if err := storageDisks[index].Delete(ctx, otterioMetaMultipartBucket, bucket, true); err != errFileNotFound {
+				if err := storageDisks[index].Delete(ctx, openstorMetaMultipartBucket, bucket, true); err != errFileNotFound {
 					return err
 				}
 				return nil

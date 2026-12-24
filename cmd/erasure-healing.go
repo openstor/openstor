@@ -25,10 +25,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // Heals a bucket if it doesn't exist on one of the disks, additionally
@@ -408,7 +408,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 		copyPartsMetadata = shufflePartsMetadata(copyPartsMetadata, latestMeta.Erasure.Distribution)
 
 		// Heal each part. erasureHealFile() will write the healed
-		// part to .otterio/tmp/uuid/ which needs to be renamed later to
+		// part to .openstor/tmp/uuid/ which needs to be renamed later to
 		// the final location.
 		erasure, err := NewErasure(ctx, latestMeta.Erasure.DataBlocks,
 			latestMeta.Erasure.ParityBlocks, latestMeta.Erasure.BlockSize)
@@ -443,7 +443,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 					inlineBuffers[i] = bytes.NewBuffer(make([]byte, 0, erasure.ShardFileSize(latestMeta.Size)))
 					writers[i] = newStreamingBitrotWriterBuffer(inlineBuffers[i], DefaultBitrotAlgorithm, erasure.ShardSize())
 				} else {
-					writers[i] = newBitrotWriter(disk, otterioMetaTmpBucket, partPath,
+					writers[i] = newBitrotWriter(disk, openstorMetaTmpBucket, partPath,
 						tillOffset, DefaultBitrotAlgorithm, erasure.ShardSize(), true)
 				}
 			}
@@ -489,7 +489,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 		}
 	}
 
-	defer er.deleteObject(context.Background(), otterioMetaTmpBucket, tmpID, len(storageDisks)/2+1)
+	defer er.deleteObject(context.Background(), openstorMetaTmpBucket, tmpID, len(storageDisks)/2+1)
 
 	// Rename from tmp location to the actual location.
 	for i, disk := range outDatedDisks {
@@ -504,7 +504,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 		if latestMeta.TransitionStatus == lifecycle.TransitionComplete && !transitionHasLocalData(latestMeta) {
 			err = disk.WriteMetadata(ctx, bucket, object, partsMetadata[i])
 		} else {
-			err = disk.RenameData(ctx, otterioMetaTmpBucket, tmpID, partsMetadata[i], bucket, object)
+			err = disk.RenameData(ctx, openstorMetaTmpBucket, tmpID, partsMetadata[i], bucket, object)
 		}
 		if err != nil {
 			logger.LogIf(ctx, err)

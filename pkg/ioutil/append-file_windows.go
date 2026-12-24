@@ -20,7 +20,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/soulteary/otterio/pkg/lock"
+	"github.com/openstor/openstor/pkg/lock"
 )
 
 // AppendFile - appends the file "src" to the file "dst"

@@ -27,9 +27,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 // Returns a hexadecimal representation of time at the
@@ -48,7 +48,7 @@ func setEventStreamHeaders(w http.ResponseWriter) {
 // Write http common headers
 func setCommonHeaders(w http.ResponseWriter) {
 	// Set the "Server" http header.
-	w.Header().Set(xhttp.ServerInfo, "OtterIO")
+	w.Header().Set(xhttp.ServerInfo, "OpenStor")
 	if conditionalWritesSupported() {
 		w.Header().Set(conditionalWritesHeader, "v1")
 	}
@@ -63,7 +63,7 @@ func setCommonHeaders(w http.ResponseWriter) {
 	}
 
 	// Set `x-amz-bucket-region` only if region is set on the server
-	// by default otterio uses an empty region.
+	// by default openstor uses an empty region.
 	if region := globalServerRegion; region != "" {
 		w.Header().Set(xhttp.AmzBucketRegion, region)
 	}
@@ -98,14 +98,6 @@ func setPartsCountHeaders(w http.ResponseWriter, objInfo ObjectInfo) {
 }
 
 func consoleVersionAuthorizationSupported() bool {
-	if globalIsGateway {
-		return false
-	}
-	if cache := newCachedObjectLayerFn(); cache != nil {
-		if objects, ok := cache.(*cacheObjects); !ok || objects == nil {
-			return false
-		}
-	}
 	switch object := newObjectLayerFn().(type) {
 	case *FSObjects:
 		return object != nil
@@ -140,11 +132,6 @@ func setObjectHeaders(w http.ResponseWriter, objInfo ObjectInfo, rs *HTTPRangeSp
 
 	if !objInfo.Expires.IsZero() {
 		w.Header().Set(xhttp.Expires, objInfo.Expires.UTC().Format(http.TimeFormat))
-	}
-
-	if globalCacheConfig.Enabled {
-		w.Header().Set(xhttp.XCache, objInfo.CacheStatus.String())
-		w.Header().Set(xhttp.XCacheLookup, objInfo.CacheLookupStatus.String())
 	}
 
 	// Set tag count if object has tags
@@ -240,7 +227,7 @@ func setObjectHeaders(w http.ResponseWriter, objInfo ObjectInfo, rs *HTTPRangeSp
 	// Only emit after storage and policy authorization have succeeded. Console
 	// clients require this response capability before exposing version bytes.
 	if consoleVersionAuthorizationSupported() {
-		w.Header().Set("X-Otterio-Version-Authorization", "v1")
+		w.Header().Set("X-OpenStor-Version-Authorization", "v1")
 	}
 	return nil
 }

@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: OtterIO documentation
-    url: https://github.com/soulteary/otterio/blob/main/docs/README.md
+  - name: OpenStor documentation
+    url: https://github.com/openstor/openstor/blob/main/docs/README.md
     about: Deployment, administration and troubleshooting guides

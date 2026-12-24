@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import (
 
 func newSha256TestRequest(t *testing.T, hdrValue string, valueSet bool) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+	req, err := http.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
@@ -36,7 +36,7 @@ func newSha256TestRequest(t *testing.T, hdrValue string, valueSet bool) *http.Re
 
 func newPresignedSha256TestRequest(t *testing.T, queryValue string, querySet bool) *http.Request {
 	t.Helper()
-	url := "http://otterio.test/bucket/key?X-Amz-Credential=key%2F20260101%2Fus-east-1%2Fs3%2Faws4_request"
+	url := "http://openstor.test/bucket/key?X-Amz-Credential=key%2F20260101%2Fus-east-1%2Fs3%2Faws4_request"
 	if querySet {
 		url += "&X-Amz-Content-Sha256=" + queryValue
 	}

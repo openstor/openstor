@@ -5,17 +5,17 @@ package cmd
 import (
 	"net/http"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 // Conditional copy is a separate contract from create-only PUT/completion.
 // It preserves source-copy preconditions and creates only a missing target.
-const conditionalCopyWritesHeader = "X-Otterio-Conditional-Copy"
+const conditionalCopyWritesHeader = "X-OpenStor-Conditional-Copy"
 
 func conditionalCopyWritesSupported() bool {
 	// Cached sources and deferred writes cannot participate in the same
 	// origin-lock contract. Remote placement needs separate acceptance.
-	return !globalIsDistErasure && !globalBucketFederation && globalDNSConfig == nil && newCachedObjectLayerFn() == nil && conditionalWritesSupported()
+	return !globalIsDistErasure && conditionalWritesSupported()
 }
 
 // Called after signature validation, before reading the source. Conditions
@@ -31,7 +31,7 @@ func setObjectCopyWriteConditions(r *http.Request, opts *ObjectOptions) APIError
 	if len(values) != 1 || values[0] != "*" || !conditionalCopyWritesSupported() {
 		return ErrNotImplemented
 	}
-	if opts.VersionID != "" || r.URL.Query().Has(xhttp.VersionID) || hasAnyOtterIOSourceHeader(r.Header) {
+	if opts.VersionID != "" || r.URL.Query().Has(xhttp.VersionID) || hasAnyOpenStorSourceHeader(r.Header) {
 		return ErrNotImplemented
 	}
 	signedHeaders, code := objectWriteSignedHeaders(r)

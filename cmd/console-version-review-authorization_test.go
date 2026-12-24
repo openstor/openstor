@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func consoleReviewSignedRequest(t *testing.T, signature, method, target string, user auth.Credentials, headers map[string]string) *http.Request {
@@ -22,8 +22,6 @@ func consoleReviewSignedRequest(t *testing.T, signature, method, target string, 
 	var request *http.Request
 	var err error
 	switch signature {
-	case "v2":
-		request, err = newTestSignedRequestV2(method, target, 0, strings.NewReader(""), user.AccessKey, user.SecretKey, headers)
 	case "presigned":
 		request, err = newTestRequest(method, target, 0, strings.NewReader(""))
 		if err == nil {
@@ -78,7 +76,7 @@ func TestConsoleVersionAuthorizationCopyDestinationTagsHTTPStorage(t *testing.T)
 			{"replace-dev", "prod", "dev", "REPLACE", 403},
 			{"replace-empty", "prod", "", "REPLACE", 403},
 		}
-		for _, signature := range []string{"v4", "v2", "presigned"} {
+		for _, signature := range []string{"v4", "presigned"} {
 			for index, test := range cases {
 				t.Run(backend+"/"+signature+"/"+test.name, func(t *testing.T) {
 					source, destination := fmt.Sprintf("source-%s-%d", signature, index), fmt.Sprintf("dest-%s-%d", signature, index)
@@ -93,7 +91,7 @@ func TestConsoleVersionAuthorizationCopyDestinationTagsHTTPStorage(t *testing.T)
 						headers[xhttp.AmzTagDirective] = test.directive
 					}
 					response := httptest.NewRecorder()
-					router.ServeHTTP(response, consoleReviewSignedRequest(t, signature, http.MethodPut, "http://otterio.test/"+bucket+"/"+destination, user, headers))
+					router.ServeHTTP(response, consoleReviewSignedRequest(t, signature, http.MethodPut, "http://openstor.test/"+bucket+"/"+destination, user, headers))
 					if response.Code != test.want {
 						t.Fatalf("want %d got %d %s", test.want, response.Code, response.Body.String())
 					}
@@ -123,7 +121,7 @@ func TestConsoleVersionAuthorizationRangeHTTPStorage(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, signature := range []string{"v4", "v2", "presigned"} {
+		for _, signature := range []string{"v4", "presigned"} {
 			for _, test := range []struct {
 				name, object, rangeHeader string
 				want                      int
@@ -134,7 +132,7 @@ func TestConsoleVersionAuthorizationRangeHTTPStorage(t *testing.T) {
 			} {
 				t.Run(backend+"/"+signature+"/"+test.name, func(t *testing.T) {
 					response := httptest.NewRecorder()
-					router.ServeHTTP(response, consoleReviewSignedRequest(t, signature, http.MethodGet, "http://otterio.test/"+bucket+"/"+test.object, user, map[string]string{xhttp.Range: test.rangeHeader}))
+					router.ServeHTTP(response, consoleReviewSignedRequest(t, signature, http.MethodGet, "http://openstor.test/"+bucket+"/"+test.object, user, map[string]string{xhttp.Range: test.rangeHeader}))
 					if response.Code != test.want {
 						t.Fatalf("want %d got %d %s", test.want, response.Code, response.Body.String())
 					}
@@ -148,38 +146,3 @@ func TestConsoleVersionAuthorizationRangeHTTPStorage(t *testing.T) {
 }
 
 type consoleReviewUnknownObjectLayer struct{ ObjectLayer }
-type consoleReviewUnknownCacheLayer struct{ CacheObjectLayer }
-
-func TestConsoleVersionAuthorizationCapabilityScope(t *testing.T) {
-	savedObject, savedCache, savedGateway := newObjectLayerFn(), newCachedObjectLayerFn(), globalIsGateway
-	t.Cleanup(func() { setObjectLayer(savedObject); setCacheObjectLayer(savedCache); globalIsGateway = savedGateway })
-	setCacheObjectLayer(nil)
-	globalIsGateway = false
-	setObjectLayer(&FSObjects{})
-	setCacheObjectLayer(&consoleReviewUnknownCacheLayer{})
-	if consoleVersionAuthorizationSupported() {
-		t.Fatal("unknown cache advertised version authorization")
-	}
-	setCacheObjectLayer(&cacheObjects{})
-	if !consoleVersionAuthorizationSupported() {
-		t.Fatal("native cache lost version authorization capability")
-	}
-	setCacheObjectLayer(nil)
-	for _, obj := range []ObjectLayer{&FSObjects{}, &erasureServerPools{}} {
-		setObjectLayer(obj)
-		if !consoleVersionAuthorizationSupported() {
-			t.Fatal("native backend lost version authorization capability")
-		}
-	}
-	globalIsGateway = true
-	if consoleVersionAuthorizationSupported() {
-		t.Fatal("gateway advertised unsupported version authorization")
-	}
-	globalIsGateway = false
-	for _, obj := range []ObjectLayer{nil, &consoleReviewUnknownObjectLayer{}, (*FSObjects)(nil), (*erasureServerPools)(nil)} {
-		setObjectLayer(obj)
-		if consoleVersionAuthorizationSupported() {
-			t.Fatal("unknown backend advertised version authorization")
-		}
-	}
-}

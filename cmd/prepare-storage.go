@@ -28,9 +28,9 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 var printEndpointError = func() func(Endpoint, error, bool) {
@@ -106,21 +106,21 @@ func formatErasureCleanupTmpLocalEndpoints(endpoints Endpoints) error {
 		index := index
 		g.Go(func() error {
 			epPath := endpoints[index].Path
-			// Need to move temporary objects left behind from previous run of otterio
-			// server to a unique directory under `otterioMetaTmpBucket-old` to clean
-			// up `otterioMetaTmpBucket` for the current run.
+			// Need to move temporary objects left behind from previous run of openstor
+			// server to a unique directory under `openstorMetaTmpBucket-old` to clean
+			// up `openstorMetaTmpBucket` for the current run.
 			//
-			// /disk1/.otterio.sys/tmp-old/
+			// /disk1/.openstor.sys/tmp-old/
 			//  |__ 33a58b40-aecc-4c9f-a22f-ff17bfa33b62
 			//  |__ e870a2c1-d09c-450c-a69c-6eaa54a89b3e
 			//
 			// In this example, `33a58b40-aecc-4c9f-a22f-ff17bfa33b62` directory contains
-			// temporary objects from one of the previous runs of otterio server.
-			tmpOld := pathJoin(epPath, otterioMetaTmpBucket+"-old", mustGetUUID())
-			if err := renameAll(pathJoin(epPath, otterioMetaTmpBucket),
+			// temporary objects from one of the previous runs of openstor server.
+			tmpOld := pathJoin(epPath, openstorMetaTmpBucket+"-old", mustGetUUID())
+			if err := renameAll(pathJoin(epPath, openstorMetaTmpBucket),
 				tmpOld); err != nil && err != errFileNotFound {
 				return fmt.Errorf("unable to rename (%s -> %s) %w",
-					pathJoin(epPath, otterioMetaTmpBucket),
+					pathJoin(epPath, openstorMetaTmpBucket),
 					tmpOld,
 					osErrToFileErr(err))
 			}
@@ -129,11 +129,11 @@ func formatErasureCleanupTmpLocalEndpoints(endpoints Endpoints) error {
 			renameAllBucketMetacache(epPath)
 
 			// Removal of tmp-old folder is backgrounded completely.
-			go removeAll(pathJoin(epPath, otterioMetaTmpBucket+"-old"))
+			go removeAll(pathJoin(epPath, openstorMetaTmpBucket+"-old"))
 
-			if err := mkdirAll(pathJoin(epPath, otterioMetaTmpBucket), 0777); err != nil {
+			if err := mkdirAll(pathJoin(epPath, openstorMetaTmpBucket), 0777); err != nil {
 				return fmt.Errorf("unable to create (%s) %w",
-					pathJoin(epPath, otterioMetaTmpBucket),
+					pathJoin(epPath, openstorMetaTmpBucket),
 					err)
 			}
 			return nil
@@ -152,7 +152,7 @@ func formatErasureCleanupTmpLocalEndpoints(endpoints Endpoints) error {
 // migration failed to capture '.This' field properly which indicates
 // the disk UUID association. Below error message is returned when
 // we see this situation in format.json, for more info refer
-// https://github.com/soulteary/otterio/issues/5667
+// https://github.com/openstor/openstor/issues/5667
 var errErasureV3ThisEmpty = fmt.Errorf("Erasure format version 3 has This field empty")
 
 // isServerResolvable - checks if the endpoint is resolvable
@@ -265,7 +265,7 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints,
 		}
 
 		// Assign globalDeploymentID on first run for the
-		// otterio server managing the first disk
+		// openstor server managing the first disk
 		globalDeploymentID = format.ID
 		return storageDisks, format, nil
 	}
@@ -289,7 +289,7 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints,
 	// in release RELEASE.2018-03-16T22-52-12Z after migrating v1 to v2 to v3.
 	// This migration failed to capture '.This' field properly which indicates
 	// the disk UUID association. Below function is called to handle and fix
-	// this regression, for more info refer https://github.com/soulteary/otterio/issues/5667
+	// this regression, for more info refer https://github.com/openstor/openstor/issues/5667
 	if err = fixFormatErasureV3(storageDisks, endpoints, formatConfigs); err != nil {
 		return nil, nil, err
 	}
@@ -320,7 +320,7 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints,
 		return nil, nil, err
 	}
 
-	// The will always recreate some directories inside .otterio.sys of
+	// The will always recreate some directories inside .openstor.sys of
 	// the local disk such as tmp, multipart and background-ops
 	initErasureMetaVolumesInLocalDisks(storageDisks, formatConfigs)
 

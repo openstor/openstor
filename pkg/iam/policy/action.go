@@ -17,8 +17,8 @@
 package iampolicy
 
 import (
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 // Action - policy action.
@@ -36,7 +36,7 @@ const (
 	// DeleteBucketAction - DeleteBucket Rest API action.
 	DeleteBucketAction = "s3:DeleteBucket"
 
-	// ForceDeleteBucketAction - DeleteBucket Rest API action when x-otterio-force-delete flag
+	// ForceDeleteBucketAction - DeleteBucket Rest API action when x-openstor-force-delete flag
 	// is specified.
 	ForceDeleteBucketAction = "s3:ForceDeleteBucket"
 
@@ -58,7 +58,7 @@ const (
 	// GetObjectAction - GetObject Rest API action.
 	GetObjectAction = "s3:GetObject"
 
-	// HeadBucketAction - HeadBucket Rest API action. This action is unused in otterio.
+	// HeadBucketAction - HeadBucket Rest API action. This action is unused in openstor.
 	HeadBucketAction = "s3:HeadBucket"
 
 	// ListAllMyBucketsAction - ListAllMyBuckets (List buckets) Rest API action.
@@ -77,11 +77,11 @@ const (
 	ListBucketMultipartUploadsAction = "s3:ListBucketMultipartUploads"
 
 	// ListenNotificationAction - ListenNotification Rest API action.
-	// This is OtterIO extension.
+	// This is OpenStor extension.
 	ListenNotificationAction = "s3:ListenNotification"
 
 	// ListenBucketNotificationAction - ListenBucketNotification Rest API action.
-	// This is OtterIO extension.
+	// This is OpenStor extension.
 	ListenBucketNotificationAction = "s3:ListenBucketNotification"
 
 	// ListMultipartUploadPartsAction - ListParts Rest API action.

@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,29 +20,28 @@ package cmd
 import (
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/madmin"
 )
 
 var (
 	httpRequestsDuration = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Name:    "s3_ttfb_seconds",
-			Help:    "Time taken by requests served by current OtterIO server instance",
+			Help:    "Time taken by requests served by current OpenStor server instance",
 			Buckets: []float64{.05, .1, .25, .5, 1, 2.5, 5, 10},
 		},
 		[]string{"api"},
 	)
-	otterioVersionInfo = prometheus.NewGaugeVec(
+	openstorVersionInfo = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
-			Namespace: "otterio",
+			Namespace: "openstor",
 			Name:      "version_info",
-			Help:      "Version of current OtterIO server instance",
+			Help:      "Version of current OpenStor server instance",
 		},
 		[]string{
 			// current version
@@ -55,54 +54,50 @@ var (
 
 const (
 	healMetricsNamespace = "self_heal"
-	gatewayNamespace     = "gateway"
-	cacheNamespace       = "cache"
 	s3Namespace          = "s3"
 	bucketNamespace      = "bucket"
-	otterioNamespace     = "otterio"
+	openstorNamespace    = "openstor"
 	diskNamespace        = "disk"
 	interNodeNamespace   = "internode"
 )
 
 func init() {
 	prometheus.MustRegister(httpRequestsDuration)
-	prometheus.MustRegister(newOtterioCollector())
-	prometheus.MustRegister(otterioVersionInfo)
+	prometheus.MustRegister(newOpenStorCollector())
+	prometheus.MustRegister(openstorVersionInfo)
 }
 
-// newOtterioCollector describes the collector
-// and returns reference of otterioCollector
+// newOpenStorCollector describes the collector
+// and returns reference of openstorCollector
 // It creates the Prometheus Description which is used
 // to define metric and  help string
-func newOtterioCollector() *otterioCollector {
-	return &otterioCollector{
-		desc: prometheus.NewDesc("otterio_stats", "Statistics exposed by OtterIO server", nil, nil),
+func newOpenStorCollector() *openstorCollector {
+	return &openstorCollector{
+		desc: prometheus.NewDesc("openstor_stats", "Statistics exposed by OpenStor server", nil, nil),
 	}
 }
 
-// otterioCollector is the Custom Collector
-type otterioCollector struct {
+// openstorCollector is the Custom Collector
+type openstorCollector struct {
 	desc *prometheus.Desc
 }
 
 // Describe sends the super-set of all possible descriptors of metrics
-func (c *otterioCollector) Describe(ch chan<- *prometheus.Desc) {
+func (c *openstorCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.desc
 }
 
 // Collect is called by the Prometheus registry when collecting metrics.
-func (c *otterioCollector) Collect(ch chan<- prometheus.Metric) {
+func (c *openstorCollector) Collect(ch chan<- prometheus.Metric) {
 
-	// Expose OtterIO's version information
-	otterioVersionInfo.WithLabelValues(Version, CommitID).Set(1.0)
+	// Expose OpenStor's version information
+	openstorVersionInfo.WithLabelValues(Version, CommitID).Set(1.0)
 
 	storageMetricsPrometheus(ch)
 	nodeHealthMetricsPrometheus(ch)
 	bucketUsageMetricsPrometheus(ch)
 	networkMetricsPrometheus(ch)
 	httpMetricsPrometheus(ch)
-	cacheMetricsPrometheus(ch)
-	gatewayMetricsPrometheus(ch)
 	healingMetricsPrometheus(ch)
 }
 
@@ -110,23 +105,23 @@ func nodeHealthMetricsPrometheus(ch chan<- prometheus.Metric) {
 	nodesUp, nodesDown := GetPeerOnlineCount()
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
-			prometheus.BuildFQName(otterioNamespace, "nodes", "online"),
-			"Total number of OtterIO nodes online",
+			prometheus.BuildFQName(openstorNamespace, "nodes", "online"),
+			"Total number of OpenStor nodes online",
 			nil, nil),
 		prometheus.GaugeValue,
 		float64(nodesUp),
 	)
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
-			prometheus.BuildFQName(otterioNamespace, "nodes", "offline"),
-			"Total number of OtterIO nodes offline",
+			prometheus.BuildFQName(openstorNamespace, "nodes", "offline"),
+			"Total number of OpenStor nodes offline",
 			nil, nil),
 		prometheus.GaugeValue,
 		float64(nodesDown),
 	)
 }
 
-// collects healing specific metrics for OtterIO instance in Prometheus specific format
+// collects healing specific metrics for OpenStor instance in Prometheus specific format
 // and sends to given channel
 func healingMetricsPrometheus(ch chan<- prometheus.Metric) {
 	if !globalIsErasure {
@@ -185,156 +180,7 @@ func healingMetricsPrometheus(ch chan<- prometheus.Metric) {
 	}
 }
 
-// collects gateway specific metrics for OtterIO instance in Prometheus specific format
-// and sends to given channel
-func gatewayMetricsPrometheus(ch chan<- prometheus.Metric) {
-	if !globalIsGateway || globalGatewayName != S3BackendGateway {
-		return
-	}
-
-	objLayer := newObjectLayerFn()
-	// Service not initialized yet
-	if objLayer == nil {
-		return
-	}
-
-	m, err := objLayer.GetMetrics(GlobalContext)
-	if err != nil {
-		return
-	}
-
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(gatewayNamespace, globalGatewayName, "bytes_received"),
-			"Total number of bytes received by current OtterIO Gateway "+globalGatewayName+" backend",
-			nil, nil),
-		prometheus.CounterValue,
-		float64(m.GetBytesReceived()),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(gatewayNamespace, globalGatewayName, "bytes_sent"),
-			"Total number of bytes sent by current OtterIO Gateway to "+globalGatewayName+" backend",
-			nil, nil),
-		prometheus.CounterValue,
-		float64(m.GetBytesSent()),
-	)
-	s := m.GetRequests()
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(gatewayNamespace, globalGatewayName, "requests"),
-			"Total number of requests made to "+globalGatewayName+" by current OtterIO Gateway",
-			[]string{"method"}, nil),
-		prometheus.CounterValue,
-		float64(atomic.LoadUint64(&s.Get)),
-		http.MethodGet,
-	)
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(gatewayNamespace, globalGatewayName, "requests"),
-			"Total number of requests made to "+globalGatewayName+" by current OtterIO Gateway",
-			[]string{"method"}, nil),
-		prometheus.CounterValue,
-		float64(atomic.LoadUint64(&s.Head)),
-		http.MethodHead,
-	)
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(gatewayNamespace, globalGatewayName, "requests"),
-			"Total number of requests made to "+globalGatewayName+" by current OtterIO Gateway",
-			[]string{"method"}, nil),
-		prometheus.CounterValue,
-		float64(atomic.LoadUint64(&s.Put)),
-		http.MethodPut,
-	)
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(gatewayNamespace, globalGatewayName, "requests"),
-			"Total number of requests made to "+globalGatewayName+" by current OtterIO Gateway",
-			[]string{"method"}, nil),
-		prometheus.CounterValue,
-		float64(atomic.LoadUint64(&s.Post)),
-		http.MethodPost,
-	)
-}
-
-// collects cache metrics for OtterIO server in Prometheus specific format
-// and sends to given channel
-func cacheMetricsPrometheus(ch chan<- prometheus.Metric) {
-	cacheObjLayer := newCachedObjectLayerFn()
-	// Service not initialized yet
-	if cacheObjLayer == nil {
-		return
-	}
-
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(cacheNamespace, "hits", "total"),
-			"Total number of disk cache hits in current OtterIO instance",
-			nil, nil),
-		prometheus.CounterValue,
-		float64(cacheObjLayer.CacheStats().getHits()),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(cacheNamespace, "misses", "total"),
-			"Total number of disk cache misses in current OtterIO instance",
-			nil, nil),
-		prometheus.CounterValue,
-		float64(cacheObjLayer.CacheStats().getMisses()),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		prometheus.NewDesc(
-			prometheus.BuildFQName(cacheNamespace, "data", "served"),
-			"Total number of bytes served from cache of current OtterIO instance",
-			nil, nil),
-		prometheus.CounterValue,
-		float64(cacheObjLayer.CacheStats().getBytesServed()),
-	)
-	for _, cdStats := range cacheObjLayer.CacheStats().GetDiskStats() {
-		// Cache disk usage percentage
-		ch <- prometheus.MustNewConstMetric(
-			prometheus.NewDesc(
-				prometheus.BuildFQName(cacheNamespace, "usage", "percent"),
-				"Total percentage cache usage",
-				[]string{"disk"}, nil),
-			prometheus.GaugeValue,
-			float64(cdStats.UsagePercent),
-			cdStats.Dir,
-		)
-		ch <- prometheus.MustNewConstMetric(
-			prometheus.NewDesc(
-				prometheus.BuildFQName(cacheNamespace, "usage", "high"),
-				"Indicates cache usage is high or low, relative to current cache 'quota' settings",
-				[]string{"disk"}, nil),
-			prometheus.GaugeValue,
-			float64(cdStats.UsageState),
-			cdStats.Dir,
-		)
-
-		ch <- prometheus.MustNewConstMetric(
-			prometheus.NewDesc(
-				prometheus.BuildFQName("cache", "usage", "size"),
-				"Indicates current cache usage in bytes",
-				[]string{"disk"}, nil),
-			prometheus.GaugeValue,
-			float64(cdStats.UsageSize),
-			cdStats.Dir,
-		)
-
-		ch <- prometheus.MustNewConstMetric(
-			prometheus.NewDesc(
-				prometheus.BuildFQName("cache", "total", "size"),
-				"Indicates total size of cache disk",
-				[]string{"disk"}, nil),
-			prometheus.GaugeValue,
-			float64(cdStats.TotalCapacity),
-			cdStats.Dir,
-		)
-	}
-}
-
-// collects http metrics for OtterIO server in Prometheus specific format
+// collects http metrics for OpenStor server in Prometheus specific format
 // and sends to given channel
 func httpMetricsPrometheus(ch chan<- prometheus.Metric) {
 	httpStats := globalHTTPStats.toServerHTTPStats()
@@ -343,7 +189,7 @@ func httpMetricsPrometheus(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(
 			prometheus.NewDesc(
 				prometheus.BuildFQName(s3Namespace, "requests", "current"),
-				"Total number of running s3 requests in current OtterIO server instance",
+				"Total number of running s3 requests in current OpenStor server instance",
 				[]string{"api"}, nil),
 			prometheus.CounterValue,
 			float64(value),
@@ -355,7 +201,7 @@ func httpMetricsPrometheus(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(
 			prometheus.NewDesc(
 				prometheus.BuildFQName(s3Namespace, "requests", "total"),
-				"Total number of s3 requests in current OtterIO server instance",
+				"Total number of s3 requests in current OpenStor server instance",
 				[]string{"api"}, nil),
 			prometheus.CounterValue,
 			float64(value),
@@ -367,7 +213,7 @@ func httpMetricsPrometheus(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(
 			prometheus.NewDesc(
 				prometheus.BuildFQName(s3Namespace, "errors", "total"),
-				"Total number of s3 errors in current OtterIO server instance",
+				"Total number of s3 errors in current OpenStor server instance",
 				[]string{"api"}, nil),
 			prometheus.CounterValue,
 			float64(value),
@@ -379,7 +225,7 @@ func httpMetricsPrometheus(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(
 			prometheus.NewDesc(
 				prometheus.BuildFQName(s3Namespace, "canceled", "total"),
-				"Total number of client canceled s3 request in current OtterIO server instance",
+				"Total number of client canceled s3 request in current OpenStor server instance",
 				[]string{"api"}, nil),
 			prometheus.CounterValue,
 			float64(value),
@@ -388,7 +234,7 @@ func httpMetricsPrometheus(ch chan<- prometheus.Metric) {
 	}
 }
 
-// collects network metrics for OtterIO server in Prometheus specific format
+// collects network metrics for OpenStor server in Prometheus specific format
 // and sends to given channel
 func networkMetricsPrometheus(ch chan<- prometheus.Metric) {
 	connStats := globalConnStats.toServerConnStats()
@@ -397,7 +243,7 @@ func networkMetricsPrometheus(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
 			prometheus.BuildFQName(interNodeNamespace, "tx", "bytes_total"),
-			"Total number of bytes sent to the other peer nodes by current OtterIO server instance",
+			"Total number of bytes sent to the other peer nodes by current OpenStor server instance",
 			nil, nil),
 		prometheus.CounterValue,
 		float64(connStats.TotalOutputBytes),
@@ -406,7 +252,7 @@ func networkMetricsPrometheus(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
 			prometheus.BuildFQName(interNodeNamespace, "rx", "bytes_total"),
-			"Total number of internode bytes received by current OtterIO server instance",
+			"Total number of internode bytes received by current OpenStor server instance",
 			nil, nil),
 		prometheus.CounterValue,
 		float64(connStats.TotalInputBytes),
@@ -416,7 +262,7 @@ func networkMetricsPrometheus(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
 			prometheus.BuildFQName(s3Namespace, "tx", "bytes_total"),
-			"Total number of s3 bytes sent by current OtterIO server instance",
+			"Total number of s3 bytes sent by current OpenStor server instance",
 			nil, nil),
 		prometheus.CounterValue,
 		float64(connStats.S3OutputBytes),
@@ -425,7 +271,7 @@ func networkMetricsPrometheus(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
 			prometheus.BuildFQName(s3Namespace, "rx", "bytes_total"),
-			"Total number of s3 bytes received by current OtterIO server instance",
+			"Total number of s3 bytes received by current OpenStor server instance",
 			nil, nil),
 		prometheus.CounterValue,
 		float64(connStats.S3InputBytes),
@@ -499,10 +345,6 @@ func bucketUsageMetricsPrometheus(ch chan<- prometheus.Metric) {
 	objLayer := newObjectLayerFn()
 	// Service not initialized yet
 	if objLayer == nil {
-		return
-	}
-
-	if globalIsGateway {
 		return
 	}
 
@@ -605,16 +447,12 @@ func bucketUsageMetricsPrometheus(ch chan<- prometheus.Metric) {
 	}
 }
 
-// collects storage metrics for OtterIO server in Prometheus specific format
+// collects storage metrics for OpenStor server in Prometheus specific format
 // and sends to given channel
 func storageMetricsPrometheus(ch chan<- prometheus.Metric) {
 	objLayer := newObjectLayerFn()
 	// Service not initialized yet
 	if objLayer == nil {
-		return
-	}
-
-	if globalIsGateway {
 		return
 	}
 
@@ -628,7 +466,7 @@ func storageMetricsPrometheus(ch chan<- prometheus.Metric) {
 	// Report total capacity
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
-			prometheus.BuildFQName(otterioNamespace, "capacity_raw", "total"),
+			prometheus.BuildFQName(openstorNamespace, "capacity_raw", "total"),
 			"Total capacity online in the cluster",
 			nil, nil),
 		prometheus.GaugeValue,
@@ -638,7 +476,7 @@ func storageMetricsPrometheus(ch chan<- prometheus.Metric) {
 	// Report total capacity free
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
-			prometheus.BuildFQName(otterioNamespace, "capacity_raw_free", "total"),
+			prometheus.BuildFQName(openstorNamespace, "capacity_raw_free", "total"),
 			"Total free capacity online in the cluster",
 			nil, nil),
 		prometheus.GaugeValue,
@@ -649,7 +487,7 @@ func storageMetricsPrometheus(ch chan<- prometheus.Metric) {
 	// Report total usable capacity
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
-			prometheus.BuildFQName(otterioNamespace, "capacity_usable", "total"),
+			prometheus.BuildFQName(openstorNamespace, "capacity_usable", "total"),
 			"Total usable capacity online in the cluster",
 			nil, nil),
 		prometheus.GaugeValue,
@@ -658,28 +496,28 @@ func storageMetricsPrometheus(ch chan<- prometheus.Metric) {
 	// Report total usable capacity free
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
-			prometheus.BuildFQName(otterioNamespace, "capacity_usable_free", "total"),
+			prometheus.BuildFQName(openstorNamespace, "capacity_usable_free", "total"),
 			"Total free usable capacity online in the cluster",
 			nil, nil),
 		prometheus.GaugeValue,
 		GetTotalUsableCapacityFree(server.Disks, s),
 	)
 
-	// OtterIO Offline Disks per node
+	// OpenStor Offline Disks per node
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
-			prometheus.BuildFQName(otterioNamespace, "disks", "offline"),
-			"Total number of offline disks in current OtterIO server instance",
+			prometheus.BuildFQName(openstorNamespace, "disks", "offline"),
+			"Total number of offline disks in current OpenStor server instance",
 			nil, nil),
 		prometheus.GaugeValue,
 		float64(offlineDisks.Sum()),
 	)
 
-	// OtterIO Total Disks per node
+	// OpenStor Total Disks per node
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc(
-			prometheus.BuildFQName(otterioNamespace, "disks", "total"),
-			"Total number of disks for current OtterIO server instance",
+			prometheus.BuildFQName(openstorNamespace, "disks", "total"),
+			"Total number of disks for current OpenStor server instance",
 			nil, nil),
 		prometheus.GaugeValue,
 		float64(totalDisks.Sum()),
@@ -725,13 +563,13 @@ func metricsHandler() http.Handler {
 
 	registry := prometheus.NewRegistry()
 
-	err := registry.Register(otterioVersionInfo)
+	err := registry.Register(openstorVersionInfo)
 	logger.LogIf(GlobalContext, err)
 
 	err = registry.Register(httpRequestsDuration)
 	logger.LogIf(GlobalContext, err)
 
-	err = registry.Register(newOtterioCollector())
+	err = registry.Register(newOpenStorCollector())
 	logger.LogIf(GlobalContext, err)
 
 	gatherers := prometheus.Gatherers{

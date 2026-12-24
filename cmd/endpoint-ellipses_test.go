@@ -21,7 +21,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/ellipses"
+	"github.com/openstor/openstor/pkg/ellipses"
 )
 
 // Tests create endpoints with ellipses and without.
@@ -354,7 +354,7 @@ func TestParseEndpointSet(t *testing.T) {
 		},
 		// Invalid range.
 		{
-			"http://otterio{2...3}/export/set{1...0}",
+			"http://openstor{2...3}/export/set{1...0}",
 			endpointSet{},
 			false,
 		},
@@ -407,7 +407,7 @@ func TestParseEndpointSet(t *testing.T) {
 		},
 		// Valid input for distributed setup.
 		{
-			"http://otterio{2...3}/export/set{1...64}",
+			"http://openstor{2...3}/export/set{1...64}",
 			endpointSet{
 				[]ellipses.ArgPattern{
 					[]ellipses.Pattern{
@@ -417,7 +417,7 @@ func TestParseEndpointSet(t *testing.T) {
 							Seq:    getSequences(1, 64, 0),
 						},
 						{
-							Prefix: "http://otterio",
+							Prefix: "http://openstor",
 							Suffix: "/export/set",
 							Seq:    getSequences(2, 3, 0),
 						},
@@ -430,12 +430,12 @@ func TestParseEndpointSet(t *testing.T) {
 		},
 		// Supporting some advanced cases.
 		{
-			"http://otterio{1...64}.mydomain.net/data",
+			"http://openstor{1...64}.mydomain.net/data",
 			endpointSet{
 				[]ellipses.ArgPattern{
 					[]ellipses.Pattern{
 						{
-							Prefix: "http://otterio",
+							Prefix: "http://openstor",
 							Suffix: ".mydomain.net/data",
 							Seq:    getSequences(1, 64, 0),
 						},
@@ -447,7 +447,7 @@ func TestParseEndpointSet(t *testing.T) {
 			true,
 		},
 		{
-			"http://rack{1...4}.mydomain.otterio{1...16}/data",
+			"http://rack{1...4}.mydomain.openstor{1...16}/data",
 			endpointSet{
 				[]ellipses.ArgPattern{
 					[]ellipses.Pattern{
@@ -458,7 +458,7 @@ func TestParseEndpointSet(t *testing.T) {
 						},
 						{
 							Prefix: "http://rack",
-							Suffix: ".mydomain.otterio",
+							Suffix: ".mydomain.openstor",
 							Seq:    getSequences(1, 4, 0),
 						},
 					},
@@ -470,7 +470,7 @@ func TestParseEndpointSet(t *testing.T) {
 		},
 		// Supporting kubernetes cases.
 		{
-			"http://otterio{0...15}.mydomain.net/data{0...1}",
+			"http://openstor{0...15}.mydomain.net/data{0...1}",
 			endpointSet{
 				[]ellipses.ArgPattern{
 					[]ellipses.Pattern{
@@ -480,7 +480,7 @@ func TestParseEndpointSet(t *testing.T) {
 							Seq:    getSequences(0, 1, 0),
 						},
 						{
-							Prefix: "http://otterio",
+							Prefix: "http://openstor",
 							Suffix: ".mydomain.net/data",
 							Seq:    getSequences(0, 15, 0),
 						},
@@ -529,7 +529,7 @@ func TestParseEndpointSet(t *testing.T) {
 		},
 		// More than 2 ellipses are supported as well.
 		{
-			"http://otterio{2...3}/export/set{1...64}/test{1...2}",
+			"http://openstor{2...3}/export/set{1...64}/test{1...2}",
 			endpointSet{
 				[]ellipses.ArgPattern{
 					[]ellipses.Pattern{
@@ -544,7 +544,7 @@ func TestParseEndpointSet(t *testing.T) {
 							Seq:    getSequences(1, 64, 0),
 						},
 						{
-							Prefix: "http://otterio",
+							Prefix: "http://openstor",
 							Suffix: "/export/set",
 							Seq:    getSequences(2, 3, 0),
 						},

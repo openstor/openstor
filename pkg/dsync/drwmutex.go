@@ -24,15 +24,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/console"
+	"github.com/openstor/openstor/pkg/console"
 )
 
 // Indicator if logging is enabled.
 var dsyncLog bool
 
 func init() {
-	// Check for OTTERIO_DSYNC_TRACE env variable, if set logging will be enabled for failed REST operations.
-	dsyncLog = os.Getenv("OTTERIO_DSYNC_TRACE") == "1"
+	// Check for OPENSTOR_DSYNC_TRACE env variable, if set logging will be enabled for failed REST operations.
+	dsyncLog = os.Getenv("OPENSTOR_DSYNC_TRACE") == "1"
 }
 
 func log(format string, data ...interface{}) {

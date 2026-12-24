@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,8 +22,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // commonTime returns a maximally occurring time from a list of time.
@@ -224,7 +224,7 @@ func disksWithAllParts(ctx context.Context, onlineDisks []StorageAPI, partsMetad
 	erasureDistributionReliable := true
 	if inconsistent > len(partsMetadata)/2 {
 		// If there are too many inconsistent files, then we can't trust erasure.Distribution (most likely
-		// because of bugs found in CopyObject/PutObjectTags) https://github.com/soulteary/otterio/pull/10772
+		// because of bugs found in CopyObject/PutObjectTags) https://github.com/openstor/openstor/pull/10772
 		erasureDistributionReliable = false
 	}
 

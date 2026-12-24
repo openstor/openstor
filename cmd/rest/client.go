@@ -27,9 +27,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 // DefaultTimeout - default REST timeout is 10 seconds.
@@ -125,7 +125,7 @@ func (c *Client) Call(ctx context.Context, method string, values url.Values, bod
 		return nil, &NetworkError{err}
 	}
 	req.Header.Set("Authorization", "Bearer "+c.newAuthToken(req.URL.RawQuery))
-	req.Header.Set("X-Otterio-Time", time.Now().UTC().Format(time.RFC3339))
+	req.Header.Set("X-OpenStor-Time", time.Now().UTC().Format(time.RFC3339))
 	if length > 0 {
 		req.ContentLength = length
 	}

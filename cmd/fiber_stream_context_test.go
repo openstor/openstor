@@ -22,7 +22,7 @@ func TestStreamContextCanceledOnCompletionAndConsumerClose(t *testing.T) {
 			defer reqCtx.Response.CloseBodyStream()
 			requestContext := make(chan context.Context, 1)
 			handlerDone := make(chan struct{})
-			err := toOtterioStreamHandler(func(w http.ResponseWriter, r *http.Request) {
+			err := toOpenStorStreamHandler(func(w http.ResponseWriter, r *http.Request) {
 				defer close(handlerDone)
 				requestContext <- r.Context()
 				w.WriteHeader(http.StatusOK)

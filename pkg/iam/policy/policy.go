@@ -21,8 +21,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/pkg/bucket/policy"
 )
 
 // DefaultVersion - default policy version as per AWS S3 specification.

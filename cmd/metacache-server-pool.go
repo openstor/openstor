@@ -28,19 +28,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger"
 )
 
 func renameAllBucketMetacache(epPath string) error {
-	// Rename all previous `.otterio.sys/buckets/<bucketname>/.metacache` to
-	// to `.otterio.sys/tmp/` for deletion.
-	return readDirFn(pathJoin(epPath, otterioMetaBucket, bucketMetaPrefix), func(name string, typ os.FileMode) error {
+	// Rename all previous `.openstor.sys/buckets/<bucketname>/.metacache` to
+	// to `.openstor.sys/tmp/` for deletion.
+	return readDirFn(pathJoin(epPath, openstorMetaBucket, bucketMetaPrefix), func(name string, typ os.FileMode) error {
 		if typ == os.ModeDir {
-			tmpMetacacheOld := pathutil.Join(epPath, otterioMetaTmpDeletedBucket, mustGetUUID())
-			if err := renameAll(pathJoin(epPath, otterioMetaBucket, metacachePrefixForID(name, slashSeparator)),
+			tmpMetacacheOld := pathutil.Join(epPath, openstorMetaTmpDeletedBucket, mustGetUUID())
+			if err := renameAll(pathJoin(epPath, openstorMetaBucket, metacachePrefixForID(name, slashSeparator)),
 				tmpMetacacheOld); err != nil && err != errFileNotFound {
 				return fmt.Errorf("unable to rename (%s -> %s) %w",
-					pathJoin(epPath, otterioMetaBucket+metacachePrefixForID(otterioMetaBucket, slashSeparator)),
+					pathJoin(epPath, openstorMetaBucket+metacachePrefixForID(openstorMetaBucket, slashSeparator)),
 					tmpMetacacheOld,
 					osErrToFileErr(err))
 			}

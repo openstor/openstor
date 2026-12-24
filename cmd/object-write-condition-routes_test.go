@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/auth"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 func TestUnsupportedObjectWriteConditionRoutes(t *testing.T) {

@@ -16,7 +16,7 @@
 
 package cmd
 
-import "github.com/soulteary/otterio/pkg/bucket/versioning"
+import "github.com/openstor/openstor/pkg/bucket/versioning"
 
 // BucketVersioningSys - policy subsystem.
 type BucketVersioningSys struct{}
@@ -41,13 +41,6 @@ func (sys *BucketVersioningSys) Suspended(bucket string) bool {
 
 // Get returns stored bucket policy
 func (sys *BucketVersioningSys) Get(bucket string) (*versioning.Versioning, error) {
-	if globalIsGateway {
-		objAPI := newObjectLayerFn()
-		if objAPI == nil {
-			return nil, errServerNotInitialized
-		}
-		return nil, NotImplemented{}
-	}
 	return globalBucketMetadataSys.GetVersioningConfig(bucket)
 }
 

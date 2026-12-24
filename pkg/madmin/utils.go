@@ -24,14 +24,13 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/s3utils"
+	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 )
 
 // AdminAPIVersion - admin api version used in the request.
 const (
-	AdminAPIVersion   = "v3"
-	AdminAPIVersionV2 = "v2"
-	adminAPIPrefix    = "/" + AdminAPIVersion
+	AdminAPIVersion = "v3"
+	adminAPIPrefix  = "/" + AdminAPIVersion
 )
 
 // jsonDecoder decode json to go type.

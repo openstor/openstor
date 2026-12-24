@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 func TestScannerLifecyclePendingAndRestoreWithoutRules(t *testing.T) {
@@ -138,7 +138,7 @@ func TestScannerLifecycleQueuesPersistedWorkWithoutRules(t *testing.T) {
 	for _, status := range []string{lifecycle.TransitionPending, lifecycle.TransitionComplete} {
 		oi := ObjectInfo{Bucket: "bucket", Name: "logs/item", ModTime: time.Now().Add(-30 * 24 * time.Hour), VersionID: "old", Size: 23,
 			TransitionStatus: status, RestoreOngoing: status == lifecycle.TransitionComplete,
-			TransitionedObject: &TransitionedObject{ARN: "arn:otterio:ilm::persisted-tier:archive", Key: "persisted-key", VersionID: "remote-version"}}
+			TransitionedObject: &TransitionedObject{ARN: "arn:openstor:ilm::persisted-tier:archive", Key: "persisted-key", VersionID: "remote-version"}}
 		obj := &scannerLifecycleFreshObjectLayer{fresh: oi, locks: newNSLock(false)}
 		item := scannerItem{bucket: oi.Bucket, prefix: "logs", objectName: "item"}
 		scanned := oi

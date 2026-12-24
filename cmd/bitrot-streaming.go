@@ -24,8 +24,8 @@ import (
 	"hash"
 	"io"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/ioutil"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/ioutil"
 )
 
 //nolint:unused

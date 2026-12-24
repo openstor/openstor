@@ -12,15 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "buildscripts/build-release.py"
 TAG = "RELEASE.2026-10-13T01-00-00Z"
 NAMES = {
-    "otterio-linux-amd64", "otterio-linux-arm64", "otterio-linux-ppc64le",
-    "otterio-darwin-amd64", "otterio-darwin-arm64", "otterio-windows-amd64.exe",
+    "openstor-linux-amd64", "openstor-linux-arm64",
+    "openstor-darwin-arm64", "openstor-windows-amd64.exe",
 }
 STUB = r'''
 import json, os, pathlib, sys
 args = sys.argv[1:]
 env = {k: os.environ.get(k) for k in (
-    "GOOS", "GOARCH", "CGO_ENABLED", "GO111MODULE", "OTTERIO_RELEASE",
-    "OTTERIO_BUILD_COMMIT", "OTTERIO_HOTFIX")}
+    "GOOS", "GOARCH", "CGO_ENABLED", "GO111MODULE", "OPENSTOR_RELEASE",
+    "OPENSTOR_BUILD_COMMIT", "OPENSTOR_HOTFIX")}
 with open(os.environ["GO_CALLS"], "a") as stream:
     stream.write(json.dumps(dict(args=args, env=env, cwd=os.getcwd())) + "\n")
 if args[:2] == ["run", "buildscripts/gen-ldflags.go"]:
@@ -62,8 +62,8 @@ class ReleaseBuildTests(unittest.TestCase):
         self.log = self.root / "go-calls.jsonl"
         self.env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
                         GO_CALLS=str(self.log), PYTHONDONTWRITEBYTECODE="1",
-                        GOOS="windows", GOARCH="arm64", OTTERIO_HOTFIX="unwanted",
-                        OTTERIO_BUILD_COMMIT="f" * 40)
+                        GOOS="windows", GOARCH="arm64", OPENSTOR_HOTFIX="unwanted",
+                        OPENSTOR_BUILD_COMMIT="f" * 40)
 
     def run_build(self, tag=TAG, output=None, **settings):
         return subprocess.run(
@@ -78,7 +78,7 @@ class ReleaseBuildTests(unittest.TestCase):
     def test_six_original_targets_and_flags_have_exact_checksums_including_manifest(self):
         result = self.run_build()
         self.assertEqual(result.returncode, 0, result.stderr)
-        checksum = f"otterio-{TAG}-checksums.txt"
+        checksum = f"openstor-{TAG}-checksums.txt"
         self.assertEqual({p.name for p in self.output.iterdir()}, NAMES | {checksum, "release-manifest.json"})
         entries = dict((name, digest) for digest, name in
                        (line.split("  ") for line in (self.output / checksum).read_text().splitlines()))
@@ -88,18 +88,18 @@ class ReleaseBuildTests(unittest.TestCase):
         manifest = json.loads((self.output / "release-manifest.json").read_text())
         self.assertEqual(manifest, dict(schema_version=1, tag=TAG, source_sha=self.sha, images=[]))
         calls = self.calls()
-        self.assertEqual(len(calls), 7)
+        self.assertEqual(len(calls), 5)
         self.assertEqual(calls[0]["args"], ["run", "buildscripts/gen-ldflags.go", "2026-10-13T01:00:00Z"])
         self.assertIsNone(calls[0]["env"]["GOOS"])
         self.assertIsNone(calls[0]["env"]["GOARCH"])
         self.assertEqual({(c["env"]["GOOS"], c["env"]["GOARCH"]) for c in calls[1:]},
-                         {("linux", "amd64"), ("linux", "arm64"), ("linux", "ppc64le"),
-                          ("darwin", "amd64"), ("darwin", "arm64"), ("windows", "amd64")})
+                         {("linux", "amd64"), ("linux", "arm64"),
+                          ("darwin", "arm64"), ("windows", "amd64")})
         for call in calls:
             self.assertEqual(call["cwd"], str(self.source))
-            self.assertEqual(call["env"]["OTTERIO_BUILD_COMMIT"], self.sha)
-            self.assertEqual(call["env"]["OTTERIO_RELEASE"], "RELEASE")
-            self.assertIsNone(call["env"]["OTTERIO_HOTFIX"])
+            self.assertEqual(call["env"]["OPENSTOR_BUILD_COMMIT"], self.sha)
+            self.assertEqual(call["env"]["OPENSTOR_RELEASE"], "RELEASE")
+            self.assertIsNone(call["env"]["OPENSTOR_HOTFIX"])
         for call in calls[1:]:
             self.assertEqual(call["args"][:6], ["build", "-tags", "kqueue", "-trimpath", "-ldflags",
                                                "-s -w -X fixture.Version=2026-10-13T01:00:00Z"])
@@ -139,13 +139,13 @@ class ReleaseBuildTests(unittest.TestCase):
         result = self.run_build(FAIL_TARGET="linux/arm64")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.output / "release-manifest.json").exists())
-        self.assertFalse((self.output / f"otterio-{TAG}-checksums.txt").exists())
+        self.assertFalse((self.output / f"openstor-{TAG}-checksums.txt").exists())
 
     def test_changed_source_during_build_does_not_emit_a_complete_inventory(self):
         result = self.run_build(MUTATE_SOURCE="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.output / "release-manifest.json").exists())
-        self.assertFalse((self.output / f"otterio-{TAG}-checksums.txt").exists())
+        self.assertFalse((self.output / f"openstor-{TAG}-checksums.txt").exists())
 
 
 if __name__ == "__main__":

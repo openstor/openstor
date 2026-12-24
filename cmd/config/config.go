@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,10 +25,10 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/env"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/env"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Error config error type
@@ -64,17 +64,11 @@ const (
 // Top level config constants.
 const (
 	CredentialsSubSys    = "credentials"
-	PolicyOPASubSys      = "policy_opa"
 	IdentityOpenIDSubSys = "identity_openid"
-	IdentityLDAPSubSys   = "identity_ldap"
-	CacheSubSys          = "cache"
 	RegionSubSys         = "region"
-	EtcdSubSys           = "etcd"
 	StorageClassSubSys   = "storage_class"
 	APISubSys            = "api"
 	CompressionSubSys    = "compression"
-	KmsVaultSubSys       = "kms_vault"
-	KmsKesSubSys         = "kms_kes"
 	LoggerWebhookSubSys  = "logger_webhook"
 	AuditWebhookSubSys   = "audit_webhook"
 	HealSubSys           = "heal"
@@ -86,11 +80,7 @@ const (
 
 // Notification config constants.
 const (
-	NotifyMySQLSubSys    = "notify_mysql"
-	NotifyESSubSys       = "notify_elasticsearch"
-	NotifyPostgresSubSys = "notify_postgres"
-	NotifyRedisSubSys    = "notify_redis"
-	NotifyWebhookSubSys  = "notify_webhook"
+	NotifyWebhookSubSys = "notify_webhook"
 
 	// Add new constants here if you add new fields to config.
 )
@@ -99,24 +89,14 @@ const (
 var SubSystems = set.CreateStringSet(
 	CredentialsSubSys,
 	RegionSubSys,
-	EtcdSubSys,
-	CacheSubSys,
 	APISubSys,
 	StorageClassSubSys,
 	CompressionSubSys,
-	KmsVaultSubSys,
-	KmsKesSubSys,
 	LoggerWebhookSubSys,
 	AuditWebhookSubSys,
-	PolicyOPASubSys,
-	IdentityLDAPSubSys,
 	IdentityOpenIDSubSys,
 	ScannerSubSys,
 	HealSubSys,
-	NotifyESSubSys,
-	NotifyMySQLSubSys,
-	NotifyPostgresSubSys,
-	NotifyRedisSubSys,
 	NotifyWebhookSubSys,
 )
 
@@ -132,15 +112,9 @@ var SubSystemsDynamic = set.CreateStringSet(
 var SubSystemsSingleTargets = set.CreateStringSet([]string{
 	CredentialsSubSys,
 	RegionSubSys,
-	EtcdSubSys,
-	CacheSubSys,
 	APISubSys,
 	StorageClassSubSys,
 	CompressionSubSys,
-	KmsVaultSubSys,
-	KmsKesSubSys,
-	PolicyOPASubSys,
-	IdentityLDAPSubSys,
 	IdentityOpenIDSubSys,
 	HealSubSys,
 	ScannerSubSys,
@@ -156,8 +130,8 @@ const (
 	KvDoubleQuote      = madmin.KvDoubleQuote
 	KvSingleQuote      = madmin.KvSingleQuote
 
-	// Env prefix used for all envs in OtterIO
-	EnvPrefix        = "OTTERIO_"
+	// Env prefix used for all envs in OpenStor
+	EnvPrefix        = "OPENSTOR_"
 	EnvWordDelimiter = `_`
 )
 
@@ -290,7 +264,7 @@ func (kvs KVS) Lookup(key string) (string, bool) {
 	return "", false
 }
 
-// Config - OtterIO server config structure.
+// Config - OpenStor server config structure.
 type Config map[string]map[string]KVS
 
 // DelFrom - deletes all keys in the input reader.
@@ -412,10 +386,7 @@ func LookupRegion(kv KVS) (string, error) {
 	if err := CheckValidKeys(RegionSubSys, kv, DefaultRegionKVS); err != nil {
 		return "", err
 	}
-	region := env.Get(EnvRegion, "")
-	if region == "" {
-		region = env.Get(EnvRegionName, kv.Get(RegionName))
-	}
+	region := env.Get(EnvRegionName, kv.Get(RegionName))
 	if region != "" {
 		if validRegionRegex.MatchString(region) {
 			return region, nil
@@ -444,58 +415,37 @@ func CheckValidKeys(subSys string, kv KVS, validKVS KVS) error {
 	}
 	if len(nkv) > 0 {
 		return Errorf(
-			"found invalid keys (%s) for '%s' sub-system, use 'mc admin config reset myotterio %s' to fix invalid keys", nkv.String(), subSys, subSys)
+			"found invalid keys (%s) for '%s' sub-system, use 'mc admin config reset myopenstor %s' to fix invalid keys", nkv.String(), subSys, subSys)
 	}
 	return nil
 }
 
-// LookupWorm - check if worm is enabled
-func LookupWorm() (bool, error) {
-	return ParseBool(env.Get(EnvWorm, EnableOff))
-}
-
-// Carries all the renamed sub-systems from their
-// previously known names
-var renamedSubsys = map[string]string{
-	CrawlerSubSys: ScannerSubSys,
-	// Add future sub-system renames
-}
-
-// Merge - merges a new config with all the
-// missing values for default configs,
-// returns a config.
-func (c Config) Merge() Config {
+// Merge fills missing values from the defaults and rejects unknown
+// subsystems or invalid keys instead of silently dropping legacy config.
+func (c Config) Merge() (Config, error) {
 	cp := New()
 	for subSys, tgtKV := range c {
+		if !SubSystems.Contains(subSys) {
+			return nil, Errorf("unknown config subsystem %q", subSys)
+		}
+		defaults, ok := DefaultKVS[subSys]
+		if !ok {
+			return nil, Errorf("missing default config for subsystem %q", subSys)
+		}
 		for tgt := range tgtKV {
 			ckvs := c[subSys][tgt]
-			for _, kv := range cp[subSys][Default] {
-				_, ok := c[subSys][tgt].Lookup(kv.Key)
-				if !ok {
+			if err := CheckValidKeys(subSys, ckvs, defaults); err != nil {
+				return nil, err
+			}
+			for _, kv := range defaults {
+				if _, ok := ckvs.Lookup(kv.Key); !ok {
 					ckvs.Set(kv.Key, kv.Value)
 				}
-			}
-			if _, ok := cp[subSys]; !ok {
-				rnSubSys, ok := renamedSubsys[subSys]
-				if !ok {
-					// A config subsystem was removed or server was downgraded.
-					Logger.Info("config: ignoring unknown subsystem config %q\n", subSys)
-					continue
-				}
-				// Copy over settings from previous sub-system
-				// to newly renamed sub-system
-				for _, kv := range cp[rnSubSys][Default] {
-					_, ok := c[subSys][tgt].Lookup(kv.Key)
-					if !ok {
-						ckvs.Set(kv.Key, kv.Value)
-					}
-				}
-				subSys = rnSubSys
 			}
 			cp[subSys][tgt] = ckvs
 		}
 	}
-	return cp
+	return cp, nil
 }
 
 // New - initialize a new server config.

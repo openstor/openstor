@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 func TestConditionalMatchCORS(t *testing.T) {
@@ -18,22 +18,16 @@ func TestConditionalMatchCORS(t *testing.T) {
 	previousOrigins := globalAPIConfig.corsAllowOrigins
 	globalAPIConfig.corsAllowOrigins = []string{origin}
 	globalAPIConfig.mu.Unlock()
-	objectLayer, cacheLayer := newObjectLayerFn(), newCachedObjectLayerFn()
-	gateway, distributed := globalIsGateway, globalIsDistErasure
-	federation, dnsConfig := globalBucketFederation, globalDNSConfig
+	objectLayer, distributed := newObjectLayerFn(), globalIsDistErasure
 	t.Cleanup(func() {
 		globalAPIConfig.mu.Lock()
 		globalAPIConfig.corsAllowOrigins = previousOrigins
 		globalAPIConfig.mu.Unlock()
 		setObjectLayer(objectLayer)
-		setCacheObjectLayer(cacheLayer)
-		globalIsGateway, globalIsDistErasure = gateway, distributed
-		globalBucketFederation, globalDNSConfig = federation, dnsConfig
+		globalIsDistErasure = distributed
 	})
 	setObjectLayer(&FSObjects{})
-	setCacheObjectLayer(nil)
-	globalIsGateway, globalIsDistErasure = false, false
-	globalBucketFederation, globalDNSConfig = false, nil
+	globalIsDistErasure = false
 
 	app := newFiberApp()
 	app.Use(corsMiddlewareFiber())

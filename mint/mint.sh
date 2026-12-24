@@ -24,10 +24,8 @@ ENABLE_VIRTUAL_STYLE=${ENABLE_VIRTUAL_STYLE:-0}
 GO111MODULE=on
 
 if [ -z "$SERVER_ENDPOINT" ]; then
-    SERVER_ENDPOINT="play.minio.io:9000"
-    ACCESS_KEY="Q3AM3UQ867SPQQA43P2F"
-    SECRET_KEY="zuf+tfteSlswRu7BJ86wekitnifILbZam1KYY3TG"
-    ENABLE_HTTPS=1
+    echo "SERVER_ENDPOINT, ACCESS_KEY and SECRET_KEY are required" >&2
+    exit 1
 fi
 
 if [ "$ENABLE_VIRTUAL_STYLE" -eq 1 ]; then

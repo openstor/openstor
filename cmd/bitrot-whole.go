@@ -22,7 +22,7 @@ import (
 	"hash"
 	"io"
 
-	"github.com/soulteary/otterio/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger"
 )
 
 // Implementation to calculate bitrot for the whole file.

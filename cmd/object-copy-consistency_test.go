@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 func TestSelfCopySourceSnapshot(t *testing.T) {
@@ -102,7 +102,7 @@ func TestSelfCopySourceSnapshot(t *testing.T) {
 func TestSelfCopyHTTPRepresentation(t *testing.T) {
 	defer DetectTestLeak(t)()
 	ExecObjectLayerAPITest(t, func(obj ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
-		for _, mode := range []string{"compressed", "S3", "KMS"} {
+		for _, mode := range []string{"compressed", "S3"} {
 			t.Run(instance+"/"+mode, func(t *testing.T) {
 				globalCompressConfigMu.Lock()
 				savedCompression := globalCompressConfig
@@ -121,8 +121,8 @@ func TestSelfCopyHTTPRepresentation(t *testing.T) {
 				defer func() { GlobalKMS, globalIsTLS = oldKMS, oldTLS }()
 
 				key := "self-copy-" + mode + ".txt"
-				target := "http://otterio.test/" + bucket + "/" + key
-				body := strings.Repeat("OtterIO self-copy must preserve these bytes.\n", 512)
+				target := "http://openstor.test/" + bucket + "/" + key
+				body := strings.Repeat("OpenStor self-copy must preserve these bytes.\n", 512)
 				send := func(method, body string, headers http.Header) *httptest.ResponseRecorder {
 					t.Helper()
 					response := httptest.NewRecorder()
@@ -137,9 +137,6 @@ func TestSelfCopyHTTPRepresentation(t *testing.T) {
 				switch mode {
 				case "S3":
 					writeHeaders.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
-				case "KMS":
-					writeHeaders.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionKMS)
-					writeHeaders.Set(xhttp.AmzServerSideEncryptionKmsID, conditionalMatchTestKeyID)
 				}
 				send(http.MethodPut, body, writeHeaders)
 				before := send(http.MethodGet, "", nil)

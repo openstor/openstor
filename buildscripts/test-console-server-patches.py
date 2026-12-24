@@ -256,7 +256,7 @@ def main() -> int:
             }
             report["finalSourceTreeSHA256"][name] = source_tree
             if not args.skip_build:
-                binary = work / f"otterio-{name}"
+                binary = work / f"openstor-{name}"
                 run(f"{name} server build", [args.go, "build", "-o", str(binary), "."], directory, env)
                 entry["binary"] = {
                     "path": str(binary), "sha256": sha256(binary.read_bytes()),

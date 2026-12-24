@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2026 soulteary, https://github.com/openstor/openstor
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -15,26 +15,9 @@ import (
 	"time"
 
 	jwtgo "github.com/dgrijalva/jwt-go"
-	xjwt "github.com/soulteary/otterio/cmd/jwt"
-	"github.com/soulteary/otterio/pkg/auth"
+	xjwt "github.com/openstor/openstor/cmd/jwt"
+	"github.com/openstor/openstor/pkg/auth"
 )
-
-func TestEmbeddedWebRemovalBrowserSetting(t *testing.T) {
-	for _, value := range []string{"off", "false", "0"} {
-		if err := validateEmbeddedBrowserSetting(value); err != nil {
-			t.Errorf("legacy disable setting %q: %v", value, err)
-		}
-	}
-	for _, value := range []string{"on", "true", "1"} {
-		err := validateEmbeddedBrowserSetting(value)
-		if err == nil || !strings.Contains(err.Error(), "oc-console") {
-			t.Errorf("enable setting %q must explain the replacement: %v", value, err)
-		}
-	}
-	if err := validateEmbeddedBrowserSetting("invalid"); err == nil {
-		t.Fatal("invalid legacy setting must fail")
-	}
-}
 
 func TestEmbeddedWebRemovalReservedRPCNamespaces(t *testing.T) {
 	for _, path := range []string{
@@ -47,7 +30,7 @@ func TestEmbeddedWebRemovalReservedRPCNamespaces(t *testing.T) {
 			t.Errorf("retained node namespace rejected: %s", path)
 		}
 	}
-	for _, path := range []string{"/otterio/webrpc", "/otterio/zip", "/otterio/lock-evil/v6/health", "/otterio/storage-evil/file"} {
+	for _, path := range []string{"/openstor/webrpc", "/openstor/zip", "/openstor/lock-evil/v6/health", "/openstor/storage-evil/file"} {
 		if guessIsRPCReq(httptest.NewRequest(http.MethodPost, path, nil)) {
 			t.Errorf("non-node path bypasses reserved-bucket protection: %s", path)
 		}
@@ -59,15 +42,13 @@ func TestEmbeddedWebRemovalReservedRPCNamespaces(t *testing.T) {
 func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	savedObject := newObjectLayerFn()
 	savedIAM, savedCred, savedNotification := globalIAMSys, globalActiveCred, globalNotificationSys
-	savedDNS, savedFederation := globalDNSConfig, globalBucketFederation
-	savedDist, savedErasure, savedGateway := globalIsDistErasure, globalIsErasure, globalIsGateway
-	savedConsole := globalOtterioConsoleAddr
+	savedDist, savedErasure := globalIsDistErasure, globalIsErasure
+	savedConsole := globalOpenStorConsoleAddr
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
 		globalIAMSys, globalActiveCred, globalNotificationSys = savedIAM, savedCred, savedNotification
-		globalDNSConfig, globalBucketFederation = savedDNS, savedFederation
-		globalIsDistErasure, globalIsErasure, globalIsGateway = savedDist, savedErasure, savedGateway
-		globalOtterioConsoleAddr = savedConsole
+		globalIsDistErasure, globalIsErasure = savedDist, savedErasure
+		globalOpenStorConsoleAddr = savedConsole
 	})
 	obj, fsDir, err := prepareFS(t)
 	if err != nil {
@@ -77,110 +58,92 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	setObjectLayer(obj)
 	globalActiveCred = auth.Credentials{AccessKey: "protocol-root", SecretKey: "protocol-root-secret"}
 	globalNotificationSys = &NotificationSys{}
-	globalDNSConfig, globalBucketFederation = nil, false
 	globalIsDistErasure, globalIsErasure = false, false
 	globalIAMSys = NewIAMSys()
 	globalIAMSys.store = newIAMObjectStore(obj)
 	close(globalIAMSys.configLoaded)
 	t.Setenv(EnvPrometheusAuthType, "jwt")
 
-	for _, gateway := range []bool{false, true} {
-		for _, split := range []bool{false, true} {
-			name := "server"
-			if gateway {
-				name = "gateway"
-			}
+	for _, split := range []bool{false, true} {
+		name := "server"
+		if split {
+			name += "-split"
+		}
+		t.Run(name, func(t *testing.T) {
+			globalOpenStorConsoleAddr = ""
 			if split {
-				name += "-split"
+				globalOpenStorConsoleAddr = "127.0.0.1:9001"
 			}
-			t.Run(name, func(t *testing.T) {
-				globalIsGateway = gateway
-				globalOtterioConsoleAddr = ""
-				if split {
-					globalOtterioConsoleAddr = "127.0.0.1:9001"
-				}
-				var s3, management http.Handler
-				if gateway {
-					a, b, err := configureGatewayHandlers(true, true, true)
-					if err != nil {
-						t.Fatal(err)
-					}
-					s3 = fiberHTTPTestHandler(a)
-					if b != nil {
-						management = fiberHTTPTestHandler(b)
-					}
-				} else {
-					a, b, err := configureServerHandlers(nil)
-					if err != nil {
-						t.Fatal(err)
-					}
-					s3 = fiberHTTPTestHandler(a)
-					if b != nil {
-						management = fiberHTTPTestHandler(b)
-					}
-				}
-				if split && management == nil {
-					t.Fatal("management listener removed")
-				}
-				if !split {
-					management = s3
-				}
-				for _, h := range []http.Handler{s3, management} {
-					for _, route := range []struct{ method, path string }{
-						{http.MethodGet, "/otterio/"},
-						{http.MethodGet, "/otterio/index_bundle.js"},
-						{http.MethodGet, "/otterio/login"},
-						{http.MethodPost, "/otterio/webrpc"},
-						{http.MethodPut, "/otterio/upload/bucket/object"},
-						{http.MethodGet, "/otterio/download/bucket/object?token=legacy"},
-						{http.MethodPost, "/otterio/zip?token=legacy"},
-					} {
-						req := httptest.NewRequest(route.method, route.path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"web.Login"}`))
-						req.Header.Set("User-Agent", "Mozilla/5.0")
-						rec := httptest.NewRecorder()
-						h.ServeHTTP(rec, req)
-						if rec.Code < 400 || rec.Header().Get("Location") != "" || strings.Contains(strings.ToLower(rec.Body.String()), "<html") {
-							t.Errorf("legacy %s %s available: code=%d body=%q", route.method, route.path, rec.Code, rec.Body.String())
-						}
-					}
+			a, b, err := configureServerHandlers(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s3 := fiberHTTPTestHandler(a)
+			management := http.Handler(nil)
+			if b != nil {
+				management = fiberHTTPTestHandler(b)
+			}
+			if split && management == nil {
+				t.Fatal("management listener removed")
+			}
+			if !split {
+				management = s3
+			}
+			for _, h := range []http.Handler{s3, management} {
+				for _, route := range []struct{ method, path string }{
+					{http.MethodGet, "/openstor/"},
+					{http.MethodGet, "/openstor/index_bundle.js"},
+					{http.MethodGet, "/openstor/login"},
+					{http.MethodPost, "/openstor/webrpc"},
+					{http.MethodPut, "/openstor/upload/bucket/object"},
+					{http.MethodGet, "/openstor/download/bucket/object?token=legacy"},
+					{http.MethodPost, "/openstor/zip?token=legacy"},
+				} {
+					req := httptest.NewRequest(route.method, route.path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"web.Login"}`))
+					req.Header.Set("User-Agent", "Mozilla/5.0")
 					rec := httptest.NewRecorder()
-					h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/otterio/health/live", nil))
-					if rec.Code != http.StatusOK {
-						t.Errorf("health removed: %d %s", rec.Code, rec.Body.String())
+					h.ServeHTTP(rec, req)
+					if rec.Code < 400 || rec.Header().Get("Location") != "" || strings.Contains(strings.ToLower(rec.Body.String()), "<html") {
+						t.Errorf("legacy %s %s available: code=%d body=%q", route.method, route.path, rec.Code, rec.Body.String())
 					}
-				}
-				req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
-				req.Header.Set("User-Agent", "Mozilla/5.0")
-				req.Header.Set("X-Amz-Content-Sha256", emptySHA256)
-				if err := signRequestV4(req, globalActiveCred.AccessKey, globalActiveCred.SecretKey); err != nil {
-					t.Fatal(err)
 				}
 				rec := httptest.NewRecorder()
-				s3.ServeHTTP(rec, req)
-				if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ListAllMyBucketsResult") {
-					t.Errorf("S3 list removed: %d %s", rec.Code, rec.Body.String())
+				h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/health/live", nil))
+				if rec.Code != http.StatusOK {
+					t.Errorf("health removed: %d %s", rec.Code, rec.Body.String())
 				}
+			}
+			req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+			req.Header.Set("User-Agent", "Mozilla/5.0")
+			req.Header.Set("X-Amz-Content-Sha256", emptySHA256)
+			if err := signRequestV4(req, globalActiveCred.AccessKey, globalActiveCred.SecretKey); err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			s3.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ListAllMyBucketsResult") {
+				t.Errorf("S3 list removed: %d %s", rec.Code, rec.Body.String())
+			}
+			rec = httptest.NewRecorder()
+			management.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/admin/v3/info", nil))
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
+				t.Errorf("Admin auth route removed: %d %s", rec.Code, rec.Body.String())
+			}
+			req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("Action=AssumeRoleWithWebIdentity&Version=invalid"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rec = httptest.NewRecorder()
+			s3.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "MissingParameter") {
+				t.Errorf("STS route removed: %d %s", rec.Code, rec.Body.String())
+			}
+			for _, path := range []string{prometheusMetricsPathLegacy, prometheusMetricsV2ClusterPath, prometheusMetricsV2NodePath} {
 				rec = httptest.NewRecorder()
-				management.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/otterio/admin/v3/info", nil))
-				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
-					t.Errorf("Admin auth route removed: %d %s", rec.Code, rec.Body.String())
+				s3.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, openstorReservedBucketPath+path, nil))
+				if rec.Code != http.StatusForbidden {
+					t.Errorf("metrics auth route %s changed: %d", path, rec.Code)
 				}
-				req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("Action=AssumeRoleWithWebIdentity&Version=invalid"))
-				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-				rec = httptest.NewRecorder()
-				s3.ServeHTTP(rec, req)
-				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "MissingParameter") {
-					t.Errorf("STS route removed: %d %s", rec.Code, rec.Body.String())
-				}
-				for _, path := range []string{prometheusMetricsPathLegacy, prometheusMetricsV2ClusterPath, prometheusMetricsV2NodePath} {
-					rec = httptest.NewRecorder()
-					s3.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, otterioReservedBucketPath+path, nil))
-					if rec.Code != http.StatusForbidden {
-						t.Errorf("metrics auth route %s changed: %d", path, rec.Code)
-					}
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
@@ -213,7 +176,7 @@ func TestEmbeddedWebRemovalMetricsBearerAuthentication(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := httptest.NewRequest(http.MethodGet, "/otterio/prometheus/metrics", nil)
+			req := httptest.NewRequest(http.MethodGet, "/openstor/prometheus/metrics", nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
@@ -224,7 +187,7 @@ func TestEmbeddedWebRemovalMetricsBearerAuthentication(t *testing.T) {
 		})
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/otterio/prometheus/metrics", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/prometheus/metrics", nil))
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("anonymous metrics changed: %d", rec.Code)
 	}

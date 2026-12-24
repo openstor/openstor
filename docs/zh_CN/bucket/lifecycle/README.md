@@ -1,11 +1,11 @@
 # 存储桶生命周期配置
 
-OtterIO 通过生命周期规则让当前对象过期、删除非当前版本和符合条件的删除标记，也可以将对象数据转移到配置好的远端存储桶。这些操作由后台执行；达到规则期限表示对象可以被处理，并不保证在该时刻立即完成。
+OpenStor 通过生命周期规则让当前对象过期、删除非当前版本和符合条件的删除标记，也可以将对象数据转移到配置好的远端存储桶。这些操作由后台执行；达到规则期限表示对象可以被处理，并不保证在该时刻立即完成。
 
 ## 前提条件
 
-- 按照[快速入门](../../../../README.md#quick-start)安装和配置 OtterIO。
-- 本页命令使用 AWS CLI，需要先配置访问 OtterIO 的凭据和区域。将 `http://127.0.0.1:9000` 和 `testbucket` 替换为实际端点及已存在的测试桶。访问远端端点时使用 HTTPS。
+- 按照[快速入门](../../../../README.md#quick-start)安装和配置 OpenStor。
+- 本页命令使用 AWS CLI，需要先配置访问 OpenStor 的凭据和区域。将 `http://127.0.0.1:9000` 和 `testbucket` 替换为实际端点及已存在的测试桶。访问远端端点时使用 HTTPS。
 - 非当前版本规则要求启用[版本控制](../versioning/README.md)。生命周期分层转移目前仅支持**原生、单存储池、本地纠删码后端**。文件系统模式、分布式纠删码、多存储池和网关不支持配置 ILM 目标或转移规则。
 
 ## 让当前对象过期
@@ -67,7 +67,7 @@ aws --endpoint-url http://127.0.0.1:9000 s3api get-bucket-lifecycle-configuratio
 
 ## 将数据转移到远端存储桶
 
-添加转移规则之前，先使用 OtterIO 管理 API 配置该桶的远端目标。[`madmin.AdminClient.SetRemoteTarget`](../../../../pkg/madmin/remote-target-commands.go) 接收 `BucketTarget`，需要设置 `Type: madmin.ILMService`、非空 `Label`、目标端点和桶名，以及目标凭据。目标桶必须已存在；源桶启用版本控制时，目标桶也必须启用版本控制。转移目标不能是源桶本身。
+添加转移规则之前，先使用 OpenStor 管理 API 配置该桶的远端目标。[`madmin.AdminClient.SetRemoteTarget`](../../../../pkg/madmin/remote-target-commands.go) 接收 `BucketTarget`，需要设置 `Type: madmin.ILMService`、非空 `Label`、目标端点和桶名，以及目标凭据。目标桶必须已存在；源桶启用版本控制时，目标桶也必须启用版本控制。转移目标不能是源桶本身。
 
 S3 生命周期 XML 中的 `StorageClass` 填写该目标的标签。它与本地里德-所罗门奇偶校验配置不同；[本地存储类型](../../erasure/storage-class/README.md)有独立的配置。假设目标标签为 `ARCHIVE`，以下规则会将 `logs/` 下的当前对象在 30 天后转移，将非当前版本在成为非当前版本 7 天后转移：
 
@@ -88,7 +88,7 @@ S3 生命周期 XML 中的 `StorageClass` 填写该目标的标签。它与本�
 
 通过签名的 S3 `PutBucketLifecycleConfiguration` 请求，或支持目标标签的 SDK 发送该 XML。服务端每条规则支持一个当前版本转移和一个非当前版本转移。当前版本使用正数 `Days` 或 UTC 零点的 `Date`，非当前版本使用正数 `NoncurrentDays`。删除标记不会被转移。同一对象有多个操作到期时，对象或版本过期优先于恢复副本清理，恢复副本清理优先于转移；同类操作选择最早的期限。
 
-上传前，OtterIO 会在源版本元数据中持久化目标 ARN、唯一远端键、适用时的远端版本 ID 和存储类型标签；提交转移完成的引用后才移除本地数据。服务重启后，后台扫描可以继续处理待完成的转移，即使原来的规则已经被删除。读取使用保存的目标，而不是根据当前规则重新选择目标。
+上传前，OpenStor 会在源版本元数据中持久化目标 ARN、唯一远端键、适用时的远端版本 ID 和存储类型标签；提交转移完成的引用后才移除本地数据。服务重启后，后台扫描可以继续处理待完成的转移，即使原来的规则已经被删除。读取使用保存的目标，而不是根据当前规则重新选择目标。
 
 只要源版本仍然引用远端数据，就需要保持目标桶、数据和凭据可用。活动规则或持久化引用仍依赖某个目标时，服务端会拒绝删除该目标，或修改其端点、桶名和标签。永久删除会先清理远端对象再移除本地引用；远端清理失败时保留状态以便重试。为源对象创建删除标记会保留旧版本及其远端数据。没有保存目标的旧版转移记录，需要唯一匹配的规则和目标；配置缺失或有歧义时操作会报错。
 
@@ -110,6 +110,6 @@ aws --endpoint-url http://127.0.0.1:9000 s3api head-object \
 
 ## 参考
 
-- [OtterIO 生命周期规则计算](../../../../pkg/bucket/lifecycle/lifecycle.go)
-- [OtterIO 转移和恢复实现](../../../../cmd/bucket-lifecycle.go)
-- [AWS CLI 生命周期请求格式](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-lifecycle-configuration.html)与[恢复命令](https://docs.aws.amazon.com/cli/latest/reference/s3api/restore-object.html)（用于了解客户端语法，AWS 服务能力与 OtterIO 不同）
+- [OpenStor 生命周期规则计算](../../../../pkg/bucket/lifecycle/lifecycle.go)
+- [OpenStor 转移和恢复实现](../../../../cmd/bucket-lifecycle.go)
+- [AWS CLI 生命周期请求格式](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-lifecycle-configuration.html)与[恢复命令](https://docs.aws.amazon.com/cli/latest/reference/s3api/restore-object.html)（用于了解客户端语法，AWS 服务能力与 OpenStor 不同）

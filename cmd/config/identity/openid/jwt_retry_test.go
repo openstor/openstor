@@ -19,7 +19,7 @@ import (
 	"time"
 
 	jwtgo "github.com/dgrijalva/jwt-go"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 func TestJWTValidateAlgorithmsAfterJWKSRefresh(t *testing.T) {

@@ -19,8 +19,8 @@ package logger
 import (
 	"strings"
 
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/env"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/env"
 )
 
 // Console logger target
@@ -51,15 +51,15 @@ const (
 	ClientCert = "client_cert"
 	ClientKey  = "client_key"
 
-	EnvLoggerWebhookEnable    = "OTTERIO_LOGGER_WEBHOOK_ENABLE"
-	EnvLoggerWebhookEndpoint  = "OTTERIO_LOGGER_WEBHOOK_ENDPOINT"
-	EnvLoggerWebhookAuthToken = "OTTERIO_LOGGER_WEBHOOK_AUTH_TOKEN"
+	EnvLoggerWebhookEnable    = "OPENSTOR_LOGGER_WEBHOOK_ENABLE"
+	EnvLoggerWebhookEndpoint  = "OPENSTOR_LOGGER_WEBHOOK_ENDPOINT"
+	EnvLoggerWebhookAuthToken = "OPENSTOR_LOGGER_WEBHOOK_AUTH_TOKEN"
 
-	EnvAuditWebhookEnable     = "OTTERIO_AUDIT_WEBHOOK_ENABLE"
-	EnvAuditWebhookEndpoint   = "OTTERIO_AUDIT_WEBHOOK_ENDPOINT"
-	EnvAuditWebhookAuthToken  = "OTTERIO_AUDIT_WEBHOOK_AUTH_TOKEN"
-	EnvAuditWebhookClientCert = "OTTERIO_AUDIT_WEBHOOK_CLIENT_CERT"
-	EnvAuditWebhookClientKey  = "OTTERIO_AUDIT_WEBHOOK_CLIENT_KEY"
+	EnvAuditWebhookEnable     = "OPENSTOR_AUDIT_WEBHOOK_ENABLE"
+	EnvAuditWebhookEndpoint   = "OPENSTOR_AUDIT_WEBHOOK_ENDPOINT"
+	EnvAuditWebhookAuthToken  = "OPENSTOR_AUDIT_WEBHOOK_AUTH_TOKEN"
+	EnvAuditWebhookClientCert = "OPENSTOR_AUDIT_WEBHOOK_CLIENT_CERT"
+	EnvAuditWebhookClientKey  = "OPENSTOR_AUDIT_WEBHOOK_CLIENT_KEY"
 )
 
 // Default KVS for loggerHTTP and loggerAuditHTTP

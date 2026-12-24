@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2017, 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,12 +29,12 @@ import (
 	humanize "github.com/dustin/go-humanize"
 	"github.com/gofiber/fiber/v3"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/cmd/config/api"
-	"github.com/soulteary/otterio/pkg/certs"
-	"github.com/soulteary/otterio/pkg/env"
-	"github.com/soulteary/otterio/pkg/fips"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/cmd/config/api"
+	"github.com/openstor/openstor/pkg/certs"
+	"github.com/openstor/openstor/pkg/env"
+	"github.com/openstor/openstor/pkg/fips"
 	"github.com/valyala/fasthttp"
 )
 

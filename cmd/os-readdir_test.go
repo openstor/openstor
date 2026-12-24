@@ -67,7 +67,7 @@ type result struct {
 
 func mustSetupDir(t *testing.T) string {
 	// Create unique test directory.
-	dir, err := os.MkdirTemp(globalTestTmpDir, "otterio-list-dir")
+	dir, err := os.MkdirTemp(globalTestTmpDir, "openstor-list-dir")
 	if err != nil {
 		t.Fatalf("Unable to setup directory, %s", err)
 	}

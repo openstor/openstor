@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 type lifecycleHeaderObjectLayer struct {
@@ -44,12 +44,11 @@ func (o *lifecycleHeaderObjectLayer) GetObjectInfo(ctx context.Context, bucket, 
 }
 
 func TestPutObjectExpiryHeadersRefreshExactVersionHistory(t *testing.T) {
-	savedObject, savedMetadata, savedLifecycle, savedGateway := newObjectLayerFn(), globalBucketMetadataSys, globalLifecycleSys, globalIsGateway
+	savedObject, savedMetadata, savedLifecycle := newObjectLayerFn(), globalBucketMetadataSys, globalLifecycleSys
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
-		globalBucketMetadataSys, globalLifecycleSys, globalIsGateway = savedMetadata, savedLifecycle, savedGateway
+		globalBucketMetadataSys, globalLifecycleSys = savedMetadata, savedLifecycle
 	})
-	globalIsGateway = false
 	globalLifecycleSys = NewLifecycleSys()
 	globalBucketMetadataSys = NewBucketMetadataSys()
 	lc := lifecycle.Lifecycle{Rules: []lifecycle.Rule{{ID: "current-rule", Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 30}}, {ID: "old-version-rule", Status: lifecycle.Enabled, NoncurrentVersionExpiration: lifecycle.NoncurrentVersionExpiration{NoncurrentDays: 7}}}}

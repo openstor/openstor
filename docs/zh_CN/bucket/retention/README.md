@@ -1,6 +1,6 @@
 # 对象锁定指南
 
-OtterIO服务器允许针对特定的对象一次写入，多次读取 (WORM),或者通过使用默认的对象锁定配置设置存储桶，该配置将默认的保留模式和保留期限应用于所有对象。这将使存储桶中的对象不可改变，也就是说，直到存储桶的对象锁定配置或对象保留中指定的时间到期后，才允许删除版本。
+OpenStor服务器允许针对特定的对象一次写入，多次读取 (WORM),或者通过使用默认的对象锁定配置设置存储桶，该配置将默认的保留模式和保留期限应用于所有对象。这将使存储桶中的对象不可改变，也就是说，直到存储桶的对象锁定配置或对象保留中指定的时间到期后，才允许删除版本。
 
 对象锁定要求在创建存储桶时启用锁定，而且还会自动在存储桶上启用版本控制。此外，可以在存储桶上配置默认保留期限和保留模式，以应用于该存储桶中创建的对象。
 
@@ -10,7 +10,7 @@ OtterIO服务器允许针对特定的对象一次写入，多次读取 (WORM),�
 
 ### 1. 前置条件
 
-- 安装 OtterIO - [OtterIO快速入门指南](https://github.com/soulteary/otterio/blob/main/docs/zh_CN/README.md)
+- 安装 OpenStor - [OpenStor快速入门指南](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
 - 安装 `awscli` - [Installing AWS Command Line Interface](https://docs.aws.amazon.com/zh_cn/cli/latest/userguide/cli-chap-install.html)
 
 ### 2. 设置存储桶WORM配置
@@ -48,13 +48,13 @@ aws s3api put-object --bucket testbucket --key legalhold --object-lock-legal-hol
   - 新对象会自动继承存储桶对象锁定配置的保留设置
   - 上传对象时可以选择是否设置保留头信息
   - 会对对象调用PutObjectRetention API
-- 如果不需要系统时间来设置保留日期，则可以将*OTTERIO_NTP_SERVER*环境变量设置为远程NTP server endpoint。
+- 如果不需要系统时间来设置保留日期，则可以将*OPENSTOR_NTP_SERVER*环境变量设置为远程NTP server endpoint。
 - **对象锁定功能仅在纠删码和分布式纠删码模式下可用**。
 
 ## 进一步探索
 
-- [使用`oc`](https://github.com/soulteary/oc#readme)
-- [使用`aws-cli`](https://github.com/soulteary/otterio/blob/main/docs/zh_CN/README.md)
-- [使用`s3cmd`](https://github.com/soulteary/otterio/blob/main/docs/zh_CN/README.md)
-- [使用`otterio-go`](https://github.com/soulteary/otterio-sdk#readme)
-- [OtterIO文档](https://docs.min.io/cn)
+- [使用`oc`](https://github.com/openstor/openstor-cli#readme)
+- [使用`aws-cli`](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
+- [使用`s3cmd`](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
+- [使用`openstor-go`](https://github.com/openstor/openstor-sdk#readme)
+- [OpenStor文档](https://docs.min.io/cn)

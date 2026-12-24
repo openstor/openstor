@@ -14,10 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/config/policy/opa"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // The in-memory persistence stub isolates store-lock tests from background
@@ -137,7 +136,7 @@ func TestConsoleIAMBindingsRequiresSignedRevisionAndNativeMode(t *testing.T) {
 	if json.Unmarshal(recorder.Body.Bytes(), &binding) != nil || binding.Kind != "user" || binding.Target != "binding-user" || !binding.Conditional || len(binding.Revision) != 64 {
 		t.Fatal("binding reply is not the expected JSON protocol")
 	}
-	for _, capability := range []struct{ route, header, flag string }{{"/iam-create", "X-Otterio-IAM-Create", "createOnly"}, {"/iam-user-secret", "X-Otterio-IAM-User-Secret", "secretOnly"}} {
+	for _, capability := range []struct{ route, header, flag string }{{"/iam-create", "X-OpenStor-IAM-Create", "createOnly"}, {"/iam-user-secret", "X-OpenStor-IAM-User-Secret", "secretOnly"}} {
 		capRequest, err := buildAdminRequest(query, http.MethodGet, capability.route, 0, bytes.NewReader(nil))
 		if err != nil {
 			t.Fatal(err)
@@ -415,14 +414,5 @@ func TestConsoleIAMMutationGuardGroupDenyAndRoot(t *testing.T) {
 	root := iamMutationGuard{credential: globalActiveCred, args: iampolicy.Args{AccountName: "guard-root", Action: iampolicy.CreateUserAdminAction}}
 	if err := sys.createNativeIAM("user", "root-created", iamCreateRequest{SecretKey: "root-created-secret"}, root); err != nil {
 		t.Fatalf("root mutation rejected: %v", err)
-	}
-	oldOPA := globalPolicyOPA
-	defer func() { globalPolicyOPA = oldOPA }()
-	globalPolicyOPA = &opa.Opa{}
-	if iamBindingSupported() {
-		t.Fatal("OPA advertised process-local atomic capability")
-	}
-	if err := sys.validateIAMMutationGuard(root); !errors.Is(err, errIAMActionNotAllowed) {
-		t.Fatalf("OPA guard accepted: %v", err)
 	}
 }

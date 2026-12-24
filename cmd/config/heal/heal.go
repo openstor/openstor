@@ -21,8 +21,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/env"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/env"
 )
 
 // Compression environment variables
@@ -31,9 +31,9 @@ const (
 	Sleep   = "max_sleep"
 	IOCount = "max_io"
 
-	EnvBitrot  = "OTTERIO_HEAL_BITROTSCAN"
-	EnvSleep   = "OTTERIO_HEAL_MAX_SLEEP"
-	EnvIOCount = "OTTERIO_HEAL_MAX_IO"
+	EnvBitrot  = "OPENSTOR_HEAL_BITROTSCAN"
+	EnvSleep   = "OPENSTOR_HEAL_MAX_SLEEP"
+	EnvIOCount = "OPENSTOR_HEAL_MAX_IO"
 )
 
 // Config represents the heal settings.

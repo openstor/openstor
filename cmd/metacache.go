@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger"
 )
 
 type scanStatus uint8
@@ -247,5 +247,5 @@ func (m *metacache) delete(ctx context.Context) {
 		logger.LogIf(ctx, errors.New("metacache.delete: expected objAPI to be *erasureServerPools"))
 		return
 	}
-	ez.deleteAll(ctx, otterioMetaBucket, metacachePrefixForID(m.bucket, m.id))
+	ez.deleteAll(ctx, openstorMetaBucket, metacachePrefixForID(m.bucket, m.id))
 }

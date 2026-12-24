@@ -28,10 +28,10 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/klauspost/compress/zstd"
-	"github.com/soulteary/otterio-kits/sio"
-	"github.com/soulteary/otterio-sdk/v7/pkg/encrypt"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 var encryptRequestTests = []struct {
@@ -653,7 +653,7 @@ func Test_decryptObjectInfo(t *testing.T) {
 	// The testdata fixture was recorded against the historical upstream
 	// metadata namespace ("X-Minio-Internal-...") and KMS key ID
 	// ("my-minio-key"). After the fork rename we read metadata using
-	// "X-Otterio-Internal-..." constants, so rewrite the persisted
+	// "X-OpenStor-Internal-..." constants, so rewrite the persisted
 	// metadata keys in-memory before handing them to decryptObjectInfo.
 	// This keeps the production code under test exercising the real
 	// (renamed) constants while preserving binary compatibility with
@@ -662,7 +662,7 @@ func Test_decryptObjectInfo(t *testing.T) {
 	// keyID, IV, sealed key bytes).
 	const (
 		oldMetaPrefix = "X-Minio-Internal-"
-		newMetaPrefix = "X-Otterio-Internal-"
+		newMetaPrefix = "X-OpenStor-Internal-"
 	)
 	for i := range testSet {
 		ud := testSet[i].UserDef
@@ -682,9 +682,9 @@ func Test_decryptObjectInfo(t *testing.T) {
 	// whose keyID does not match its configured key name, so configure
 	// the KMS with the historical name (independent of the env var
 	// name itself, which is unrelated to the AEAD AAD).
-	os.Setenv("OTTERIO_KMS_MASTER_KEY", "my-minio-key:6368616e676520746869732070617373776f726420746f206120736563726574")
-	defer os.Setenv("OTTERIO_KMS_MASTER_KEY", "")
-	GlobalKMS, err = crypto.NewKMS(crypto.KMSConfig{})
+	os.Setenv("OPENSTOR_KMS_MASTER_KEY", "my-minio-key:6368616e676520746869732070617373776f726420746f206120736563726574")
+	defer os.Setenv("OPENSTOR_KMS_MASTER_KEY", "")
+	GlobalKMS, err = crypto.NewKMSFromEnv()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -723,9 +723,9 @@ func Benchmark_decryptObjectInfo(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	os.Setenv("OTTERIO_KMS_MASTER_KEY", "my-otterio-key:6368616e676520746869732070617373776f726420746f206120736563726574")
-	defer os.Setenv("OTTERIO_KMS_MASTER_KEY", "")
-	GlobalKMS, err = crypto.NewKMS(crypto.KMSConfig{})
+	os.Setenv("OPENSTOR_KMS_MASTER_KEY", "my-openstor-key:6368616e676520746869732070617373776f726420746f206120736563726574")
+	defer os.Setenv("OPENSTOR_KMS_MASTER_KEY", "")
+	GlobalKMS, err = crypto.NewKMSFromEnv()
 	if err != nil {
 		b.Fatal(err)
 	}

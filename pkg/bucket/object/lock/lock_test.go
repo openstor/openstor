@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 func TestParseMode(t *testing.T) {

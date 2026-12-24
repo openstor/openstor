@@ -24,7 +24,7 @@ import (
 
 	jwtgo "github.com/dgrijalva/jwt-go"
 
-	xjwt "github.com/soulteary/otterio/cmd/jwt"
+	xjwt "github.com/openstor/openstor/cmd/jwt"
 )
 
 // Tests the shared metrics/request bearer authenticator.
@@ -34,7 +34,7 @@ func TestBearerRequestAuthenticate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatal(err)
 	}
 
@@ -88,7 +88,7 @@ func BenchmarkParseJWTStandardClaims(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		b.Fatal(err)
 	}
 
@@ -116,7 +116,7 @@ func BenchmarkParseJWTMapClaims(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		b.Fatal(err)
 	}
 
@@ -146,7 +146,7 @@ func BenchmarkAuthenticateNode(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		b.Fatal(err)
 	}
 

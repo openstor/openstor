@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
 )
 
 // ResourceSet - set of resources in policy statement.

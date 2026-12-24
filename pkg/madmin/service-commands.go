@@ -25,15 +25,15 @@ import (
 	"strconv"
 	"time"
 
-	trace "github.com/soulteary/otterio/pkg/trace"
+	trace "github.com/openstor/openstor/pkg/trace"
 )
 
-// ServiceRestart - restarts the OtterIO cluster
+// ServiceRestart - restarts the OpenStor cluster
 func (adm *AdminClient) ServiceRestart(ctx context.Context) error {
 	return adm.serviceCallAction(ctx, ServiceActionRestart)
 }
 
-// ServiceStop - stops the OtterIO cluster
+// ServiceStop - stops the OpenStor cluster
 func (adm *AdminClient) ServiceStop(ctx context.Context) error {
 	return adm.serviceCallAction(ctx, ServiceActionStop)
 }

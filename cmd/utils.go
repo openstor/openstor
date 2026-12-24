@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -41,12 +41,12 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/cmd/rest"
-	"github.com/soulteary/otterio/pkg/certs"
-	"github.com/soulteary/otterio/pkg/handlers"
-	"github.com/soulteary/otterio/pkg/madmin"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/pkg/certs"
+	"github.com/openstor/openstor/pkg/handlers"
+	"github.com/openstor/openstor/pkg/madmin"
 	"golang.org/x/net/http2"
 )
 
@@ -167,7 +167,7 @@ const (
 	// (Acceptable values range from 1 to 10000 inclusive)
 	globalMaxPartID = 10000
 
-	// Default values used while communicating for gateway communication
+	// Default values used for internal service communication
 	defaultDialTimeout = 5 * time.Second
 )
 
@@ -273,7 +273,7 @@ func setDefaultProfilerRates() {
 }
 
 // Starts a profiler returns nil if profiler is not enabled, caller needs to handle this.
-func startProfiler(profilerType string) (otterioProfiler, error) {
+func startProfiler(profilerType string) (openstorProfiler, error) {
 	var prof profilerWrapper
 	prof.ext = "pprof"
 	// Enable profiler and set the name of the file that pkg/pprof
@@ -374,8 +374,8 @@ func startProfiler(profilerType string) (otterioProfiler, error) {
 	return prof, nil
 }
 
-// otterioProfiler - otterio profiler interface.
-type otterioProfiler interface {
+// openstorProfiler - openstor profiler interface.
+type openstorProfiler interface {
 	// Return base profile. 'nil' if none.
 	Base() []byte
 	// Stop the profiler
@@ -385,7 +385,7 @@ type otterioProfiler interface {
 }
 
 // Global profiler to be used by service go-routine.
-var globalProfiler map[string]otterioProfiler
+var globalProfiler map[string]openstorProfiler
 var globalProfilerMu sync.Mutex
 
 // dump the request into a string in JSON format.
@@ -455,7 +455,7 @@ func newInternodeHTTPTransport(tlsConfig *tls.Config, dialTimeout time.Duration)
 		WriteBufferSize:       32 << 10, // 32KiB moving up from 4KiB default
 		ReadBufferSize:        32 << 10, // 32KiB moving up from 4KiB default
 		IdleConnTimeout:       15 * time.Second,
-		ResponseHeaderTimeout: 3 * time.Minute, // Set conservative timeouts for OtterIO internode.
+		ResponseHeaderTimeout: 3 * time.Minute, // Set conservative timeouts for OpenStor internode.
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: 15 * time.Second,
 		TLSClientConfig:       tlsConfig,
@@ -566,7 +566,7 @@ func newCustomHTTPTransport(tlsConfig *tls.Config, dialTimeout time.Duration) fu
 		WriteBufferSize:       16 << 10, // 16KiB moving up from 4KiB default
 		ReadBufferSize:        16 << 10, // 16KiB moving up from 4KiB default
 		IdleConnTimeout:       15 * time.Second,
-		ResponseHeaderTimeout: 3 * time.Minute, // Set conservative timeouts for OtterIO internode.
+		ResponseHeaderTimeout: 3 * time.Minute, // Set conservative timeouts for OpenStor internode.
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 10 * time.Second,
 		TLSClientConfig:       tlsConfig,
@@ -602,10 +602,10 @@ func newCustomHTTPTransport(tlsConfig *tls.Config, dialTimeout time.Duration) fu
 	}
 }
 
-// NewGatewayHTTPTransportWithClientCerts returns a new http configuration
+// NewHTTPTransportWithClientCerts returns a new http configuration
 // used while communicating with the cloud backends.
-func NewGatewayHTTPTransportWithClientCerts(clientCert, clientKey string) *http.Transport {
-	transport := newGatewayHTTPTransport(1 * time.Minute)
+func NewHTTPTransportWithClientCerts(clientCert, clientKey string) *http.Transport {
+	transport := newHTTPTransport(1 * time.Minute)
 	if clientCert != "" && clientKey != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -621,18 +621,18 @@ func NewGatewayHTTPTransportWithClientCerts(clientCert, clientKey string) *http.
 	return transport
 }
 
-// NewGatewayHTTPTransport returns a new http configuration
+// NewHTTPTransport returns a new http configuration
 // used while communicating with the cloud backends.
-func NewGatewayHTTPTransport() *http.Transport {
-	return newGatewayHTTPTransport(1 * time.Minute)
+func NewHTTPTransport() *http.Transport {
+	return newHTTPTransport(1 * time.Minute)
 }
 
-func newGatewayHTTPTransport(timeout time.Duration) *http.Transport {
+func newHTTPTransport(timeout time.Duration) *http.Transport {
 	tr := newCustomHTTPTransport(&tls.Config{
 		RootCAs: globalRootCAs,
 	}, defaultDialTimeout)()
 
-	// Customize response header timeout for gateway transport.
+	// Customize response header timeout for internal HTTP transport.
 	tr.ResponseHeaderTimeout = timeout
 	return tr
 }
@@ -851,15 +851,13 @@ func lcp(strs []string, pre bool) string {
 	return xfix
 }
 
-// Returns the mode in which OtterIO is running
-func getOtterioMode() string {
-	mode := globalOtterioModeFS
+// Returns the mode in which OpenStor is running
+func getOpenStorMode() string {
+	mode := globalOpenStorModeFS
 	if globalIsDistErasure {
-		mode = globalOtterioModeDistErasure
+		mode = globalOpenStorModeDistErasure
 	} else if globalIsErasure {
-		mode = globalOtterioModeErasure
-	} else if globalIsGateway {
-		mode = globalOtterioModeGatewayPrefix + globalGatewayName
+		mode = globalOpenStorModeErasure
 	}
 	return mode
 }
@@ -936,7 +934,7 @@ func (t *timedValue) update(v interface{}) {
 	t.lastUpdate = time.Now()
 }
 
-// On OtterIO a directory object is stored as a regular object with "__XLDIR__" suffix.
+// On OpenStor a directory object is stored as a regular object with "__XLDIR__" suffix.
 // For ex. "prefix/" is stored as "prefix__XLDIR__"
 func encodeDirObject(object string) string {
 	if HasSuffix(object, slashSeparator) {

@@ -20,7 +20,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 // Statement - policy statement.

@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,10 +24,7 @@ import (
 	"sync/atomic"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/config/dns"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	"github.com/openstor/openstor/cmd/crypto"
 )
 
 // This file contains native Fiber re-implementations of the global middleware
@@ -120,7 +117,7 @@ func setTimeValidityHandlerFiber(c fiber.Ctx) error {
 		return err
 	}
 	aType := getRequestAuthType(r)
-	if aType == authTypeSigned || aType == authTypeSignedV2 || aType == authTypeStreamingSigned {
+	if aType == authTypeSigned || aType == authTypeStreamingSigned {
 		amzDate, errCode := parseAmzDateHeader(r)
 		if errCode != ErrNone {
 			writeErrorResponseFiber(c.Context(), c, errorCodes.ToAPIErr(errCode))
@@ -144,7 +141,7 @@ func setReservedBucketHandlerFiber(c fiber.Ctx) error {
 		return err
 	}
 	bucketName, _ := request2BucketObjectName(r)
-	if isOtterioReservedBucket(bucketName) || isOtterioMetaBucket(bucketName) {
+	if isOpenStorReservedBucket(bucketName) || isOpenStorMetaBucket(bucketName) {
 		if !guessIsRPCReq(r) && !guessIsHealthCheckReq(r) && !guessIsMetricsReq(r) && !isAdminReq(r) {
 			writeErrorResponseFiber(c.Context(), c, errorCodes.ToAPIErr(ErrAllAccessDisabled))
 			return nil
@@ -200,7 +197,7 @@ func setHTTPStatsHandlerFiber(c fiber.Ctx) error {
 	if read := requestInputBytesRead(c); read > inputBytes {
 		inputBytes = read
 	}
-	reserved := strings.HasPrefix(c.Path(), otterioReservedBucketPath)
+	reserved := strings.HasPrefix(c.Path(), openstorReservedBucketPath)
 	record := func(out int64) {
 		if out < 0 {
 			out = 0
@@ -247,57 +244,6 @@ func setRequestValidityHandlerFiber(c fiber.Ctx) error {
 		writeErrorResponseFiber(c.Context(), c, errorCodes.ToAPIErr(ErrInvalidRequest))
 		atomic.AddUint64(&globalHTTPStats.rejectedRequestsInvalid, 1)
 		return nil
-	}
-	return c.Next()
-}
-
-// 13. setBucketForwardingHandler
-func setBucketForwardingHandlerFiber(c fiber.Ctx) error {
-	r, err := fiberSharedRequest(c)
-	if err != nil {
-		return err
-	}
-	if globalDNSConfig == nil || len(globalDomainNames) == 0 || !globalBucketFederation ||
-		guessIsHealthCheckReq(r) || guessIsMetricsReq(r) ||
-		guessIsRPCReq(r) || guessIsSTSReq(r) || isAdminReq(r) {
-		return c.Next()
-	}
-
-	bucket, object := request2BucketObjectName(r)
-
-	// Requests in federated setups for STS type calls which are performed at '/'
-	// resource should be routed by the muxer, the assumption is simply such that
-	// requests without a bucket in a federated setup cannot be proxied, so serve
-	// them at current server.
-	if bucket == "" {
-		return c.Next()
-	}
-
-	// MakeBucket requests should be handled at current endpoint.
-	if r.Method == http.MethodPut && bucket != "" && object == "" && r.URL.RawQuery == "" {
-		return c.Next()
-	}
-
-	// CopyObject requests should be handled at current endpoint as path style
-	// requests have target bucket and object in URI and source details are in
-	// header fields.
-	if r.Method == http.MethodPut && r.Header.Get(xhttp.AmzCopySource) != "" {
-		bucket, object = path2BucketObject(r.Header.Get(xhttp.AmzCopySource))
-		if bucket == "" || object == "" {
-			return c.Next()
-		}
-	}
-	sr, derr := globalDNSConfig.Get(bucket)
-	if derr != nil {
-		if derr == dns.ErrNoEntriesFound {
-			writeErrorResponseFiber(c.Context(), c, errorCodes.ToAPIErr(ErrNoSuchBucket))
-		} else {
-			writeErrorResponseFiber(c.Context(), c, toAPIError(c.Context(), derr))
-		}
-		return nil
-	}
-	if globalDomainIPs.Intersection(set.CreateStringSet(getHostsSlice(sr)...)).IsEmpty() {
-		return fiberForwardRequest(c, getHostFromSrv(sr))
 	}
 	return c.Next()
 }

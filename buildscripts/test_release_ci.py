@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("release_ci", ROOT / "buildscripts/release-ci.py")
 ci = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ci)
-REPOSITORY = "soulteary/otterio"
+REPOSITORY = "openstor/openstor"
 SHA = "a" * 40
-URL = "https://github.com/soulteary/otterio/actions/runs/123"
+URL = "https://github.com/openstor/openstor/actions/runs/123"
 
 
 def run(status="completed", conclusion="success"):
@@ -161,7 +161,7 @@ class APITests(unittest.TestCase):
         self.assertEqual(args[:2], ["gh", "api"])
         endpoint = next(arg for arg in args if arg.startswith("repos/"))
         parsed = urlsplit(endpoint)
-        self.assertEqual(parsed.path, "repos/soulteary/otterio/actions/workflows/go.yml/runs")
+        self.assertEqual(parsed.path, "repos/openstor/openstor/actions/workflows/go.yml/runs")
         filters = parse_qs(parsed.query)
         if "-f" in args:
             self.assertEqual(args[args.index("--method") + 1], "GET")
@@ -212,7 +212,7 @@ class APITests(unittest.TestCase):
 
 class WorkflowTests(unittest.TestCase):
     def test_bad_cli_input_fails_before_api_request(self):
-        cases = [[], ["../otterio", SHA], [REPOSITORY, "bad-sha"],
+        cases = [[], ["../openstor", SHA], [REPOSITORY, "bad-sha"],
                  [REPOSITORY, SHA, "--timeout", "0"],
                  [REPOSITORY, SHA, "--interval", "-1"],
                  [REPOSITORY, SHA, "--timeout", "nan"]]

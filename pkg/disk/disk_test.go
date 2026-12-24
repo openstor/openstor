@@ -3,7 +3,7 @@
 
 /*
  * MinIO Cloud Storage, (C) 2015, 2016, 2017 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,11 +24,11 @@ import (
 	"os"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/disk"
+	"github.com/openstor/openstor/pkg/disk"
 )
 
 func TestFree(t *testing.T) {
-	path, err := os.MkdirTemp(os.TempDir(), "otterio-")
+	path, err := os.MkdirTemp(os.TempDir(), "openstor-")
 	defer os.RemoveAll(path)
 	if err != nil {
 		t.Fatal(err)

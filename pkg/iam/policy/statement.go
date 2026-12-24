@@ -19,8 +19,8 @@ package iampolicy
 import (
 	"strings"
 
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 // Statement - iam policy statement.

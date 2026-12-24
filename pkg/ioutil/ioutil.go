@@ -25,7 +25,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/disk"
+	"github.com/openstor/openstor/pkg/disk"
 )
 
 // WriteOnCloser implements io.WriteCloser and always

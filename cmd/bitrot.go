@@ -24,8 +24,8 @@ import (
 	"hash"
 	"io"
 
-	"github.com/soulteary/otterio-kits/highwayhash"
-	"github.com/soulteary/otterio/cmd/logger"
+	"github.com/openstor/openstor-kits/highwayhash"
+	"github.com/openstor/openstor/cmd/logger"
 	"golang.org/x/crypto/blake2b"
 )
 

@@ -1,7 +1,7 @@
 //go:build windows
 
 /*
- * Copyright (C) 2026 soulteary, https://github.com/soulteary/otterio
+ * Copyright (C) 2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.

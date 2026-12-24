@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015, 2016, 2017, 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,34 +25,29 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/pkg/bucket/bandwidth"
-	"github.com/soulteary/otterio/pkg/handlers"
-	"github.com/soulteary/otterio/pkg/kms"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/pkg/bucket/bandwidth"
+	"github.com/openstor/openstor/pkg/handlers"
 
 	"github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio/cmd/config/cache"
-	"github.com/soulteary/otterio/cmd/config/compress"
-	"github.com/soulteary/otterio/cmd/config/dns"
-	xldap "github.com/soulteary/otterio/cmd/config/identity/ldap"
-	"github.com/soulteary/otterio/cmd/config/identity/openid"
-	"github.com/soulteary/otterio/cmd/config/policy/opa"
-	"github.com/soulteary/otterio/cmd/config/storageclass"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	etcd "go.etcd.io/etcd/client/v3"
+	"github.com/openstor/openstor/cmd/config/compress"
+	"github.com/openstor/openstor/cmd/config/identity/openid"
+	"github.com/openstor/openstor/cmd/config/storageclass"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/kms"
 
-	"github.com/soulteary/otterio/pkg/certs"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/pubsub"
+	"github.com/openstor/openstor/pkg/certs"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/pubsub"
 )
 
-// otterio configuration related constants.
+// openstor configuration related constants.
 const (
-	GlobalOtterioDefaultPort = "9000"
+	GlobalOpenStorDefaultPort = "9000"
 
-	globalOtterioDefaultRegion = ""
-	// This is a sha256 output of ``arn:aws:iam::otterio:user/admin``,
+	globalOpenStorDefaultRegion = ""
+	// This is a sha256 output of ``arn:aws:iam::openstor:user/admin``,
 	// this is kept in present form to be compatible with S3 owner ID
 	// requirements -
 	//
@@ -61,16 +56,15 @@ const (
 	//    It is 64-character obfuscated version of the account ID.
 	// ```
 	// http://docs.aws.amazon.com/AmazonS3/latest/dev/example-walkthroughs-managing-access-example4.html
-	globalOtterioDefaultOwnerID      = "02d6176db174dc93cb1b899f7c6078f08654445fe8cf1b6ce98d8855f66bdbf4"
-	globalOtterioDefaultStorageClass = "STANDARD"
-	globalWindowsOSName              = "windows"
-	globalMacOSName                  = "darwin"
-	globalOtterioModeFS              = "mode-server-fs"
-	globalOtterioModeErasure         = "mode-server-xl"
-	globalOtterioModeDistErasure     = "mode-server-distributed-xl"
-	globalOtterioModeGatewayPrefix   = "mode-gateway-"
-	globalDirSuffix                  = "__XLDIR__"
-	globalDirSuffixWithSlash         = globalDirSuffix + slashSeparator
+	globalOpenStorDefaultOwnerID      = "02d6176db174dc93cb1b899f7c6078f08654445fe8cf1b6ce98d8855f66bdbf4"
+	globalOpenStorDefaultStorageClass = "STANDARD"
+	globalWindowsOSName               = "windows"
+	globalMacOSName                   = "darwin"
+	globalOpenStorModeFS              = "mode-server-fs"
+	globalOpenStorModeErasure         = "mode-server-xl"
+	globalOpenStorModeDistErasure     = "mode-server-distributed-xl"
+	globalDirSuffix                   = "__XLDIR__"
+	globalDirSuffixWithSlash          = globalDirSuffix + slashSeparator
 
 	// Add new global values here.
 )
@@ -119,39 +113,33 @@ var globalCLIContext = struct {
 }{}
 
 var (
-	// Indicates if the running otterio server is distributed setup.
+	// Indicates if the running openstor server is distributed setup.
 	globalIsDistErasure = false
 
-	// Indicates if the running otterio server is an erasure-code backend.
+	// Indicates if the running openstor server is an erasure-code backend.
 	globalIsErasure = false
 
-	// Indicates if the running otterio is in gateway mode.
-	globalIsGateway = false
-
-	// Name of gateway server, e.g S3, NAS, etc
-	globalGatewayName = ""
-
 	// This flag is set to 'us-east-1' by default
-	globalServerRegion = globalOtterioDefaultRegion
+	globalServerRegion = globalOpenStorDefaultRegion
 
-	// OtterIO local server address (in `host:port` format)
-	globalOtterioAddr = ""
-	// OtterIO default port, can be changed through command line.
-	globalOtterioPort = GlobalOtterioDefaultPort
+	// OpenStor local server address (in `host:port` format)
+	globalOpenStorAddr = ""
+	// OpenStor default port, can be changed through command line.
+	globalOpenStorPort = GlobalOpenStorDefaultPort
 	// Holds the host that was passed using --address
-	globalOtterioHost = ""
+	globalOpenStorHost = ""
 	// Holds the possible host endpoint.
-	globalOtterioEndpoint = ""
+	globalOpenStorEndpoint = ""
 
 	// Optional dedicated management listener address (in `host:port` format).
 	// Empty means the Admin API is served on the same listener as S3.
-	globalOtterioConsoleAddr = ""
+	globalOpenStorConsoleAddr = ""
 	// Holds the host part of --console-address (when set).
-	globalOtterioConsoleHost = ""
+	globalOpenStorConsoleHost = ""
 	// Holds the port part of --console-address (when set).
-	globalOtterioConsolePort = ""
+	globalOpenStorConsolePort = ""
 	// Pre-rendered endpoint for the console listener (when split).
-	globalOtterioConsoleEndpoint = ""
+	globalOpenStorConsoleEndpoint = ""
 
 	// globalConfigSys server config system.
 	globalConfigSys *ConfigSys
@@ -174,7 +162,6 @@ var (
 	globalAPIConfig = apiConfig{listQuorum: 3}
 
 	globalStorageClass storageclass.Config
-	globalLDAPConfig   xldap.Config
 	globalOpenIDConfig openid.Config
 
 	// CA root certificates, a nil value means system certs pool will be used
@@ -226,16 +213,13 @@ var (
 
 	globalActiveCred auth.Credentials
 
-	// Hold the old server credentials passed by the environment
-	globalOldCred auth.Credentials
-
 	// Indicates if config is to be encrypted
 	globalConfigEncrypted bool
 
 	globalPublicCerts []*x509.Certificate
 
 	globalDomainNames []string      // Root domains for virtual host style requests
-	globalDomainIPs   set.StringSet // Root domain IP address(s) for a distributed OtterIO deployment
+	globalDomainIPs   set.StringSet // Root domain IP address(s) for a distributed OpenStor deployment
 
 	globalOperationTimeout       = newDynamicTimeout(10*time.Minute, 5*time.Minute) // default timeout for general ops
 	globalDeleteOperationTimeout = newDynamicTimeout(5*time.Minute, 1*time.Minute)  // default time for delete ops
@@ -245,28 +229,8 @@ var (
 	globalBucketVersioningSys *BucketVersioningSys
 
 	// Disk cache drives
-	globalCacheConfig cache.Config
-
-	// Initialized KMS configuration for disk cache
-	globalCacheKMS kms.KMS
-
-	// Allocated etcd endpoint for config and bucket DNS.
-	globalEtcdClient *etcd.Client
-
-	// Is set to true when Bucket federation is requested
-	// and is 'true' when etcdConfig.PathPrefix is empty
-	globalBucketFederation bool
-
-	// Allocated DNS config wrapper over etcd client.
-	globalDNSConfig dns.Store
-
 	// GlobalKMS initialized KMS configuration
 	GlobalKMS kms.KMS
-
-	// Auto-Encryption, if enabled, turns any non-SSE-C request
-	// into an SSE-S3 request. If enabled a valid, non-empty KMS
-	// configuration must be present.
-	globalAutoEncryption bool
 
 	// Is compression enabled?
 	globalCompressConfigMu sync.Mutex
@@ -281,14 +245,8 @@ var (
 	// Authorization validators list.
 	globalOpenIDValidators *openid.Validators
 
-	// OPA policy system.
-	globalPolicyOPA *opa.Opa
-
 	// Deployment ID - unique per deployment
 	globalDeploymentID string
-
-	// GlobalGatewaySSE sse options
-	GlobalGatewaySSE gatewaySSE
 
 	globalAllHealState *allHealState
 

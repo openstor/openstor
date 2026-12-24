@@ -19,7 +19,7 @@ package wildcard_test
 import (
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 // TestMatch - Tests validate the logic of wild card matching.

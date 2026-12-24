@@ -3,7 +3,7 @@
   "status": "passed",
   "base": "6f6d0835ddff68020f1491c403b958fade22841f",
   "source": {
-    "path": "/Users/soulteary/Lab/github/otterio-group/otterio",
+    "path": "/Users/soulteary/Lab/github/openstor-group/openstor",
     "type": "git-archive",
     "identityVerified": true,
     "archivedRevision": "6f6d0835ddff68020f1491c403b958fade22841f",
@@ -13,15 +13,15 @@
   "requestedProfile": "all",
   "patches": {
     "console-server-p3.patch": {
-      "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-p3.patch",
+      "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-p3.patch",
       "sha256": "a0281fc4489fc8c145f78bd1cb50eb41ae50252b812761ccc3340d4b626e18d9"
     },
     "console-server-base.patch": {
-      "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-base.patch",
+      "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-base.patch",
       "sha256": "8cf08e797c2d5fff2aff0fd78202bc9e94d03ecd609f26e171fc62c7b6d58d18"
     },
     "lifecycle-storage.patch": {
-      "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage.patch",
+      "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage.patch",
       "sha256": "7fc7e76a3a67968d1b3f3ac61c4a38c82c698ba3e1fd3aa6020cf07089167539"
     }
   },
@@ -32,7 +32,7 @@
         "git",
         "apply",
         "--check",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-base.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-base.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -46,7 +46,7 @@
       "command": [
         "git",
         "apply",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-base.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-base.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -61,7 +61,7 @@
         "git",
         "apply",
         "--check",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -75,7 +75,7 @@
       "command": [
         "git",
         "apply",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -90,7 +90,7 @@
         "git",
         "apply",
         "--check",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-p3.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-p3.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -104,7 +104,7 @@
       "command": [
         "git",
         "apply",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-p3.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-p3.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -132,7 +132,7 @@
         "go",
         "build",
         "-o",
-        "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/otterio-base",
+        "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/openstor-base",
         "."
       ],
       "exitCode": 0,
@@ -158,7 +158,7 @@
       "elapsedSeconds": 23.903,
       "logPath": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/logs/09-base-cmd-tests.log",
       "logSHA256": "8a141ae9d05826c3f2a455f47ef4dfd9b8716ccd25da1194d8bc701eb78725ab",
-      "outputTail": "ok  \tgithub.com/soulteary/otterio/cmd\t11.670s\n"
+      "outputTail": "ok  \tgithub.com/openstor/openstor/cmd\t11.670s\n"
     },
     {
       "name": "lifecycle server build",
@@ -166,7 +166,7 @@
         "go",
         "build",
         "-o",
-        "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/otterio-lifecycle",
+        "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/openstor-lifecycle",
         "."
       ],
       "exitCode": 0,
@@ -192,7 +192,7 @@
       "elapsedSeconds": 69.895,
       "logPath": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/logs/11-lifecycle-cmd-tests.log",
       "logSHA256": "eb7c1a4ddae2382b80a6f8b89bf2bce0393e844f60de577aa24955359181f306",
-      "outputTail": "ok  \tgithub.com/soulteary/otterio/cmd\t56.613s\n"
+      "outputTail": "ok  \tgithub.com/openstor/openstor/cmd\t56.613s\n"
     },
     {
       "name": "lifecycle package tests",
@@ -208,7 +208,7 @@
       "elapsedSeconds": 2.584,
       "logPath": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/logs/12-lifecycle-package-tests.log",
       "logSHA256": "30cce06b72736647fa00e0f149ee52a502320f5d25b63383d7b0345b47920d40",
-      "outputTail": "ok  \tgithub.com/soulteary/otterio/pkg/bucket/lifecycle\t1.490s\n"
+      "outputTail": "ok  \tgithub.com/openstor/openstor/pkg/bucket/lifecycle\t1.490s\n"
     }
   ],
   "profiles": {
@@ -217,7 +217,7 @@
       "selector": "TestBucketConfig|TestSelfCredentials|TestConfiguration|TestFiber|TestGetBucket|TestPutBucket|TestDeleteBucket|TestAccountInfo|TestBucketMetadata",
       "status": "passed",
       "binary": {
-        "path": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/otterio-base",
+        "path": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/openstor-base",
         "sha256": "3808dffed9caeebaeaf43851a473ca2c27330214407de46a8135068086ee62ef"
       }
     },
@@ -226,7 +226,7 @@
       "selector": "TestBucketConfig|TestSelfCredentials|TestConfiguration|TestFiber|TestGetBucket|TestPutBucket|TestDeleteBucket|TestAccountInfo|TestBucketMetadata|TestBucketTarget|TestTransition|TestXLStorageInline|TestLifecycleTransition|TestLifecycleQueues|TestScannerLifecycle|TestExpiry|TestParseRestore|TestRestoreRequest|TestBeginRestore|TestRestoredVersion|TestPutObjectExpiry|TestFindFileInfoInQuorum|TestXLV2FormatData|TestErasureDeleteObjectBasic|TestErasureDeleteObjectsErasureSet",
       "status": "passed",
       "binary": {
-        "path": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/otterio-lifecycle",
+        "path": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-hdprpb36/openstor-lifecycle",
         "sha256": "3ecc2eea482f7c7d0a7a5ac8a9c0d8380e082b10b315f2f2b104467967042b17"
       }
     }

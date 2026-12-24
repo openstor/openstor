@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016, 2017 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -83,7 +83,7 @@ func validateCredentialfields(t *testing.T, testNum int, expectedCredentials cre
 // Credential = accessKey + SlashSeparator+ scope
 // where scope = string.Join([]string{  currTime.Format(yyyymmdd),
 //
-//				globalOtterioDefaultRegion,
+//				globalOpenStorDefaultRegion,
 //	              	"s3",
 //			        "aws4_request",
 //	                      },SlashSeparator)
@@ -200,7 +200,7 @@ func TestParseCredentialHeader(t *testing.T) {
 			expectedErrCode: ErrNone,
 		},
 		// Test Case - 10.
-		// Test case with right inputs -> AccessKey contains `/`. See otterio/#6443
+		// Test case with right inputs -> AccessKey contains `/`. See openstor/#6443
 		// "aws4_request" is the valid request version.
 		{
 			inputCredentialStr: generateCredentialStr(
@@ -219,7 +219,7 @@ func TestParseCredentialHeader(t *testing.T) {
 			expectedErrCode: ErrNone,
 		},
 		// Test Case - 11.
-		// Test case with right inputs -> AccessKey contains `=`. See otterio/#7376
+		// Test case with right inputs -> AccessKey contains `=`. See openstor/#7376
 		// "aws4_request" is the valid request version.
 		{
 			inputCredentialStr: generateCredentialStr(

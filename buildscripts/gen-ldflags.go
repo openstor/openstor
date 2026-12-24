@@ -3,7 +3,7 @@
 
 /*
  * MinIO Cloud Storage, (C) 2015 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,24 +36,24 @@ func genLDFlags(version string) string {
 		shortCommit = shortCommit[:12]
 	}
 	ldflagsStr := "-s -w"
-	ldflagsStr += " -X github.com/soulteary/otterio/cmd.Version=" + version
-	ldflagsStr += " -X github.com/soulteary/otterio/cmd.ReleaseTag=" + releaseTag(version)
-	ldflagsStr += " -X github.com/soulteary/otterio/cmd.CommitID=" + commit
-	ldflagsStr += " -X github.com/soulteary/otterio/cmd.ShortCommitID=" + shortCommit
-	ldflagsStr += " -X github.com/soulteary/otterio/cmd.GOPATH=" + os.Getenv("GOPATH")
-	ldflagsStr += " -X github.com/soulteary/otterio/cmd.GOROOT=" + os.Getenv("GOROOT")
+	ldflagsStr += " -X github.com/openstor/openstor/cmd.Version=" + version
+	ldflagsStr += " -X github.com/openstor/openstor/cmd.ReleaseTag=" + releaseTag(version)
+	ldflagsStr += " -X github.com/openstor/openstor/cmd.CommitID=" + commit
+	ldflagsStr += " -X github.com/openstor/openstor/cmd.ShortCommitID=" + shortCommit
+	ldflagsStr += " -X github.com/openstor/openstor/cmd.GOPATH=" + os.Getenv("GOPATH")
+	ldflagsStr += " -X github.com/openstor/openstor/cmd.GOROOT=" + os.Getenv("GOROOT")
 	return ldflagsStr
 }
 
 // genReleaseTag prints release tag to the console for easy git tagging.
 func releaseTag(version string) string {
 	relPrefix := "DEVELOPMENT"
-	if prefix := os.Getenv("OTTERIO_RELEASE"); prefix != "" {
+	if prefix := os.Getenv("OPENSTOR_RELEASE"); prefix != "" {
 		relPrefix = prefix
 	}
 
 	relSuffix := ""
-	if hotfix := os.Getenv("OTTERIO_HOTFIX"); hotfix != "" {
+	if hotfix := os.Getenv("OPENSTOR_HOTFIX"); hotfix != "" {
 		relSuffix = hotfix
 	}
 
@@ -73,11 +73,11 @@ func releaseTag(version string) string {
 // override is metadata only: it never selects or downloads another source tree.
 // "unknown" is explicit for local builds; ordinary release builds still use Git.
 func commitID() string {
-	if commit := os.Getenv("OTTERIO_BUILD_COMMIT"); commit != "" {
+	if commit := os.Getenv("OPENSTOR_BUILD_COMMIT"); commit != "" {
 		if commit == "unknown" || regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(commit) {
 			return commit
 		}
-		fmt.Fprintln(os.Stderr, "OTTERIO_BUILD_COMMIT must be a full lowercase Git SHA or unknown")
+		fmt.Fprintln(os.Stderr, "OPENSTOR_BUILD_COMMIT must be a full lowercase Git SHA or unknown")
 		os.Exit(1)
 	}
 	commit, err := exec.Command("git", "log", "--format=%H", "-n1").Output()

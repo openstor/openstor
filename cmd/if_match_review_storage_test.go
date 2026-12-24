@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/hash"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/hash"
 )
 
 func TestIfMatchReviewTagMutationHoldsCommitLock(t *testing.T) {

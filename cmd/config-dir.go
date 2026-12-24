@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	// Default otterio configuration directory where below configuration files/directories are stored.
-	defaultOtterioConfigDir = ".otterio"
+	// Default openstor configuration directory where below configuration files/directories are stored.
+	defaultOpenStorConfigDir = ".openstor"
 
 	// Directory contains below files/directories for HTTPS configuration.
 	certsDir = "certs"
@@ -51,7 +51,7 @@ func getDefaultConfigDir() string {
 		return ""
 	}
 
-	return filepath.Join(homeDir, defaultOtterioConfigDir)
+	return filepath.Join(homeDir, defaultOpenStorConfigDir)
 }
 
 func getDefaultCertsDir() string {
@@ -99,7 +99,7 @@ func mkdirAllIgnorePerm(path string) error {
 }
 
 func getConfigFile() string {
-	return filepath.Join(globalConfigDir.Get(), otterioConfigFile)
+	return filepath.Join(globalConfigDir.Get(), openstorConfigFile)
 }
 
 func getPublicCertFile() string {

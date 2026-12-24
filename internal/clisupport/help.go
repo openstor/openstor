@@ -1,4 +1,4 @@
-// Package clisupport contains OtterIO's presentation policy for urfave/cli.
+// Package clisupport contains OpenStor's presentation policy for urfave/cli.
 // Parsing and command execution remain owned by the upstream library.
 package clisupport
 
@@ -17,7 +17,7 @@ import (
 var installOnce sync.Once
 var booleanUsageError = regexp.MustCompile(`^invalid value (".*") for flag (-[^:]+): parse error$`)
 
-// Install adds the platform-specific example fields used by OtterIO templates.
+// Install adds the platform-specific example fields used by OpenStor templates.
 func Install() {
 	installOnce.Do(func() {
 		// Requests are resolved by per-command PostParse flags. Automatic help

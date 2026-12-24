@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,15 +32,15 @@ import (
 	"time"
 
 	"github.com/bits-and-blooms/bloom/v3"
-	"github.com/soulteary/otterio/cmd/config/heal"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
-	"github.com/soulteary/otterio/pkg/color"
-	"github.com/soulteary/otterio/pkg/console"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/config/heal"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/color"
+	"github.com/openstor/openstor/pkg/console"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -90,7 +90,7 @@ func (s *safeDuration) Get() time.Duration {
 func runDataScanner(ctx context.Context, objAPI ObjectLayer) {
 	var err error
 	// Make sure only 1 scanner is running on the cluster.
-	locker := objAPI.NewNSLock(otterioMetaBucket, "runDataScanner.lock")
+	locker := objAPI.NewNSLock(openstorMetaBucket, "runDataScanner.lock")
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	for {
 		ctx, err = locker.GetLock(ctx, dataScannerLeaderLockTimeout)

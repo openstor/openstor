@@ -28,7 +28,7 @@ import (
 
 	"runtime"
 
-	lsync "github.com/soulteary/otterio/pkg/lsync"
+	lsync "github.com/openstor/openstor/pkg/lsync"
 )
 
 func testSimpleWriteLock(_ *testing.T, duration time.Duration) (locked bool) {

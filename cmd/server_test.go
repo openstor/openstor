@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015, 2016, 2017, 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,9 +32,9 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/bucket/policy"
 )
 
 // API suite container common to both FS and Erasure.
@@ -123,7 +123,6 @@ func TestServerSuite(t *testing.T) {
 		// Init and run test on FS backend with signature v4.
 		{serverType: "FS", signer: signerV4},
 		// Init and run test on FS backend with signature v2.
-		{serverType: "FS", signer: signerV2},
 		// Init and run test on FS backend, with tls enabled.
 		{serverType: "FS", signer: signerV4, secure: true},
 		// Init and run test on Erasure backend.
@@ -164,7 +163,7 @@ func (s *TestSuiteCommon) TearDownSuite(_ *check) {
 
 func (s *TestSuiteCommon) TestBucketSQSNotificationWebHook(c *check) {
 	// Sample bucket notification.
-	bucketNotificationBuf := `<NotificationConfiguration><QueueConfiguration><Event>s3:ObjectCreated:Put</Event><Filter><S3Key><FilterRule><Name>prefix</Name><Value>images/</Value></FilterRule></S3Key></Filter><Id>1</Id><Queue>arn:otterio:sqs:us-east-1:444455556666:webhook</Queue></QueueConfiguration></NotificationConfiguration>`
+	bucketNotificationBuf := `<NotificationConfiguration><QueueConfiguration><Event>s3:ObjectCreated:Put</Event><Filter><S3Key><FilterRule><Name>prefix</Name><Value>images/</Value></FilterRule></S3Key></Filter><Id>1</Id><Queue>arn:openstor:sqs:us-east-1:444455556666:webhook</Queue></QueueConfiguration></NotificationConfiguration>`
 	// generate a random bucket Name.
 	bucketName := getRandomBucketName()
 	// HTTP request to create the bucket.
@@ -302,7 +301,7 @@ func (s *TestSuiteCommon) TestObjectDir(c *check) {
 
 func (s *TestSuiteCommon) TestBucketSQSNotificationAMQP(c *check) {
 	// Sample bucket notification.
-	bucketNotificationBuf := `<NotificationConfiguration><QueueConfiguration><Event>s3:ObjectCreated:Put</Event><Filter><S3Key><FilterRule><Name>prefix</Name><Value>images/</Value></FilterRule></S3Key></Filter><Id>1</Id><Queue>arn:otterio:sqs:us-east-1:444455556666:amqp</Queue></QueueConfiguration></NotificationConfiguration>`
+	bucketNotificationBuf := `<NotificationConfiguration><QueueConfiguration><Event>s3:ObjectCreated:Put</Event><Filter><S3Key><FilterRule><Name>prefix</Name><Value>images/</Value></FilterRule></S3Key></Filter><Id>1</Id><Queue>arn:openstor:sqs:us-east-1:444455556666:amqp</Queue></QueueConfiguration></NotificationConfiguration>`
 	// generate a random bucket Name.
 	bucketName := getRandomBucketName()
 	// HTTP request to create the bucket.
@@ -1002,10 +1001,6 @@ func (s *TestSuiteCommon) TestCopyObject(c *check) {
 	request, err = newTestSignedRequest(http.MethodPut, getPutObjectURL(s.endPoint, bucketName, objectName),
 		int64(buffer1.Len()), buffer1, s.accessKey, s.secretKey, s.signer)
 	request.Header.Set("Content-Type", "application/json")
-	if s.signer == signerV2 {
-		c.Assert(err, nil)
-		err = signRequestV2(request, s.accessKey, s.secretKey)
-	}
 	c.Assert(err, nil)
 	// execute the HTTP request for object upload.
 	response, err = s.client.Do(request)
@@ -1019,11 +1014,7 @@ func (s *TestSuiteCommon) TestCopyObject(c *check) {
 	c.Assert(err, nil)
 	// setting the "X-Amz-Copy-Source" to allow copying the content of previously uploaded object.
 	request.Header.Set("X-Amz-Copy-Source", url.QueryEscape(SlashSeparator+bucketName+SlashSeparator+objectName))
-	if s.signer == signerV4 {
-		err = signRequestV4(request, s.accessKey, s.secretKey)
-	} else {
-		err = signRequestV2(request, s.accessKey, s.secretKey)
-	}
+	err = signRequestV4(request, s.accessKey, s.secretKey)
 	c.Assert(err, nil)
 	// execute the HTTP request.
 	// the content is expected to have the content of previous disk.
@@ -1099,10 +1090,6 @@ func (s *TestSuiteCommon) TestPutObject(c *check) {
 	// create HTTP request for object upload.
 	request, err = newTestSignedRequest(http.MethodPut, getPutObjectURL(s.endPoint, bucketName, objectName),
 		0, nil, s.accessKey, s.secretKey, s.signer)
-	if s.signer == signerV2 {
-		c.Assert(err, nil)
-		err = signRequestV2(request, s.accessKey, s.secretKey)
-	}
 	c.Assert(err, nil)
 	// execute the HTTP request for object upload.
 	response, err = s.client.Do(request)
@@ -1282,7 +1269,7 @@ func (s *TestSuiteCommon) TestPutObjectLongName(c *check) {
 
 	response, err = s.client.Do(request)
 	c.Assert(err, nil)
-	verifyError(c, response, "XOtterioInvalidObjectName", "Object name contains unsupported characters.", http.StatusBadRequest)
+	verifyError(c, response, "XOpenStorInvalidObjectName", "Object name contains unsupported characters.", http.StatusBadRequest)
 }
 
 // TestNotBeAbleToCreateObjectInNonexistentBucket - Validates the error response
@@ -1441,10 +1428,6 @@ func (s *TestSuiteCommon) TestContentTypePersists(c *check) {
 		int64(buffer1.Len()), buffer1, s.accessKey, s.secretKey, s.signer)
 	c.Assert(err, nil)
 	request.Header.Set("Content-Type", "image/png")
-	if s.signer == signerV2 {
-		err = signRequestV2(request, s.accessKey, s.secretKey)
-		c.Assert(err, nil)
-	}
 
 	// execute the HTTP request for object upload.
 	response, err = s.client.Do(request)
@@ -1482,10 +1465,6 @@ func (s *TestSuiteCommon) TestContentTypePersists(c *check) {
 	c.Assert(err, nil)
 	// setting the request header to be application/json.
 	request.Header.Set("Content-Type", "application/json")
-	if s.signer == signerV2 {
-		err = signRequestV2(request, s.accessKey, s.secretKey)
-		c.Assert(err, nil)
-	}
 
 	// Execute the HTTP request to upload the object.
 	response, err = s.client.Do(request)
@@ -1588,14 +1567,14 @@ func (s *TestSuiteCommon) TestListObjectsHandler(c *check) {
 			[]string{
 				"<Key>foo bar 1</Key>",
 				"<Key>foo bar 2</Key>",
-				fmt.Sprintf("<Owner><ID>%s</ID><DisplayName>otterio</DisplayName></Owner>", globalOtterioDefaultOwnerID),
+				fmt.Sprintf("<Owner><ID>%s</ID><DisplayName>openstor</DisplayName></Owner>", globalOpenStorDefaultOwnerID),
 			},
 		},
 		{getListObjectsV2URL(s.endPoint, bucketName, "", "1000", "true", ""),
 			[]string{
 				"<Key>foo bar 1</Key>",
 				"<Key>foo bar 2</Key>",
-				fmt.Sprintf("<Owner><ID>%s</ID><DisplayName>otterio</DisplayName></Owner>", globalOtterioDefaultOwnerID),
+				fmt.Sprintf("<Owner><ID>%s</ID><DisplayName>openstor</DisplayName></Owner>", globalOpenStorDefaultOwnerID),
 			},
 		},
 		{getListObjectsV2URL(s.endPoint, bucketName, "", "1000", "", "url"), []string{"<Key>foo+bar+1</Key>", "<Key>foo+bar+2</Key>"}},

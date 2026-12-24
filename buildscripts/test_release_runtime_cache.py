@@ -32,7 +32,7 @@ class RuntimeCacheTests(unittest.TestCase):
         self.assertIn("microdnf install curl ca-certificates shadow-utils util-linux", instructions[install])
         self.assertIn("microdnf clean all", instructions[install])
         binary = next(i for i, line in enumerate(instructions)
-                      if line.startswith("COPY dist/otterio-linux-"))
+                      if line.startswith("COPY dist/openstor-linux-"))
         self.assertLess(install, instructions.index("ARG RELEASE"))
         self.assertLess(install, binary)
         self.assertTrue(any(line.startswith("RUN chmod ") for line in instructions[binary + 1:]))

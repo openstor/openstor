@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,11 +21,11 @@ import (
 	"strings"
 	"testing"
 
-	s3signer "github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	s3signer "github.com/openstor/openstor-sdk/v8/pkg/signer"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Use the full production Fiber routing table and real FS/erasure storage:
@@ -48,7 +48,7 @@ func testAPISignedHeaderCopyIsolation(obj ObjectLayer, instanceType, bucket stri
 
 	request := func(t *testing.T, mode, method, path, body string, headers http.Header, signer auth.Credentials) *http.Request {
 		t.Helper()
-		r, err := http.NewRequest(method, "http://otterio.test/"+path, bytes.NewReader([]byte(body)))
+		r, err := http.NewRequest(method, "http://openstor.test/"+path, bytes.NewReader([]byte(body)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,12 +83,12 @@ func testAPISignedHeaderCopyIsolation(obj ObjectLayer, instanceType, bucket stri
 	}
 	readPublic := func(t *testing.T, want string) {
 		t.Helper()
-		r := httptest.NewRequest(http.MethodGet, "http://otterio.test/"+bucket+"/target", nil)
+		r := httptest.NewRequest(http.MethodGet, "http://openstor.test/"+bucket+"/target", nil)
 		if w := send(t, r, http.StatusOK, ""); w.Body.String() != want {
 			t.Fatalf("anonymous read-back got %q, want %q", w.Body.String(), want)
 		}
 	}
-	send(t, httptest.NewRequest(http.MethodGet, "http://otterio.test/"+sourceBucket+"/secret", nil), http.StatusForbidden, "AccessDenied")
+	send(t, httptest.NewRequest(http.MethodGet, "http://openstor.test/"+sourceBucket+"/secret", nil), http.StatusForbidden, "AccessDenied")
 	copyHeaders := http.Header{xhttp.AmzCopySource: {"/" + sourceBucket + "/secret"}}
 
 	for _, mode := range []string{"presigned", "authorization"} {

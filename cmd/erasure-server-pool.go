@@ -29,18 +29,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	"github.com/soulteary/otterio/cmd/config/storageclass"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/cmd/config/storageclass"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 type erasureServerPools struct {
-	GatewayUnsupported
-
 	serverPools []*erasureSets
 
 	// Shut down async operations
@@ -570,15 +568,13 @@ func (z *erasureServerPools) NSScanner(ctx context.Context, bf *bloomFilter, upd
 // even if one of the sets fail to create buckets, we proceed all the successful
 // operations.
 func (z *erasureServerPools) MakeBucketWithLocation(ctx context.Context, bucket string, opts BucketOptions) error {
-	if !globalIsGateway {
-		transaction := z.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
-		locked, err := transaction.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
-		if err != nil {
-			return err
-		}
-		ctx = locked
-		defer transaction.Unlock()
+	transaction := z.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
+	locked, err := transaction.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
+	if err != nil {
+		return err
 	}
+	ctx = locked
+	defer transaction.Unlock()
 
 	g := errgroup.WithNErrs(len(z.serverPools))
 
@@ -1315,15 +1311,13 @@ func (z *erasureServerPools) IsTaggingSupported() bool {
 // even if one of the serverPools fail to delete buckets, we proceed to
 // undo a successful operation.
 func (z *erasureServerPools) DeleteBucket(ctx context.Context, bucket string, forceDelete bool) error {
-	if !globalIsGateway {
-		transaction := z.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
-		locked, err := transaction.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
-		if err != nil {
-			return err
-		}
-		ctx = locked
-		defer transaction.Unlock()
+	transaction := z.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
+	locked, err := transaction.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
+	if err != nil {
+		return err
 	}
+	ctx = locked
+	defer transaction.Unlock()
 
 	if z.SinglePool() {
 		return z.serverPools[0].DeleteBucket(ctx, bucket, forceDelete)
@@ -1369,7 +1363,7 @@ func (z *erasureServerPools) deleteAll(ctx context.Context, bucket, prefix strin
 }
 
 // renameAll will rename bucket+prefix unconditionally across all disks to
-// otterioMetaTmpBucket + unique uuid,
+// openstorMetaTmpBucket + unique uuid,
 // Note that set distribution is ignored so it should only be used in cases where
 // data is not distributed across sets. Errors are logged but individual
 // disk failures are not returned.
@@ -1430,7 +1424,7 @@ func (z *erasureServerPools) ListBuckets(ctx context.Context) (buckets []BucketI
 func (z *erasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmin.HealResultItem, error) {
 	var err error
 	// Acquire lock on format.json
-	formatLock := z.NewNSLock(otterioMetaBucket, formatConfigFile)
+	formatLock := z.NewNSLock(openstorMetaBucket, formatConfigFile)
 	ctx, err = formatLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return madmin.HealResultItem{}, err
@@ -1475,7 +1469,7 @@ func (z *erasureServerPools) HealBucket(ctx context.Context, bucket string, opts
 	}
 
 	// Attempt heal on the bucket metadata, ignore any failures
-	_, _ = z.HealObject(ctx, otterioMetaBucket, pathJoin(bucketConfigPrefix, bucket, bucketMetadataFile), "", opts)
+	_, _ = z.HealObject(ctx, openstorMetaBucket, pathJoin(bucketConfigPrefix, bucket, bucketMetadataFile), "", opts)
 
 	for _, pool := range z.serverPools {
 		result, err := pool.HealBucket(ctx, bucket, opts)
@@ -1589,8 +1583,8 @@ func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 						}
 						// We might land at .metacache, .trash, .multipart
 						// no need to heal them skip, only when bucket
-						// is '.otterio.sys'
-						if bucket == otterioMetaBucket {
+						// is '.openstor.sys'
+						if bucket == openstorMetaBucket {
 							if wildcard.Match("buckets/*/.metacache/*", entry.name) {
 								return
 							}

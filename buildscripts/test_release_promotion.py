@@ -23,10 +23,10 @@ def published(tag, **kwargs):
 
 class PromotionTests(unittest.TestCase):
     def setUp(self):
-        self.manifest = {"schema_version": 1, "tag": TAG, "source_sha": SHA, "images": [{"repository": "ghcr.io/soulteary/otterio", "digest": DIGEST}]}
+        self.manifest = {"schema_version": 1, "tag": TAG, "source_sha": SHA, "images": [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}]}
 
     def plan(self, releases=None, **kwargs):
-        return promotion.promotion_plan(TAG, self.manifest, releases if releases is not None else [[published(TAG)]], SHA, "soulteary/otterio", **kwargs)
+        return promotion.promotion_plan(TAG, self.manifest, releases if releases is not None else [[published(TAG)]], SHA, "openstor/openstor", **kwargs)
 
     def test_newest_release_promotes(self):
         self.assertTrue(self.plan([[published(OLDER), published(TAG)]])["promote"])
@@ -79,10 +79,10 @@ class PromotionTests(unittest.TestCase):
             self.plan()
 
     def test_dockerhub_requires_configured_identity(self):
-        self.manifest["images"].append({"repository": "soulteary/otterio", "digest": DIGEST})
+        self.manifest["images"].append({"repository": "openstor/openstor", "digest": DIGEST})
         with self.assertRaises(ValueError):
             self.plan()
-        self.assertTrue(self.plan(dockerhub_user="soulteary")["has_dockerhub"])
+        self.assertTrue(self.plan(dockerhub_user="openstor")["has_dockerhub"])
 
     def test_invalid_tags(self):
         for value in ("main", "v1.2.3", TAG + "\n", "RELEASE.2026-02-29T00-00-00Z", "RELEASE.$(touch injected)"):
@@ -110,7 +110,7 @@ class ImageTagGuardTests(unittest.TestCase):
             env = dict(os.environ, MOCK_ERROR=error, MOCK_EXIT=str(exit_code))
             env["PATH"] = directory + os.pathsep + env.get("PATH", "")
             return subprocess.run(
-                ["bash", str(Path(__file__).with_name("check-new-image-tags.sh")), "ghcr.io/soulteary/otterio:" + TAG],
+                ["bash", str(Path(__file__).with_name("check-new-image-tags.sh")), "ghcr.io/openstor/openstor:" + TAG],
                 env=env, text=True, capture_output=True, timeout=10,
             )
 

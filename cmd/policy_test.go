@@ -20,10 +20,10 @@ import (
 	"reflect"
 	"testing"
 
-	otteriogopolicy "github.com/soulteary/otterio-sdk/v7/pkg/policy"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
+	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 func TestPolicySysIsAllowed(t *testing.T) {
@@ -142,17 +142,17 @@ func TestPolicySysIsAllowed(t *testing.T) {
 	}
 }
 
-func getReadOnlyStatement(bucketName, prefix string) []otteriogopolicy.Statement {
-	return []otteriogopolicy.Statement{
+func getReadOnlyStatement(bucketName, prefix string) []openstorgopolicy.Statement {
+	return []openstorgopolicy.Statement{
 		{
 			Effect:    string(policy.Allow),
-			Principal: otteriogopolicy.User{AWS: set.CreateStringSet("*")},
+			Principal: openstorgopolicy.User{AWS: set.CreateStringSet("*")},
 			Resources: set.CreateStringSet(policy.NewResource(bucketName, "").String()),
 			Actions:   set.CreateStringSet("s3:GetBucketLocation", "s3:ListBucket"),
 		},
 		{
 			Effect:    string(policy.Allow),
-			Principal: otteriogopolicy.User{AWS: set.CreateStringSet("*")},
+			Principal: openstorgopolicy.User{AWS: set.CreateStringSet("*")},
 			Resources: set.CreateStringSet(policy.NewResource(bucketName, prefix).String()),
 			Actions:   set.CreateStringSet("s3:GetObject"),
 		},
@@ -180,7 +180,7 @@ func TestPolicyToBucketAccessPolicy(t *testing.T) {
 		},
 	}
 
-	case1Result := &otteriogopolicy.BucketAccessPolicy{
+	case1Result := &openstorgopolicy.BucketAccessPolicy{
 		Version:    policy.DefaultVersion,
 		Statements: getReadOnlyStatement("mybucket", "/myobject*"),
 	}
@@ -190,9 +190,9 @@ func TestPolicyToBucketAccessPolicy(t *testing.T) {
 		Statements: []policy.Statement{},
 	}
 
-	case2Result := &otteriogopolicy.BucketAccessPolicy{
+	case2Result := &openstorgopolicy.BucketAccessPolicy{
 		Version:    policy.DefaultVersion,
-		Statements: []otteriogopolicy.Statement{},
+		Statements: []openstorgopolicy.Statement{},
 	}
 
 	case3Policy := &policy.Policy{
@@ -210,7 +210,7 @@ func TestPolicyToBucketAccessPolicy(t *testing.T) {
 
 	testCases := []struct {
 		bucketPolicy   *policy.Policy
-		expectedResult *otteriogopolicy.BucketAccessPolicy
+		expectedResult *openstorgopolicy.BucketAccessPolicy
 		expectErr      bool
 	}{
 		{case1Policy, case1Result, false},
@@ -235,7 +235,7 @@ func TestPolicyToBucketAccessPolicy(t *testing.T) {
 }
 
 func TestBucketAccessPolicyToPolicy(t *testing.T) {
-	case1PolicyInfo := &otteriogopolicy.BucketAccessPolicy{
+	case1PolicyInfo := &openstorgopolicy.BucketAccessPolicy{
 		Version:    policy.DefaultVersion,
 		Statements: getReadOnlyStatement("mybucket", "/myobject*"),
 	}
@@ -260,9 +260,9 @@ func TestBucketAccessPolicyToPolicy(t *testing.T) {
 		},
 	}
 
-	case2PolicyInfo := &otteriogopolicy.BucketAccessPolicy{
+	case2PolicyInfo := &openstorgopolicy.BucketAccessPolicy{
 		Version:    policy.DefaultVersion,
-		Statements: []otteriogopolicy.Statement{},
+		Statements: []openstorgopolicy.Statement{},
 	}
 
 	case2Result := &policy.Policy{
@@ -270,13 +270,13 @@ func TestBucketAccessPolicyToPolicy(t *testing.T) {
 		Statements: []policy.Statement{},
 	}
 
-	case3PolicyInfo := &otteriogopolicy.BucketAccessPolicy{
+	case3PolicyInfo := &openstorgopolicy.BucketAccessPolicy{
 		Version:    "12-10-2012",
 		Statements: getReadOnlyStatement("mybucket", "/myobject*"),
 	}
 
 	testCases := []struct {
-		policyInfo     *otteriogopolicy.BucketAccessPolicy
+		policyInfo     *openstorgopolicy.BucketAccessPolicy
 		expectedResult *policy.Policy
 		expectErr      bool
 	}{

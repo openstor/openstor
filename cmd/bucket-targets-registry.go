@@ -12,8 +12,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const lifecycleTargetRegistryFile = ".transition-targets.json"
@@ -44,7 +44,7 @@ func lifecycleRegistryKey(bucket string) string {
 // a possibly stale listing cache. Legacy targets are conservatively retained.
 func readLifecycleTargetRegistry(ctx context.Context, obj ObjectLayer, bucket string, targets *madmin.BucketTargets) (lifecycleTargetRegistry, bool, error) {
 	registry := lifecycleTargetRegistry{Version: 1, Jobs: make(map[string]lifecycleTargetPin)}
-	r, err := obj.GetObjectNInfo(ctx, otterioMetaBucket, lifecycleRegistryKey(bucket), nil, http.Header{}, readLock, ObjectOptions{})
+	r, err := obj.GetObjectNInfo(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), nil, http.Header{}, readLock, ObjectOptions{})
 	if err != nil {
 		if !isErrObjectNotFound(err) {
 			return registry, false, err

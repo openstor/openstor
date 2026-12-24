@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 func TestXLStorageInlineReplacementRealErasure(t *testing.T) {

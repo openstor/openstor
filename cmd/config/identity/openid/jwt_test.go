@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	xnet "github.com/soulteary/otterio/pkg/net"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 func TestUpdateClaimsExpiry(t *testing.T) {

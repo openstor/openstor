@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/dsync"
+	"github.com/openstor/openstor/pkg/dsync"
 )
 
 // Tests lock rpc client.

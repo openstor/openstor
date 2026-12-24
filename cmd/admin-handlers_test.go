@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,8 +29,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // adminErasureTestBed - encapsulates subsystems that need to be setup for
@@ -76,8 +76,8 @@ func prepareAdminErasureTestBed(ctx context.Context) (*adminErasureTestBed, erro
 		return nil, xlErr
 	}
 
-	// Initialize otterio server config.
-	if err := newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	// Initialize openstor server config.
+	if err := newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		return nil, err
 	}
 
@@ -204,7 +204,7 @@ func testServicesCmdHandler(cmd cmdType, t *testing.T) {
 	// Initialize admin peers to make admin RPC calls. Note: In a
 	// single node setup, this degenerates to a simple function
 	// call under the hood.
-	globalOtterioAddr = "127.0.0.1:9000"
+	globalOpenStorAddr = "127.0.0.1:9000"
 
 	var wg sync.WaitGroup
 
@@ -276,7 +276,7 @@ func TestAdminServerInfo(t *testing.T) {
 	defer adminTestBed.TearDown()
 
 	// Initialize admin peers to make admin RPC calls.
-	globalOtterioAddr = "127.0.0.1:9000"
+	globalOpenStorAddr = "127.0.0.1:9000"
 
 	// Prepare query params for set-config mgmt REST API.
 	queryVal := url.Values{}
@@ -299,8 +299,8 @@ func TestAdminServerInfo(t *testing.T) {
 		t.Fatalf("Failed to decode set config result json %v", err)
 	}
 
-	if results.Region != globalOtterioDefaultRegion {
-		t.Errorf("Expected %s, got %s", globalOtterioDefaultRegion, results.Region)
+	if results.Region != globalOpenStorDefaultRegion {
+		t.Errorf("Expected %s, got %s", globalOpenStorDefaultRegion, results.Region)
 	}
 }
 

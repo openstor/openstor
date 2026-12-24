@@ -41,7 +41,7 @@ def validate_integration(report, profile, programs):
     require(not report.get('serverPatches'), 'patched-fixture-not-allowed')
     require(report.get('serverSource') == programs['server']['source'], 'child-report-source-mismatch')
     require(report.get('sdkPin') == programs['oc']['sdkPin'], 'child-report-sdk-mismatch')
-    check_hashes({{'oc': 'oc', 'oc-console': 'console', 'otterio': 'server'}[key]: row['sha256']
+    check_hashes({{'oc': 'oc', 'oc-console': 'console', 'openstor': 'server'}[key]: row['sha256']
                   for key, row in report['binaries'].items()}, programs)
     require(report.get('identityEvidence') == {'sdkPin': 'verified-client-build-info',
                                              'serverSource': 'verified-vcs-revision'}, 'child-identity-not-clean')
@@ -91,7 +91,7 @@ def validate_protocol(report, programs):
             and all(row.get('status') == 'passed' and row.get('exitCode') == 0 for row in checks), 'protocol-skipped-or-failed')
     for row in checks:
         if row['name'] != 'range':
-            expected = 'TestDiagnosticsRealServer' if row['name'] == 'diagnostics' else 'TestOtterIOSTSIntegration'
+            expected = 'TestDiagnosticsRealServer' if row['name'] == 'diagnostics' else 'TestOpenStorSTSIntegration'
             require(row.get('reason') == 'named-test-ran-and-passed' and row.get('test') == expected,
                     'protocol-test-absent-or-skipped')
         else:

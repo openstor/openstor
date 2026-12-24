@@ -28,7 +28,7 @@ func TestConsoleIAMRelationshipSecretHeaderBodyLimit(t *testing.T) {
 }
 
 func TestConsoleIAMRelationshipGroupHeaderBodyLimit(t *testing.T) {
-	for _, version := range []string{adminAPIVersionPrefix, adminAPIVersionV2Prefix} {
+	for _, version := range []string{adminAPIVersionPrefix} {
 		var header fasthttp.RequestHeader
 		header.SetMethod("PUT")
 		header.SetRequestURI(adminPathPrefix + version + "/iam-relationship-groups?kind=group&target=native-group")

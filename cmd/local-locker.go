@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/dsync"
+	"github.com/openstor/openstor/pkg/dsync"
 )
 
 // lockRequesterInfo stores various info from the client for each lock that is requested.

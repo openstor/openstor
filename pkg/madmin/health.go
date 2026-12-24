@@ -25,27 +25,27 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/disk"
-	"github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor/pkg/disk"
+	"github.com/openstor/openstor/pkg/net"
 
+	smart "github.com/openstor/openstor/pkg/smart"
 	"github.com/shirou/gopsutil/v3/cpu"
 	diskhw "github.com/shirou/gopsutil/v3/disk"
 	"github.com/shirou/gopsutil/v3/host"
 	"github.com/shirou/gopsutil/v3/mem"
 	"github.com/shirou/gopsutil/v3/process"
-	smart "github.com/soulteary/otterio/pkg/smart"
 )
 
-// HealthInfo - OtterIO cluster's health Info
+// HealthInfo - OpenStor cluster's health Info
 type HealthInfo struct {
-	TimeStamp time.Time         `json:"timestamp,omitempty"`
-	Error     string            `json:"error,omitempty"`
-	Perf      PerfInfo          `json:"perf,omitempty"`
-	Otterio   OtterioHealthInfo `json:"otterio,omitempty"`
-	Sys       SysHealthInfo     `json:"sys,omitempty"`
+	TimeStamp time.Time          `json:"timestamp,omitempty"`
+	Error     string             `json:"error,omitempty"`
+	Perf      PerfInfo           `json:"perf,omitempty"`
+	OpenStor  OpenStorHealthInfo `json:"openstor,omitempty"`
+	Sys       SysHealthInfo      `json:"sys,omitempty"`
 }
 
-// SysHealthInfo - Includes hardware and system information of the OtterIO cluster
+// SysHealthInfo - Includes hardware and system information of the OpenStor cluster
 type SysHealthInfo struct {
 	CPUInfo    []ServerCPUInfo    `json:"cpus,omitempty"`
 	DiskHwInfo []ServerDiskHwInfo `json:"drives,omitempty"`
@@ -111,7 +111,7 @@ type ServerOsInfo struct {
 	Error   string                 `json:"error,omitempty"`
 }
 
-// ServerCPUInfo - Includes cpu and timer stats of each node of the OtterIO cluster
+// ServerCPUInfo - Includes cpu and timer stats of each node of the OpenStor cluster
 type ServerCPUInfo struct {
 	Addr     string          `json:"addr"`
 	CPUStat  []cpu.InfoStat  `json:"cpu,omitempty"`
@@ -119,8 +119,8 @@ type ServerCPUInfo struct {
 	Error    string          `json:"error,omitempty"`
 }
 
-// OtterioHealthInfo - Includes OtterIO configuration information
-type OtterioHealthInfo struct {
+// OpenStorHealthInfo - Includes OpenStor configuration information
+type OpenStorHealthInfo struct {
 	Info   InfoMessage `json:"info,omitempty"`
 	Config interface{} `json:"config,omitempty"`
 	Error  string      `json:"error,omitempty"`
@@ -144,7 +144,7 @@ type PartitionStat struct {
 	SmartInfo  smart.Info `json:"smartInfo,omitempty"`
 }
 
-// PerfInfo - Includes Drive and Net perf info for the entire OtterIO cluster
+// PerfInfo - Includes Drive and Net perf info for the entire OpenStor cluster
 type PerfInfo struct {
 	DriveInfo   []ServerDrivesInfo    `json:"drives,omitempty"`
 	Net         []ServerNetHealthInfo `json:"net,omitempty"`
@@ -152,7 +152,7 @@ type PerfInfo struct {
 	Error       string                `json:"error,omitempty"`
 }
 
-// ServerDrivesInfo - Drive info about all drives in a single OtterIO node
+// ServerDrivesInfo - Drive info about all drives in a single OpenStor node
 type ServerDrivesInfo struct {
 	Addr     string          `json:"addr"`
 	Serial   []DrivePerfInfo `json:"serial,omitempty"`   // Drive perf info collected one drive at a time
@@ -160,7 +160,7 @@ type ServerDrivesInfo struct {
 	Error    string          `json:"error,omitempty"`
 }
 
-// DrivePerfInfo - Stats about a single drive in a OtterIO node
+// DrivePerfInfo - Stats about a single drive in a OpenStor node
 type DrivePerfInfo struct {
 	Path       string          `json:"endpoint"`
 	Latency    disk.Latency    `json:"latency,omitempty"`
@@ -168,14 +168,14 @@ type DrivePerfInfo struct {
 	Error      string          `json:"error,omitempty"`
 }
 
-// ServerNetHealthInfo - Network health info about a single OtterIO node
+// ServerNetHealthInfo - Network health info about a single OpenStor node
 type ServerNetHealthInfo struct {
 	Addr  string        `json:"addr"`
 	Net   []NetPerfInfo `json:"net,omitempty"`
 	Error string        `json:"error,omitempty"`
 }
 
-// NetPerfInfo - one-to-one network connectivity Stats between 2 OtterIO nodes
+// NetPerfInfo - one-to-one network connectivity Stats between 2 OpenStor nodes
 type NetPerfInfo struct {
 	Addr       string         `json:"remote"`
 	Latency    net.Latency    `json:"latency,omitempty"`
@@ -188,42 +188,42 @@ type HealthDataType string
 
 // HealthDataTypes
 const (
-	HealthDataTypePerfDrive     HealthDataType = "perfdrive"
-	HealthDataTypePerfNet       HealthDataType = "perfnet"
-	HealthDataTypeOtterioInfo   HealthDataType = "otterioinfo"
-	HealthDataTypeOtterioConfig HealthDataType = "otterioconfig"
-	HealthDataTypeSysCPU        HealthDataType = "syscpu"
-	HealthDataTypeSysDiskHw     HealthDataType = "sysdiskhw"
-	HealthDataTypeSysDocker     HealthDataType = "sysdocker" // is this really needed?
-	HealthDataTypeSysOsInfo     HealthDataType = "sysosinfo"
-	HealthDataTypeSysLoad       HealthDataType = "sysload" // provides very little info. Making it TBD
-	HealthDataTypeSysMem        HealthDataType = "sysmem"
-	HealthDataTypeSysNet        HealthDataType = "sysnet"
-	HealthDataTypeSysProcess    HealthDataType = "sysprocess"
+	HealthDataTypePerfDrive      HealthDataType = "perfdrive"
+	HealthDataTypePerfNet        HealthDataType = "perfnet"
+	HealthDataTypeOpenStorInfo   HealthDataType = "openstorinfo"
+	HealthDataTypeOpenStorConfig HealthDataType = "openstorconfig"
+	HealthDataTypeSysCPU         HealthDataType = "syscpu"
+	HealthDataTypeSysDiskHw      HealthDataType = "sysdiskhw"
+	HealthDataTypeSysDocker      HealthDataType = "sysdocker" // is this really needed?
+	HealthDataTypeSysOsInfo      HealthDataType = "sysosinfo"
+	HealthDataTypeSysLoad        HealthDataType = "sysload" // provides very little info. Making it TBD
+	HealthDataTypeSysMem         HealthDataType = "sysmem"
+	HealthDataTypeSysNet         HealthDataType = "sysnet"
+	HealthDataTypeSysProcess     HealthDataType = "sysprocess"
 )
 
 // HealthDataTypesMap - Map of Health datatypes
 var HealthDataTypesMap = map[string]HealthDataType{
-	"perfdrive":     HealthDataTypePerfDrive,
-	"perfnet":       HealthDataTypePerfNet,
-	"otterioinfo":   HealthDataTypeOtterioInfo,
-	"otterioconfig": HealthDataTypeOtterioConfig,
-	"syscpu":        HealthDataTypeSysCPU,
-	"sysdiskhw":     HealthDataTypeSysDiskHw,
-	"sysdocker":     HealthDataTypeSysDocker,
-	"sysosinfo":     HealthDataTypeSysOsInfo,
-	"sysload":       HealthDataTypeSysLoad,
-	"sysmem":        HealthDataTypeSysMem,
-	"sysnet":        HealthDataTypeSysNet,
-	"sysprocess":    HealthDataTypeSysProcess,
+	"perfdrive":      HealthDataTypePerfDrive,
+	"perfnet":        HealthDataTypePerfNet,
+	"openstorinfo":   HealthDataTypeOpenStorInfo,
+	"openstorconfig": HealthDataTypeOpenStorConfig,
+	"syscpu":         HealthDataTypeSysCPU,
+	"sysdiskhw":      HealthDataTypeSysDiskHw,
+	"sysdocker":      HealthDataTypeSysDocker,
+	"sysosinfo":      HealthDataTypeSysOsInfo,
+	"sysload":        HealthDataTypeSysLoad,
+	"sysmem":         HealthDataTypeSysMem,
+	"sysnet":         HealthDataTypeSysNet,
+	"sysprocess":     HealthDataTypeSysProcess,
 }
 
 // HealthDataTypesList - List of Health datatypes
 var HealthDataTypesList = []HealthDataType{
 	HealthDataTypePerfDrive,
 	HealthDataTypePerfNet,
-	HealthDataTypeOtterioInfo,
-	HealthDataTypeOtterioConfig,
+	HealthDataTypeOpenStorInfo,
+	HealthDataTypeOpenStorConfig,
 	HealthDataTypeSysCPU,
 	HealthDataTypeSysDiskHw,
 	HealthDataTypeSysDocker,
@@ -234,7 +234,7 @@ var HealthDataTypesList = []HealthDataType{
 	HealthDataTypeSysProcess,
 }
 
-// ServerHealthInfo - Connect to a otterio server and call Health Info Management API
+// ServerHealthInfo - Connect to a openstor server and call Health Info Management API
 // to fetch server's information represented by HealthInfo structure
 func (adm *AdminClient) ServerHealthInfo(ctx context.Context, healthDataTypes []HealthDataType, deadline time.Duration) <-chan HealthInfo {
 	respChan := make(chan HealthInfo)
@@ -297,7 +297,7 @@ func (adm *AdminClient) ServerHealthInfo(ctx context.Context, healthDataTypes []
 
 		respChan <- healthInfoMessage
 
-		if v.Get(string(HealthDataTypeOtterioInfo)) == "true" {
+		if v.Get(string(HealthDataTypeOpenStorInfo)) == "true" {
 			info, err := adm.ServerInfo(ctx)
 			if err != nil {
 				respChan <- HealthInfo{
@@ -305,7 +305,7 @@ func (adm *AdminClient) ServerHealthInfo(ctx context.Context, healthDataTypes []
 				}
 				return
 			}
-			healthInfoMessage.Otterio.Info = info
+			healthInfoMessage.OpenStor.Info = info
 			respChan <- healthInfoMessage
 		}
 

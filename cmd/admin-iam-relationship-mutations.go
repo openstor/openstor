@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	"github.com/openstor/openstor/cmd/logger"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
-const iamImpactCondition = "X-Otterio-IAM-Impact-If-Match"
-const iamImpactExpires = "X-Otterio-IAM-Impact-Expires"
+const iamImpactCondition = "X-OpenStor-IAM-Impact-If-Match"
+const iamImpactExpires = "X-OpenStor-IAM-Impact-Expires"
 
 var errIAMRelationshipCommitted = errors.New("IAM mutation committed but acknowledgement incomplete")
 

@@ -42,10 +42,7 @@ const (
 )
 
 // Non standard S3 HTTP response constants
-const (
-	XCache       = "X-Cache"
-	XCacheLookup = "X-Cache-Lookup"
-)
+const ()
 
 // Standard S3 HTTP request constants
 const (
@@ -113,10 +110,8 @@ const (
 	AmzMetaUnencryptedContentLength = "X-Amz-Meta-X-Amz-Unencrypted-Content-Length"
 	AmzMetaUnencryptedContentMD5    = "X-Amz-Meta-X-Amz-Unencrypted-Content-Md5"
 
-	// AWS server-side encryption headers for SSE-S3, SSE-KMS and SSE-C.
+	// AWS server-side encryption headers for SSE-S3 and SSE-C.
 	AmzServerSideEncryption                      = "X-Amz-Server-Side-Encryption"
-	AmzServerSideEncryptionKmsID                 = AmzServerSideEncryption + "-Aws-Kms-Key-Id"
-	AmzServerSideEncryptionKmsContext            = AmzServerSideEncryption + "-Context"
 	AmzServerSideEncryptionCustomerAlgorithm     = AmzServerSideEncryption + "-Customer-Algorithm"
 	AmzServerSideEncryptionCustomerKey           = AmzServerSideEncryption + "-Customer-Key"
 	AmzServerSideEncryptionCustomerKeyMD5        = AmzServerSideEncryption + "-Customer-Key-Md5"
@@ -125,50 +120,48 @@ const (
 	AmzServerSideEncryptionCopyCustomerKeyMD5    = "X-Amz-Copy-Source-Server-Side-Encryption-Customer-Key-Md5"
 
 	AmzEncryptionAES = "AES256"
-	AmzEncryptionKMS = "aws:kms"
 
 	// Signature v2 related constants
-	AmzSignatureV2 = "Signature"
 	AmzAccessKeyID = "AWSAccessKeyId"
 
 	// Response request id.
 	AmzRequestID = "x-amz-request-id"
 
 	// Deployment id.
-	OtterioDeploymentID = "x-otterio-deployment-id"
+	OpenStorDeploymentID = "x-openstor-deployment-id"
 
 	// Server-Status
-	OtterIOServerStatus = "x-otterio-server-status"
+	OpenStorServerStatus = "x-openstor-server-status"
 
 	// Delete special flag to force delete a bucket
-	OtterIOForceDelete = "x-otterio-force-delete"
+	OpenStorForceDelete = "x-openstor-force-delete"
 
 	// Header indicates if the mtime should be preserved by client
-	OtterIOSourceMTime = "x-otterio-source-mtime"
+	OpenStorSourceMTime = "x-openstor-source-mtime"
 
 	// Header indicates if the etag should be preserved by client
-	OtterIOSourceETag = "x-otterio-source-etag"
+	OpenStorSourceETag = "x-openstor-source-etag"
 
 	// Writes expected write quorum
-	OtterIOWriteQuorum = "x-otterio-write-quorum"
+	OpenStorWriteQuorum = "x-openstor-write-quorum"
 
 	// Reports number of drives currently healing
-	OtterIOHealingDrives = "x-otterio-healing-drives"
+	OpenStorHealingDrives = "x-openstor-healing-drives"
 
 	// Header indicates if the delete marker should be preserved by client
-	OtterIOSourceDeleteMarker = "x-otterio-source-deletemarker"
+	OpenStorSourceDeleteMarker = "x-openstor-source-deletemarker"
 
 	// Header indicates if the delete marker version needs to be purged.
-	OtterIOSourceDeleteMarkerDelete = "x-otterio-source-deletemarker-delete"
+	OpenStorSourceDeleteMarkerDelete = "x-openstor-source-deletemarker-delete"
 
 	// Header indicates permanent delete replication status.
-	OtterIODeleteReplicationStatus = "X-Otterio-Replication-Delete-Status"
+	OpenStorDeleteReplicationStatus = "X-OpenStor-Replication-Delete-Status"
 	// Header indicates delete-marker replication status.
-	OtterIODeleteMarkerReplicationStatus = "X-Otterio-Replication-DeleteMarker-Status"
+	OpenStorDeleteMarkerReplicationStatus = "X-OpenStor-Replication-DeleteMarker-Status"
 	// Header indicates if its a GET/HEAD proxy request for active-active replication
-	OtterIOSourceProxyRequest = "X-Otterio-Source-Proxy-Request"
+	OpenStorSourceProxyRequest = "X-OpenStor-Source-Proxy-Request"
 	// Header indicates that this request is a replication request to create a REPLICA
-	OtterIOSourceReplicationRequest = "X-Otterio-Source-Replication-Request"
+	OpenStorSourceReplicationRequest = "X-OpenStor-Source-Replication-Request"
 )
 
 // Common http query params S3 API

@@ -1,13 +1,13 @@
 # Golang Admin Client API Reference
-The OtterIO Admin Golang Client SDK provides APIs to manage OtterIO services.
+The OpenStor Admin Golang Client SDK provides APIs to manage OpenStor services.
 
-This quickstart guide will show you how to install the OtterIO Admin client SDK, connect to OtterIO admin service, and provide a walkthrough of a simple file uploader.
+This quickstart guide will show you how to install the OpenStor Admin client SDK, connect to OpenStor admin service, and provide a walkthrough of a simple file uploader.
 
 This document assumes that you have a working [Golang setup](https://golang.org/doc/install).
 
-## Initialize OtterIO Admin Client object.
+## Initialize OpenStor Admin Client object.
 
-##  OtterIO
+##  OpenStor
 
 ```go
 
@@ -16,15 +16,15 @@ package main
 import (
     "fmt"
 
-    "github.com/soulteary/otterio/pkg/madmin"
+    "github.com/openstor/openstor/pkg/madmin"
 )
 
 func main() {
     // Use a secure connection.
     ssl := true
 
-    // Initialize otterio client object.
-    mdmClnt, err := madmin.New("your-otterio.example.com:9000", "YOUR-ACCESSKEYID", "YOUR-SECRETKEY", ssl)
+    // Initialize openstor client object.
+    mdmClnt, err := madmin.New("your-openstor.example.com:9000", "YOUR-ACCESSKEYID", "YOUR-SECRETKEY", ssl)
     if err != nil {
         fmt.Println(err)
         return
@@ -51,15 +51,15 @@ func main() {
 
 
 
-| Top operations          | IAM operations                        | Misc                                              | KMS                             |
+| Top operations          | IAM operations                        | Misc                                              |
 |:------------------------|:--------------------------------------|:--------------------------------------------------|:--------------------------------|
-| [`TopLocks`](#TopLocks) | [`AddUser`](#AddUser)                 | [`StartProfiling`](#StartProfiling)               | [`GetKeyStatus`](#GetKeyStatus) |
-|                         | [`SetUserPolicy`](#SetUserPolicy)     | [`DownloadProfilingData`](#DownloadProfilingData) |                                 |
-|                         | [`ListUsers`](#ListUsers)             |                                                   |                                 |
-|                         | [`AddCannedPolicy`](#AddCannedPolicy) |                                                   |                                 |
+| [`TopLocks`](#TopLocks) | [`AddUser`](#AddUser)                 | [`StartProfiling`](#StartProfiling)               |
+|                         | [`SetUserPolicy`](#SetUserPolicy)     | [`DownloadProfilingData`](#DownloadProfilingData) |
+|                         | [`ListUsers`](#ListUsers)             |                                                   |
+|                         | [`AddCannedPolicy`](#AddCannedPolicy) |                                                   |
 
 ## 1. Constructor
-<a name="OtterIO"></a>
+<a name="OpenStor"></a>
 
 ### New(endpoint string, accessKeyID string, secretAccessKey string, ssl bool) (*AdminClient, error)
 Initializes a new admin client object.
@@ -68,7 +68,7 @@ __Parameters__
 
 | Param             | Type     | Description                                               |
 |:------------------|:---------|:----------------------------------------------------------|
-| `endpoint`        | _string_ | OtterIO endpoint.                                           |
+| `endpoint`        | _string_ | OpenStor endpoint.                                           |
 | `accessKeyID`     | _string_ | Access key for the object storage endpoint.               |
 | `secretAccessKey` | _string_ | Secret key for the object storage endpoint.               |
 | `ssl`             | _bool_   | Set this value to 'true' to enable secure (HTTPS) access. |
@@ -104,7 +104,7 @@ Fetch service status, replies disk space used, backend type and total disks offl
 
 <a name="ServiceRestart"></a>
 ### ServiceRestart(ctx context.Context) error
-Sends a service action restart command to OtterIO server.
+Sends a service action restart command to OpenStor server.
 
  __Example__
 
@@ -119,7 +119,7 @@ Sends a service action restart command to OtterIO server.
 
 <a name="ServiceStop"></a>
 ### ServiceStop(ctx context.Context) error
-Sends a service action stop command to OtterIO server.
+Sends a service action stop command to OpenStor server.
 
  __Example__
 
@@ -134,7 +134,7 @@ Sends a service action stop command to OtterIO server.
 
 <a name="ServiceTrace"></a>
 ### ServiceTrace(ctx context.Context, allTrace bool, doneCh <-chan struct{}) <-chan TraceInfo
-Enable HTTP request tracing on all nodes in a OtterIO cluster
+Enable HTTP request tracing on all nodes in a OpenStor cluster
 
 __Example__
 
@@ -359,7 +359,7 @@ __Example__
 
 <a name="GetConfig"></a>
 ### GetConfig(ctx context.Context) ([]byte, error)
-Get current `config.json` of a OtterIO server.
+Get current `config.json` of a OpenStor server.
 
 __Example__
 
@@ -382,7 +382,7 @@ __Example__
 
 <a name="SetConfig"></a>
 ### SetConfig(ctx context.Context, config io.Reader) error
-Set a new `config.json` for a OtterIO server.
+Set a new `config.json` for a OpenStor server.
 
 __Example__
 
@@ -398,7 +398,7 @@ __Example__
 
 <a name="TopLocks"></a>
 ### TopLocks(ctx context.Context) (LockEntries, error)
-Get the oldest locks from OtterIO server.
+Get the oldest locks from OpenStor server.
 
 __Example__
 
@@ -420,7 +420,7 @@ __Example__
 
 <a name="AddCannedPolicy"></a>
 ### AddCannedPolicy(ctx context.Context, policyName string, policy *iampolicy.Policy) error
-Create a new canned policy on OtterIO server.
+Create a new canned policy on OpenStor server.
 
 __Example__
 
@@ -437,7 +437,7 @@ __Example__
 
 <a name="AddUser"></a>
 ### AddUser(ctx context.Context, user string, secret string) error
-Add a new user on a OtterIO server.
+Add a new user on a OpenStor server.
 
 __Example__
 
@@ -449,7 +449,7 @@ __Example__
 
 <a name="SetUserPolicy"></a>
 ### SetUserPolicy(ctx context.Context, user string, policyName string) error
-Enable a canned policy `get-only` for a given user on OtterIO server.
+Enable a canned policy `get-only` for a given user on OpenStor server.
 
 __Example__
 
@@ -461,7 +461,7 @@ __Example__
 
 <a name="ListUsers"></a>
 ### ListUsers(ctx context.Context) (map[string]UserInfo, error)
-Lists all users on OtterIO server.
+Lists all users on OpenStor server.
 
 __Example__
 
@@ -528,31 +528,4 @@ __Example__
     }
 
     log.Println("Profiling data successfully downloaded.")
-```
-
-## 11. KMS
-
-<a name="GetKeyStatus"></a>
-### GetKeyStatus(ctx context.Context, keyID string) (*KMSKeyStatus, error)
-Requests status information about one particular KMS master key
-from a OtterIO server. The keyID is optional and the server will
-use the default master key (configured via `OTTERIO_KMS_VAULT_KEY_NAME`
-or `OTTERIO_KMS_MASTER_KEY`) if the keyID is empty.
-
-__Example__
-
-``` go
-    keyInfo, err := madmClnt.GetKeyStatus(context.Background(), "my-otterio-key")
-    if err != nil {
-       log.Fatalln(err)
-    }
-    if keyInfo.EncryptionErr != "" {
-       log.Fatalf("Failed to perform encryption operation using '%s': %v\n", keyInfo.KeyID, keyInfo.EncryptionErr)
-    }
-    if keyInfo.UpdateErr != "" {
-       log.Fatalf("Failed to perform key re-wrap operation using '%s': %v\n", keyInfo.KeyID, keyInfo.UpdateErr)
-    }
-    if keyInfo.DecryptionErr != "" {
-       log.Fatalf("Failed to perform decryption operation using '%s': %v\n", keyInfo.KeyID, keyInfo.DecryptionErr)
-    }
 ```

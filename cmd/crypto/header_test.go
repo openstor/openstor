@@ -19,17 +19,10 @@ import (
 	"sort"
 	"testing"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 func TestIsRequested(t *testing.T) {
-	for i, test := range kmsIsRequestedTests {
-		_, got := IsRequested(test.Header)
-		got = got && S3KMS.IsRequested(test.Header)
-		if got != test.Expected {
-			t.Errorf("SSE-KMS: Test %d: Wanted %v but got %v", i, test.Expected, got)
-		}
-	}
 	for i, test := range s3IsRequestedTests {
 		_, got := IsRequested(test.Header)
 		got = got && S3.IsRequested(test.Header)
@@ -46,99 +39,16 @@ func TestIsRequested(t *testing.T) {
 	}
 }
 
-var kmsIsRequestedTests = []struct {
-	Header   http.Header
-	Expected bool
-}{
-	{Header: http.Header{}, Expected: false},                                                                                     // 0
-	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"aws:kms"}}, Expected: true},                                   // 1
-	{Header: http.Header{"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{"0839-9047947-844842874-481"}}, Expected: true}, // 2
-	{Header: http.Header{"X-Amz-Server-Side-Encryption-Context": []string{"7PpPLAK26ONlVUGOWlusfg=="}}, Expected: true},          // 3
-	{
-		Header: http.Header{
-			"X-Amz-Server-Side-Encryption":                []string{""},
-			"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{""},
-			"X-Amz-Server-Side-Encryption-Context":        []string{""},
-		},
-		Expected: true,
-	}, // 4
-	{
-		Header: http.Header{
-			"X-Amz-Server-Side-Encryption":                []string{"AES256"},
-			"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{""},
-		},
-		Expected: true,
-	}, // 5
-	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"AES256"}}, Expected: false}, // 6
-}
-
-func TestKMSIsRequested(t *testing.T) {
-	for i, test := range kmsIsRequestedTests {
-		if got := S3KMS.IsRequested(test.Header); got != test.Expected {
-			t.Errorf("Test %d: Wanted %v but got %v", i, test.Expected, got)
-		}
-	}
-}
-
-var kmsParseHTTPTests = []struct {
-	Header     http.Header
-	ShouldFail bool
-}{
-	{Header: http.Header{}, ShouldFail: true},                                                     // 0
-	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"aws:kms"}}, ShouldFail: false}, // 1
-	{Header: http.Header{
-		"X-Amz-Server-Side-Encryption":                []string{"aws:kms"},
-		"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{"s3-007-293847485-724784"},
-	}, ShouldFail: false}, // 2
-	{Header: http.Header{
-		"X-Amz-Server-Side-Encryption":                []string{"aws:kms"},
-		"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{"s3-007-293847485-724784"},
-		"X-Amz-Server-Side-Encryption-Context":        []string{"{}"},
-	}, ShouldFail: false}, // 3
-	{Header: http.Header{
-		"X-Amz-Server-Side-Encryption":                []string{"aws:kms"},
-		"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{"s3-007-293847485-724784"},
-		"X-Amz-Server-Side-Encryption-Context":        []string{"{\"bucket\": \"some-bucket\"}"},
-	}, ShouldFail: false}, // 4
-	{Header: http.Header{
-		"X-Amz-Server-Side-Encryption":                []string{"aws:kms"},
-		"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{"s3-007-293847485-724784"},
-		"X-Amz-Server-Side-Encryption-Context":        []string{"{\"bucket\": \"some-bucket\"}"},
-	}, ShouldFail: false}, // 5
-	{Header: http.Header{
-		"X-Amz-Server-Side-Encryption":                []string{"AES256"},
-		"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{"s3-007-293847485-724784"},
-		"X-Amz-Server-Side-Encryption-Context":        []string{"{\"bucket\": \"some-bucket\"}"},
-	}, ShouldFail: true}, // 6
-	{Header: http.Header{
-		"X-Amz-Server-Side-Encryption":                []string{"aws:kms"},
-		"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": []string{"s3-007-293847485-724784"},
-		"X-Amz-Server-Side-Encryption-Context":        []string{"{\"bucket\": \"some-bucket\""}, // invalid JSON
-	}, ShouldFail: true}, // 7
-
-}
-
-func TestKMSParseHTTP(t *testing.T) {
-	for i, test := range kmsParseHTTPTests {
-		_, _, err := S3KMS.ParseHTTP(test.Header)
-		if err == nil && test.ShouldFail {
-			t.Errorf("Test %d: should fail but succeeded", i)
-		}
-		if err != nil && !test.ShouldFail {
-			t.Errorf("Test %d: should pass but failed with: %v", i, err)
-		}
-	}
-}
-
 var s3IsRequestedTests = []struct {
 	Header   http.Header
 	Expected bool
 }{
-	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"AES256"}}, Expected: true},                // 0
-	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"AES-256"}}, Expected: true},               // 1
-	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{""}}, Expected: true},                      // 2
-	{Header: http.Header{"X-Amz-Server-Side-Encryptio": []string{"AES256"}}, Expected: false},                // 3
-	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{xhttp.AmzEncryptionKMS}}, Expected: false}, // 4
+	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"AES256"}}, Expected: true},        // 0
+	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"AES-256"}}, Expected: false},      // 1
+	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{""}}, Expected: false},             // 2
+	{Header: http.Header{"X-Amz-Server-Side-Encryptio": []string{"AES256"}}, Expected: false},        // 3
+	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"aws:kms"}}, Expected: false},      // 4
+	{Header: http.Header{"X-Amz-Server-Side-Encryption": []string{"aws:kms:dsse"}}, Expected: false}, // 5
 }
 
 func TestS3IsRequested(t *testing.T) {

@@ -3,7 +3,7 @@
 
 /*
  * MinIO Cloud Storage, (C) 2021 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,14 +28,13 @@ import (
 	"syscall"
 	"testing"
 
-	otterio "github.com/soulteary/otterio/cmd"
-	_ "github.com/soulteary/otterio/cmd/gateway"
+	openstor "github.com/openstor/openstor/cmd"
 )
 
-// TestRunMain takes arguments from APP_ARGS env variable and calls otterio.Main(args)
+// TestRunMain takes arguments from APP_ARGS env variable and calls openstor.Main(args)
 // 1. Build and RUN test executable:
 // $ go test -tags testrunmain -covermode count -coverpkg="./..." -c -tags testrunmain
-// $ APP_ARGS="server /tmp/test" ./otterio.test -test.run "^TestRunMain$" -test.coverprofile coverage.cov
+// $ APP_ARGS="server /tmp/test" ./openstor.test -test.run "^TestRunMain$" -test.coverprofile coverage.cov
 //
 // 1. As an alternative you can also run the system under test by just by calling "go test"
 // $ APP_ARGS="server /tmp/test" go test -cover -tags testrunmain -covermode count -coverpkg="./..." -coverprofile=coverage.cov
@@ -43,7 +42,7 @@ import (
 //  2. Run System-Tests (when using GitBash prefix this line with MSYS_NO_PATHCONV=1)
 //     Note the the SERVER_ENDPOINT must be reachable from inside the docker container (so don't use localhost!)
 //
-// $ docker run -e MINT_MODE=full -e SERVER_ENDPOINT=192.168.47.11:9000 -e ACCESS_KEY=otterioadmin -e SECRET_KEY=otterioadmin -v /tmp/mint/log:/mint/log otterio/mint
+// $ docker run -e MINT_MODE=full -e SERVER_ENDPOINT=192.168.47.11:9000 -e ACCESS_KEY=openstoradmin -e SECRET_KEY=openstoradmin -v /tmp/mint/log:/mint/log openstor/mint
 //
 // 3. Stop system under test by sending SIGTERM
 // $ ctrl+c
@@ -58,14 +57,14 @@ func TestRunMain(t *testing.T) {
 	// catch SIGETRM or SIGINTERRUPT. The test must gracefully end to complete the test coverage.
 	signal.Notify(cancelChan, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
-		// start otterio server with params from env variable APP_ARGS
+		// start openstor server with params from env variable APP_ARGS
 		args := os.Getenv("APP_ARGS")
 		if args == "" {
-			log.Printf("No environment variable APP_ARGS found. Starting otterio without parameters ...")
+			log.Printf("No environment variable APP_ARGS found. Starting openstor without parameters ...")
 		} else {
-			log.Printf("Starting \"otterio %v\" ...", args)
+			log.Printf("Starting \"openstor %v\" ...", args)
 		}
-		otterio.Main(strings.Split("otterio.test "+args, " "))
+		openstor.Main(strings.Split("openstor.test "+args, " "))
 	}()
 	sig := <-cancelChan
 	log.Printf("Caught SIGTERM %v", sig)

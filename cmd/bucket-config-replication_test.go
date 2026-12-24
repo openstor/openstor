@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/bucket/replication"
 )
 
 func TestBucketConfigReplicationVersioningTransaction(t *testing.T) {

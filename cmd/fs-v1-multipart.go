@@ -30,19 +30,19 @@ import (
 	"time"
 
 	jsoniter "github.com/json-iterator/go"
-	"github.com/soulteary/otterio/cmd/logger"
-	xioutil "github.com/soulteary/otterio/pkg/ioutil"
-	"github.com/soulteary/otterio/pkg/trie"
+	"github.com/openstor/openstor/cmd/logger"
+	xioutil "github.com/openstor/openstor/pkg/ioutil"
+	"github.com/openstor/openstor/pkg/trie"
 )
 
-// Returns EXPORT/.otterio.sys/multipart/SHA256/UPLOADID
+// Returns EXPORT/.openstor.sys/multipart/SHA256/UPLOADID
 func (fs *FSObjects) getUploadIDDir(bucket, object, uploadID string) string {
-	return pathJoin(fs.fsPath, otterioMetaMultipartBucket, getSHA256Hash([]byte(pathJoin(bucket, object))), uploadID)
+	return pathJoin(fs.fsPath, openstorMetaMultipartBucket, getSHA256Hash([]byte(pathJoin(bucket, object))), uploadID)
 }
 
-// Returns EXPORT/.otterio.sys/multipart/SHA256
+// Returns EXPORT/.openstor.sys/multipart/SHA256
 func (fs *FSObjects) getMultipartSHADir(bucket, object string) string {
-	return pathJoin(fs.fsPath, otterioMetaMultipartBucket, getSHA256Hash([]byte(pathJoin(bucket, object))))
+	return pathJoin(fs.fsPath, openstorMetaMultipartBucket, getSHA256Hash([]byte(pathJoin(bucket, object))))
 }
 
 // Returns partNumber.etag
@@ -74,7 +74,7 @@ func (fs *FSObjects) backgroundAppend(ctx context.Context, bucket, object, uploa
 	file := fs.appendFileMap[uploadID]
 	if file == nil {
 		file = &fsAppendFile{
-			filePath: pathJoin(fs.fsPath, otterioMetaTmpBucket, fs.fsUUID, fmt.Sprintf("%s.%s", uploadID, mustGetUUID())),
+			filePath: pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID, fmt.Sprintf("%s.%s", uploadID, mustGetUUID())),
 		}
 		fs.appendFileMap[uploadID] = file
 	}
@@ -249,8 +249,8 @@ func (fs *FSObjects) NewMultipartUpload(ctx context.Context, bucket, object stri
 }
 
 // CopyObjectPart - similar to PutObjectPart but reads data from an existing
-// object. Internally incoming data is written to '.otterio.sys/tmp' location
-// and safely renamed to '.otterio.sys/multipart' for reach parts.
+// object. Internally incoming data is written to '.openstor.sys/tmp' location
+// and safely renamed to '.openstor.sys/multipart' for reach parts.
 func (fs *FSObjects) CopyObjectPart(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject, uploadID string, partID int,
 	_ int64, _ int64, srcInfo ObjectInfo, srcOpts, dstOpts ObjectOptions) (pi PartInfo, e error) {
 
@@ -276,8 +276,8 @@ func (fs *FSObjects) CopyObjectPart(ctx context.Context, srcBucket, srcObject, d
 
 // PutObjectPart - reads incoming data until EOF for the part file on
 // an ongoing multipart transaction. Internally incoming data is
-// written to '.otterio.sys/tmp' location and safely renamed to
-// '.otterio.sys/multipart' for reach parts.
+// written to '.openstor.sys/tmp' location and safely renamed to
+// '.openstor.sys/multipart' for reach parts.
 func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID string, partID int, r *PutObjReader, opts ObjectOptions) (pi PartInfo, e error) {
 	if opts.VersionID != "" && opts.VersionID != nullVersionID {
 		return pi, VersionNotFound{
@@ -313,7 +313,7 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		return pi, toObjectErr(err, bucket, object)
 	}
 
-	tmpPartPath := pathJoin(fs.fsPath, otterioMetaTmpBucket, fs.fsUUID, uploadID+"."+mustGetUUID()+"."+strconv.Itoa(partID))
+	tmpPartPath := pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID, uploadID+"."+mustGetUUID()+"."+strconv.Itoa(partID))
 	bytesWritten, err := fsCreateFile(ctx, tmpPartPath, data, data.Size())
 
 	// Delete temporary part in case of failure. If
@@ -322,7 +322,7 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 	defer fsRemoveFile(ctx, tmpPartPath)
 
 	if err != nil {
-		return pi, toObjectErr(err, otterioMetaTmpBucket, tmpPartPath)
+		return pi, toObjectErr(err, openstorMetaTmpBucket, tmpPartPath)
 	}
 
 	// Should return IncompleteBody{} error when reader has fewer
@@ -344,14 +344,14 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		if err == errFileNotFound || err == errFileAccessDenied {
 			return pi, InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 		}
-		return pi, toObjectErr(err, otterioMetaMultipartBucket, partPath)
+		return pi, toObjectErr(err, openstorMetaMultipartBucket, partPath)
 	}
 
 	go fs.backgroundAppend(ctx, bucket, object, uploadID)
 
 	fi, err := fsStatFile(ctx, partPath)
 	if err != nil {
-		return pi, toObjectErr(err, otterioMetaMultipartBucket, partPath)
+		return pi, toObjectErr(err, openstorMetaMultipartBucket, partPath)
 	}
 	return PartInfo{
 		PartNumber:   partID,
@@ -652,7 +652,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	}
 
 	appendFallback := true // In case background-append did not append the required parts.
-	appendFilePath := pathJoin(fs.fsPath, otterioMetaTmpBucket, fs.fsUUID, fmt.Sprintf("%s.%s", uploadID, mustGetUUID()))
+	appendFilePath := pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID, fmt.Sprintf("%s.%s", uploadID, mustGetUUID()))
 
 	// Most of the times appendFile would already be fully appended by now. We call fs.backgroundAppend()
 	// to take care of the following corner case:
@@ -730,7 +730,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		}
 	}
 
-	bucketMetaDir := pathJoin(fs.fsPath, otterioMetaBucket, bucketMetaPrefix)
+	bucketMetaDir := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix)
 	fsMetaPath := pathJoin(bucketMetaDir, bucket, object, fs.metaJSONFile)
 	metaFile, err := fs.rwPool.Write(fsMetaPath)
 	var freshFile bool
@@ -754,7 +754,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		// We should preserve the `fs.json` of any
 		// existing object
 		if e != nil && freshFile {
-			tmpDir := pathJoin(fs.fsPath, otterioMetaTmpBucket, fs.fsUUID)
+			tmpDir := pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID)
 			fsRemoveMeta(ctx, bucketMetaDir, fsMetaPath, tmpDir)
 		}
 	}()
@@ -790,7 +790,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 
 	// Purge multipart folders
 	{
-		fsTmpObjPath := pathJoin(fs.fsPath, otterioMetaTmpBucket, fs.fsUUID, mustGetUUID())
+		fsTmpObjPath := pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID, mustGetUUID())
 		defer fsRemoveAll(ctx, fsTmpObjPath) // remove multipart temporary files in background.
 
 		fsSimpleRenameFile(ctx, uploadIDDir, fsTmpObjPath)
@@ -849,7 +849,7 @@ func (fs *FSObjects) AbortMultipartUpload(ctx context.Context, bucket, object, u
 
 	// Purge multipart folders
 	{
-		fsTmpObjPath := pathJoin(fs.fsPath, otterioMetaTmpBucket, fs.fsUUID, mustGetUUID())
+		fsTmpObjPath := pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID, mustGetUUID())
 		defer fsRemoveAll(ctx, fsTmpObjPath) // remove multipart temporary files in background.
 
 		fsSimpleRenameFile(ctx, uploadIDDir, fsTmpObjPath)
@@ -877,12 +877,12 @@ func (fs *FSObjects) cleanupStaleUploads(ctx context.Context, cleanupInterval, e
 			timer.Reset(cleanupInterval)
 
 			now := time.Now()
-			entries, err := readDir(pathJoin(fs.fsPath, otterioMetaMultipartBucket))
+			entries, err := readDir(pathJoin(fs.fsPath, openstorMetaMultipartBucket))
 			if err != nil {
 				continue
 			}
 			for _, entry := range entries {
-				uploadIDs, err := readDir(pathJoin(fs.fsPath, otterioMetaMultipartBucket, entry))
+				uploadIDs, err := readDir(pathJoin(fs.fsPath, openstorMetaMultipartBucket, entry))
 				if err != nil {
 					continue
 				}
@@ -893,14 +893,14 @@ func (fs *FSObjects) cleanupStaleUploads(ctx context.Context, cleanupInterval, e
 				}
 
 				for _, uploadID := range uploadIDs {
-					fi, err := fsStatDir(ctx, pathJoin(fs.fsPath, otterioMetaMultipartBucket, entry, uploadID))
+					fi, err := fsStatDir(ctx, pathJoin(fs.fsPath, openstorMetaMultipartBucket, entry, uploadID))
 					if err != nil {
 						continue
 					}
 					if now.Sub(fi.ModTime()) > expiry {
-						fsRemoveAll(ctx, pathJoin(fs.fsPath, otterioMetaMultipartBucket, entry, uploadID))
+						fsRemoveAll(ctx, pathJoin(fs.fsPath, openstorMetaMultipartBucket, entry, uploadID))
 						// It is safe to ignore any directory not empty error (in case there were multiple uploadIDs on the same object)
-						fsRemoveDir(ctx, pathJoin(fs.fsPath, otterioMetaMultipartBucket, entry))
+						fsRemoveDir(ctx, pathJoin(fs.fsPath, openstorMetaMultipartBucket, entry))
 
 						// Remove uploadID from the append file map and its corresponding temporary file
 						fs.appendFileMapMu.Lock()

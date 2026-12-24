@@ -19,6 +19,7 @@ package cmd
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,16 +28,14 @@ import (
 	"strings"
 	"time"
 
-	otteriogo "github.com/soulteary/otterio-sdk/v7"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	sse "github.com/soulteary/otterio/pkg/bucket/encryption"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/s3select"
+	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -49,15 +48,6 @@ type LifecycleSys struct{}
 
 // Get - gets lifecycle config associated to a given bucket name.
 func (sys *LifecycleSys) Get(bucketName string) (lc *lifecycle.Lifecycle, err error) {
-	if globalIsGateway {
-		objAPI := newObjectLayerFn()
-		if objAPI == nil {
-			return nil, errServerNotInitialized
-		}
-
-		return nil, BucketLifecycleNotFound{Bucket: bucketName}
-	}
-
 	return globalBucketMetadataSys.GetLifecycleConfig(bucketName)
 }
 
@@ -216,7 +206,7 @@ func validateTransitionDestination(ctx context.Context, bucket string, targetLab
 	if found, _ := clnt.BucketExists(ctx, arn.Bucket); !found {
 		return false, "", BucketRemoteDestinationNotFound{Bucket: arn.Bucket}
 	}
-	sameTarget, _ := isLocalHost(clnt.EndpointURL().Hostname(), clnt.EndpointURL().Port(), globalOtterioPort)
+	sameTarget, _ := isLocalHost(clnt.EndpointURL().Hostname(), clnt.EndpointURL().Port(), globalOpenStorPort)
 	return sameTarget, arn.Bucket, nil
 }
 
@@ -238,15 +228,15 @@ func transitionSC(_ context.Context, bucket string) string {
 }
 
 // set PutObjectOptions for PUT operation to transition data to target cluster
-func putTransitionOpts(objInfo ObjectInfo) (putOpts otteriogo.PutObjectOptions, err error) {
+func putTransitionOpts(objInfo ObjectInfo) (putOpts openstorgo.PutObjectOptions, err error) {
 	meta := make(map[string]string)
 
-	putOpts = otteriogo.PutObjectOptions{
+	putOpts = openstorgo.PutObjectOptions{
 		UserMetadata:    meta,
 		ContentType:     objInfo.ContentType,
 		ContentEncoding: objInfo.ContentEncoding,
 		StorageClass:    objInfo.StorageClass,
-		Internal: otteriogo.AdvancedPutOptions{
+		Internal: openstorgo.AdvancedPutOptions{
 			SourceVersionID: objInfo.VersionID,
 			SourceMTime:     objInfo.ModTime,
 			SourceETag:      objInfo.ETag,
@@ -280,7 +270,7 @@ func putTransitionOpts(objInfo ObjectInfo) (putOpts otteriogo.PutObjectOptions, 
 		putOpts.CacheControl = cc
 	}
 	if mode, ok := lkMap.Lookup(xhttp.AmzObjectLockMode); ok {
-		rmode := otteriogo.RetentionMode(mode)
+		rmode := openstorgo.RetentionMode(mode)
 		putOpts.Mode = rmode
 	}
 	if retainDateStr, ok := lkMap.Lookup(xhttp.AmzObjectLockRetainUntilDate); ok {
@@ -291,7 +281,7 @@ func putTransitionOpts(objInfo ObjectInfo) (putOpts otteriogo.PutObjectOptions, 
 		putOpts.RetainUntilDate = rdate
 	}
 	if lhold, ok := lkMap.Lookup(xhttp.AmzObjectLockLegalHold); ok {
-		putOpts.LegalHold = otteriogo.LegalHoldStatus(lhold)
+		putOpts.LegalHold = openstorgo.LegalHoldStatus(lhold)
 	}
 
 	return putOpts, nil
@@ -392,7 +382,7 @@ func prepareTransitionLocked(ctx context.Context, objectAPI ObjectLayer, queued 
 	if arn == nil || arn.Type != madmin.ILMService {
 		return ObjectInfo{}, BucketRemoteTargetNotFound{Bucket: oi.Bucket}
 	}
-	ref := &TransitionedObject{ARN: arn.String(), Key: "otterio-tier/" + mustGetUUID(), StorageClass: selection.StorageClass}
+	ref := &TransitionedObject{ARN: arn.String(), Key: "openstor-tier/" + mustGetUUID(), StorageClass: selection.StorageClass}
 	clnt, remoteBucket, err := transitionClient(ctx, oi.Bucket, ref)
 	if err != nil {
 		return ObjectInfo{}, err
@@ -469,11 +459,11 @@ func transitionObject(ctx context.Context, objectAPI ObjectLayer, queued ObjectI
 	if err != nil {
 		return err
 	}
-	remote, statErr := clnt.StatObject(ctx, remoteBucket, ref.Key, otteriogo.StatObjectOptions{VersionID: ref.VersionID})
+	remote, statErr := clnt.StatObject(ctx, remoteBucket, ref.Key, openstorgo.StatObjectOptions{VersionID: ref.VersionID})
 	if statErr != nil && isRemoteObjectMissing(statErr) && ref.VersionID != "" {
 		// S3 implementations may allocate their own version ID. The unique key
 		// and identity marker recover an upload whose acknowledgement was lost.
-		remote, statErr = clnt.StatObject(ctx, remoteBucket, ref.Key, otteriogo.StatObjectOptions{})
+		remote, statErr = clnt.StatObject(ctx, remoteBucket, ref.Key, openstorgo.StatObjectOptions{})
 	}
 	if statErr != nil && !isRemoteObjectMissing(statErr) {
 		return statErr
@@ -521,7 +511,7 @@ func getTransitionedObjectReader(ctx context.Context, bucket, object string, rs 
 	if err != nil {
 		return nil, err
 	}
-	gopts := otteriogo.GetObjectOptions{VersionID: ref.VersionID}
+	gopts := openstorgo.GetObjectOptions{VersionID: ref.VersionID}
 	if off >= 0 && length > 0 {
 		if err = gopts.SetRange(off, off+length-1); err != nil {
 			return nil, err
@@ -534,79 +524,14 @@ func getTransitionedObjectReader(ctx context.Context, bucket, object string, rs 
 	return fn(reader, h, opts.CheckPrecondFn, func() { _ = reader.Close() })
 }
 
-// RestoreRequestType represents type of restore.
-type RestoreRequestType string
-
-const (
-	// SelectRestoreRequest specifies select request. This is the only valid value
-	SelectRestoreRequest RestoreRequestType = "SELECT"
-)
-
-// Encryption specifies encryption setting on restored bucket
-type Encryption struct {
-	EncryptionType sse.SSEAlgorithm `xml:"EncryptionType"`
-	KMSContext     string           `xml:"KMSContext,omitempty"`
-	KMSKeyID       string           `xml:"KMSKeyId,omitempty"`
-}
-
-// MetadataEntry denotes name and value.
-type MetadataEntry struct {
-	Name  string `xml:"Name"`
-	Value string `xml:"Value"`
-}
-
-// S3Location specifies s3 location that receives result of a restore object request
-type S3Location struct {
-	BucketName   string          `xml:"BucketName,omitempty"`
-	Encryption   Encryption      `xml:"Encryption,omitempty"`
-	Prefix       string          `xml:"Prefix,omitempty"`
-	StorageClass string          `xml:"StorageClass,omitempty"`
-	Tagging      *tags.Tags      `xml:"Tagging,omitempty"`
-	UserMetadata []MetadataEntry `xml:"UserMetadata"`
-}
-
-// OutputLocation specifies bucket where object needs to be restored
-type OutputLocation struct {
-	S3 S3Location `xml:"S3,omitempty"`
-}
-
-// IsEmpty returns true if output location not specified.
-func (o *OutputLocation) IsEmpty() bool {
-	return o.S3.BucketName == ""
-}
-
-// SelectParameters specifies sql select parameters
-type SelectParameters struct {
-	s3select.S3Select
-}
-
-// IsEmpty returns true if no select parameters set
-func (sp *SelectParameters) IsEmpty() bool {
-	return sp == nil
-}
-
-var (
-	selectParamsXMLName = "SelectParameters"
-)
-
-// UnmarshalXML - decodes XML data.
-func (sp *SelectParameters) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	// Essentially the same as S3Select barring the xml name.
-	if start.Name.Local == selectParamsXMLName {
-		start.Name = xml.Name{Space: "", Local: "SelectRequest"}
-	}
-	return sp.S3Select.UnmarshalXML(d, start)
-}
+var errRestoreSelectNotSupported = errors.New("restore request type SELECT is not supported")
 
 // RestoreObjectRequest - xml to restore a transitioned object
 type RestoreObjectRequest struct {
-	XMLName          xml.Name           `xml:"http://s3.amazonaws.com/doc/2006-03-01/ RestoreRequest" json:"-"`
-	Days             int                `xml:"Days,omitempty"`
-	Type             RestoreRequestType `xml:"Type,omitempty"`
-	Tier             string             `xml:"Tier,-"`
-	Description      string             `xml:"Description,omitempty"`
-	SelectParameters *SelectParameters  `xml:"SelectParameters,omitempty"`
-	OutputLocation   OutputLocation     `xml:"OutputLocation,omitempty"`
+	XMLName     xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ RestoreRequest" json:"-"`
+	Days        int      `xml:"Days,omitempty"`
+	Tier        string   `xml:"Tier,-"`
+	Description string   `xml:"Description,omitempty"`
 }
 
 // Maximum 2MiB size per restore object request.
@@ -644,6 +569,9 @@ func parseRestoreRequest(reader io.Reader) (*RestoreObjectRequest, error) {
 				}
 			}
 			if depth == 1 {
+				if token.Name.Local != "Days" && token.Name.Local != "Tier" && token.Name.Local != "Description" && token.Name.Local != "Type" {
+					return nil, fmt.Errorf("unsupported restore field %s", token.Name.Local)
+				}
 				if seen[token.Name.Local] {
 					return nil, fmt.Errorf("duplicate restore field %s", token.Name.Local)
 				}
@@ -664,8 +592,20 @@ func parseRestoreRequest(reader io.Reader) (*RestoreObjectRequest, error) {
 			}
 		}
 	}
+	var envelope struct {
+		Type string `xml:"Type"`
+	}
+	if err := xml.Unmarshal(data, &envelope); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(envelope.Type) != "" {
+		if strings.EqualFold(strings.TrimSpace(envelope.Type), "select") {
+			return nil, errRestoreSelectNotSupported
+		}
+		return nil, fmt.Errorf("unsupported restore request type %s", envelope.Type)
+	}
 	req := RestoreObjectRequest{}
-	if err := xml.NewDecoder(strings.NewReader(string(data))).Decode(&req); err != nil {
+	if err := xml.Unmarshal(data, &req); err != nil {
 		return nil, err
 	}
 	return &req, nil
@@ -673,43 +613,8 @@ func parseRestoreRequest(reader io.Reader) (*RestoreObjectRequest, error) {
 
 // validate a RestoreObjectRequest as per AWS S3 spec https://docs.aws.amazon.com/AmazonS3/latest/API/API_RestoreObject.html
 func (r *RestoreObjectRequest) validate(ctx context.Context, objAPI ObjectLayer) error {
-	if r.Type != "" && r.Type != SelectRestoreRequest {
-		return fmt.Errorf("unsupported restore request type %s", r.Type)
-	}
-	if r.Days < 0 {
-		return fmt.Errorf("restoration days cannot be negative")
-	}
-	if r.Type != SelectRestoreRequest && !r.SelectParameters.IsEmpty() {
-		return fmt.Errorf("Select parameters can only be specified with SELECT request type")
-	}
-	if r.Type == SelectRestoreRequest && r.SelectParameters.IsEmpty() {
-		return fmt.Errorf("SELECT restore request requires select parameters to be specified")
-	}
-
-	if r.Type != SelectRestoreRequest && !r.OutputLocation.IsEmpty() {
-		return fmt.Errorf("OutputLocation required only for SELECT request type")
-	}
-	if r.Type == SelectRestoreRequest && r.OutputLocation.IsEmpty() {
-		return fmt.Errorf("OutputLocation required for SELECT requests")
-	}
-
-	if r.Days != 0 && r.Type == SelectRestoreRequest {
-		return fmt.Errorf("Days cannot be specified with SELECT restore request")
-	}
-	if r.Days <= 0 && r.Type != SelectRestoreRequest {
+	if r.Days <= 0 {
 		return fmt.Errorf("restoration days should be at least 1")
-	}
-	// Check if bucket exists.
-	if !r.OutputLocation.IsEmpty() {
-		if _, err := objAPI.GetBucketInfo(ctx, r.OutputLocation.S3.BucketName); err != nil {
-			return err
-		}
-		if r.OutputLocation.S3.Prefix == "" {
-			return fmt.Errorf("Prefix is a required parameter in OutputLocation")
-		}
-		if r.OutputLocation.S3.Encryption.EncryptionType != xhttp.AmzEncryptionAES {
-			return NotImplemented{}
-		}
 	}
 	return nil
 }
@@ -717,32 +622,11 @@ func (r *RestoreObjectRequest) validate(ctx context.Context, objAPI ObjectLayer)
 // set ObjectOptions for PUT call to restore temporary copy of transitioned data
 func putRestoreOpts(bucket string, _ string, rreq *RestoreObjectRequest, objInfo ObjectInfo) (putOpts ObjectOptions) {
 	meta := make(map[string]string)
-	sc := rreq.OutputLocation.S3.StorageClass
+	sc := objInfo.StorageClass
 	if sc == "" {
-		sc = objInfo.StorageClass
+		sc = globalOpenStorDefaultStorageClass
 	}
 	meta[strings.ToLower(xhttp.AmzStorageClass)] = sc
-
-	if rreq.Type == SelectRestoreRequest {
-		for _, v := range rreq.OutputLocation.S3.UserMetadata {
-			if !strings.HasPrefix("x-amz-meta", strings.ToLower(v.Name)) {
-				meta["x-amz-meta-"+v.Name] = v.Value
-				continue
-			}
-			meta[v.Name] = v.Value
-		}
-		if tags := rreq.OutputLocation.S3.Tagging.String(); tags != "" {
-			meta[xhttp.AmzObjectTagging] = tags
-		}
-		if rreq.OutputLocation.S3.Encryption.EncryptionType != "" {
-			meta[xhttp.AmzServerSideEncryption] = xhttp.AmzEncryptionAES
-		}
-		return ObjectOptions{
-			Versioned:        globalBucketVersioningSys.Enabled(bucket),
-			VersionSuspended: globalBucketVersioningSys.Suspended(bucket),
-			UserDefined:      meta,
-		}
-	}
 	for k, v := range objInfo.UserDefined {
 		meta[k] = v
 	}

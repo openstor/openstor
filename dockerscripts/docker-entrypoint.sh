@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # MinIO Cloud Storage, (C) 2019 MinIO, Inc.
-# Modifications and additions (C) 2026 soulteary, https://github.com/soulteary/otterio
+# Modifications and additions (C) 2026 soulteary, https://github.com/openstor/openstor
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -15,7 +15,7 @@
 set -eu
 
 fail() {
-    printf 'OtterIO entrypoint: %s\n' "$*" >&2
+    printf 'OpenStor entrypoint: %s\n' "$*" >&2
     exit 1
 }
 
@@ -47,44 +47,44 @@ file_env() {
 
 validate_credentials() {
     # Match cmd/common-main.go: the modern pair wins when either is set.
-    if [ "${OTTERIO_ROOT_USER+x}" = x ] || [ "${OTTERIO_ROOT_PASSWORD+x}" = x ]; then
-        root_user="${OTTERIO_ROOT_USER-}"
-        root_password="${OTTERIO_ROOT_PASSWORD-}"
+    if [ "${OPENSTOR_ROOT_USER+x}" = x ] || [ "${OPENSTOR_ROOT_PASSWORD+x}" = x ]; then
+        root_user="${OPENSTOR_ROOT_USER-}"
+        root_password="${OPENSTOR_ROOT_PASSWORD-}"
     else
-        root_user="${OTTERIO_ACCESS_KEY-}"
-        root_password="${OTTERIO_SECRET_KEY-}"
+        root_user="${OPENSTOR_ACCESS_KEY-}"
+        root_password="${OPENSTOR_SECRET_KEY-}"
     fi
     if [ -z "$root_user" ] && [ -z "$root_password" ]; then
-        [ "${OTTERIO_ALLOW_DEFAULT_CREDENTIALS-}" = 1 ] || fail "configure OTTERIO_ROOT_USER and OTTERIO_ROOT_PASSWORD (or _FILE); see README_DOCKER_SECURITY.md"
+        [ "${OPENSTOR_ALLOW_DEFAULT_CREDENTIALS-}" = 1 ] || fail "configure OPENSTOR_ROOT_USER and OPENSTOR_ROOT_PASSWORD (or _FILE); see README_DOCKER_SECURITY.md"
     elif [ -z "$root_user" ] || [ -z "$root_password" ]; then
         fail "both username and password are required; do not mix incomplete modern and legacy pairs"
-    elif [ "$root_password" != otterioadmin ]; then
+    elif [ "$root_password" != openstoradmin ]; then
         return 0
     else
-        [ "${OTTERIO_ALLOW_DEFAULT_CREDENTIALS-}" = 1 ] || fail "default credentials are disabled; configure a non-default password"
+        [ "${OPENSTOR_ALLOW_DEFAULT_CREDENTIALS-}" = 1 ] || fail "default credentials are disabled; configure a non-default password"
     fi
     printf '%s\n' 'WARNING: default credentials explicitly enabled for local development only.' >&2
 }
 
 docker_switch_user() {
-    if [ -n "${OTTERIO_USERNAME-}${OTTERIO_GROUPNAME-}${OTTERIO_UID-}${OTTERIO_GID-}" ]; then
-        [ -n "${OTTERIO_USERNAME-}" ] && [ -n "${OTTERIO_GROUPNAME-}" ] || fail "OTTERIO_USERNAME and OTTERIO_GROUPNAME must be set together; alternatively use docker --user"
-        if [ -n "${OTTERIO_UID-}${OTTERIO_GID-}" ]; then
-            [ -n "${OTTERIO_UID-}" ] && [ -n "${OTTERIO_GID-}" ] || fail "OTTERIO_UID and OTTERIO_GID must be set together"
+    if [ -n "${OPENSTOR_USERNAME-}${OPENSTOR_GROUPNAME-}${OPENSTOR_UID-}${OPENSTOR_GID-}" ]; then
+        [ -n "${OPENSTOR_USERNAME-}" ] && [ -n "${OPENSTOR_GROUPNAME-}" ] || fail "OPENSTOR_USERNAME and OPENSTOR_GROUPNAME must be set together; alternatively use docker --user"
+        if [ -n "${OPENSTOR_UID-}${OPENSTOR_GID-}" ]; then
+            [ -n "${OPENSTOR_UID-}" ] && [ -n "${OPENSTOR_GID-}" ] || fail "OPENSTOR_UID and OPENSTOR_GID must be set together"
         fi
-        if ! getent group "$OTTERIO_GROUPNAME" >/dev/null; then
-            if [ -n "${OTTERIO_GID-}" ]; then groupadd -g "$OTTERIO_GID" "$OTTERIO_GROUPNAME"; else groupadd "$OTTERIO_GROUPNAME"; fi
+        if ! getent group "$OPENSTOR_GROUPNAME" >/dev/null; then
+            if [ -n "${OPENSTOR_GID-}" ]; then groupadd -g "$OPENSTOR_GID" "$OPENSTOR_GROUPNAME"; else groupadd "$OPENSTOR_GROUPNAME"; fi
         fi
-        if ! getent passwd "$OTTERIO_USERNAME" >/dev/null; then
-            if [ -n "${OTTERIO_UID-}" ]; then
-                useradd -M -u "$OTTERIO_UID" -g "$OTTERIO_GROUPNAME" "$OTTERIO_USERNAME"
+        if ! getent passwd "$OPENSTOR_USERNAME" >/dev/null; then
+            if [ -n "${OPENSTOR_UID-}" ]; then
+                useradd -M -u "$OPENSTOR_UID" -g "$OPENSTOR_GROUPNAME" "$OPENSTOR_USERNAME"
             else
-                useradd -M -g "$OTTERIO_GROUPNAME" "$OTTERIO_USERNAME"
+                useradd -M -g "$OPENSTOR_GROUPNAME" "$OPENSTOR_USERNAME"
             fi
         fi
-        [ -z "${OTTERIO_UID-}" ] || [ "$(id -u "$OTTERIO_USERNAME")" = "$OTTERIO_UID" ] || fail "existing user has a different UID"
-        [ -z "${OTTERIO_GID-}" ] || [ "$(getent group "$OTTERIO_GROUPNAME" | cut -d: -f3)" = "$OTTERIO_GID" ] || fail "existing group has a different GID"
-        exec setpriv --reuid="$OTTERIO_USERNAME" --regid="$OTTERIO_GROUPNAME" --clear-groups "$@"
+        [ -z "${OPENSTOR_UID-}" ] || [ "$(id -u "$OPENSTOR_USERNAME")" = "$OPENSTOR_UID" ] || fail "existing user has a different UID"
+        [ -z "${OPENSTOR_GID-}" ] || [ "$(getent group "$OPENSTOR_GROUPNAME" | cut -d: -f3)" = "$OPENSTOR_GID" ] || fail "existing group has a different GID"
+        exec setpriv --reuid="$OPENSTOR_USERNAME" --regid="$OPENSTOR_GROUPNAME" --clear-groups "$@"
     fi
     exec "$@"
 }
@@ -135,7 +135,7 @@ credential_check_required() (
     case "$command" in
         server)
             # serverCmdArgs prefers these environment endpoints over CLI args.
-            [ -z "${OTTERIO_ARGS-}" ] && [ -z "${OTTERIO_ENDPOINTS-}" ] || exit 0
+            [ -z "${OPENSTOR_ARGS-}" ] && [ -z "${OPENSTOR_ENDPOINTS-}" ] || exit 0
             if [ "$#" -eq 0 ] || [ "$1" = help ]; then exit 1; fi
             ;;
         gateway)
@@ -146,15 +146,15 @@ credential_check_required() (
     exit 0
 )
 
-[ "$#" -gt 0 ] || set -- otterio
-if [ "$1" != otterio ]; then set -- otterio "$@"; fi
+[ "$#" -gt 0 ] || set -- openstor
+if [ "$1" != openstor ]; then set -- openstor "$@"; fi
 
-file_env OTTERIO_ACCESS_KEY access_key
-file_env OTTERIO_SECRET_KEY secret_key
-file_env OTTERIO_ROOT_USER access_key
-file_env OTTERIO_ROOT_PASSWORD secret_key
-file_env OTTERIO_KMS_MASTER_KEY kms_master_key
-file_env OTTERIO_SSE_MASTER_KEY sse_master_key
+file_env OPENSTOR_ACCESS_KEY access_key
+file_env OPENSTOR_SECRET_KEY secret_key
+file_env OPENSTOR_ROOT_USER access_key
+file_env OPENSTOR_ROOT_PASSWORD secret_key
+file_env OPENSTOR_KMS_MASTER_KEY kms_master_key
+file_env OPENSTOR_SSE_MASTER_KEY sse_master_key
 
 if credential_check_required "$@"; then validate_credentials; fi
 

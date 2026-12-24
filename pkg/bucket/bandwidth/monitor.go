@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/bandwidth"
+	"github.com/openstor/openstor/pkg/bandwidth"
 )
 
 // throttleBandwidth gets the throttle for bucket with the configured value

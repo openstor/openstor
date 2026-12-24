@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	otteriogo "github.com/soulteary/otterio-sdk/v7"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/madmin"
+	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const transitionReferenceKey = ReservedMetadataPrefixLower + "transition-reference"
-const transitionIdentityMetadata = "otterio-transition-id"
+const transitionIdentityMetadata = "openstor-transition-id"
 const transitionDeleteIntentKey = ReservedMetadataPrefixLower + "transition-delete-intent"
 
 // transitionDeletionPending binds an irreversible delete to the exact durable
@@ -42,7 +42,7 @@ func transitionDeletionPending(oi ObjectInfo) (bool, error) {
 // that share the bucket metadata transaction used by conditional settings.
 func lifecycleTransitionSupported(object ObjectLayer) bool {
 	backend, ok := object.(*erasureServerPools)
-	return ok && backend.SinglePool() && !globalIsGateway && !globalIsDistErasure
+	return ok && backend.SinglePool() && !globalIsDistErasure
 }
 
 // TransitionedObject identifies one remote object independently of lifecycle
@@ -87,7 +87,7 @@ func setTransitionedObject(meta map[string]string, ref *TransitionedObject) erro
 }
 
 func lifecycleTargetLock(objAPI ObjectLayer, bucket string) RWLocker {
-	return objAPI.NewNSLock(otterioMetaBucket, pathJoin(bucketConfigPrefix, bucket, ".targets.lock"))
+	return objAPI.NewNSLock(openstorMetaBucket, pathJoin(bucketConfigPrefix, bucket, ".targets.lock"))
 }
 
 func lifecycleObjectOpts(oi ObjectInfo) lifecycle.ObjectOpts {
@@ -151,7 +151,7 @@ func transitionClient(ctx context.Context, sourceBucket string, ref *Transitione
 }
 
 func isRemoteObjectMissing(err error) bool {
-	code := otteriogo.ToErrorResponse(err).Code
+	code := openstorgo.ToErrorResponse(err).Code
 	return code == "NoSuchKey" || code == "NoSuchVersion" || code == "NoSuchObject"
 }
 
@@ -182,9 +182,9 @@ func cleanupTransitionBeforeDelete(ctx context.Context, oi ObjectInfo, opts Obje
 	// A pending upload can have committed before its acknowledgement was lost.
 	// Its unique key and deterministic native version ID still identify it.
 	if oi.TransitionStatus == lifecycle.TransitionPending {
-		remote, serr := clnt.StatObject(ctx, bucket, ref.Key, otteriogo.StatObjectOptions{VersionID: ref.VersionID})
+		remote, serr := clnt.StatObject(ctx, bucket, ref.Key, openstorgo.StatObjectOptions{VersionID: ref.VersionID})
 		if isRemoteObjectMissing(serr) && ref.VersionID != "" {
-			remote, serr = clnt.StatObject(ctx, bucket, ref.Key, otteriogo.StatObjectOptions{})
+			remote, serr = clnt.StatObject(ctx, bucket, ref.Key, openstorgo.StatObjectOptions{})
 		}
 		if serr != nil {
 			if isRemoteObjectMissing(serr) {
@@ -218,7 +218,7 @@ func cleanupTransitionBeforeDelete(ctx context.Context, oi ObjectInfo, opts Obje
 			return err
 		}
 	}
-	err = clnt.RemoveObject(ctx, bucket, ref.Key, otteriogo.RemoveObjectOptions{VersionID: ref.VersionID})
+	err = clnt.RemoveObject(ctx, bucket, ref.Key, openstorgo.RemoveObjectOptions{VersionID: ref.VersionID})
 	if isRemoteObjectMissing(err) {
 		return nil
 	}

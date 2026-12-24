@@ -21,9 +21,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/config/api"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/sys"
+	"github.com/openstor/openstor/cmd/config/api"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/sys"
 )
 
 type apiConfig struct {

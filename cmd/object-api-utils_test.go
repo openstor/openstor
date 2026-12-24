@@ -26,9 +26,9 @@ import (
 	"testing"
 
 	"github.com/klauspost/compress/s2"
-	"github.com/soulteary/otterio/cmd/config/compress"
-	"github.com/soulteary/otterio/cmd/crypto"
-	"github.com/soulteary/otterio/pkg/trie"
+	"github.com/openstor/openstor/cmd/config/compress"
+	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/pkg/trie"
 )
 
 // Tests validate bucket name.
@@ -176,25 +176,25 @@ func TestGetCompleteMultipartMD5(t *testing.T) {
 	}
 }
 
-// TestIsOtterioBucketName - Tests isOtterioBucketName helper function.
-func TestIsOtterioMetaBucketName(t *testing.T) {
+// TestIsOpenStorBucketName - Tests isOpenStorBucketName helper function.
+func TestIsOpenStorMetaBucketName(t *testing.T) {
 	testCases := []struct {
 		bucket string
 		result bool
 	}{
-		// OtterIO meta bucket.
+		// OpenStor meta bucket.
 		{
-			bucket: otterioMetaBucket,
+			bucket: openstorMetaBucket,
 			result: true,
 		},
-		// OtterIO meta bucket.
+		// OpenStor meta bucket.
 		{
-			bucket: otterioMetaMultipartBucket,
+			bucket: openstorMetaMultipartBucket,
 			result: true,
 		},
-		// OtterIO meta bucket.
+		// OpenStor meta bucket.
 		{
-			bucket: otterioMetaTmpBucket,
+			bucket: openstorMetaTmpBucket,
 			result: true,
 		},
 		// Normal bucket
@@ -205,7 +205,7 @@ func TestIsOtterioMetaBucketName(t *testing.T) {
 	}
 
 	for i, test := range testCases {
-		actual := isOtterioMetaBucketName(test.bucket)
+		actual := isOpenStorMetaBucketName(test.bucket)
 		if actual != test.result {
 			t.Errorf("Test %d - expected %v but received %v",
 				i+1, test.result, actual)
@@ -319,7 +319,7 @@ func TestIsCompressed(t *testing.T) {
 	}{
 		0: {
 			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-Otterio-Internal-compression": compressionAlgorithmV1,
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": compressionAlgorithmV1,
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 			},
@@ -327,7 +327,7 @@ func TestIsCompressed(t *testing.T) {
 		},
 		1: {
 			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-Otterio-Internal-compression": compressionAlgorithmV2,
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": compressionAlgorithmV2,
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 			},
@@ -335,7 +335,7 @@ func TestIsCompressed(t *testing.T) {
 		},
 		2: {
 			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-Otterio-Internal-compression": "unknown/compression/type",
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": "unknown/compression/type",
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 			},
@@ -344,7 +344,7 @@ func TestIsCompressed(t *testing.T) {
 		},
 		3: {
 			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-Otterio-Internal-compression": compressionAlgorithmV2,
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": compressionAlgorithmV2,
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2",
 					crypto.MetaIV:  "yes",
@@ -355,7 +355,7 @@ func TestIsCompressed(t *testing.T) {
 		},
 		4: {
 			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-Otterio-Internal-XYZ": "klauspost/compress/s2",
+				UserDefined: map[string]string{"X-OpenStor-Internal-XYZ": "klauspost/compress/s2",
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 			},
@@ -467,10 +467,10 @@ func TestGetActualSize(t *testing.T) {
 	}{
 		{
 			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-Otterio-Internal-compression": "klauspost/compress/s2",
-					"X-Otterio-Internal-actual-size": "100000001",
-					"content-type":                   "application/octet-stream",
-					"etag":                           "b3ff3ef3789147152fbfbc50efba4bfd-2"},
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": "klauspost/compress/s2",
+					"X-OpenStor-Internal-actual-size": "100000001",
+					"content-type":                    "application/octet-stream",
+					"etag":                            "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 				Parts: []ObjectPartInfo{
 					{
 						Size:       39235668,
@@ -486,17 +486,17 @@ func TestGetActualSize(t *testing.T) {
 		},
 		{
 			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-Otterio-Internal-compression": "klauspost/compress/s2",
-					"X-Otterio-Internal-actual-size": "841",
-					"content-type":                   "application/octet-stream",
-					"etag":                           "b3ff3ef3789147152fbfbc50efba4bfd-2"},
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": "klauspost/compress/s2",
+					"X-OpenStor-Internal-actual-size": "841",
+					"content-type":                    "application/octet-stream",
+					"etag":                            "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 				Parts: []ObjectPartInfo{},
 			},
 			result: 841,
 		},
 		{
 			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-Otterio-Internal-compression": "klauspost/compress/s2",
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": "klauspost/compress/s2",
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 				Parts: []ObjectPartInfo{},

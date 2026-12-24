@@ -1,4 +1,4 @@
-module mint.minio.io/healthcheck
+module github.com/openstor/openstor/mint/run/core/healthcheck
 
 go 1.27.5
 

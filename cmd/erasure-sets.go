@@ -31,28 +31,26 @@ import (
 	"github.com/dchest/siphash"
 	"github.com/dustin/go-humanize"
 	"github.com/google/uuid"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bpool"
-	"github.com/soulteary/otterio/pkg/console"
-	"github.com/soulteary/otterio/pkg/dsync"
-	"github.com/soulteary/otterio/pkg/env"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bpool"
+	"github.com/openstor/openstor/pkg/console"
+	"github.com/openstor/openstor/pkg/dsync"
+	"github.com/openstor/openstor/pkg/env"
+	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // setsDsyncLockers is encapsulated type for Close()
 type setsDsyncLockers [][]dsync.NetLocker
 
-const envOtterioDeleteCleanupInterval = "OTTERIO_DELETE_CLEANUP_INTERVAL"
+const envOpenStorDeleteCleanupInterval = "OPENSTOR_DELETE_CLEANUP_INTERVAL"
 
 // erasureSets implements ObjectLayer combining a static list of erasure coded
 // object sets. NOTE: There is no dynamic scaling allowed or intended in
 // current design.
 type erasureSets struct {
-	GatewayUnsupported
-
 	sets []*erasureObjects
 
 	// Reference format.
@@ -453,7 +451,7 @@ func newErasureSets(ctx context.Context, endpoints Endpoints, storageDisks []Sto
 	// cleanup ".trash/" folder every 5m minutes with sufficient sleep cycles, between each
 	// deletes a dynamic sleeper is used with a factor of 10 ratio with max delay between
 	// deletes to be 2 seconds.
-	deletedObjectsCleanupInterval, err := time.ParseDuration(env.Get(envOtterioDeleteCleanupInterval, "5m"))
+	deletedObjectsCleanupInterval, err := time.ParseDuration(env.Get(envOpenStorDeleteCleanupInterval, "5m"))
 	if err != nil {
 		return nil, err
 	}
@@ -1250,7 +1248,7 @@ func markRootDisksAsDown(storageDisks []StorageAPI, errs []error) {
 	if !isTestSetup(infos, errs) {
 		for i := range storageDisks {
 			if storageDisks[i] != nil && infos[i].RootDisk {
-				// We should not heal on root disk. i.e in a situation where the otterio-administrator has unmounted a
+				// We should not heal on root disk. i.e in a situation where the openstor-administrator has unmounted a
 				// defective drive we should not heal a path on the root disk.
 				logger.Info("Disk `%s` the same as the system root disk.\n"+
 					"Disk will not be used. Please supply a separate disk and restart the server.",

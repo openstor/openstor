@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,10 +21,10 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // AccountInfo only reads the bucket list and the optional usage snapshot. Keep
@@ -49,20 +49,16 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 	savedObjectAPI := globalObjectAPI
 	globalObjLayerMutex.Unlock()
 	savedIAM, savedNotification := globalIAMSys, globalNotificationSys
-	savedCred, savedOPA := globalActiveCred, globalPolicyOPA
-	savedDNS, savedFederation := globalDNSConfig, globalBucketFederation
+	savedCred := globalActiveCred
 	t.Cleanup(func() {
 		globalObjLayerMutex.Lock()
 		globalObjectAPI = savedObjectAPI
 		globalObjLayerMutex.Unlock()
 		globalIAMSys, globalNotificationSys = savedIAM, savedNotification
-		globalActiveCred, globalPolicyOPA = savedCred, savedOPA
-		globalDNSConfig, globalBucketFederation = savedDNS, savedFederation
+		globalActiveCred = savedCred
 	})
 
 	globalActiveCred = auth.Credentials{AccessKey: "account-info-root", SecretKey: "account-info-root-secret"}
-	globalPolicyOPA = nil
-	globalDNSConfig, globalBucketFederation = nil, false
 	globalNotificationSys = &NotificationSys{}
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	objectAPI := accountInfoTestObjectLayer{buckets: []BucketInfo{
@@ -163,22 +159,18 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 		}
 	}
 
-	for _, sysType := range []UsersSysType{OtterIOUsersSysType, LDAPUsersSysType} {
-		t.Run("root/"+string(sysType), func(t *testing.T) {
-			globalIAMSys.usersSysType = sysType
-			defer func() { globalIAMSys.usersSysType = OtterIOUsersSysType }()
-			info := readAccount(t, globalActiveCred, true)
-			assertAccess(t, info, map[string]madmin.AccountAccess{
-				"read-bucket":   {Read: true, Write: true},
-				"write-bucket":  {Read: true, Write: true},
-				"hidden-bucket": {Read: true, Write: true},
-			})
-			assertPolicy(t, info.Policy, iampolicy.Admin)
-			if _, found := globalIAMSys.iamUsersMap[globalActiveCred.AccessKey]; found {
-				t.Fatal("root credential was inserted into IAM")
-			}
+	t.Run("root", func(t *testing.T) {
+		info := readAccount(t, globalActiveCred, true)
+		assertAccess(t, info, map[string]madmin.AccountAccess{
+			"read-bucket":   {Read: true, Write: true},
+			"write-bucket":  {Read: true, Write: true},
+			"hidden-bucket": {Read: true, Write: true},
 		})
-	}
+		assertPolicy(t, info.Policy, iampolicy.Admin)
+		if _, found := globalIAMSys.iamUsersMap[globalActiveCred.AccessKey]; found {
+			t.Fatal("root credential was inserted into IAM")
+		}
+	})
 	// Pin the original cause: root is still deliberately absent from IAM.
 	if _, err := globalIAMSys.PolicyDBGet(globalActiveCred.AccessKey, false); !errors.Is(err, errNoSuchUser) {
 		t.Fatalf("root IAM lookup=%v, want errNoSuchUser", err)

@@ -21,7 +21,7 @@ import (
 	"net/rpc"
 	"sync"
 
-	dsync "github.com/soulteary/otterio/pkg/dsync"
+	dsync "github.com/openstor/openstor/pkg/dsync"
 )
 
 // ReconnectRPCClient is a wrapper type for rpc.Client which provides reconnect on first failure.

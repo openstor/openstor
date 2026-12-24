@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
-GROUP = "otterio-stable-promotion"
+GROUP = "openstor-stable-promotion"
 
 
 def job_block(text, name):

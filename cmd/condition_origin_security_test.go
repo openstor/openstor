@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestConditionValuesUseAuthoritativeSources(t *testing.T) {
@@ -107,14 +107,14 @@ func TestConditionValuesUseAuthoritativeSources(t *testing.T) {
 	t.Run("Referer and User-Agent conditions remain server-derived", func(t *testing.T) {
 		r := httptest.NewRequest(stdhttp.MethodGet, "http://127.0.0.1/bucket", nil)
 		r.Header.Set("Referer", "https://example.test/page")
-		r.Header.Set("User-Agent", "otterio-test/1.0")
+		r.Header.Set("User-Agent", "openstor-test/1.0")
 
 		values := getConditionValues(r, "", "test-user", nil)
 		refererFn, err := condition.NewStringLikeFunc(condition.AWSReferer, "https://example.test/*")
 		if err != nil {
 			t.Fatal(err)
 		}
-		userAgentFn, err := condition.NewStringLikeFunc(condition.AWSUserAgent, "otterio-*")
+		userAgentFn, err := condition.NewStringLikeFunc(condition.AWSUserAgent, "openstor-*")
 		if err != nil {
 			t.Fatal(err)
 		}

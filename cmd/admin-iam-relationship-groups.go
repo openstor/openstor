@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/logger"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/logger"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 type iamRelationshipGroupRequest struct {

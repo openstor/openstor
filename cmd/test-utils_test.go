@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015, 2016, 2017, 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,10 +22,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
-	"crypto/hmac"
 	crand "crypto/rand"
 	"crypto/rsa"
-	"crypto/sha1"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -56,17 +54,15 @@ import (
 	"github.com/fatih/color"
 
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
-	"github.com/soulteary/otterio-sdk/v7/pkg/s3utils"
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/cmd/rest"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
+	"github.com/openstor/openstor/cmd/config"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // TestMain to set up global env.
@@ -93,12 +89,8 @@ func TestMain(m *testing.M) {
 
 	// disable ENVs which interfere with tests.
 	for _, env := range []string{
-		crypto.EnvAutoEncryptionLegacy,
-		crypto.EnvKMSAutoEncryption,
 		config.EnvAccessKey,
-		config.EnvAccessKeyOld,
 		config.EnvSecretKey,
-		config.EnvSecretKeyOld,
 	} {
 		os.Unsetenv(env)
 	}
@@ -128,7 +120,7 @@ func TestMain(m *testing.M) {
 
 	resetTestGlobals()
 
-	os.Setenv("OTTERIO_CI_CD", "ci")
+	os.Setenv("OPENSTOR_CI_CD", "ci")
 
 	exitCode := m.Run()
 
@@ -324,7 +316,7 @@ func initFSObjects(disk string, t *testing.T) (obj ObjectLayer) {
 		_ = obj.Shutdown(shutdownCtx)
 		cancel()
 	})
-	newTestConfig(globalOtterioDefaultRegion, obj)
+	newTestConfig(globalOpenStorDefaultRegion, obj)
 	return obj
 }
 
@@ -388,7 +380,7 @@ func isSameType(obj1, obj2 interface{}) bool {
 	return reflect.TypeOf(obj1) == reflect.TypeOf(obj2)
 }
 
-// TestServer encapsulates an instantiation of a OtterIO instance with a temporary backend.
+// TestServer encapsulates an instantiation of a OpenStor instance with a temporary backend.
 // Example usage:
 //
 //	s := StartTestServer(t,"Erasure")
@@ -420,7 +412,7 @@ func UnstartedTestServer(t TestErrHandler, instanceType string) TestServer {
 	}
 
 	// set the server configuration.
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatalf("%s", err)
 	}
 
@@ -447,9 +439,9 @@ func UnstartedTestServer(t TestErrHandler, instanceType string) TestServer {
 
 	// initialize peer rpc
 	host, port := mustSplitHostPort(testServer.Server.Listener.Addr().String())
-	globalOtterioHost = host
-	globalOtterioPort = port
-	globalOtterioAddr = getEndpointsLocalAddr(testServer.Disks)
+	globalOpenStorHost = host
+	globalOpenStorPort = port
+	globalOpenStorAddr = getEndpointsLocalAddr(testServer.Disks)
 
 	newAllSubsystems()
 
@@ -575,6 +567,10 @@ func resetTestGlobals() {
 	resetGlobalIAMSys()
 }
 
+func setTestConfigRegion(c config.Config, name string) {
+	c[config.RegionSubSys][config.Default] = config.KVS{{Key: config.RegionName, Value: name}}
+}
+
 // Configure the server for the test run.
 func newTestConfig(bucketLocation string, obj ObjectLayer) (err error) {
 	// Initialize server config.
@@ -583,7 +579,7 @@ func newTestConfig(bucketLocation string, obj ObjectLayer) (err error) {
 	}
 
 	// Set a default region.
-	config.SetRegion(globalServerConfig, bucketLocation)
+	setTestConfigRegion(globalServerConfig, bucketLocation)
 
 	// Save config.
 	return saveServerConfig(context.Background(), obj, globalServerConfig)
@@ -753,7 +749,7 @@ func signStreamingRequest(req *http.Request, accessKey, secretKey string, currTi
 	// Get scope.
 	scope := strings.Join([]string{
 		currTime.Format(yyyymmdd),
-		globalOtterioDefaultRegion,
+		globalOpenStorDefaultRegion,
 		string(serviceS3),
 		"aws4_request",
 	}, SlashSeparator)
@@ -763,7 +759,7 @@ func signStreamingRequest(req *http.Request, accessKey, secretKey string, currTi
 	stringToSign = stringToSign + getSHA256Hash([]byte(canonicalRequest))
 
 	date := sumHMAC([]byte("AWS4"+secretKey), []byte(currTime.Format(yyyymmdd)))
-	region := sumHMAC(date, []byte(globalOtterioDefaultRegion))
+	region := sumHMAC(date, []byte(globalOpenStorDefaultRegion))
 	service := sumHMAC(region, []byte(string(serviceS3)))
 	signingKey := sumHMAC(service, []byte("aws4_request"))
 
@@ -794,7 +790,7 @@ func newTestStreamingRequest(method, urlStr string, dataLength, chunkSize int64,
 
 	if body == nil {
 		// this is added to avoid panic during io.ReadAll(req.Body).
-		// th stack trace can be found here  https://github.com/soulteary/otterio/pull/2074 .
+		// th stack trace can be found here  https://github.com/openstor/openstor/pull/2074 .
 		// This is very similar to https://github.com/golang/go/issues/7527.
 		req.Body = io.NopCloser(bytes.NewReader([]byte("")))
 	}
@@ -946,7 +942,7 @@ func preSignV4(req *http.Request, accessKeyID, secretAccessKey string, expires i
 	extractedSignedHeaders.Set("host", req.Host)
 	for name, values := range req.Header {
 		lower := strings.ToLower(name)
-		if (strings.HasPrefix(lower, "x-amz-") || strings.HasPrefix(lower, "x-otterio-")) && lower != "x-amz-content-sha256" {
+		if (strings.HasPrefix(lower, "x-amz-") || strings.HasPrefix(lower, "x-openstor-")) && lower != "x-amz-content-sha256" {
 			extractedSignedHeaders[name] = values
 		}
 	}
@@ -964,72 +960,6 @@ func preSignV4(req *http.Request, accessKeyID, secretAccessKey string, expires i
 	req.URL.RawQuery += "&X-Amz-Signature=" + url.QueryEscape(signature)
 
 	// Construct the final presigned URL.
-	return nil
-}
-
-// preSignV2 - presign the request in following style.
-// https://${S3_BUCKET}.s3.amazonaws.com/${S3_OBJECT}?AWSAccessKeyId=${S3_ACCESS_KEY}&Expires=${TIMESTAMP}&Signature=${SIGNATURE}.
-func preSignV2(req *http.Request, accessKeyID, secretAccessKey string, expires int64) error {
-	// Presign is not needed for anonymous credentials.
-	if accessKeyID == "" || secretAccessKey == "" {
-		return errors.New("Presign cannot be generated without access and secret keys")
-	}
-
-	// FIXME: Remove following portion of code after fixing a bug in otterio-go preSignV2.
-
-	d := UTCNow()
-	// Find epoch expires when the request will expire.
-	epochExpires := d.Unix() + expires
-
-	// Add expires header if not present.
-	expiresStr := req.Header.Get("Expires")
-	if expiresStr == "" {
-		expiresStr = strconv.FormatInt(epochExpires, 10)
-		req.Header.Set("Expires", expiresStr)
-	}
-
-	// url.RawPath will be valid if path has any encoded characters, if not it will
-	// be empty - in which case we need to consider url.Path (bug in net/http?)
-	encodedResource := req.URL.RawPath
-	encodedQuery := req.URL.RawQuery
-	if encodedResource == "" {
-		splits := strings.SplitN(req.URL.Path, "?", 2)
-		encodedResource = splits[0]
-		if len(splits) == 2 {
-			encodedQuery = splits[1]
-		}
-	}
-
-	unescapedQueries, err := unescapeQueries(encodedQuery)
-	if err != nil {
-		return err
-	}
-
-	// Get presigned string to sign.
-	stringToSign := getStringToSignV2(req.Method, encodedResource, strings.Join(unescapedQueries, "&"), req.Header, expiresStr)
-	hm := hmac.New(sha1.New, []byte(secretAccessKey))
-	hm.Write([]byte(stringToSign))
-
-	// Calculate signature.
-	signature := base64.StdEncoding.EncodeToString(hm.Sum(nil))
-
-	query := req.URL.Query()
-	// Handle specially for Google Cloud Storage.
-	query.Set("AWSAccessKeyId", accessKeyID)
-	// Fill in Expires for presigned query.
-	query.Set("Expires", strconv.FormatInt(epochExpires, 10))
-
-	// Encode query and save.
-	req.URL.RawQuery = query.Encode()
-
-	// Save signature finally.
-	req.URL.RawQuery += "&Signature=" + url.QueryEscape(signature)
-	return nil
-}
-
-// Sign given request using Signature V2.
-func signRequestV2(req *http.Request, accessKey, secretKey string) error {
-	signer.SignV2(*req, accessKey, secretKey, false)
 	return nil
 }
 
@@ -1199,14 +1129,10 @@ func newTestRequest(method, urlStr string, contentLength int64, body io.ReadSeek
 type signerType int
 
 const (
-	signerV2 signerType = iota
-	signerV4
+	signerV4 signerType = iota
 )
 
-func newTestSignedRequest(method, urlStr string, contentLength int64, body io.ReadSeeker, accessKey, secretKey string, signer signerType) (*http.Request, error) {
-	if signer == signerV2 {
-		return newTestSignedRequestV2(method, urlStr, contentLength, body, accessKey, secretKey, nil)
-	}
+func newTestSignedRequest(method, urlStr string, contentLength int64, body io.ReadSeeker, accessKey, secretKey string, _ signerType) (*http.Request, error) {
 	return newTestSignedRequestV4(method, urlStr, contentLength, body, accessKey, secretKey, nil)
 }
 
@@ -1222,40 +1148,10 @@ func newTestSignedBadSHARequest(method, urlStr string, contentLength int64, body
 		return req, nil
 	}
 
-	if signer == signerV2 {
-		err = signRequestV2(req, accessKey, secretKey)
-		req.Header.Del("x-amz-content-sha256")
-	} else {
-		req.Header.Set("x-amz-content-sha256", "92b165232fbd011da355eca0b033db22b934ba9af0145a437a832d27310b89f9")
-		err = signRequestV4(req, accessKey, secretKey)
-	}
+	req.Header.Set("x-amz-content-sha256", "92b165232fbd011da355eca0b033db22b934ba9af0145a437a832d27310b89f9")
+	err = signRequestV4(req, accessKey, secretKey)
 
 	return req, err
-}
-
-// Returns new HTTP request object signed with signature v2.
-func newTestSignedRequestV2(method, urlStr string, contentLength int64, body io.ReadSeeker, accessKey, secretKey string, headers map[string]string) (*http.Request, error) {
-	req, err := newTestRequest(method, urlStr, contentLength, body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Del("x-amz-content-sha256")
-
-	// Anonymous request return quickly.
-	if accessKey == "" || secretKey == "" {
-		return req, nil
-	}
-
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-
-	err = signRequestV2(req, accessKey, secretKey)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
 }
 
 // Returns new HTTP request object signed with signature v4.
@@ -1577,11 +1473,11 @@ func getTestRoot() (string, error) {
 	return os.MkdirTemp(globalTestTmpDir, "api-")
 }
 
-// getRandomDisks - Creates a slice of N random disks, each of the form - otterio-XXX
+// getRandomDisks - Creates a slice of N random disks, each of the form - openstor-XXX
 func getRandomDisks(N int) ([]string, error) {
 	var erasureDisks []string
 	for i := 0; i < N; i++ {
-		path, err := os.MkdirTemp(globalTestTmpDir, "otterio-")
+		path, err := os.MkdirTemp(globalTestTmpDir, "openstor-")
 		if err != nil {
 			// Remove directories created so far.
 			removeRoots(erasureDisks)
@@ -1712,7 +1608,7 @@ func ExecObjectLayerAPIAnonTest(t *testing.T, _ ObjectLayer, testName, bucketNam
 	// simple function which returns a message which gives the context of the test
 	// and then followed by the the actual error message.
 	failTestStr := func(testType, failMsg string) string {
-		return fmt.Sprintf("OtterIO %s: %s fail for \"%s\": \n<Error> %s", instanceType, testType, testName, failMsg)
+		return fmt.Sprintf("OpenStor %s: %s fail for \"%s\": \n<Error> %s", instanceType, testType, testName, failMsg)
 	}
 
 	// httptest Recorder to capture all the response by the http handler.
@@ -1832,20 +1728,20 @@ func ExecObjectLayerAPINilTest(t TestErrHandler, bucketName, objectName, instanc
 		// read the response body.
 		actualContent, err := io.ReadAll(rec.Body)
 		if err != nil {
-			t.Fatalf("OtterIO %s: Failed parsing response body: <ERROR> %v", instanceType, err)
+			t.Fatalf("OpenStor %s: Failed parsing response body: <ERROR> %v", instanceType, err)
 		}
 
 		actualError := &APIErrorResponse{}
 		if err = xml.Unmarshal(actualContent, actualError); err != nil {
-			t.Errorf("OtterIO %s: error response failed to parse error XML", instanceType)
+			t.Errorf("OpenStor %s: error response failed to parse error XML", instanceType)
 		}
 
 		if actualError.BucketName != bucketName {
-			t.Errorf("OtterIO %s: error response bucket name differs from expected value", instanceType)
+			t.Errorf("OpenStor %s: error response bucket name differs from expected value", instanceType)
 		}
 
 		if actualError.Key != objectName {
-			t.Errorf("OtterIO %s: error response object name differs from expected value", instanceType)
+			t.Errorf("OpenStor %s: error response object name differs from expected value", instanceType)
 		}
 	}
 }
@@ -1873,7 +1769,7 @@ func ExecObjectLayerAPITest(t *testing.T, objAPITest objAPITestType, endpoints [
 
 	// initialize the server and obtain the credentials and root.
 	// credentials are necessary to sign the HTTP request.
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatalf("Unable to initialize server config. %s", err)
 	}
 
@@ -1942,7 +1838,7 @@ func ExecObjectLayerTest(t TestErrHandler, objTest objTestType) {
 
 	// initialize the server and obtain the credentials and root.
 	// credentials are necessary to sign the HTTP request.
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatal("Unexpected error", err)
 	}
 
@@ -2006,7 +1902,7 @@ func ExecObjectLayerTestWithDirs(t TestErrHandler, objTest objTestTypeWithDirs) 
 
 	// initialize the server and obtain the credentials and root.
 	// credentials are necessary to sign the HTTP request.
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatal("Unexpected error", err)
 	}
 
@@ -2028,7 +1924,7 @@ func ExecObjectLayerDiskAlteredTest(t *testing.T, objTest objTestDiskNotFoundTyp
 	}
 	defer objLayer.Shutdown(ctx)
 
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatal("Failed to create config directory", err)
 	}
 
@@ -2041,7 +1937,7 @@ func ExecObjectLayerDiskAlteredTest(t *testing.T, objTest objTestDiskNotFoundTyp
 type objTestStaleFilesType func(obj ObjectLayer, instanceType string, dirs []string, t *testing.T)
 
 // ExecObjectLayerStaleFilesTest - executes object layer tests those leaves stale
-// files/directories under .otterio/tmp.  Creates Erasure ObjectLayer instance and runs test for Erasure layer.
+// files/directories under .openstor/tmp.  Creates Erasure ObjectLayer instance and runs test for Erasure layer.
 func ExecObjectLayerStaleFilesTest(t *testing.T, objTest objTestStaleFilesType) {
 	skipIfWindowsErasureExec(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -2056,7 +1952,7 @@ func ExecObjectLayerStaleFilesTest(t *testing.T, objTest objTestStaleFilesType) 
 	if err != nil {
 		t.Fatalf("Initialization of object layer failed for Erasure setup: %s", err)
 	}
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatal("Failed to create config directory", err)
 	}
 
@@ -2189,7 +2085,7 @@ func getEndpointsLocalAddr(endpointServerPools EndpointServerPools) string {
 		}
 	}
 
-	return net.JoinHostPort(globalOtterioHost, globalOtterioPort)
+	return net.JoinHostPort(globalOpenStorHost, globalOpenStorPort)
 }
 
 // fetches a random number between range min-max.

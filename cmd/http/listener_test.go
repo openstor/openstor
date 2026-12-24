@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
 )
 
 var serverPort uint32 = 60000

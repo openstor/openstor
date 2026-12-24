@@ -18,12 +18,6 @@ package config
 
 // Configuration errors
 var (
-	ErrInvalidBrowserValue = newErrFn(
-		"Invalid browser value",
-		"Please check the passed value",
-		"The embedded Web Console has been removed. Keep this legacy setting `off` and use the independent OC Console (`oc-console`).",
-	)
-
 	ErrInvalidFSOSyncValue = newErrFn(
 		"Invalid O_SYNC value",
 		"Please check the passed value",
@@ -33,7 +27,7 @@ var (
 	ErrOverlappingDomainValue = newErrFn(
 		"Overlapping domain values",
 		"Please check the passed value",
-		"OTTERIO_DOMAIN only accepts non-overlapping domain values",
+		"OPENSTOR_DOMAIN only accepts non-overlapping domain values",
 	)
 
 	ErrInvalidDomainValue = newErrFn(
@@ -48,93 +42,22 @@ var (
 		"Erasure set can only accept any of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] values",
 	)
 
-	ErrInvalidWormValue = newErrFn(
-		"Invalid WORM value",
-		"Please check the passed value",
-		"WORM can only accept `on` and `off` values. To enable WORM, set this value to `on`",
-	)
-
-	ErrInvalidCacheDrivesValue = newErrFn(
-		"Invalid cache drive value",
-		"Please check the value in this ENV variable",
-		"OTTERIO_CACHE_DRIVES: Mounted drives or directories are delimited by `,`",
-	)
-
-	ErrInvalidCacheExcludesValue = newErrFn(
-		"Invalid cache excludes value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_EXCLUDE: Cache exclusion patterns are delimited by `,`",
-	)
-
-	ErrInvalidCacheExpiryValue = newErrFn(
-		"Invalid cache expiry value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_EXPIRY: Valid cache expiry duration must be in days",
-	)
-
-	ErrInvalidCacheQuota = newErrFn(
-		"Invalid cache quota value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_QUOTA: Valid cache quota value must be between 0-100",
-	)
-
-	ErrInvalidCacheAfter = newErrFn(
-		"Invalid cache after value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_AFTER: Valid cache after value must be 0 or greater",
-	)
-
-	ErrInvalidCacheWatermarkLow = newErrFn(
-		"Invalid cache low watermark value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_WATERMARK_LOW: Valid cache low watermark value must be between 0-100",
-	)
-
-	ErrInvalidCacheWatermarkHigh = newErrFn(
-		"Invalid cache high watermark value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_WATERMARK_HIGH: Valid cache high watermark value must be between 0-100",
-	)
-
-	ErrInvalidCacheEncryptionKey = newErrFn(
-		"Invalid cache encryption master key value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_ENCRYPTION_MASTER_KEY: For more information, please refer to https://github.com/soulteary/otterio/blob/main/docs/disk-caching/README.md",
-	)
-
-	ErrInvalidCacheRange = newErrFn(
-		"Invalid cache range value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_RANGE: Valid expected value is `on` or `off`",
-	)
-
-	ErrInvalidCacheCommitValue = newErrFn(
-		"Invalid cache commit value",
-		"Please check the passed value",
-		"OTTERIO_CACHE_COMMIT: Valid expected value is `writeback` or `writethrough`",
-	)
-
-	ErrInvalidCacheSetting = newErrFn(
-		"Incompatible cache setting",
-		"Please check the passed value",
-		"OTTERIO_CACHE_AFTER cannot be used with OTTERIO_CACHE_COMMIT setting",
-	)
 	ErrInvalidRotatingCredentialsBackendEncrypted = newErrFn(
 		"Invalid rotating credentials",
 		"Please set correct rotating credentials in the environment for decryption",
-		`Detected encrypted config backend, correct old access and secret keys should be specified via environment variables OTTERIO_ROOT_USER_OLD and OTTERIO_ROOT_PASSWORD_OLD to be able to re-encrypt the OtterIO config, user IAM and policies with new credentials`,
+		`Detected encrypted config backend, correct old access and secret keys should be specified via environment variables OPENSTOR_ROOT_USER_OLD and OPENSTOR_ROOT_PASSWORD_OLD to be able to re-encrypt the OpenStor config, user IAM and policies with new credentials`,
 	)
 
 	ErrInvalidCredentialsBackendEncrypted = newErrFn(
 		"Invalid credentials",
 		"Please set correct credentials in the environment for decryption",
-		`Detected encrypted config backend, correct access and secret keys should be specified via environment variables OTTERIO_ROOT_USER and OTTERIO_ROOT_PASSWORD to be able to decrypt the OtterIO config, user IAM and policies`,
+		`Detected encrypted config backend, correct access and secret keys should be specified via environment variables OPENSTOR_ROOT_USER and OPENSTOR_ROOT_PASSWORD to be able to decrypt the OpenStor config, user IAM and policies`,
 	)
 
 	ErrMissingCredentialsBackendEncrypted = newErrFn(
 		"Credentials missing",
 		"Please set your credentials in the environment",
-		`Detected encrypted config backend, access and secret keys should be specified via environment variables OTTERIO_ROOT_USER and OTTERIO_ROOT_PASSWORD to be able to decrypt the OtterIO config, user IAM and policies`,
+		`Detected encrypted config backend, access and secret keys should be specified via environment variables OPENSTOR_ROOT_USER and OPENSTOR_ROOT_PASSWORD to be able to decrypt the OpenStor config, user IAM and policies`,
 	)
 
 	ErrInvalidCredentials = newErrFn(
@@ -143,41 +66,35 @@ var (
 		`Access key length should be at least 3, and secret key length at least 8 characters`,
 	)
 
-	ErrEnvCredentialsMissingGateway = newErrFn(
-		"Credentials missing",
-		"Please set your credentials in the environment",
-		`In Gateway mode, access and secret keys should be specified via environment variables OTTERIO_ROOT_USER and OTTERIO_ROOT_PASSWORD respectively`,
-	)
-
 	ErrEnvCredentialsMissingDistributed = newErrFn(
 		"Credentials missing",
 		"Please set your credentials in the environment",
-		`In distributed server mode, access and secret keys should be specified via environment variables OTTERIO_ROOT_USER and OTTERIO_ROOT_PASSWORD respectively`,
+		`In distributed server mode, access and secret keys should be specified via environment variables OPENSTOR_ROOT_USER and OPENSTOR_ROOT_PASSWORD respectively`,
 	)
 
 	ErrInvalidErasureEndpoints = newErrFn(
 		"Invalid endpoint(s) in erasure mode",
 		"Please provide correct combination of local/remote paths",
-		"For more information, please refer to https://github.com/soulteary/otterio/blob/main/docs/erasure/README.md",
+		"For more information, please refer to https://github.com/openstor/openstor/blob/main/docs/erasure/README.md",
 	)
 
 	ErrInvalidNumberOfErasureEndpoints = newErrFn(
 		"Invalid total number of endpoints for erasure mode",
 		"Please provide an even number of endpoints greater or equal to 4",
-		"For more information, please refer to https://github.com/soulteary/otterio/blob/main/docs/erasure/README.md",
+		"For more information, please refer to https://github.com/openstor/openstor/blob/main/docs/erasure/README.md",
 	)
 
 	ErrStorageClassValue = newErrFn(
 		"Invalid storage class value",
 		"Please check the value",
-		`OTTERIO_STORAGE_CLASS_STANDARD: Format "EC:<Default_Parity_Standard_Class>" (e.g. "EC:3"). This sets the number of parity disks for OtterIO server in Standard mode. Objects are stored in Standard mode, if storage class is not defined in Put request
-OTTERIO_STORAGE_CLASS_RRS: Format "EC:<Default_Parity_Reduced_Redundancy_Class>" (e.g. "EC:3"). This sets the number of parity disks for OtterIO server in Reduced Redundancy mode. Objects are stored in Reduced Redundancy mode, if Put request specifies RRS storage class
-Refer to the link https://github.com/soulteary/otterio/tree/master/docs/erasure/storage-class for more information`,
+		`OPENSTOR_STORAGE_CLASS_STANDARD: Format "EC:<Default_Parity_Standard_Class>" (e.g. "EC:3"). This sets the number of parity disks for OpenStor server in Standard mode. Objects are stored in Standard mode, if storage class is not defined in Put request
+OPENSTOR_STORAGE_CLASS_RRS: Format "EC:<Default_Parity_Reduced_Redundancy_Class>" (e.g. "EC:3"). This sets the number of parity disks for OpenStor server in Reduced Redundancy mode. Objects are stored in Reduced Redundancy mode, if Put request specifies RRS storage class
+Refer to the link https://github.com/openstor/openstor/tree/master/docs/erasure/storage-class for more information`,
 	)
 
 	ErrUnexpectedBackendVersion = newErrFn(
 		"Backend version seems to be too recent",
-		"Please update to the latest OtterIO version",
+		"Please update to the latest OpenStor version",
 		"",
 	)
 
@@ -195,7 +112,7 @@ Refer to the link https://github.com/soulteary/otterio/tree/master/docs/erasure/
 		"Please check the FS endpoint",
 		`FS mode requires only one writable disk path
 Example 1:
-   $ otterio server /data/otterio/`,
+   $ openstor server /data/openstor/`,
 	)
 
 	ErrUnsupportedBackend = newErrFn(
@@ -206,8 +123,8 @@ Example 1:
 
 	ErrUnableToWriteInBackend = newErrFn(
 		"Unable to write to the backend",
-		"Please ensure OtterIO binary has write permissions for the backend",
-		`Verify if OtterIO binary is running as the same user who has write permissions for the backend`,
+		"Please ensure OpenStor binary has write permissions for the backend",
+		`Verify if OpenStor binary is running as the same user who has write permissions for the backend`,
 	)
 
 	ErrPortAlreadyInUse = newErrFn(
@@ -218,8 +135,8 @@ Example 1:
 
 	ErrPortAccess = newErrFn(
 		"Unable to use specified port",
-		"Please ensure OtterIO binary has 'cap_net_bind_service=+ep' permissions",
-		`Use 'sudo setcap cap_net_bind_service=+ep /path/to/otterio' to provide sufficient permissions`,
+		"Please ensure OpenStor binary has 'cap_net_bind_service=+ep' permissions",
+		`Use 'sudo setcap cap_net_bind_service=+ep /path/to/openstor' to provide sufficient permissions`,
 	)
 
 	ErrSSLUnexpectedError = newErrFn(
@@ -236,14 +153,14 @@ Example 1:
 
 	ErrSSLNoPassword = newErrFn(
 		"Missing TLS password",
-		"Please set the password to environment variable `OTTERIO_CERT_PASSWD` so that the private key can be decrypted",
+		"Please set the password to environment variable `OPENSTOR_CERT_PASSWD` so that the private key can be decrypted",
 		"",
 	)
 
 	ErrNoCertsAndHTTPSEndpoints = newErrFn(
 		"HTTPS specified in endpoints, but no TLS certificate is found on the local machine",
 		"Please add TLS certificate or use HTTP endpoints only",
-		"Refer to https://github.com/soulteary/otterio/blob/main/docs/tls/README.md for information about how to load a TLS certificate in your server",
+		"Refer to https://github.com/openstor/openstor/blob/main/docs/tls/README.md for information about how to load a TLS certificate in your server",
 	)
 
 	ErrCertsAndHTTPEndpoints = newErrFn(
@@ -254,37 +171,25 @@ Example 1:
 
 	ErrSSLWrongPassword = newErrFn(
 		"Unable to decrypt the private key using the provided password",
-		"Please set the correct password in environment variable `OTTERIO_CERT_PASSWD`",
+		"Please set the correct password in environment variable `OPENSTOR_CERT_PASSWD`",
 		"",
 	)
 
 	ErrUnexpectedError = newErrFn(
 		"Unexpected error",
-		"Please report this issue at https://github.com/soulteary/otterio/issues",
+		"Please report this issue at https://github.com/openstor/openstor/issues",
 		"",
 	)
 
 	ErrInvalidCompressionIncludesValue = newErrFn(
 		"Invalid compression include value",
 		"Please check the passed value",
-		"Compress extensions/mime-types are delimited by `,`. For eg, OTTERIO_COMPRESS_MIME_TYPES=\"A,B,C\"",
-	)
-
-	ErrInvalidGWSSEValue = newErrFn(
-		"Invalid gateway SSE value",
-		"Please check the passed value",
-		"OTTERIO_GATEWAY_SSE: Gateway SSE accepts only C and S3 as valid values. Delimit by `;` to set more than one value",
-	)
-
-	ErrInvalidGWSSEEnvValue = newErrFn(
-		"Invalid gateway SSE configuration",
-		"",
-		"Refer to https://github.com/soulteary/otterio/blob/main/docs/kms/README.md for setting up SSE",
+		"Compress extensions/mime-types are delimited by `,`. For eg, OPENSTOR_COMPRESS_MIME_TYPES=\"A,B,C\"",
 	)
 
 	ErrInvalidReplicationWorkersValue = newErrFn(
 		"Invalid value for replication workers",
 		"",
-		"OTTERIO_API_REPLICATION_WORKERS: should be > 0",
+		"OPENSTOR_API_REPLICATION_WORKERS: should be > 0",
 	)
 )

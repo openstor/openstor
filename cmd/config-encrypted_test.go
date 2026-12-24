@@ -20,19 +20,19 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestDecryptData(t *testing.T) {
 	cred1 := auth.Credentials{
-		AccessKey: "otterio",
-		SecretKey: "otterio123",
+		AccessKey: "openstor",
+		SecretKey: "openstor123",
 	}
 
 	cred2 := auth.Credentials{
-		AccessKey: "otterio",
-		SecretKey: "otterio1234",
+		AccessKey: "openstor",
+		SecretKey: "openstor1234",
 	}
 
 	data := []byte(`config data`)

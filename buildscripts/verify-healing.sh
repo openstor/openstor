@@ -19,21 +19,21 @@ set -e
 set -E
 set -o pipefail
 
-if [ ! -x "$PWD/otterio" ]; then
-    echo "otterio executable binary not found in current directory"
+if [ ! -x "$PWD/openstor" ]; then
+    echo "openstor executable binary not found in current directory"
     exit 1
 fi
 
 WORK_DIR="$PWD/.verify-$RANDOM"
-OTTERIO_CONFIG_DIR="$WORK_DIR/.otterio"
-OTTERIO=( "$PWD/otterio" --config-dir "$OTTERIO_CONFIG_DIR" server )
+OPENSTOR_CONFIG_DIR="$WORK_DIR/.openstor"
+OPENSTOR=( "$PWD/openstor" --config-dir "$OPENSTOR_CONFIG_DIR" server )
 
 export GOGC=25
 
-function start_otterio_3_node() {
-    export OTTERIO_ROOT_USER=otterio
-    export OTTERIO_ROOT_PASSWORD=otterio123
-    export OTTERIO_ERASURE_SET_DRIVE_COUNT=6
+function start_openstor_3_node() {
+    export OPENSTOR_ROOT_USER=openstor
+    export OPENSTOR_ROOT_PASSWORD=openstor123
+    export OPENSTOR_ERASURE_SET_DRIVE_COUNT=6
 
     start_port=$(shuf -i 10000-65000 -n 1)
     args=""
@@ -41,29 +41,29 @@ function start_otterio_3_node() {
         args="$args http://127.0.0.1:$[$start_port+$i]${WORK_DIR}/$i/1/ http://127.0.0.1:$[$start_port+$i]${WORK_DIR}/$i/2/ http://127.0.0.1:$[$start_port+$i]${WORK_DIR}/$i/3/ http://127.0.0.1:$[$start_port+$i]${WORK_DIR}/$i/4/ http://127.0.0.1:$[$start_port+$i]${WORK_DIR}/$i/5/ http://127.0.0.1:$[$start_port+$i]${WORK_DIR}/$i/6/"
     done
 
-    "${OTTERIO[@]}" --address ":$[$start_port+1]" $args > "${WORK_DIR}/dist-otterio-server1.log" 2>&1 &
+    "${OPENSTOR[@]}" --address ":$[$start_port+1]" $args > "${WORK_DIR}/dist-openstor-server1.log" 2>&1 &
     disown $!
 
-    "${OTTERIO[@]}" --address ":$[$start_port+2]" $args > "${WORK_DIR}/dist-otterio-server2.log" 2>&1 &
+    "${OPENSTOR[@]}" --address ":$[$start_port+2]" $args > "${WORK_DIR}/dist-openstor-server2.log" 2>&1 &
     disown $!
 
-    "${OTTERIO[@]}" --address ":$[$start_port+3]" $args > "${WORK_DIR}/dist-otterio-server3.log" 2>&1 &
+    "${OPENSTOR[@]}" --address ":$[$start_port+3]" $args > "${WORK_DIR}/dist-openstor-server3.log" 2>&1 &
     disown $!
 
     sleep "$1"
-    if [ "$(pgrep -c otterio)" -ne 3 ]; then
+    if [ "$(pgrep -c openstor)" -ne 3 ]; then
         for i in $(seq 1 3); do
             echo "server$i log:"
-            cat "${WORK_DIR}/dist-otterio-server$i.log"
+            cat "${WORK_DIR}/dist-openstor-server$i.log"
         done
         echo "FAILED"
         purge "$WORK_DIR"
         exit 1
     fi
-    if ! pkill otterio; then
+    if ! pkill openstor; then
         for i in $(seq 1 3); do
             echo "server$i log:"
-            cat "${WORK_DIR}/dist-otterio-server$i.log"
+            cat "${WORK_DIR}/dist-openstor-server$i.log"
         done
         echo "FAILED"
         purge "$WORK_DIR"
@@ -71,17 +71,17 @@ function start_otterio_3_node() {
     fi
 
     sleep 1;
-    if pgrep otterio; then
+    if pgrep openstor; then
         # forcibly killing, to proceed further properly.
-        if ! pkill -9 otterio; then
-            echo "no otterio process running anymore, proceed."
+        if ! pkill -9 openstor; then
+            echo "no openstor process running anymore, proceed."
         fi
     fi
 }
 
 
 function check_online() {
-    if grep -q 'Server switching to safe mode' ${WORK_DIR}/dist-otterio-*.log; then
+    if grep -q 'Server switching to safe mode' ${WORK_DIR}/dist-openstor-*.log; then
         echo "1"
     fi
 }
@@ -95,28 +95,28 @@ function __init__()
 {
     echo "Initializing environment"
     mkdir -p "$WORK_DIR"
-    mkdir -p "$OTTERIO_CONFIG_DIR"
+    mkdir -p "$OPENSTOR_CONFIG_DIR"
 
-    ## version is purposefully set to '3' for otterio to migrate configuration file
-    echo '{"version": "3", "credential": {"accessKey": "otterio", "secretKey": "otterio123"}, "region": "us-east-1"}' > "$OTTERIO_CONFIG_DIR/config.json"
+    ## version is purposefully set to '3' for openstor to migrate configuration file
+    echo '{"version": "3", "credential": {"accessKey": "openstor", "secretKey": "openstor123"}, "region": "us-east-1"}' > "$OPENSTOR_CONFIG_DIR/config.json"
 }
 
 function perform_test() {
-    start_otterio_3_node 60
+    start_openstor_3_node 60
 
     echo "Testing Distributed Erasure setup healing of drives"
     echo "Remove the contents of the disks belonging to '${1}' erasure set"
 
     rm -rf ${WORK_DIR}/${1}/*/
 
-    start_otterio_3_node 60
+    start_openstor_3_node 60
 
     rv=$(check_online)
     if [ "$rv" == "1" ]; then
-        pkill -9 otterio
+        pkill -9 openstor
         for i in $(seq 1 3); do
             echo "server$i log:"
-            cat "${WORK_DIR}/dist-otterio-server$i.log"
+            cat "${WORK_DIR}/dist-openstor-server$i.log"
         done
         echo "FAILED"
         purge "$WORK_DIR"

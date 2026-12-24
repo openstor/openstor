@@ -14,52 +14,34 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/soulteary/otterio/cmd/config/dns"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
-type conditionalCopyDNSStore struct{ dns.Store }
-
 func TestConditionalCopyCapability(t *testing.T) {
-	object, cache := newObjectLayerFn(), newCachedObjectLayerFn()
-	gateway, distributed, federation := globalIsGateway, globalIsDistErasure, globalBucketFederation
-	dnsConfig := globalDNSConfig
+	object := newObjectLayerFn()
+	distributed := globalIsDistErasure
 	t.Cleanup(func() {
 		setObjectLayer(object)
-		setCacheObjectLayer(cache)
-		globalIsGateway, globalIsDistErasure, globalBucketFederation = gateway, distributed, federation
-		globalDNSConfig = dnsConfig
+		globalIsDistErasure = distributed
 	})
 	for _, test := range []struct {
-		name                             string
-		object                           ObjectLayer
-		cache                            CacheObjectLayer
-		gateway, distributed, federation bool
-		dnsConfigured                    bool
-		want                             bool
+		name        string
+		object      ObjectLayer
+		distributed bool
+		want        bool
 	}{
 		{name: "filesystem", object: &FSObjects{}, want: true},
 		{name: "single-pool", object: &erasureServerPools{serverPools: []*erasureSets{{}}}, want: true},
 		{name: "multiple-pools", object: &erasureServerPools{serverPools: []*erasureSets{{}, {}}}},
 		{name: "distributed", object: &FSObjects{}, distributed: true},
-		{name: "gateway", object: &FSObjects{}, gateway: true},
-		{name: "federation", object: &FSObjects{}, federation: true},
-		{name: "dns-configured", object: &FSObjects{}, dnsConfigured: true},
-		{name: "read-cache", object: &FSObjects{}, cache: &cacheObjects{}},
-		{name: "writeback-cache", object: &FSObjects{}, cache: &cacheObjects{commitWriteback: true}},
 		{name: "uninitialized"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			setObjectLayer(test.object)
-			setCacheObjectLayer(test.cache)
-			globalIsGateway, globalIsDistErasure, globalBucketFederation = test.gateway, test.distributed, test.federation
-			globalDNSConfig = nil
-			if test.dnsConfigured {
-				globalDNSConfig = &conditionalCopyDNSStore{}
-			}
+			globalIsDistErasure = test.distributed
 			if got := conditionalCopyWritesSupported(); got != test.want {
 				t.Fatalf("capability=%v want %v", got, test.want)
 			}
@@ -76,19 +58,10 @@ func TestConditionalCopyCapability(t *testing.T) {
 }
 
 func TestConditionalCopyConditionValidation(t *testing.T) {
-	object, cache := newObjectLayerFn(), newCachedObjectLayerFn()
-	gateway, distributed, federation := globalIsGateway, globalIsDistErasure, globalBucketFederation
-	dnsConfig := globalDNSConfig
-	t.Cleanup(func() {
-		setObjectLayer(object)
-		setCacheObjectLayer(cache)
-		globalIsGateway, globalIsDistErasure, globalBucketFederation = gateway, distributed, federation
-		globalDNSConfig = dnsConfig
-	})
 	setObjectLayer(&FSObjects{})
-	setCacheObjectLayer(nil)
-	globalIsGateway, globalIsDistErasure, globalBucketFederation = false, false, false
-	globalDNSConfig = nil
+	globalIsDistErasure = false
+	t.Cleanup(func() { setObjectLayer(nil); globalIsDistErasure = false })
+
 	for _, test := range []struct {
 		name      string
 		values    []string
@@ -129,7 +102,7 @@ func TestConditionalCopyConditionValidation(t *testing.T) {
 				request.URL.RawQuery = "versionId="
 			}
 			if test.imported {
-				request.Header.Set(xhttp.OtterIOSourceMTime, "2026-11-28T00:00:00Z")
+				request.Header.Set(xhttp.OpenStorSourceMTime, "2026-11-28T00:00:00Z")
 			}
 			if test.unsigned {
 				request.Header.Set(xhttp.Authorization, strings.ReplaceAll(request.Header.Get(xhttp.Authorization), ";if-none-match", ""))
@@ -447,15 +420,11 @@ func TestAPIConditionalCopyEncryption(t *testing.T) {
 		oldKMS, oldTLS := GlobalKMS, globalIsTLS
 		GlobalKMS, globalIsTLS = conditionalMatchTestKMS(t), true
 		defer func() { GlobalKMS, globalIsTLS = oldKMS, oldTLS }()
-		for _, mode := range []string{"S3", "KMS", "SSEC"} {
+		for _, mode := range []string{"S3", "SSEC"} {
 			t.Run(instance+"/"+mode, func(t *testing.T) {
 				source, target := "encrypted-"+mode, "encrypted-copy-"+mode
 				headers := map[string]string{xhttp.AmzServerSideEncryption: xhttp.AmzEncryptionAES, "X-Amz-Meta-Description": "preserved"}
 				readHeaders := map[string]string{}
-				if mode == "KMS" {
-					headers[xhttp.AmzServerSideEncryption] = xhttp.AmzEncryptionKMS
-					headers[xhttp.AmzServerSideEncryptionKmsID] = conditionalMatchTestKeyID
-				}
 				if mode == "SSEC" {
 					delete(headers, xhttp.AmzServerSideEncryption)
 					customer := bytes.Repeat([]byte{3}, 32)

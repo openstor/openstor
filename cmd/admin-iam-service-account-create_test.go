@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/valyala/fasthttp"
 )
 
@@ -294,7 +294,7 @@ func TestNativeServiceCreationMarkerRequiresSignatureAndSingleVersion(t *testing
 		values []string
 		signed string
 		ok     bool
-	}{{[]string{"v1"}, "host;x-otterio-iam-service-creation", true}, {[]string{"v1"}, "host", false}, {[]string{"v2"}, "host;x-otterio-iam-service-creation", false}, {[]string{"v1", "v1"}, "host;x-otterio-iam-service-creation", false}} {
+	}{{[]string{"v1"}, "host;x-openstor-iam-service-creation", true}, {[]string{"v1"}, "host", false}, {[]string{"v2"}, "host;x-openstor-iam-service-creation", false}, {[]string{"v1", "v1"}, "host;x-openstor-iam-service-creation", false}} {
 		req := httptest.NewRequest(http.MethodPut, "/", nil)
 		req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test, SignedHeaders="+test.signed+", Signature=test")
 		for _, value := range test.values {
@@ -303,34 +303,6 @@ func TestNativeServiceCreationMarkerRequiresSignatureAndSingleVersion(t *testing
 		if (signedNativeServiceCreation(req) == nil) != test.ok {
 			t.Fatal("marker signature/version ambiguity accepted")
 		}
-	}
-}
-
-func TestNativeServiceCreationSignedCapabilityRejectsUnsupportedMode(t *testing.T) {
-	skipIfWindowsAdminErasureTestBed(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	bed, err := prepareAdminErasureTestBed(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bed.TearDown()
-	globalIAMSys.InitStore(bed.objLayer)
-	oldLDAP := globalLDAPConfig.Enabled
-	defer func() { globalLDAPConfig.Enabled = oldLDAP }()
-	globalLDAPConfig.Enabled = true
-	body, err := madmin.EncryptData(globalActiveCred.SecretKey, []byte(`{"targetUser":"native-target"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := newTestSignedRequestV4(http.MethodPut, adminPathPrefix+adminAPIVersionPrefix+"/add-service-account", int64(len(body)), bytes.NewReader(body), globalActiveCred.AccessKey, globalActiveCred.SecretKey, map[string]string{iamServiceCreationCapability: "v1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	response := httptest.NewRecorder()
-	adminAPIHandlers{}.AddServiceAccount(response, req)
-	if response.Code != 501 || response.Header().Get(iamServiceCreationCapability) != "" {
-		t.Fatalf("unsupported mode claimed protected creation: %d", response.Code)
 	}
 }
 
@@ -373,7 +345,7 @@ func TestNativeServiceCreationReviewCASRejectsRecreatedParent(t *testing.T) {
 }
 
 func TestNativeServiceCreationHeaderTransportLimits(t *testing.T) {
-	for _, version := range []string{adminAPIVersionPrefix, adminAPIVersionV2Prefix} {
+	for _, version := range []string{adminAPIVersionPrefix} {
 		var h fasthttp.RequestHeader
 		h.SetMethod("PUT")
 		h.SetRequestURI(adminPathPrefix + version + "/add-service-account")

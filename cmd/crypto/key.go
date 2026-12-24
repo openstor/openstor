@@ -25,9 +25,9 @@ import (
 	"io"
 	"path"
 
-	"github.com/soulteary/otterio-kits/sio"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/fips"
+	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/fips"
 )
 
 // ObjectKey is a 256 bit secret key used to encrypt the object.

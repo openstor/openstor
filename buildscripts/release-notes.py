@@ -12,7 +12,7 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ('RELEASE_NOTES.md', 'docs/releases/console-migration-announcement.en.md')
-REPOSITORY = 'soulteary/otterio'
+REPOSITORY = 'openstor/openstor'
 PREPARATION_STATUS = '**Status: accelerated migration approved; publication pending.**'
 RELEASE_STATUS = ('**Release notice: accelerated migration selected.** Publication of this approved\n'
                   'Web-free release containing this notice makes the policy revision effective;\n'

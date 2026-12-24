@@ -19,7 +19,7 @@
 
 ## Introduction
 
-Calling AssumeRoleWithWebIdentity does not require the use of OtterIO default credentials. Therefore, you can distribute an application (for example, on mobile devices) that requests temporary security credentials without including OtterIO default credentials in the application. Instead, the identity of the caller is validated by using a JWT access token from the web identity provider. The temporary security credentials returned by this API consists of an access key, a secret key, and a security token. Applications can use these temporary security credentials to sign calls to OtterIO API operations.
+Calling AssumeRoleWithWebIdentity does not require the use of OpenStor default credentials. Therefore, you can distribute an application (for example, on mobile devices) that requests temporary security credentials without including OpenStor default credentials in the application. Instead, the identity of the caller is validated by using a JWT access token from the web identity provider. The temporary security credentials returned by this API consists of an access key, a secret key, and a security token. Applications can use these temporary security credentials to sign calls to OpenStor API operations.
 
 By default, the temporary security credentials created by AssumeRoleWithWebIdentity last for one hour. However, use the optional DurationSeconds parameter to specify the duration of the credentials. This value varies from 900 seconds (15 minutes) up to the maximum session duration of 7 days.
 
@@ -67,7 +67,7 @@ XML error response for this API is similar to [AWS STS AssumeRoleWithWebIdentity
 
 ## Sample `POST` Request
 ```
-http://otterio.cluster:9000?Action=AssumeRoleWithWebIdentity&DurationSeconds=3600&WebIdentityToken=eyJ4NXQiOiJOVEF4Wm1NeE5ETXlaRGczTVRVMVpHTTBNekV6T0RKaFpXSTRORE5sWkRVMU9HRmtOakZpTVEiLCJraWQiOiJOVEF4Wm1NeE5ETXlaRGczTVRVMVpHTTBNekV6T0RKaFpXSTRORE5sWkRVMU9HRmtOakZpTVEiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJQb0VnWFA2dVZPNDVJc0VOUm5nRFhqNUF1NVlhIiwiYXpwIjoiUG9FZ1hQNnVWTzQ1SXNFTlJuZ0RYajVBdTVZYSIsImlzcyI6Imh0dHBzOlwvXC9sb2NhbGhvc3Q6OTQ0M1wvb2F1dGgyXC90b2tlbiIsImV4cCI6MTU0MTgwOTU4MiwiaWF0IjoxNTQxODA1OTgyLCJqdGkiOiI2Y2YyMGIwZS1lNGZmLTQzZmQtYTdiYS1kYTc3YTE3YzM2MzYifQ.Jm29jPliRvrK6Os34nSK3rhzIYLFjE__zdVGNng3uGKXGKzP3We_i6NPnhA0szJXMOKglXzUF1UgSz8MctbaxFS8XDusQPVe4LkB_45hwBm6TmBxzui911nt-1RbBLN_jZIlvl2lPrbTUH5hSn9kEkph6seWanTNQpz9tNEoVa6R_OX3kpJqxe8tLQUWw453A1JTwFNhdHa6-f1K8_Q_eEZ_4gOYINQ9t_fhTibdbkXZkJQFLop-Jwoybi9s4nwQU_dATocgcufq5eCeNItQeleT-23lGxIz0X7CiJrJynYLdd-ER0F77SumqEb5iCxhxuf4H7dovwd1kAmyKzLxpw&Version=2011-06-15
+http://openstor.cluster:9000?Action=AssumeRoleWithWebIdentity&DurationSeconds=3600&WebIdentityToken=eyJ4NXQiOiJOVEF4Wm1NeE5ETXlaRGczTVRVMVpHTTBNekV6T0RKaFpXSTRORE5sWkRVMU9HRmtOakZpTVEiLCJraWQiOiJOVEF4Wm1NeE5ETXlaRGczTVRVMVpHTTBNekV6T0RKaFpXSTRORE5sWkRVMU9HRmtOakZpTVEiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJQb0VnWFA2dVZPNDVJc0VOUm5nRFhqNUF1NVlhIiwiYXpwIjoiUG9FZ1hQNnVWTzQ1SXNFTlJuZ0RYajVBdTVZYSIsImlzcyI6Imh0dHBzOlwvXC9sb2NhbGhvc3Q6OTQ0M1wvb2F1dGgyXC90b2tlbiIsImV4cCI6MTU0MTgwOTU4MiwiaWF0IjoxNTQxODA1OTgyLCJqdGkiOiI2Y2YyMGIwZS1lNGZmLTQzZmQtYTdiYS1kYTc3YTE3YzM2MzYifQ.Jm29jPliRvrK6Os34nSK3rhzIYLFjE__zdVGNng3uGKXGKzP3We_i6NPnhA0szJXMOKglXzUF1UgSz8MctbaxFS8XDusQPVe4LkB_45hwBm6TmBxzui911nt-1RbBLN_jZIlvl2lPrbTUH5hSn9kEkph6seWanTNQpz9tNEoVa6R_OX3kpJqxe8tLQUWw453A1JTwFNhdHa6-f1K8_Q_eEZ_4gOYINQ9t_fhTibdbkXZkJQFLop-Jwoybi9s4nwQU_dATocgcufq5eCeNItQeleT-23lGxIz0X7CiJrJynYLdd-ER0F77SumqEb5iCxhxuf4H7dovwd1kAmyKzLxpw&Version=2011-06-15
 ```
 
 ## Sample Response
@@ -92,18 +92,18 @@ http://otterio.cluster:9000?Action=AssumeRoleWithWebIdentity&DurationSeconds=360
 
 ## Using WebIdentity API
 ```
-export OTTERIO_ROOT_USER=otterio
-export OTTERIO_ROOT_PASSWORD=otterio123
-export OTTERIO_IDENTITY_OPENID_CONFIG_URL=https://accounts.google.com/.well-known/openid-configuration
-export OTTERIO_IDENTITY_OPENID_CLIENT_ID="843351d4-1080-11ea-aa20-271ecba3924a"
+export OPENSTOR_ROOT_USER=openstor
+export OPENSTOR_ROOT_PASSWORD=openstor123
+export OPENSTOR_IDENTITY_OPENID_CONFIG_URL=https://accounts.google.com/.well-known/openid-configuration
+export OPENSTOR_IDENTITY_OPENID_CLIENT_ID="843351d4-1080-11ea-aa20-271ecba3924a"
 # Optional: Allow to specify the requested OpenID scopes (OpenID only requires the `openid` scope)
-#export OTTERIO_IDENTITY_OPENID_SCOPES="openid,profile,email"
-otterio server /mnt/export
+#export OPENSTOR_IDENTITY_OPENID_SCOPES="openid,profile,email"
+openstor server /mnt/export
 ```
 
 or using `oc`
 ```
-mc admin config get myotterio identity_openid
+mc admin config get myopenstor identity_openid
 identity_openid config_url=https://accounts.google.com/.well-known/openid-configuration client_id=843351d4-1080-11ea-aa20-271ecba3924a
 ```
 
@@ -138,31 +138,31 @@ $ go run web-identity.go -cid 204367807228-ok7601k6gj1pgge7m09h7d79co8p35xx.apps
 - Visit http://localhost:8080, login will direct the user to the Google OAuth2 Auth URL to obtain a permission grant.
 - The redirection URI (callback handler) receives the OAuth2 callback, verifies the state parameter, and obtains a Token.
 - Using the access token the callback handler further talks to Google OAuth2 Token URL to obtain an JWT id_token.
-- Once obtained the JWT id_token is further sent to STS endpoint i.e OtterIO to retrieve temporary credentials.
+- Once obtained the JWT id_token is further sent to STS endpoint i.e OpenStor to retrieve temporary credentials.
 - Temporary credentials are displayed on the browser upon successful retrieval.
 
 ## Browser access with OC OIDC
 
-The server does not provide an embedded OpenID login page. Browser access uses the standalone [OC Web Console](https://github.com/soulteary/oc/blob/main/docs/console.md) from source or a release containing `--auth-mode oidc`. The administrator configures OC's fixed issuer/client ID, browser HTTPS origin and callback, and actual S3/Admin HTTPS URLs with independent CA trust. Register OC's callback with the IdP and validate its profile against the selected OC version. Each browser session uses that user's STS credentials and server policy, without a shared administrator identity. See [removal scope and release gates](../web-console-removal.md); older releases do not acquire OIDC browser login automatically.
+The server does not provide an embedded OpenID login page. Browser access uses the standalone [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) from source or a release containing `--auth-mode oidc`. The administrator configures OC's fixed issuer/client ID, browser HTTPS origin and callback, and actual S3/Admin HTTPS URLs with independent CA trust. Register OC's callback with the IdP and validate its profile against the selected OC version. Each browser session uses that user's STS credentials and server policy, without a shared administrator identity. See [removal scope and release gates](../web-console-removal.md); older releases do not acquire OIDC browser login automatically.
 
-The server's STS endpoint still needs OpenID configuration. Use an OC alias authorized for administration, with its separate `--admin-url` if the server uses `--console-address`, then restart OtterIO after applying the configuration:
-
-```
-oc admin config set myotterio identity_openid config_url="<CONFIG_URL>" client_id="<client_identifier>"
-```
+The server's STS endpoint still needs OpenID configuration. Use an OC alias authorized for administration, with its separate `--admin-url` if the server uses `--console-address`, then restart OpenStor after applying the configuration:
 
 ```
-oc admin service restart myotterio
+openstor-cli admin config set myopenstor identity_openid config_url="<CONFIG_URL>" client_id="<client_identifier>"
+```
+
+```
+openstor-cli admin service restart myopenstor
 ```
 
 Sample URLs for Keycloak are
 
 `config_url` - `http://localhost:8080/auth/realms/demo/.well-known/openid-configuration`
 
-JWT token returned by the Identity Provider should include a custom claim for the policy, this is required to create a STS user in OtterIO. The name of the custom claim could be either `policy` or `<NAMESPACE_PREFIX>policy`.  If there is no namespace then `claim_prefix` can be ignored. For example if the custom claim name is `https://min.io/policy` then, `claim_prefix` should be set as `https://min.io/`.
+JWT token returned by the Identity Provider should include a custom claim for the policy, this is required to create a STS user in OpenStor. The name of the custom claim could be either `policy` or `<NAMESPACE_PREFIX>policy`.  If there is no namespace then `claim_prefix` can be ignored. For example if the custom claim name is `https://min.io/policy` then, `claim_prefix` should be set as `https://min.io/`.
 
 The earlier sample application and STS API flow remain separate from OC's browser login. Do not use the sample application's callback URL as OC's callback or assume its HTTP IdP example meets OC's HTTPS requirements.
 
 ## Explore Further
-- [OtterIO Admin Complete Guide](https://github.com/soulteary/oc/blob/main/docs/administration.md)
-- [OtterIO documentation](https://github.com/soulteary/otterio/blob/main/docs/README.md)
+- [OpenStor Admin Complete Guide](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
+- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)

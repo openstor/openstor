@@ -17,7 +17,7 @@
 package iampolicy
 
 import (
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 // AdminAction - admin policy action.
@@ -43,10 +43,6 @@ const (
 	TraceAdminAction = "admin:ServerTrace"
 	// ConsoleLogAdminAction - allow listing console logs on terminal
 	ConsoleLogAdminAction = "admin:ConsoleLog"
-	// KMSCreateKeyAdminAction - allow creating a new KMS master key
-	KMSCreateKeyAdminAction = "admin:KMSCreateKey"
-	// KMSKeyStatusAdminAction - allow getting KMS key status
-	KMSKeyStatusAdminAction = "admin:KMSKeyStatus"
 	// ServerInfoAdminAction - allow listing server info
 	ServerInfoAdminAction = "admin:ServerInfo"
 	// HealthInfoAdminAction - allow obtaining cluster health information
@@ -54,17 +50,17 @@ const (
 	// BandwidthMonitorAction - allow monitoring bandwidth usage
 	BandwidthMonitorAction = "admin:BandwidthMonitor"
 
-	// ServiceRestartAdminAction - allow restart of OtterIO service.
+	// ServiceRestartAdminAction - allow restart of OpenStor service.
 	ServiceRestartAdminAction = "admin:ServiceRestart"
-	// ServiceStopAdminAction - allow stopping OtterIO service.
+	// ServiceStopAdminAction - allow stopping OpenStor service.
 	ServiceStopAdminAction = "admin:ServiceStop"
 
-	// ConfigUpdateAdminAction - allow OtterIO config management
+	// ConfigUpdateAdminAction - allow OpenStor config management
 	ConfigUpdateAdminAction = "admin:ConfigUpdate"
 
-	// CreateUserAdminAction - allow creating OtterIO user
+	// CreateUserAdminAction - allow creating OpenStor user
 	CreateUserAdminAction = "admin:CreateUser"
-	// DeleteUserAdminAction - allow deleting OtterIO user
+	// DeleteUserAdminAction - allow deleting OpenStor user
 	DeleteUserAdminAction = "admin:DeleteUser"
 	// ListUsersAdminAction - allow list users permission
 	ListUsersAdminAction = "admin:ListUsers"
@@ -141,7 +137,6 @@ var supportedAdminActions = map[AdminAction]struct{}{
 	ProfilingAdminAction:            {},
 	TraceAdminAction:                {},
 	ConsoleLogAdminAction:           {},
-	KMSKeyStatusAdminAction:         {},
 	ServerInfoAdminAction:           {},
 	HealthInfoAdminAction:           {},
 	BandwidthMonitorAction:          {},
@@ -195,7 +190,6 @@ var adminActionConditionKeyMap = map[Action]condition.KeySet{
 	ProfilingAdminAction:            condition.NewKeySet(condition.AllSupportedAdminKeys...),
 	TraceAdminAction:                condition.NewKeySet(condition.AllSupportedAdminKeys...),
 	ConsoleLogAdminAction:           condition.NewKeySet(condition.AllSupportedAdminKeys...),
-	KMSKeyStatusAdminAction:         condition.NewKeySet(condition.AllSupportedAdminKeys...),
 	ServiceRestartAdminAction:       condition.NewKeySet(condition.AllSupportedAdminKeys...),
 	ServiceStopAdminAction:          condition.NewKeySet(condition.AllSupportedAdminKeys...),
 	ConfigUpdateAdminAction:         condition.NewKeySet(condition.AllSupportedAdminKeys...),

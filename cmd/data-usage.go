@@ -23,14 +23,14 @@ import (
 	"net/http"
 
 	jsoniter "github.com/json-iterator/go"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
 	dataUsageRoot   = SlashSeparator
-	dataUsageBucket = otterioMetaBucket + SlashSeparator + bucketMetaPrefix
+	dataUsageBucket = openstorMetaBucket + SlashSeparator + bucketMetaPrefix
 
 	dataUsageObjName   = ".usage.json"
 	dataUsageCacheName = ".usage-cache.bin"

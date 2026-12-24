@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,10 +24,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 // SECURITY: GHSA-95fr-cm4m-q5p9 / CVE-2024-36107 regression coverage.

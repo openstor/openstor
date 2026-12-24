@@ -30,9 +30,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio-kits/highwayhash"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/logger/message/log"
+	"github.com/openstor/openstor-kits/highwayhash"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/logger/message/log"
 )
 
 var (
@@ -185,10 +185,10 @@ func Init(goPath string, goRoot string) {
 	// Remove duplicate entries.
 	trimStrings = uniqueEntries(trimStrings)
 
-	// Add "github.com/soulteary/otterio" as the last to cover
-	// paths like "{GOROOT}/src/github.com/soulteary/otterio"
-	// and "{GOPATH}/src/github.com/soulteary/otterio"
-	trimStrings = append(trimStrings, filepath.Join("github.com", "soulteary", "otterio")+string(filepath.Separator))
+	// Add "github.com/openstor/openstor" as the last to cover
+	// paths like "{GOROOT}/src/github.com/openstor/openstor"
+	// and "{GOPATH}/src/github.com/openstor/openstor"
+	trimStrings = append(trimStrings, filepath.Join("github.com", "soulteary", "openstor")+string(filepath.Separator))
 
 	loggerHighwayHasher, _ = highwayhash.New(magicHighwayHash256Key) // New will never return error since key is 256 bit
 }
@@ -255,8 +255,8 @@ func hashString(input string) string {
 type Kind string
 
 const (
-	// Otterio errors
-	Otterio Kind = "OTTERIO"
+	// OpenStor errors
+	OpenStor Kind = "OPENSTOR"
 	// Application errors
 	Application Kind = "APPLICATION"
 	// All errors
@@ -298,7 +298,7 @@ func logIf(ctx context.Context, err error, errKind ...interface{}) {
 	if Disable {
 		return
 	}
-	logKind := string(Otterio)
+	logKind := string(OpenStor)
 	if len(errKind) > 0 {
 		if ek, ok := errKind[0].(Kind); ok {
 			logKind = string(ek)

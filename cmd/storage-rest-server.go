@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,11 +34,11 @@ import (
 	"github.com/tinylib/msgp/msgp"
 
 	jwtreq "github.com/dgrijalva/jwt-go/request"
-	"github.com/soulteary/otterio/cmd/config"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	xjwt "github.com/soulteary/otterio/cmd/jwt"
-	"github.com/soulteary/otterio/cmd/logger"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor/cmd/config"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	xjwt "github.com/openstor/openstor/cmd/jwt"
+	"github.com/openstor/openstor/cmd/logger"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 var errDiskStale = errors.New("disk stale")
@@ -58,7 +58,7 @@ func (s *storageRESTServer) writeErrorResponse(w http.ResponseWriter, err error)
 	w.(http.Flusher).Flush()
 }
 
-// DefaultSkewTime - skew time is 15 minutes between otterio peers.
+// DefaultSkewTime - skew time is 15 minutes between openstor peers.
 const DefaultSkewTime = 15 * time.Minute
 
 // Authenticates storage client's requests and validates for skewed time.
@@ -85,7 +85,7 @@ func storageServerRequestValidate(r *http.Request) error {
 		return errAuthentication
 	}
 
-	requestTimeStr := r.Header.Get("X-Otterio-Time")
+	requestTimeStr := r.Header.Get("X-OpenStor-Time")
 	requestTime, err := time.Parse(time.RFC3339, requestTimeStr)
 	if err != nil {
 		return err
@@ -989,17 +989,17 @@ func logFatalErrs(err error, endpoint Endpoint, exit bool) {
 	} else if errors.Is(err, errUnsupportedDisk) {
 		var hint string
 		if endpoint.URL != nil {
-			hint = fmt.Sprintf("Disk '%s' does not support O_DIRECT flags, OtterIO erasure coding requires filesystems with O_DIRECT support", endpoint.Path)
+			hint = fmt.Sprintf("Disk '%s' does not support O_DIRECT flags, OpenStor erasure coding requires filesystems with O_DIRECT support", endpoint.Path)
 		} else {
-			hint = "Disks do not support O_DIRECT flags, OtterIO erasure coding requires filesystems with O_DIRECT support"
+			hint = "Disks do not support O_DIRECT flags, OpenStor erasure coding requires filesystems with O_DIRECT support"
 		}
 		logger.Fatal(config.ErrUnsupportedBackend(err).Hint("%s", hint), "Unable to initialize backend")
 	} else if errors.Is(err, errDiskNotDir) {
 		var hint string
 		if endpoint.URL != nil {
-			hint = fmt.Sprintf("Disk '%s' is not a directory, OtterIO erasure coding needs a directory", endpoint.Path)
+			hint = fmt.Sprintf("Disk '%s' is not a directory, OpenStor erasure coding needs a directory", endpoint.Path)
 		} else {
-			hint = "Disks are not directories, OtterIO erasure coding needs directories"
+			hint = "Disks are not directories, OpenStor erasure coding needs directories"
 		}
 		logger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", hint), "Unable to initialize backend")
 	} else if errors.Is(err, errFileAccessDenied) {

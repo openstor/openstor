@@ -1,4 +1,4 @@
-"""Exercise draft metadata lookup and the actual OtterIO asset snapshot path."""
+"""Exercise draft metadata lookup and the actual OpenStor asset snapshot path."""
 import copy
 import hashlib
 import importlib.util
@@ -11,13 +11,13 @@ from urllib.parse import parse_qs, urlsplit
 
 
 SOURCE = Path(__file__).with_name('release-stage.py')
-SPEC = importlib.util.spec_from_file_location('otterio_release_draft_snapshot', SOURCE)
+SPEC = importlib.util.spec_from_file_location('openstor_release_draft_snapshot', SOURCE)
 stage = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(stage)
 
 TAG = 'RELEASE.2026-10-13T10-02-51Z'
 SOURCE_SHA = 'e' * 40
-REPOSITORY = 'soulteary/otterio'
+REPOSITORY = 'openstor/openstor'
 RELEASE_ID = 411540151
 
 
@@ -70,7 +70,7 @@ class GitHubAPI:
 def asset_fixture():
     programs = {name: ('fixture program ' + name).encode()
                 for name in stage.asset_names(REPOSITORY, TAG)
-                if name not in {'release-manifest.json', f'otterio-{TAG}-checksums.txt'}}
+                if name not in {'release-manifest.json', f'openstor-{TAG}-checksums.txt'}}
     programs['release-manifest.json'] = (json.dumps({
         'schema_version': 1, 'tag': TAG, 'source_sha': SOURCE_SHA,
         'images': [{'repository': 'ghcr.io/' + REPOSITORY,
@@ -78,7 +78,7 @@ def asset_fixture():
     }, sort_keys=True) + '\n').encode()
     checksums = ''.join(hashlib.sha256(data).hexdigest() + '  ' + name + '\n'
                         for name, data in sorted(programs.items()))
-    programs[f'otterio-{TAG}-checksums.txt'] = checksums.encode()
+    programs[f'openstor-{TAG}-checksums.txt'] = checksums.encode()
     release = metadata(assets=[{
         'id': 7000 + index, 'name': name, 'state': 'uploaded',
         'digest': 'sha256:' + hashlib.sha256(data).hexdigest(), 'size': len(data),
@@ -148,14 +148,14 @@ class DraftMetadataTests(unittest.TestCase):
                     stage.release_metadata(REPOSITORY, TAG, draft=None)
 
     def test_required_published_partner_does_not_fall_back_to_a_draft(self):
-        repository = 'soulteary/oc'
+        repository = 'openstor/openstor-cli'
         github = GitHubAPI({1: [metadata(repository)]}, repository=repository)
         with patch.object(stage, 'api', side_effect=github), self.assertRaises(ValueError):
             stage.release_metadata(repository, TAG, draft=False)
         self.assertEqual(github.requested_pages, [])
 
     def test_required_published_partner_rejects_draft_or_prerelease_metadata(self):
-        repository = 'soulteary/oc'
+        repository = 'openstor/openstor-cli'
         for record in (metadata(repository), metadata(repository, draft=False, prerelease=True)):
             with self.subTest(record=record):
                 github = GitHubAPI({}, repository=repository, by_tag=record)
@@ -163,14 +163,14 @@ class DraftMetadataTests(unittest.TestCase):
                     stage.release_metadata(repository, TAG, draft=False)
 
     def test_required_published_partner_accepts_a_published_stable_release(self):
-        repository = 'soulteary/oc'
+        repository = 'openstor/openstor-cli'
         published = metadata(repository, draft=False)
         github = GitHubAPI({}, repository=repository, by_tag=published)
         with patch.object(stage, 'api', side_effect=github):
             self.assertEqual(stage.release_metadata(repository, TAG, draft=False), published)
 
 
-class OtterIOSnapshotTests(unittest.TestCase):
+class OpenStorSnapshotTests(unittest.TestCase):
     def test_actual_snapshot_downloads_and_hashes_all_eight_draft_assets(self):
         files, release = asset_fixture()
         github = GitHubAPI({1: old_releases(), 2: [release]}, release)

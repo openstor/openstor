@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,7 +28,7 @@ import (
 
 func TestFiberResponseWriterHeaders(t *testing.T) {
 	app := fiber.New()
-	app.Get("/test", toOtterioHandler(func(w http.ResponseWriter, _ *http.Request) {
+	app.Get("/test", toOpenStorHandler(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
 		w.Header().Set("X-Test", "value")
 		w.WriteHeader(http.StatusCreated)

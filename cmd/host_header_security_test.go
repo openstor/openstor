@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,7 +18,7 @@ import (
 )
 
 // TestNetHTTPRejectsMultipleHostHeaders pins down the protocol-layer guarantee
-// that the net/http entrypoint never reaches the OtterIO middleware chain when
+// that the net/http entrypoint never reaches the OpenStor middleware chain when
 // a wire-level client smuggles more than one Host: header. RFC 9110 §7.2 is
 // explicit ("more than one Host header field" MUST be answered with 400) and
 // Go's http.ReadRequest enforces this with the literal error "too many Host
@@ -44,7 +44,7 @@ func TestNetHTTPRejectsMultipleHostHeaders(t *testing.T) {
 	raw := "GET /bucket/key HTTP/1.1\r\n" +
 		"Host: legit.example\r\n" +
 		"Host: evil.example\r\n" +
-		"User-Agent: otterio-host-pinning\r\n" +
+		"User-Agent: openstor-host-pinning\r\n" +
 		"\r\n"
 	_, err := http.ReadRequest(bufio.NewReader(strings.NewReader(raw)))
 	if err == nil {
@@ -66,7 +66,7 @@ func TestNetHTTPSingleHostHeaderAccepted(t *testing.T) {
 
 	raw := "GET /bucket/key HTTP/1.1\r\n" +
 		"Host: legit.example:9000\r\n" +
-		"User-Agent: otterio-host-pinning\r\n" +
+		"User-Agent: openstor-host-pinning\r\n" +
 		"\r\n"
 	req, err := http.ReadRequest(bufio.NewReader(strings.NewReader(raw)))
 	if err != nil {

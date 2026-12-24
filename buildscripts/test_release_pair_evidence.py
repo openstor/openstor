@@ -56,7 +56,7 @@ class PureEvidenceTests(unittest.TestCase):
                       {'name': 'diagnostics', 'status': 'passed', 'exitCode': 0,
                        'reason': 'named-test-ran-and-passed', 'test': 'TestDiagnosticsRealServer'},
                       {'name': 'oidc-sts', 'status': 'passed', 'exitCode': 0,
-                       'reason': 'named-test-ran-and-passed', 'test': 'TestOtterIOSTSIntegration'}]}
+                       'reason': 'named-test-ran-and-passed', 'test': 'TestOpenStorSTSIntegration'}]}
         original_report, original_programs = copy.deepcopy(report), copy.deepcopy(programs)
         self.assertEqual(evidence.validate_protocol(report, programs)['protocolChecks'], ['range', 'diagnostics', 'oidc-sts'])
         self.assertEqual(report, original_report)

@@ -24,7 +24,7 @@ import (
 	"hash"
 	"io"
 
-	"github.com/soulteary/otterio/pkg/etag"
+	"github.com/openstor/openstor/pkg/etag"
 )
 
 // A Reader wraps an io.Reader and computes the MD5 checksum

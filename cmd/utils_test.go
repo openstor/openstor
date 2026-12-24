@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016, 2017 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -467,23 +467,20 @@ func TestLCP(t *testing.T) {
 	}
 }
 
-func TestGetOtterioMode(t *testing.T) {
-	testOtterioMode := func(expected string) {
-		if mode := getOtterioMode(); mode != expected {
+func TestGetOpenStorMode(t *testing.T) {
+	testOpenStorMode := func(expected string) {
+		if mode := getOpenStorMode(); mode != expected {
 			t.Fatalf("Expected %s got %s", expected, mode)
 		}
 	}
 	globalIsDistErasure = true
-	testOtterioMode(globalOtterioModeDistErasure)
+	testOpenStorMode(globalOpenStorModeDistErasure)
 
 	globalIsDistErasure = false
 	globalIsErasure = true
-	testOtterioMode(globalOtterioModeErasure)
+	testOpenStorMode(globalOpenStorModeErasure)
 
 	globalIsDistErasure, globalIsErasure = false, false
-	testOtterioMode(globalOtterioModeFS)
-
-	globalIsGateway, globalGatewayName = true, "s3"
-	testOtterioMode(globalOtterioModeGatewayPrefix + globalGatewayName)
+	testOpenStorMode(globalOpenStorModeFS)
 
 }

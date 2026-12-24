@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,7 @@ import (
 	"regexp"
 
 	"github.com/gofiber/fiber/v3"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 var (
@@ -100,7 +100,7 @@ func s3Route(methods []string, api string, traceHdrs bool, h func(http.ResponseW
 		headerRegex: headerRegex,
 		// wrapS3Handler already applies stats + maxClients + trace; skipTrace
 		// prevents dispatchRules from wrapping a second trace (double publish).
-		handler:   wrapS3Handler(api, traceHdrs, toOtterioHandler(h)),
+		handler:   wrapS3Handler(api, traceHdrs, toOpenStorHandler(h)),
 		skipTrace: true,
 	}
 }
@@ -113,7 +113,7 @@ func s3RouteStream(methods []string, api string, traceHdrs bool, h func(http.Res
 		methods:     methods,
 		queries:     queries,
 		headerRegex: headerRegex,
-		handler:     wrapS3Handler(api, traceHdrs, toOtterioStreamHandler(h)),
+		handler:     wrapS3Handler(api, traceHdrs, toOpenStorStreamHandler(h)),
 		skipTrace:   true,
 	}
 }
@@ -151,12 +151,6 @@ func objectS3APIRules(api objectAPIHandlers) []routeRule {
 		s3Route([]string{http.MethodGet}, "getobjecttagging", true, api.GetObjectTaggingHandler, qm("tagging", ""), nil),
 		s3Route([]string{http.MethodPut}, "putobjecttagging", true, api.PutObjectTaggingHandler, qm("tagging", ""), nil),
 		s3Route([]string{http.MethodDelete}, "deleteobjecttagging", true, api.DeleteObjectTaggingHandler, qm("tagging", ""), nil),
-		// SelectObjectContent streams framed record/progress/keepalive messages
-		// (1s continuation keepalive) and can return large result sets, so it must
-		// stream like GetObject: the buffered bridge would accumulate the entire
-		// framed output in memory and silently drop the keepalive.
-		s3RouteStream([]string{http.MethodPost}, "selectobjectcontent", true, api.SelectObjectContentHandler,
-			qm("select", "", "select-type", "2"), nil),
 		s3Route([]string{http.MethodGet}, "getobjectretention", false, api.GetObjectRetentionHandler, qm("retention", ""), nil),
 		s3Route([]string{http.MethodGet}, "getobjectlegalhold", false, api.GetObjectLegalHoldHandler, qm("legal-hold", ""), nil),
 		s3RouteStream([]string{http.MethodGet}, "getobject", true, api.GetObjectHandler, nil, nil),
@@ -256,7 +250,6 @@ func makeS3DispatchHandler(rules []routeRule) fiber.Handler {
 func registerAPIRouterFiber(app *fiber.App) {
 	api := objectAPIHandlers{
 		ObjectAPI: newObjectLayerFn,
-		CacheAPI:  newCachedObjectLayerFn,
 	}
 
 	objectRules := append(rejectedObjectAPIRules(), objectS3APIRules(api)...)
@@ -266,7 +259,7 @@ func registerAPIRouterFiber(app *fiber.App) {
 	bucketDispatch := makeS3DispatchHandler(bucketRules)
 	rootDispatch := makeS3DispatchHandler(rootS3APIRules(api))
 
-	listBucketsDoubleSlash := wrapS3Handler("listbuckets", false, toOtterioHandler(api.ListBucketsHandler))
+	listBucketsDoubleSlash := wrapS3Handler("listbuckets", false, toOpenStorHandler(api.ListBucketsHandler))
 	notFoundHandler := collectAPIStatsFiber("notfound", httpTraceAllFiber(errorResponseHandlerFiber))
 
 	apiGroup := app.Group("", vhostBucketMiddleware)

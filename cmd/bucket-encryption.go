@@ -20,7 +20,7 @@ import (
 	"errors"
 	"io"
 
-	bucketsse "github.com/soulteary/otterio/pkg/bucket/encryption"
+	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 )
 
 // BucketSSEConfigSys - in-memory cache of bucket encryption config
@@ -33,19 +33,11 @@ func NewBucketSSEConfigSys() *BucketSSEConfigSys {
 
 // Get - gets bucket encryption config for the given bucket.
 func (sys *BucketSSEConfigSys) Get(bucket string) (*bucketsse.BucketSSEConfig, error) {
-	if globalIsGateway {
-		objAPI := newObjectLayerFn()
-		if objAPI == nil {
-			return nil, errServerNotInitialized
-		}
-
-		return nil, BucketSSEConfigNotFound{Bucket: bucket}
-	}
 
 	return globalBucketMetadataSys.GetSSEConfig(bucket)
 }
 
-// validateBucketSSEConfig parses bucket encryption configuration and validates if it is supported by OtterIO.
+// validateBucketSSEConfig parses bucket encryption configuration and validates if it is supported by OpenStor.
 func validateBucketSSEConfig(r io.Reader) (*bucketsse.BucketSSEConfig, error) {
 	encConfig, err := bucketsse.ParseBucketSSEConfig(r)
 	if err != nil {

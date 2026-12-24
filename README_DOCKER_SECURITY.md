@@ -9,8 +9,8 @@ continue to work. This entrypoint policy does not change bare-metal binaries.
 The image's default UID is not changed, so existing data ownership is preserved;
 use the non-root profile below rather than silently changing existing volumes.
 
-Modern `OTTERIO_ROOT_USER` / `OTTERIO_ROOT_PASSWORD` take precedence as a pair over
-legacy `OTTERIO_ACCESS_KEY` / `OTTERIO_SECRET_KEY`, matching the server. Do not
+Modern `OPENSTOR_ROOT_USER` / `OPENSTOR_ROOT_PASSWORD` take precedence as a pair over
+legacy `OPENSTOR_ACCESS_KEY` / `OPENSTOR_SECRET_KEY`, matching the server. Do not
 combine half of each pair. Both modern and legacy pairs remain supported.
 
 Each value can independently come from its environment variable or `_FILE`.
@@ -30,11 +30,11 @@ string to disable auto-discovery for that value.
 Use a reviewed release tag or digest that contains these changes:
 
 ```sh
-export OTTERIO_IMAGE='ghcr.io/soulteary/otterio:YOUR_REVIEWED_RELEASE'
-export OTTERIO_ROOT_USER='your-admin-name'
-export OTTERIO_ROOT_PASSWORD_PATH="$PWD/secrets/root-password"
-export OTTERIO_DATA_DIR="$PWD/data"
-export OTTERIO_UID=10001 OTTERIO_GID=10001
+export OPENSTOR_IMAGE='ghcr.io/openstor/openstor:YOUR_REVIEWED_RELEASE'
+export OPENSTOR_ROOT_USER='your-admin-name'
+export OPENSTOR_ROOT_PASSWORD_PATH="$PWD/secrets/root-password"
+export OPENSTOR_DATA_DIR="$PWD/data"
+export OPENSTOR_UID=10001 OPENSTOR_GID=10001
 install -d -m 0700 secrets
 mkdir -p data
 # Create a strong password in secrets/root-password without committing it.
@@ -50,9 +50,9 @@ The profile runs as a fixed numeric non-root user, drops capabilities, prevents
 privilege escalation, uses a read-only root filesystem plus a bounded temporary
 filesystem, and binds S3/Admin to loopback only. A host reverse proxy can use
 127.0.0.1:9000. A containerized Traefik should share a private Docker network with
-OtterIO and connect to its service port; its own 127.0.0.1 is not the host. Do not
+OpenStor and connect to its service port; its own 127.0.0.1 is not the host. Do not
 publish the Admin endpoint on the public Internet. Use the independently delivered
-[OC Console](https://github.com/soulteary/oc/blob/main/docs/console.md) for browser
+[OC Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) for browser
 access; this server candidate no longer embeds a Web UI. Network controls do not replace IAM.
 
 Local Compose secrets use bind mounts: ensure the file is actually readable by
@@ -62,7 +62,7 @@ plan. UID/GID configuration here is Compose interpolation, not the legacy
 username-creation entrypoint mechanism. Test backup, restore and upgrades before
 using this profile for irreplaceable data. It is not a high-availability setup.
 
-Only for an isolated local demo, `OTTERIO_ALLOW_DEFAULT_CREDENTIALS=1` explicitly
+Only for an isolated local demo, `OPENSTOR_ALLOW_DEFAULT_CREDENTIALS=1` explicitly
 allows the default pair and prints a warning. Bind such a demo to loopback and
 never use this option in production. An incomplete credential pair is still an
 error even with the demo opt-in. `--help` and `--version` need no credentials.

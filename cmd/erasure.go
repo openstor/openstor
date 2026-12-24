@@ -26,12 +26,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bpool"
-	"github.com/soulteary/otterio/pkg/color"
-	"github.com/soulteary/otterio/pkg/dsync"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bpool"
+	"github.com/openstor/openstor/pkg/color"
+	"github.com/openstor/openstor/pkg/dsync"
+	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // OfflineDisk represents an unavailable disk.
@@ -48,8 +48,6 @@ type partialOperation struct {
 
 // erasureObjects - Implements ER object layer.
 type erasureObjects struct {
-	GatewayUnsupported
-
 	setDriveCount      int
 	defaultParityCount int
 
@@ -306,7 +304,7 @@ func (er erasureObjects) getOnlineDisksWithHealing() (newDisks []StorageAPI, hea
 	return newDisks, healing
 }
 
-// Clean-up previously deleted objects. from .otterio.sys/tmp/.trash/
+// Clean-up previously deleted objects. from .openstor.sys/tmp/.trash/
 func (er erasureObjects) cleanupDeletedObjects(ctx context.Context) {
 	// run multiple cleanup's local to this server.
 	var wg sync.WaitGroup
@@ -316,9 +314,9 @@ func (er erasureObjects) cleanupDeletedObjects(ctx context.Context) {
 			go func(disk StorageAPI) {
 				defer wg.Done()
 				diskPath := disk.Endpoint().Path
-				readDirFn(pathJoin(diskPath, otterioMetaTmpDeletedBucket), func(ddir string, _ os.FileMode) error {
+				readDirFn(pathJoin(diskPath, openstorMetaTmpDeletedBucket), func(ddir string, _ os.FileMode) error {
 					wait := er.deletedCleanupSleeper.Timer(ctx)
-					removeAll(pathJoin(diskPath, otterioMetaTmpDeletedBucket, ddir))
+					removeAll(pathJoin(diskPath, openstorMetaTmpDeletedBucket, ddir))
 					wait()
 					return nil
 				})

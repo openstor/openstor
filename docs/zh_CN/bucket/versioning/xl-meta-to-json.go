@@ -30,7 +30,7 @@ import (
 	"github.com/tinylib/msgp/msgp"
 	"github.com/urfave/cli/v3"
 
-	"github.com/soulteary/otterio/internal/clisupport"
+	"github.com/openstor/openstor/internal/clisupport"
 )
 
 var xlHeader = [4]byte{'X', 'L', '2', ' '}

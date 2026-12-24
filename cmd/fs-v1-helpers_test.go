@@ -23,7 +23,7 @@ import (
 	"path"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/lock"
+	"github.com/openstor/openstor/pkg/lock"
 )
 
 func TestFSRenameFile(t *testing.T) {
@@ -527,7 +527,7 @@ func TestFSRemoveMeta(t *testing.T) {
 
 	defer rwPool.Close(filePath)
 
-	tmpDir, tmpErr := os.MkdirTemp(globalTestTmpDir, "otterio-")
+	tmpDir, tmpErr := os.MkdirTemp(globalTestTmpDir, "openstor-")
 	if tmpErr != nil {
 		t.Fatal(tmpErr)
 	}
@@ -546,7 +546,7 @@ func TestFSRemoveMeta(t *testing.T) {
 }
 
 func TestFSIsFile(t *testing.T) {
-	dirPath, err := os.MkdirTemp(globalTestTmpDir, "otterio-")
+	dirPath, err := os.MkdirTemp(globalTestTmpDir, "openstor-")
 	if err != nil {
 		t.Fatalf("Unable to create tmp directory %s", err)
 	}

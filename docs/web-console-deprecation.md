@@ -1,6 +1,6 @@
 # Embedded Web Console deprecation history and migration gates
 
-OtterIO's embedded Web is being replaced by the independently delivered OC Console.
+OpenStor's embedded Web is being replaced by the independently delivered OC Console.
 This source branch is a removal candidate requested for review. It does not certify
 a released replacement, completed notice cycles or a completed fallback window.
 See the [candidate assessment and configuration](web-console-removal.md).
@@ -26,14 +26,14 @@ are documented in the [release guide](releasing.md).
 ## Published history
 
 The original notice shipped in
-[OtterIO `RELEASE.2026-10-10T16-38-05Z`](https://github.com/soulteary/otterio/releases/tag/RELEASE.2026-10-10T16-38-05Z),
+[OpenStor `RELEASE.2026-10-10T16-38-05Z`](https://github.com/openstor/openstor/releases/tag/RELEASE.2026-10-10T16-38-05Z),
 source `8cc518b31ac8b69c8f855e19b4bd027f44275c47`, published at
 `2026-10-10T16:46:29Z` (2026-10-11 00:46:29 Asia/Shanghai).
 That is the first notified release cycle. Its browser default remains `on`, and its
 embedded login, OpenID login and legacy Web routes remain available. A source change
 does not update those existing release assets.
 
-The original notice required at least two notified OtterIO release cycles, resolved
+The original notice required at least two notified OpenStor release cycles, resolved
 migration blockers, a separately reviewed default-off change and an opt-in fallback
 window with a published end release/date before physical deletion. As checked on
 2026-10-12, a second notified release and a completed fallback window have not been
@@ -42,14 +42,14 @@ candidate does not mark those historical requirements complete.
 
 ## Replacement capability and delivery
 
-OC `RELEASE.2026-10-10T11-42-18Z` distributes both `oc` and `oc-console`.
-The image's default entry point remains `oc`; use `--entrypoint oc-console` for
+OC `RELEASE.2026-10-10T11-42-18Z` distributes both `oc` and `openstor-console`.
+The image's default entry point remains `oc`; use `--entrypoint openstor-console` for
 the browser program. Select actual archive/checksum/source-manifest and immutable
 image identities rather than inferring availability from a merged PR.
 
-OC's newer [source candidate](https://github.com/soulteary/oc/commit/d944a0508942b278934a37908f4afc798e84504b)
+OC's newer [source candidate](https://github.com/openstor/openstor-cli/commit/d944a0508942b278934a37908f4afc798e84504b)
 implements independent native IAM and browser OIDC sessions, conditional IAM writes,
-and Range downloads. [Development evidence](https://github.com/soulteary/oc/blob/d944a0508942b278934a37908f4afc798e84504b/docs/console-parallel-plans/next-iteration/handoff.md)
+and Range downloads. [Development evidence](https://github.com/openstor/openstor-cli/blob/d944a0508942b278934a37908f4afc798e84504b/docs/console-parallel-plans/next-iteration/handoff.md)
 includes native IAM and real-browser OIDC runs against identified development
 binaries. Those results do not upgrade the earlier published artifacts or certify
 all capabilities on a new released pair.
@@ -63,21 +63,21 @@ IAM management by substituting administrator credentials.
 
 ## Migration and rollback boundaries
 
-Follow the [OC Console guide](https://github.com/soulteary/oc/blob/main/docs/console.md)
-and [release gates](https://github.com/soulteary/oc/blob/main/docs/console-release-migration.md).
+Follow the [OC Console guide](https://github.com/openstor/openstor-cli/blob/main/docs/console.md)
+and [release gates](https://github.com/openstor/openstor-cli/blob/main/docs/console-release-migration.md).
 Preserve data volumes, deployment configuration, actual S3/Admin endpoints, proxy
 mappings, credential identity and both CA trust settings. In split mode,
-`--console-address` and `--console-certs-dir` still configure OtterIO's Admin
-listener. The environment equivalents `OTTERIO_BROWSER_ADDRESS` and
-`OTTERIO_BROWSER_CERTS_DIR` remain compatible. Example ports 9000/9001 do not
+`--console-address` and `--console-certs-dir` still configure OpenStor's Admin
+listener. The environment equivalents `OPENSTOR_BROWSER_ADDRESS` and
+`OPENSTOR_BROWSER_CERTS_DIR` remain compatible. Example ports 9000/9001 do not
 override an existing deployment's addresses; OC's browser endpoint is separate.
 
 On a version that still includes the embedded Web, opt-in migration uses
-`OTTERIO_BROWSER=off`; same-server UI rollback uses `on` and restores the intended
+`OPENSTOR_BROWSER=off`; same-server UI rollback uses `on` and restores the intended
 access mapping. This restores only the UI. It does not undo objects, policies,
 secret rotation or lifecycle transitions.
 
-In this removal candidate, omission or `OTTERIO_BROWSER=off` permits startup;
+In this removal candidate, omission or `OPENSTOR_BROWSER=off` permits startup;
 explicit `on` fails with guidance to OC. The old webpage cannot be restored with
 an environment toggle after its code has been removed. A server rollback therefore
 requires a retained supported version and prior data/configuration compatibility
@@ -98,13 +98,13 @@ rollback, with the recorded four-directory/TLS/identity fixture and one new-obje
 write. It supplies that limited upgrade evidence; it does not complete the
 released-pair, other promised-profile or notification/fallback gates below.
 
-The [published-pair evidence](https://github.com/soulteary/oc/blob/d944a0508942b278934a37908f4afc798e84504b/docs/console-released-pair.md)
+The [published-pair evidence](https://github.com/openstor/openstor-cli/blob/d944a0508942b278934a37908f4afc798e84504b/docs/console-released-pair.md)
 certifies only the exact older versions and profiles it records. Its IAM creation
 gap is addressed by newer development protocols, which still require a compatible
-published replacement pair. The [28-entry capability gate](https://github.com/soulteary/oc/blob/d944a0508942b278934a37908f4afc798e84504b/docs/console-parity-gate.md)
+published replacement pair. The [28-entry capability gate](https://github.com/openstor/openstor-cli/blob/d944a0508942b278934a37908f4afc798e84504b/docs/console-parity-gate.md)
 has not certified a complete released replacement.
 
-- [ ] Publish and verify the new OC/OtterIO pair, exact source commits, archive
+- [ ] Publish and verify the new OC/OpenStor pair, exact source commits, archive
       checksums and image digests; run supported native platforms and both Linux
       amd64/arm64 container architectures.
 - [ ] Validate promised single/dual HTTP/TLS, independent CAs, proxies, server/gateway

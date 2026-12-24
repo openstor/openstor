@@ -23,14 +23,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-
 	humanize "github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio/cmd/config/dns"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/http/stats"
-	"github.com/soulteary/otterio/cmd/logger"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/http/stats"
+	"github.com/openstor/openstor/cmd/logger"
 )
 
 // Adds limiting body size middleware
@@ -98,30 +95,30 @@ func isHTTPHeaderSizeTooLarge(header http.Header) bool {
 // ReservedMetadataPrefix is the prefix of a metadata key which
 // is reserved and for internal use only.
 const (
-	ReservedMetadataPrefix      = "X-Otterio-Internal-"
-	ReservedMetadataPrefixLower = "x-otterio-internal-"
+	ReservedMetadataPrefix      = "X-OpenStor-Internal-"
+	ReservedMetadataPrefixLower = "x-openstor-internal-"
 
 	// LegacyReservedMetadataPrefixLower covers metadata persisted by upstream
-	// MinIO releases prior to the OtterIO fork. Objects written by such peers
-	// may still be replicated/restored into an OtterIO deployment, so the
+	// MinIO releases prior to the OpenStor fork. Objects written by such peers
+	// may still be replicated/restored into an OpenStor deployment, so the
 	// internal codepath must keep recognizing them, but clients must never be
 	// allowed to inject them.
 	LegacyReservedMetadataPrefixLower = "x-minio-internal-"
 
 	// userMetaWrappedReservedPrefix and userMetaWrappedLegacyReservedPrefix
 	// catch the case where a malicious client wraps an internal key inside a
-	// regular S3 user-metadata header (e.g. "X-Amz-Meta-X-Otterio-Internal-...").
+	// regular S3 user-metadata header (e.g. "X-Amz-Meta-X-OpenStor-Internal-...").
 	// Without filtering these the SSE metadata-injection issue tracked as
 	// GHSA-3rh2-v3gr-35p9 (upstream MinIO) is reachable: an authenticated user
 	// can taint a freshly-uploaded object so that crypto.IsEncrypted reports
 	// true while no real key was ever sealed, rendering the object permanently
 	// unreadable.
-	userMetaWrappedReservedPrefix       = "x-amz-meta-x-otterio-internal-"
+	userMetaWrappedReservedPrefix       = "x-amz-meta-x-openstor-internal-"
 	userMetaWrappedLegacyReservedPrefix = "x-amz-meta-x-minio-internal-"
 )
 
 // reservedMetadataPrefixesLower lists every header-name prefix (lower-cased)
-// that is reserved for OtterIO internal bookkeeping. Any client request whose
+// that is reserved for OpenStor internal bookkeeping. Any client request whose
 // canonical or wrapped form starts with one of these prefixes must be rejected
 // at the edge.
 var reservedMetadataPrefixesLower = []string{
@@ -146,7 +143,7 @@ func filterReservedMetadata(h http.Handler) http.Handler {
 }
 
 // hasReservedMetadataPrefix reports whether key (case-insensitive) starts with
-// any prefix that OtterIO reserves for its own internal metadata bookkeeping,
+// any prefix that OpenStor reserves for its own internal metadata bookkeeping,
 // including the "X-Amz-Meta-" wrapped forms used by the GHSA-3rh2-v3gr-35p9
 // SSE metadata-injection attack.
 func hasReservedMetadataPrefix(key string) bool {
@@ -173,8 +170,8 @@ func containsReservedMetadata(header http.Header) bool {
 
 // Reserved bucket.
 const (
-	otterioReservedBucket     = "otterio"
-	otterioReservedBucketPath = SlashSeparator + otterioReservedBucket
+	openstorReservedBucket     = "openstor"
+	openstorReservedBucketPath = SlashSeparator + openstorReservedBucket
 )
 
 //nolint:unused
@@ -225,9 +222,9 @@ func guessIsMetricsReq(req *http.Request) bool {
 	}
 	aType := getRequestAuthType(req)
 	return (aType == authTypeAnonymous || aType == authTypeJWT) &&
-		req.URL.Path == otterioReservedBucketPath+prometheusMetricsPathLegacy ||
-		req.URL.Path == otterioReservedBucketPath+prometheusMetricsV2ClusterPath ||
-		req.URL.Path == otterioReservedBucketPath+prometheusMetricsV2NodePath
+		req.URL.Path == openstorReservedBucketPath+prometheusMetricsPathLegacy ||
+		req.URL.Path == openstorReservedBucketPath+prometheusMetricsV2ClusterPath ||
+		req.URL.Path == openstorReservedBucketPath+prometheusMetricsV2NodePath
 }
 
 // guessIsRPCReq identifies the retained inter-node REST namespaces. Legacy
@@ -244,7 +241,7 @@ func guessIsRPCReq(req *http.Request) bool {
 	return false
 }
 
-// Check to allow access to the reserved "bucket" `/otterio` for Admin
+// Check to allow access to the reserved "bucket" `/openstor` for Admin
 // API requests.
 func isAdminReq(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, adminPathPrefix)
@@ -266,7 +263,7 @@ func setReservedBucketHandler(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// For all other requests reject access to reserved buckets
 		bucketName, _ := request2BucketObjectName(r)
-		if isOtterioReservedBucket(bucketName) || isOtterioMetaBucket(bucketName) {
+		if isOpenStorReservedBucket(bucketName) || isOpenStorMetaBucket(bucketName) {
 			if !guessIsRPCReq(r) && !guessIsHealthCheckReq(r) && !guessIsMetricsReq(r) && !isAdminReq(r) {
 				writeErrorResponse(r.Context(), w, errorCodes.ToAPIErr(ErrAllAccessDisabled), r.URL)
 				return
@@ -320,7 +317,7 @@ func parseAmzDateHeader(req *http.Request) (time.Time, APIErrorCode) {
 func setTimeValidityHandler(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		aType := getRequestAuthType(r)
-		if aType == authTypeSigned || aType == authTypeSignedV2 || aType == authTypeStreamingSigned {
+		if aType == authTypeSigned || aType == authTypeStreamingSigned {
 			// Verify if date headers are set, if not reject the request
 			amzDate, errCode := parseAmzDateHeader(r)
 			if errCode != ErrNone {
@@ -357,7 +354,7 @@ func setHTTPStatsHandler(h http.Handler) http.Handler {
 		r.Body = meteredRequest
 		h.ServeHTTP(meteredResponse, r)
 
-		if strings.HasPrefix(r.URL.Path, otterioReservedBucketPath) {
+		if strings.HasPrefix(r.URL.Path, openstorReservedBucketPath) {
 			globalConnStats.incInputBytes(meteredRequest.BytesCount())
 			globalConnStats.incOutputBytes(meteredResponse.BytesCount())
 		} else {
@@ -391,7 +388,7 @@ func hasBadPathComponent(path string) bool {
 // Check if client is sending a malicious request.
 func hasMultipleAuth(r *http.Request) bool {
 	authTypeCount := 0
-	for _, hasValidAuth := range []func(*http.Request) bool{isRequestSignatureV2, isRequestPresignedSignatureV2, isRequestSignatureV4, isRequestPresignedSignatureV4, isRequestJWT, isRequestPostPolicySignatureV4} {
+	for _, hasValidAuth := range []func(*http.Request) bool{isRequestSignatureV4, isRequestPresignedSignatureV4, isRequestJWT, isRequestPostPolicySignatureV4} {
 		if hasValidAuth(r) {
 			authTypeCount++
 		}
@@ -424,75 +421,6 @@ func setRequestValidityHandler(h http.Handler) http.Handler {
 		if hasMultipleAuth(r) {
 			writeErrorResponse(r.Context(), w, errorCodes.ToAPIErr(ErrInvalidRequest), r.URL)
 			atomic.AddUint64(&globalHTTPStats.rejectedRequestsInvalid, 1)
-			return
-		}
-		h.ServeHTTP(w, r)
-	})
-}
-
-// setBucketForwardingHandler middleware forwards the path style requests
-// on a bucket to the right bucket location, bucket to IP configuration
-// is obtained from centralized etcd configuration service.
-//
-//nolint:unused
-func setBucketForwardingHandler(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if globalDNSConfig == nil || len(globalDomainNames) == 0 || !globalBucketFederation ||
-			guessIsHealthCheckReq(r) || guessIsMetricsReq(r) ||
-			guessIsRPCReq(r) || guessIsSTSReq(r) || isAdminReq(r) {
-			h.ServeHTTP(w, r)
-			return
-		}
-
-		bucket, object := request2BucketObjectName(r)
-
-		// Requests in federated setups for STS type calls which are
-		// performed at '/' resource should be routed by the muxer,
-		// the assumption is simply such that requests without a bucket
-		// in a federated setup cannot be proxied, so serve them at
-		// current server.
-		if bucket == "" {
-			h.ServeHTTP(w, r)
-			return
-		}
-
-		// MakeBucket requests should be handled at current endpoint
-		if r.Method == http.MethodPut && bucket != "" && object == "" && r.URL.RawQuery == "" {
-			h.ServeHTTP(w, r)
-			return
-		}
-
-		// CopyObject requests should be handled at current endpoint as path style
-		// requests have target bucket and object in URI and source details are in
-		// header fields
-		if r.Method == http.MethodPut && r.Header.Get(xhttp.AmzCopySource) != "" {
-			bucket, object = path2BucketObject(r.Header.Get(xhttp.AmzCopySource))
-			if bucket == "" || object == "" {
-				h.ServeHTTP(w, r)
-				return
-			}
-		}
-		sr, err := globalDNSConfig.Get(bucket)
-		if err != nil {
-			if err == dns.ErrNoEntriesFound {
-				writeErrorResponse(r.Context(), w, errorCodes.ToAPIErr(ErrNoSuchBucket), r.URL)
-			} else {
-				writeErrorResponse(r.Context(), w, toAPIError(r.Context(), err), r.URL)
-			}
-			return
-		}
-		if globalDomainIPs.Intersection(set.CreateStringSet(getHostsSlice(sr)...)).IsEmpty() {
-			r.URL.Scheme = "http"
-			if globalIsTLS {
-				r.URL.Scheme = "https"
-			}
-			r.URL.Host = getHostFromSrv(sr)
-			// Make sure we remove any existing headers before
-			// proxying the request to another node.
-			for k := range w.Header() {
-				w.Header().Del(k)
-			}
-			globalForwarder.ServeHTTP(w, r)
 			return
 		}
 		h.ServeHTTP(w, r)

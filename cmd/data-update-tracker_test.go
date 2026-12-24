@@ -27,8 +27,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/cmd/logger/message/log"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger/message/log"
 )
 
 type testLoggerI interface {
@@ -115,7 +115,7 @@ func TestDataUpdateTracker(t *testing.T) {
 		},
 		{
 			// System bucket
-			in:    ".otterio.sys/ignoreme/pls",
+			in:    ".openstor.sys/ignoreme/pls",
 			exist: false,
 		},
 		{

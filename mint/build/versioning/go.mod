@@ -1,4 +1,4 @@
-module mint.minio.io/versioning/tests
+module github.com/openstor/openstor/mint/build/versioning
 
 go 1.27.5
 

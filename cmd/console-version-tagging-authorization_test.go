@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Change stored tags after the handler's metadata read but before its mutation.
@@ -60,7 +60,7 @@ func testConsoleVersionAuthorizationTaggingHTTPStorage(obj ObjectLayer, instance
 	if err = globalIAMSys.PolicyDBSet(user.AccessKey, "stored-tag-operations", false); err != nil {
 		t.Fatal(err)
 	}
-	for _, signature := range []string{"v4", "v2", "presigned"} {
+	for _, signature := range []string{"v4", "presigned"} {
 		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 			for _, state := range []string{"prod", "dev", "changed-before-write"} {
 				if state == "changed-before-write" && method == http.MethodGet {
@@ -92,12 +92,10 @@ func testConsoleVersionAuthorizationTaggingHTTPStorage(obj ObjectLayer, instance
 					if method == http.MethodPut {
 						body = `<Tagging><TagSet><Tag><Key>environment</Key><Value>stage</Value></Tag></TagSet></Tagging>`
 					}
-					target := "http://otterio.test/" + bucket + "/" + object + "?" + query.Encode()
+					target := "http://openstor.test/" + bucket + "/" + object + "?" + query.Encode()
 					var request *http.Request
 					var err error
 					switch signature {
-					case "v2":
-						request, err = newTestSignedRequestV2(method, target, int64(len(body)), bytes.NewReader([]byte(body)), user.AccessKey, user.SecretKey, headers)
 					case "presigned":
 						request, err = newTestRequest(method, target, int64(len(body)), bytes.NewReader([]byte(body)))
 						if err == nil {
@@ -170,7 +168,7 @@ func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj ObjectLayer, i
 	if err = globalIAMSys.PolicyDBSet(user.AccessKey, "parsed-request-tag-operations", false); err != nil {
 		t.Fatal(err)
 	}
-	for _, signature := range []string{"v4", "v2", "presigned"} {
+	for _, signature := range []string{"v4", "presigned"} {
 		for _, test := range []struct {
 			name, bodyTag, headerTag string
 			injectQuery, mutate      bool
@@ -208,12 +206,10 @@ func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj ObjectLayer, i
 				if test.bodyTag != "" {
 					body = `<Tagging><TagSet><Tag><Key>environment</Key><Value>` + test.bodyTag + `</Value></Tag></TagSet></Tagging>`
 				}
-				target := "http://otterio.test/" + bucket + "/" + object + "?" + query.Encode()
+				target := "http://openstor.test/" + bucket + "/" + object + "?" + query.Encode()
 				var request *http.Request
 				var err error
 				switch signature {
-				case "v2":
-					request, err = newTestSignedRequestV2(http.MethodPut, target, int64(len(body)), strings.NewReader(body), user.AccessKey, user.SecretKey, headers)
 				case "presigned":
 					request, err = newTestRequest(http.MethodPut, target, int64(len(body)), strings.NewReader(body))
 					if err == nil {

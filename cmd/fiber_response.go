@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,7 +23,7 @@ import (
 	"strconv"
 
 	"github.com/gofiber/fiber/v3"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 func writeResponseFiber(c fiber.Ctx, statusCode int, response []byte, mType mimeType) {
@@ -67,7 +67,7 @@ func writeSuccessResponseHeadersOnlyFiber(c fiber.Ctx) {
 func writeErrorResponseFiber(ctx context.Context, c fiber.Ctx, err APIError) {
 	reqURL := requestURL(c)
 	switch err.Code {
-	case "SlowDown", "XOtterioServerNotInitialized", "XOtterioReadQuorum", "XOtterioWriteQuorum":
+	case "SlowDown", "XOpenStorServerNotInitialized", "XOpenStorReadQuorum", "XOpenStorWriteQuorum":
 		c.Set(xhttp.RetryAfter, "120")
 	case "InvalidRegion":
 		err.Description = fmt.Sprintf("Region does not match; expecting '%s'.", globalServerRegion)
@@ -97,7 +97,7 @@ func writeErrorResponseJSONFiber(ctx context.Context, c fiber.Ctx, err APIError)
 }
 
 func setCommonHeadersFiber(c fiber.Ctx) {
-	c.Set(xhttp.ServerInfo, "OtterIO")
+	c.Set(xhttp.ServerInfo, "OpenStor")
 	if conditionalWritesSupported() {
 		c.Set(conditionalWritesHeader, "v1")
 	}

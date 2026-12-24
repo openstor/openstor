@@ -35,8 +35,6 @@ const (
 	FS
 	// Multi disk Erasure (single, distributed) backend.
 	Erasure
-	// Gateway to other storage
-	Gateway
 
 	// Add your own backend.
 )
@@ -64,11 +62,8 @@ type StorageInfo struct {
 
 // BackendInfo - contains info of the underlying backend
 type BackendInfo struct {
-	// Represents various backend types, currently on FS, Erasure and Gateway
+	// Represents backend types: FS and Erasure.
 	Type BackendType
-
-	// Following fields are only meaningful if BackendType is Gateway.
-	GatewayOnline bool
 
 	// Following fields are only meaningful if BackendType is Erasure.
 	OnlineDisks  BackendDisks // Online disks during server startup.
@@ -108,7 +103,7 @@ func (d1 BackendDisks) Merge(d2 BackendDisks) BackendDisks {
 	return merged
 }
 
-// StorageInfo - Connect to a otterio server and call Storage Info Management API
+// StorageInfo - Connect to a openstor server and call Storage Info Management API
 // to fetch server's information represented by StorageInfo structure
 func (adm *AdminClient) StorageInfo(ctx context.Context) (StorageInfo, error) {
 	resp, err := adm.executeMethod(ctx, http.MethodGet, requestData{relPath: adminAPIPrefix + "/storageinfo"})
@@ -230,8 +225,6 @@ type InfoMessage struct {
 
 // Services contains different services information
 type Services struct {
-	KMS           KMS                           `json:"kms,omitempty"`
-	LDAP          LDAP                          `json:"ldap,omitempty"`
 	Logger        []Logger                      `json:"logger,omitempty"`
 	Audit         []Audit                       `json:"audit,omitempty"`
 	Notifications []map[string][]TargetIDStatus `json:"notifications,omitempty"`
@@ -253,18 +246,6 @@ type Objects struct {
 type Usage struct {
 	Size  uint64 `json:"size"`
 	Error string `json:"error,omitempty"`
-}
-
-// KMS contains KMS status information
-type KMS struct {
-	Status  string `json:"status,omitempty"`
-	Encrypt string `json:"encrypt,omitempty"`
-	Decrypt string `json:"decrypt,omitempty"`
-}
-
-// LDAP contains ldap status
-type LDAP struct {
-	Status string `json:"status,omitempty"`
 }
 
 // Status of endpoint
@@ -354,7 +335,7 @@ type Disk struct {
 	DiskIndex int `json:"disk_index"`
 }
 
-// ServerInfo - Connect to a otterio server and call Server Admin Info Management API
+// ServerInfo - Connect to a openstor server and call Server Admin Info Management API
 // to fetch server's information represented by infoMessage structure
 func (adm *AdminClient) ServerInfo(ctx context.Context) (InfoMessage, error) {
 	resp, err := adm.executeMethod(ctx,

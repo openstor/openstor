@@ -10,7 +10,7 @@ import (
 )
 
 func TestConsoleIAMRelationshipBindingsHeaderBodyLimit(t *testing.T) {
-	for _, version := range []string{adminAPIVersionPrefix, adminAPIVersionV2Prefix} {
+	for _, version := range []string{adminAPIVersionPrefix} {
 		var header fasthttp.RequestHeader
 		header.SetMethod("PUT")
 		header.SetRequestURI(adminPathPrefix + version + "/iam-relationship-bindings?kind=user&target=native-user")

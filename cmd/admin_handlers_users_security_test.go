@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,13 +24,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // TestAddUserRejectsPolicyNameField pins down the handler-layer defense for
 // CVE-2021-43858 / GHSA-j6jc-jqqc-p6cx. Sending an admin AddUser request whose
 // encrypted madmin.UserInfo body carries a non-empty PolicyName must be
-// rejected with HTTP 400 (XOtterioAdminUserInfoPolicyNameNotAllowed). The
+// rejected with HTTP 400 (XOpenStorAdminUserInfoPolicyNameNotAllowed). The
 // upstream regression scenario was a caller with admin:CreateUser - but
 // without admin:AttachPolicy - smuggling a policy through the AddUser request,
 // bypassing the dedicated AttachPolicy authorisation gate. Closing the door
@@ -47,7 +47,7 @@ func TestAddUserRejectsPolicyNameField(t *testing.T) {
 	}
 	defer bed.TearDown()
 
-	globalOtterioAddr = "127.0.0.1:9000"
+	globalOpenStorAddr = "127.0.0.1:9000"
 
 	uinfo := madmin.UserInfo{
 		SecretKey:  "secret-not-used-here-but-required-format-1234",
@@ -104,7 +104,7 @@ func TestAddUserAcceptsRequestWithoutPolicyName(t *testing.T) {
 	}
 	defer bed.TearDown()
 
-	globalOtterioAddr = "127.0.0.1:9000"
+	globalOpenStorAddr = "127.0.0.1:9000"
 
 	uinfo := madmin.UserInfo{
 		SecretKey: "another-very-long-secret-value-1234567890",

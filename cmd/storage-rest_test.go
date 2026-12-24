@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,8 +26,8 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
-	"github.com/soulteary/otterio/cmd/config"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor/cmd/config"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -83,8 +83,8 @@ func testStorageAPIListVols(t *testing.T, storage StorageAPI) {
 		expectedResult []VolInfo
 		expectErr      bool
 	}{
-		{nil, []VolInfo{{Name: ".otterio.sys"}}, false},
-		{[]string{"foo"}, []VolInfo{{Name: ".otterio.sys"}, {Name: "foo"}}, false},
+		{nil, []VolInfo{{Name: ".openstor.sys"}}, false},
+		{[]string{"foo"}, []VolInfo{{Name: ".openstor.sys"}, {Name: "foo"}}, false},
 	}
 
 	for i, testCase := range testCases {
@@ -416,9 +416,9 @@ func testStorageAPIRenameFile(t *testing.T, storage StorageAPI) {
 }
 
 func newStorageRESTHTTPServerClient(t *testing.T) (*httptest.Server, *storageRESTClient, config.Config, string) {
-	prevHost, prevPort := globalOtterioHost, globalOtterioPort
+	prevHost, prevPort := globalOpenStorHost, globalOpenStorPort
 	defer func() {
-		globalOtterioHost, globalOtterioPort = prevHost, prevPort
+		globalOpenStorHost, globalOpenStorPort = prevHost, prevPort
 	}()
 
 	endpointPath, err := os.MkdirTemp("", ".TestStorageREST.")
@@ -435,7 +435,7 @@ func newStorageRESTHTTPServerClient(t *testing.T) (*httptest.Server, *storageRES
 	}
 	url.Path = endpointPath
 
-	globalOtterioHost, globalOtterioPort = mustSplitHostPort(url.Host)
+	globalOpenStorHost, globalOpenStorPort = mustSplitHostPort(url.Host)
 
 	endpoint, err := NewEndpoint(url.String())
 	if err != nil {

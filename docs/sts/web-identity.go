@@ -3,7 +3,7 @@
 
 /*
  * MinIO Cloud Storage, (C) 2019,2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,9 +37,9 @@ import (
 
 	"golang.org/x/oauth2"
 
-	otterio "github.com/soulteary/otterio-sdk/v7"
-	"github.com/soulteary/otterio-sdk/v7/pkg/credentials"
-	"github.com/soulteary/otterio/pkg/auth"
+	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 // AssumedRoleUser - The identifiers for the temporary security credentials that
@@ -60,7 +60,7 @@ type AssumeRoleWithWebIdentityResponse struct {
 }
 
 // WebIdentityResult - Contains the response to a successful AssumeRoleWithWebIdentity
-// request, including temporary credentials that can be used to make OtterIO API requests.
+// request, including temporary credentials that can be used to make OpenStor API requests.
 type WebIdentityResult struct {
 	AssumedRoleUser             AssumedRoleUser  `xml:",omitempty"`
 	Audience                    string           `xml:",omitempty"`
@@ -87,7 +87,7 @@ var (
 )
 
 // DiscoveryDoc - parses the output from openid-configuration
-// for example http://localhost:8080/auth/realms/otterio/.well-known/openid-configuration
+// for example http://localhost:8080/auth/realms/openstor/.well-known/openid-configuration
 type DiscoveryDoc struct {
 	Issuer                           string   `json:"issuer,omitempty"`
 	AuthEndpoint                     string   `json:"authorization_endpoint,omitempty"`
@@ -131,7 +131,7 @@ func parseDiscoveryDoc(ustr string) (DiscoveryDoc, error) {
 func init() {
 	flag.StringVar(&stsEndpoint, "sts-ep", "http://localhost:9000", "STS endpoint")
 	flag.StringVar(&configEndpoint, "config-ep",
-		"http://localhost:8080/auth/realms/otterio/.well-known/openid-configuration",
+		"http://localhost:8080/auth/realms/openstor/.well-known/openid-configuration",
 		"OpenID discovery document endpoint")
 	flag.StringVar(&clientID, "cid", "", "Client ID")
 	flag.StringVar(&clientSec, "csec", "", "Client Secret")
@@ -211,9 +211,9 @@ func main() {
 			return
 		}
 
-		opts := &otterio.Options{
+		opts := &openstor.Options{
 			Creds:        sts,
-			BucketLookup: otterio.BucketLookupAuto,
+			BucketLookup: openstor.BucketLookupAuto,
 		}
 
 		u, err := url.Parse(stsEndpoint)
@@ -223,9 +223,9 @@ func main() {
 			return
 		}
 
-		clnt, err := otterio.New(u.Host, opts)
+		clnt, err := openstor.New(u.Host, opts)
 		if err != nil {
-			log.Println(fmt.Errorf("Error while initializing Otterio client, %s", err))
+			log.Println(fmt.Errorf("Error while initializing OpenStor client, %s", err))
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

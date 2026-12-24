@@ -19,12 +19,12 @@
 
 ## Introduction
 
-Returns a set of temporary security credentials that you can use to access OtterIO resources. AssumeRole requires authorization credentials for an existing user on OtterIO. The advantages of this API are
+Returns a set of temporary security credentials that you can use to access OpenStor resources. AssumeRole requires authorization credentials for an existing user on OpenStor. The advantages of this API are
 
 - To be able to reliably use S3 multipart APIs feature of the SDKs without re-inventing the wheel of pre-signing the each URL in multipart API. This is very tedious to implement with all the scenarios of fault tolerance that's already implemented by the client SDK. The general client SDKs don't support multipart with presigned URLs.
 - To be able to easily get the temporary credentials to upload to a prefix. Make it possible for a client to upload a whole folder using the session. The server side applications need not create a presigned URL and serve to the client for each file. Since, the client would have the session it can do it by itself.
 
-The temporary security credentials returned by this API consists of an access key, a secret key, and a security token. Applications can use these temporary security credentials to sign calls to OtterIO API operations. The policy applied to these temporary credentials is inherited from the OtterIO user credentials. By default, the temporary security credentials created by AssumeRole last for one hour. However, use the optional DurationSeconds parameter to specify the duration of the credentials. This value varies from 900 seconds (15 minutes) up to the maximum session duration of 7 days.
+The temporary security credentials returned by this API consists of an access key, a secret key, and a security token. Applications can use these temporary security credentials to sign calls to OpenStor API operations. The policy applied to these temporary credentials is inherited from the OpenStor user credentials. By default, the temporary security credentials created by AssumeRole last for one hour. However, use the optional DurationSeconds parameter to specify the duration of the credentials. This value varies from 900 seconds (15 minutes) up to the maximum session duration of 7 days.
 
 ## API Request Parameters
 ### Version
@@ -64,7 +64,7 @@ XML error response for this API is similar to [AWS STS AssumeRole](https://docs.
 
 ## Sample `POST` Request
 ```
-http://otterio:9000/?Action=AssumeRole&DurationSeconds=3600&Version=2011-06-15&Policy={"Version":"2012-10-17","Statement":[{"Sid":"Stmt1","Effect":"Allow","Action":"s3:*","Resource":"arn:aws:s3:::*"}]}&AUTHPARAMS
+http://openstor:9000/?Action=AssumeRole&DurationSeconds=3600&Version=2011-06-15&Policy={"Version":"2012-10-17","Statement":[{"Sid":"Stmt1","Effect":"Allow","Action":"s3:*","Resource":"arn:aws:s3:::*"}]}&AUTHPARAMS
 ```
 
 ## Sample Response
@@ -91,12 +91,12 @@ http://otterio:9000/?Action=AssumeRole&DurationSeconds=3600&Version=2011-06-15&P
 
 ## Using AssumeRole API
 ```
-$ export OTTERIO_ROOT_USER=otterio
-$ export OTTERIO_ROOT_PASSWORD=otterio123
-$ otterio server ~/test
+$ export OPENSTOR_ROOT_USER=openstor
+$ export OPENSTOR_ROOT_PASSWORD=openstor123
+$ openstor server ~/test
 ```
 
-Create new users following the multi-user guide [here](https://github.com/soulteary/otterio/blob/main/docs/multi-user/README.md)
+Create new users following the multi-user guide [here](https://github.com/openstor/openstor/blob/main/docs/multi-user/README.md)
 
 Testing with an example
 > Use the same username and password created in the previous steps.
@@ -108,7 +108,7 @@ aws_access_key_id = foobar
 aws_secret_access_key = foo12345
 ```
 
-> NOTE: In the following commands `--role-arn` and `--role-session-name` are not meaningful for OtterIO and can be set to any value satisfying the command line requirements.
+> NOTE: In the following commands `--role-arn` and `--role-session-name` are not meaningful for OpenStor and can be set to any value satisfying the command line requirements.
 
 ```
 $ aws --profile foobar --endpoint-url http://localhost:9000 sts assume-role --policy '{"Version":"2012-10-17","Statement":[{"Sid":"Stmt1","Effect":"Allow","Action":"s3:*","Resource":"arn:aws:s3:::*"}]}' --role-arn arn:xxx:xxx:xxx:xxxx --role-session-name anything
@@ -126,5 +126,5 @@ $ aws --profile foobar --endpoint-url http://localhost:9000 sts assume-role --po
 ```
 
 ## Explore Further
-- [OtterIO Admin Complete Guide](https://github.com/soulteary/oc/blob/main/docs/administration.md)
-- [OtterIO documentation](https://github.com/soulteary/otterio/blob/main/docs/README.md)
+- [OpenStor Admin Complete Guide](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
+- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)

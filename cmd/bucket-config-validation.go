@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 // CAS edits must describe only behavior implemented by this server. Legacy

@@ -1,4 +1,4 @@
-module mint.minio.io/security
+module github.com/openstor/openstor/mint/run/core/security
 
 go 1.27.5
 

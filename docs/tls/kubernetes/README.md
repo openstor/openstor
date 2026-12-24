@@ -1,18 +1,18 @@
-# How to secure access to OtterIO on Kubernetes with TLS
+# How to secure access to OpenStor on Kubernetes with TLS
 
-This document explains how to configure OtterIO server with TLS certificates on Kubernetes.
+This document explains how to configure OpenStor server with TLS certificates on Kubernetes.
 
 ## 1. Prerequisites
 
-- Familiarity with [OtterIO deployment process on Kubernetes](https://github.com/soulteary/otterio/blob/main/docs/orchestration/kubernetes/README.md).
+- Familiarity with [OpenStor deployment process on Kubernetes](https://github.com/openstor/openstor/blob/main/docs/orchestration/kubernetes/README.md).
 
 - Kubernetes cluster with `kubectl` configured.
 
-- Acquire TLS certificates, either from a CA or [create self-signed certificates](https://github.com/soulteary/otterio/blob/main/docs/tls/README.md).
+- Acquire TLS certificates, either from a CA or [create self-signed certificates](https://github.com/openstor/openstor/blob/main/docs/tls/README.md).
 
-For a [distributed OtterIO setup](https://github.com/soulteary/otterio/blob/main/docs/distributed/README.md), where there are multiple pods with different domain names expected to run, you will either need wildcard certificates valid for all the domains or have specific certificates for each domain. If you are going to use specific certificates, make sure to create Kubernetes secrets accordingly.
+For a [distributed OpenStor setup](https://github.com/openstor/openstor/blob/main/docs/distributed/README.md), where there are multiple pods with different domain names expected to run, you will either need wildcard certificates valid for all the domains or have specific certificates for each domain. If you are going to use specific certificates, make sure to create Kubernetes secrets accordingly.
 
-For testing purposes, here is [how to create self-signed certificates](https://github.com/soulteary/otterio/tree/main/docs/tls#3-generate-self-signed-certificates).
+For testing purposes, here is [how to create self-signed certificates](https://github.com/openstor/openstor/tree/main/docs/tls#3-generate-self-signed-certificates).
 
 ## 2. Create Kubernetes secret
 
@@ -23,7 +23,7 @@ below.
 Then type
 
 ```sh
-kubectl create secret generic tls-ssl-otterio --from-file=path/to/private.key --from-file=path/to/public.crt
+kubectl create secret generic tls-ssl-openstor --from-file=path/to/private.key --from-file=path/to/public.crt
 ```
 
 Cross check if the secret is created successfully using
@@ -32,7 +32,7 @@ Cross check if the secret is created successfully using
 kubectl get secrets
 ```
 
-You should see a secret named `tls-ssl-otterio`.
+You should see a secret named `tls-ssl-openstor`.
 
 ## 3. Update deployment yaml file
 
@@ -44,7 +44,7 @@ If you're using certificates provided by a CA, add the below section in your yam
     volumes:
       - name: secret-volume
         secret:
-          secretName: tls-ssl-otterio
+          secretName: tls-ssl-openstor
           items:
           - key: public.crt
             path: public.crt
@@ -60,12 +60,12 @@ Note that the `secretName` should be same as the secret name created in previous
 ```yaml
     volumeMounts:
         - name: secret-volume
-          mountPath: /<user-running-otterio>/.otterio/certs
+          mountPath: /<user-running-openstor>/.openstor/certs
 ```
 
 Here the name of `volumeMount` should match the name of `volume` created previously. Also `mountPath` must be set to the path of
-the OtterIO server's config sub-directory that is used to store certificates. By default, the location is
-`/<user-running-otterio>/.otterio/certs`.
+the OpenStor server's config sub-directory that is used to store certificates. By default, the location is
+`/<user-running-openstor>/.openstor/certs`.
 
-*Tip*: In a standard Kubernetes configuration, this will be `/root/.otterio/certs`. Kubernetes will mount the secrets volume read-only,
-so avoid setting `mountPath` to a path that OtterIO server expects to write to.
+*Tip*: In a standard Kubernetes configuration, this will be `/root/.openstor/certs`. Kubernetes will mount the secrets volume read-only,
+so avoid setting `mountPath` to a path that OpenStor server expects to write to.

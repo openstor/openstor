@@ -25,7 +25,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
 )
 
 func TestNewEndpoint(t *testing.T) {
@@ -330,7 +330,7 @@ func TestCreateEndpoints(t *testing.T) {
 	}
 }
 
-// Tests get local peer functionality, local peer is supposed to only return one entry per otterio service.
+// Tests get local peer functionality, local peer is supposed to only return one entry per openstor service.
 // So it means that if you have say localhost:9000 and localhost:9001 as endpointArgs then localhost:9001
 // is considered a remote service from localhost:9000 perspective.
 func TestGetLocalPeer(t *testing.T) {
@@ -362,11 +362,11 @@ func TestGetLocalPeer(t *testing.T) {
 }
 
 func TestGetRemotePeers(t *testing.T) {
-	tempGlobalOtterioPort := globalOtterioPort
+	tempGlobalOpenStorPort := globalOpenStorPort
 	defer func() {
-		globalOtterioPort = tempGlobalOtterioPort
+		globalOpenStorPort = tempGlobalOpenStorPort
 	}()
-	globalOtterioPort = "9000"
+	globalOpenStorPort = "9000"
 
 	testCases := []struct {
 		endpointArgs   []string
@@ -398,11 +398,11 @@ func TestGetRemotePeers(t *testing.T) {
 }
 
 func TestUpdateDomainIPs(t *testing.T) {
-	tempGlobalOtterioPort := globalOtterioPort
+	tempGlobalOpenStorPort := globalOpenStorPort
 	defer func() {
-		globalOtterioPort = tempGlobalOtterioPort
+		globalOpenStorPort = tempGlobalOpenStorPort
 	}()
-	globalOtterioPort = "9000"
+	globalOpenStorPort = "9000"
 
 	tempGlobalDomainIPs := globalDomainIPs
 	defer func() {

@@ -23,11 +23,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/event"
+	"github.com/openstor/openstor/pkg/event"
 )
 
 // TestDir
-var queueDir = filepath.Join(os.TempDir(), "otterio_test")
+var queueDir = filepath.Join(os.TempDir(), "openstor_test")
 
 // Sample test event.
 var testEvent = event.Event{EventVersion: "1.0", EventSource: "test_source", AwsRegion: "test_region", EventTime: "test_time", EventName: event.ObjectAccessedGet}

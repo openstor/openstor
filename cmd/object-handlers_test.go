@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016, 2017, 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,9 +37,9 @@ import (
 	"testing"
 
 	humanize "github.com/dustin/go-humanize"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	ioutilx "github.com/soulteary/otterio/pkg/ioutil"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	ioutilx "github.com/openstor/openstor/pkg/ioutil"
 )
 
 // Type to capture different modifications to API request to simulate failure cases.
@@ -150,30 +150,13 @@ func testAPIHeadObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 			t.Fatalf("Case %d: Expected the response status to be `%d`, but instead found `%d`", i+1, testCase.expectedRespStatus, rec.Code)
 		}
 
-		// Verify response of the V2 signed HTTP request.
-		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
-		recV2 := httptest.NewRecorder()
-		// construct HTTP request for Head Object endpoint.
-		reqV2, err := newTestSignedRequestV2(http.MethodHead, getHeadObjectURL("", testCase.bucketName, testCase.objectName),
-			0, nil, testCase.accessKey, testCase.secretKey, nil)
-
-		if err != nil {
-			t.Fatalf("Test %d: %s: Failed to create HTTP request for Head Object: <ERROR> %v", i+1, instanceType, err)
-		}
-
-		// Since `apiRouter` satisfies `http.Handler` it has a ServeHTTP to execute the logic of the handler.
-		// Call the ServeHTTP to execute the handler.
-		apiRouter.ServeHTTP(recV2, reqV2)
-		if recV2.Code != testCase.expectedRespStatus {
-			t.Errorf("Test %d: %s: Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, testCase.expectedRespStatus, recV2.Code)
-		}
 	}
 
 	// Test for Anonymous/unsigned http request.
 	anonReq, err := newTestRequest(http.MethodHead, getHeadObjectURL("", bucketName, objectName), 0, nil)
 
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, objectName, err)
 	}
 
@@ -193,7 +176,7 @@ func testAPIHeadObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		0, nil, "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -564,61 +547,13 @@ func testAPIGetObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 			t.Fatalf("Test %d: %s: Unexpected object name, expected %s, got %s", i+1, instanceType, testCase.objectName, actualError.Key)
 		}
 
-		// Verify response of the V2 signed HTTP request.
-		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
-		recV2 := httptest.NewRecorder()
-		// construct HTTP request for  GET Object endpoint.
-		reqV2, err := newTestSignedRequestV2(http.MethodGet, getGetObjectURL("", testCase.bucketName, testCase.objectName),
-			0, nil, testCase.accessKey, testCase.secretKey, nil)
-
-		if err != nil {
-			t.Fatalf("Test %d: %s: Failed to create HTTP request for GetObject: <ERROR> %v", i+1, instanceType, err)
-		}
-
-		if testCase.byteRange != "" {
-			reqV2.Header.Set("Range", testCase.byteRange)
-		}
-
-		// Since `apiRouter` satisfies `http.Handler` it has a ServeHTTP to execute the logic of the handler.
-		// Call the ServeHTTP to execute the handler.
-		apiRouter.ServeHTTP(recV2, reqV2)
-		if recV2.Code != testCase.expectedRespStatus {
-			t.Errorf("Test %d: %s: Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, testCase.expectedRespStatus, recV2.Code)
-		}
-
-		// read the response body.
-		actualContent, err = io.ReadAll(recV2.Body)
-		if err != nil {
-			t.Fatalf("Test %d: %s: Failed to read response body: <ERROR> %v", i+1, instanceType, err)
-		}
-
-		if rec.Code == http.StatusOK || rec.Code == http.StatusPartialContent {
-			// Verify whether the bucket obtained object is same as the one created.
-			if !bytes.Equal(testCase.expectedContent, actualContent) {
-				t.Errorf("Test %d: %s: Object content differs from expected value.", i+1, instanceType)
-			}
-			continue
-		}
-
-		actualError = &APIErrorResponse{}
-		if err = xml.Unmarshal(actualContent, actualError); err != nil {
-			t.Fatalf("Test %d: %s: Failed parsing response body: <ERROR> %v", i+1, instanceType, err)
-		}
-
-		if actualError.BucketName != testCase.bucketName {
-			t.Fatalf("Test %d: %s: Unexpected bucket name, expected %s, got %s", i+1, instanceType, testCase.bucketName, actualError.BucketName)
-		}
-
-		if actualError.Key != testCase.objectName {
-			t.Fatalf("Test %d: %s: Unexpected object name, expected %s, got %s", i+1, instanceType, testCase.objectName, actualError.Key)
-		}
 	}
 
 	// Test for Anonymous/unsigned http request.
 	anonReq, err := newTestRequest(http.MethodGet, getGetObjectURL("", bucketName, objectName), 0, nil)
 
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, objectName, err)
 	}
 
@@ -638,7 +573,7 @@ func testAPIGetObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 		0, nil, "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -781,7 +716,7 @@ func testAPIGetObjectWithMPHandler(_ ObjectLayer, instanceType, bucketName strin
 	// Iterate over each uploaded object and do a bunch of get
 	// requests on them.
 	caseNumber := 0
-	signFns := []testSignedReqFn{newTestSignedRequestV2, newTestSignedRequestV4}
+	signFns := []testSignedReqFn{newTestSignedRequestV4}
 	for _, oi := range objectInputs {
 		objLen := objectLength(oi)
 		for _, sf := range signFns {
@@ -835,7 +770,7 @@ func testAPIGetObjectWithMPHandler(_ ObjectLayer, instanceType, bucketName strin
 		0, nil, "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -1426,7 +1361,7 @@ func testAPIPutObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 	}
 	// Iterating over the cases, fetching the object validating the response.
 	for i, testCase := range testCases {
-		var req, reqV2 *http.Request
+		var req *http.Request
 		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
 		rec := httptest.NewRecorder()
 		// construct HTTP request for Get Object end point.
@@ -1471,60 +1406,13 @@ func testAPIPutObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 			buffer.Reset()
 		}
 
-		// Verify response of the V2 signed HTTP request.
-		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
-		recV2 := httptest.NewRecorder()
-		// construct HTTP request for PUT Object endpoint.
-		reqV2, err = newTestSignedRequestV2(http.MethodPut, getPutObjectURL("", testCase.bucketName, testCase.objectName),
-			int64(testCase.dataLen), bytes.NewReader(testCase.data), testCase.accessKey, testCase.secretKey, nil)
-
-		if err != nil {
-			t.Fatalf("Test %d: %s: Failed to create HTTP request for PutObject: <ERROR> %v", i+1, instanceType, err)
-		}
-
-		// Add test case specific headers to the request.
-		addCustomHeaders(reqV2, testCase.headers)
-
-		// Inject faults if specified in testCase.fault
-		switch testCase.fault {
-		case MissingContentLength:
-			reqV2.ContentLength = -1
-			reqV2.TransferEncoding = []string{}
-		case TooBigObject:
-			reqV2.ContentLength = globalMaxObjectSize + 1
-		}
-
-		// Since `apiRouter` satisfies `http.Handler` it has a ServeHTTP to execute the logic of the handler.
-		// Call the ServeHTTP to execute the handler.
-		apiRouter.ServeHTTP(recV2, reqV2)
-		if recV2.Code != testCase.expectedRespStatus {
-			t.Errorf("Test %d: %s: Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, testCase.expectedRespStatus, recV2.Code)
-		}
-
-		if testCase.expectedRespStatus == http.StatusOK {
-			buffer := new(bytes.Buffer)
-			// Fetch the object to check whether the content is same as the one uploaded via PutObject.
-			gr, err := obj.GetObjectNInfo(context.Background(), testCase.bucketName, testCase.objectName, nil, nil, readLock, opts)
-			if err != nil {
-				t.Fatalf("Test %d: %s: Failed to fetch the copied object: <ERROR> %s", i+1, instanceType, err)
-			}
-			if _, err = io.Copy(buffer, gr); err != nil {
-				gr.Close()
-				t.Fatalf("Test %d: %s: Failed to fetch the copied object: <ERROR> %s", i+1, instanceType, err)
-			}
-			gr.Close()
-			if !bytes.Equal(bytesData, buffer.Bytes()) {
-				t.Errorf("Test %d: %s: Data Mismatch: Data fetched back from the uploaded object doesn't match the original one.", i+1, instanceType)
-			}
-			buffer.Reset()
-		}
 	}
 
 	// Test for Anonymous/unsigned http request.
 	anonReq, err := newTestRequest(http.MethodPut, getPutObjectURL("", bucketName, objectName),
 		int64(len("hello")), bytes.NewReader([]byte("hello")))
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, objectName, err)
 	}
 
@@ -1544,7 +1432,7 @@ func testAPIPutObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 		0, nil, "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -1606,7 +1494,7 @@ func testAPICopyObjectPartHandlerSanity(obj ObjectLayer, instanceType, bucketNam
 	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
-		t.Fatalf("OtterIO %s : <ERROR>  %s", instanceType, err)
+		t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
 	}
 
 	a := 0
@@ -1729,7 +1617,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
-		t.Fatalf("OtterIO %s : <ERROR>  %s", instanceType, err)
+		t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
 	}
 
 	// test cases with inputs and expected result for Copy Object.
@@ -1987,7 +1875,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 	nilReq, err := newTestSignedRequestV4(http.MethodPut, getCopyObjectPartURL("", nilBucket, nilObject, "0", "0"),
 		0, bytes.NewReader([]byte("testNilObjLayer")), "", "", nil)
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create http request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create http request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 
 	// Below is how CopyObjectPartHandler is registered.
@@ -2311,7 +2199,6 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 
 	for i, testCase := range testCases {
 		var req *http.Request
-		var reqV2 *http.Request
 		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
 		rec := httptest.NewRecorder()
 		// construct HTTP request for copy object.
@@ -2392,57 +2279,6 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 			}
 		}
 
-		// Verify response of the V2 signed HTTP request.
-		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
-		recV2 := httptest.NewRecorder()
-
-		reqV2, err = newTestRequest(http.MethodPut, getCopyObjectURL("", testCase.bucketName, testCase.newObjectName), 0, nil)
-		if err != nil {
-			t.Fatalf("Test %d: Failed to create HTTP request for copy Object: <ERROR> %v", i, err)
-		}
-		// "X-Amz-Copy-Source" header contains the information about the source bucket and the object to copied.
-		if testCase.copySourceHeader != "" {
-			reqV2.Header.Set("X-Amz-Copy-Source", testCase.copySourceHeader)
-		}
-		if testCase.copyModifiedHeader != "" {
-			reqV2.Header.Set("X-Amz-Copy-Source-If-Modified-Since", testCase.copyModifiedHeader)
-		}
-		if testCase.copyUnmodifiedHeader != "" {
-			reqV2.Header.Set("X-Amz-Copy-Source-If-Unmodified-Since", testCase.copyUnmodifiedHeader)
-		}
-
-		// Add custom metadata.
-		for k, v := range testCase.metadata {
-			reqV2.Header.Set(k, v+"+x")
-		}
-		if testCase.metadataReplace {
-			reqV2.Header.Set("X-Amz-Metadata-Directive", "REPLACE")
-		}
-		if testCase.metadataCopy {
-			reqV2.Header.Set("X-Amz-Metadata-Directive", "COPY")
-		}
-		if testCase.metadataGarbage {
-			reqV2.Header.Set("X-Amz-Metadata-Directive", "Unknown")
-		}
-
-		err = signRequestV2(reqV2, testCase.accessKey, testCase.secretKey)
-
-		if err != nil {
-			t.Fatalf("Failed to V2 Sign the HTTP request: %v.", err)
-		}
-		// Since `apiRouter` satisfies `http.Handler` it has a ServeHTTP to execute the logic of the handler.
-		// Call the ServeHTTP to execute the handler.
-		apiRouter.ServeHTTP(recV2, reqV2)
-		if recV2.Code != testCase.expectedRespStatus {
-			if testCase.copySourceSame {
-				// encryption will rotate creds, so fail only for non-encryption scenario.
-				if GlobalKMS == nil {
-					t.Errorf("Test %d: %s:  Expected the response status to be `%d`, but instead found `%d`", i, instanceType, testCase.expectedRespStatus, rec.Code)
-				}
-			} else {
-				t.Errorf("Test %d: %s:  Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, testCase.expectedRespStatus, rec.Code)
-			}
-		}
 	}
 
 	// HTTP request to test the case of `objectLayer` being set to `nil`.
@@ -2460,7 +2296,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 	// Its necessary to set the "X-Amz-Copy-Source" header for the request to be accepted by the handler.
 	nilReq.Header.Set("X-Amz-Copy-Source", url.QueryEscape(SlashSeparator+nilBucket+SlashSeparator+nilObject))
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 
 	// execute the object layer set to `nil` test.
@@ -2531,63 +2367,11 @@ func testAPINewMultipartHandler(obj ObjectLayer, instanceType, bucketName string
 		t.Fatalf("%s:  Expected the response status to be `%d`, but instead found `%d`", instanceType, http.StatusForbidden, rec.Code)
 	}
 
-	// Verify response of the V2 signed HTTP request.
-	// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
-	recV2 := httptest.NewRecorder()
-	// construct HTTP request for NewMultipartUpload endpoint.
-	reqV2, err := newTestSignedRequestV2(http.MethodPost, getNewMultipartURL("", bucketName, objectName),
-		0, nil, credentials.AccessKey, credentials.SecretKey, nil)
-
-	if err != nil {
-		t.Fatalf("Failed to create HTTP request for NewMultipart Request: <ERROR> %v", err)
-	}
-
-	// Since `apiRouter` satisfies `http.Handler` it has a ServeHTTP to execute the logic of the handler.
-	// Call the ServeHTTP to execute the handler.
-	apiRouter.ServeHTTP(recV2, reqV2)
-	// Assert the response code with the expected status.
-	if recV2.Code != http.StatusOK {
-		t.Fatalf("%s:  Expected the response status to be `%d`, but instead found `%d`", instanceType, http.StatusOK, recV2.Code)
-	}
-	// decode the response body.
-	decoder = xml.NewDecoder(recV2.Body)
-	multipartResponse = &InitiateMultipartUploadResponse{}
-
-	err = decoder.Decode(multipartResponse)
-	if err != nil {
-		t.Fatalf("Error decoding the recorded response Body")
-	}
-	// verify the uploadID my making an attempt to list parts.
-	_, err = obj.ListObjectParts(context.Background(), bucketName, objectName, multipartResponse.UploadID, 0, 1, ObjectOptions{})
-	if err != nil {
-		t.Fatalf("Invalid UploadID: <ERROR> %s", err)
-	}
-
-	// Testing the response for invalid AccessID.
-	// Forcing the V2 signature check to fail.
-	recV2 = httptest.NewRecorder()
-	// construct HTTP request for NewMultipartUpload endpoint.
-	// Setting invalid AccessID.
-	reqV2, err = newTestSignedRequestV2(http.MethodPost, getNewMultipartURL("", bucketName, objectName),
-		0, nil, "Invalid-AccessID", credentials.SecretKey, nil)
-
-	if err != nil {
-		t.Fatalf("Failed to create HTTP request for NewMultipart Request: <ERROR> %v", err)
-	}
-
-	// Since `apiRouter` satisfies `http.Handler` it has a ServeHTTP to execute the logic of the handler.
-	// Call the ServeHTTP to execute the handler.
-	apiRouter.ServeHTTP(recV2, reqV2)
-	// Assert the response code with the expected status.
-	if recV2.Code != http.StatusForbidden {
-		t.Fatalf("%s:  Expected the response status to be `%d`, but instead found `%d`", instanceType, http.StatusForbidden, recV2.Code)
-	}
-
 	// Test for Anonymous/unsigned http request.
 	anonReq, err := newTestRequest(http.MethodPost, getNewMultipartURL("", bucketName, objectName), 0, nil)
 
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, objectName, err)
 	}
 
@@ -2607,7 +2391,7 @@ func testAPINewMultipartHandler(obj ObjectLayer, instanceType, bucketName string
 		0, nil, "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -2651,7 +2435,7 @@ func testAPINewMultipartHandlerParallel(obj ObjectLayer, instanceType, bucketNam
 			apiRouter.ServeHTTP(rec, req)
 			// Assert the response code with the expected status.
 			if rec.Code != http.StatusOK {
-				t.Errorf("OtterIO %s:  Expected the response status to be `%d`, but instead found `%d`", instanceType, http.StatusOK, rec.Code)
+				t.Errorf("OpenStor %s:  Expected the response status to be `%d`, but instead found `%d`", instanceType, http.StatusOK, rec.Code)
 				return
 			}
 			// decode the response body.
@@ -2660,7 +2444,7 @@ func testAPINewMultipartHandlerParallel(obj ObjectLayer, instanceType, bucketNam
 
 			err = decoder.Decode(multipartResponse)
 			if err != nil {
-				t.Errorf("OtterIO %s: Error decoding the recorded response Body", instanceType)
+				t.Errorf("OpenStor %s: Error decoding the recorded response Body", instanceType)
 				return
 			}
 			// push the obtained upload ID from the response into the array.
@@ -2705,7 +2489,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		uploadID, err = obj.NewMultipartUpload(context.Background(), bucketName, objectName, opts)
 		if err != nil {
 			// Failed to create NewMultipartUpload, abort.
-			t.Fatalf("OtterIO %s : <ERROR>  %s", instanceType, err)
+			t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
 		}
 
 		uploadIDs = append(uploadIDs, uploadID)
@@ -2976,19 +2760,19 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		apiRouter.ServeHTTP(rec, req)
 		// Assert the response code with the expected status.
 		if rec.Code != testCase.expectedRespStatus {
-			t.Errorf("Case %d: OtterIO %s: Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, testCase.expectedRespStatus, rec.Code)
+			t.Errorf("Case %d: OpenStor %s: Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, testCase.expectedRespStatus, rec.Code)
 		}
 
 		// read the response body.
 		actualContent, err = io.ReadAll(rec.Body)
 		if err != nil {
-			t.Fatalf("Test %d : OtterIO %s: Failed parsing response body: <ERROR> %v", i+1, instanceType, err)
+			t.Fatalf("Test %d : OpenStor %s: Failed parsing response body: <ERROR> %v", i+1, instanceType, err)
 		}
 
 		if rec.Code == http.StatusOK {
 			// Verify whether the bucket obtained object is same as the one created.
 			if !bytes.Equal(testCase.expectedContent, actualContent) {
-				t.Errorf("Test %d : OtterIO %s: CompleteMultipart response content differs from expected value. got %s, expecte %s", i+1, instanceType,
+				t.Errorf("Test %d : OpenStor %s: CompleteMultipart response content differs from expected value. got %s, expecte %s", i+1, instanceType,
 					string(actualContent), string(testCase.expectedContent))
 			}
 			continue
@@ -2996,15 +2780,15 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 
 		actualError := &APIErrorResponse{}
 		if err = xml.Unmarshal(actualContent, actualError); err != nil {
-			t.Errorf("OtterIO %s: error response failed to parse error XML", instanceType)
+			t.Errorf("OpenStor %s: error response failed to parse error XML", instanceType)
 		}
 
 		if actualError.BucketName != bucketName {
-			t.Errorf("OtterIO %s: error response bucket name differs from expected value", instanceType)
+			t.Errorf("OpenStor %s: error response bucket name differs from expected value", instanceType)
 		}
 
 		if actualError.Key != objectName {
-			t.Errorf("OtterIO %s: error response object name (%s) differs from expected value (%s)", instanceType, actualError.Key, objectName)
+			t.Errorf("OpenStor %s: error response object name (%s) differs from expected value (%s)", instanceType, actualError.Key, objectName)
 		}
 	}
 
@@ -3023,7 +2807,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 	anonReq, err := newTestRequest(http.MethodPost, getCompleteMultipartUploadURL("", bucketName, objectName, uploadIDs[1]),
 		int64(len(completeBytes)), bytes.NewReader(completeBytes))
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, objectName, err)
 	}
 
@@ -3045,7 +2829,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		0, nil, "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -3076,7 +2860,7 @@ func testAPIAbortMultipartHandler(obj ObjectLayer, instanceType, bucketName stri
 		uploadID, err = obj.NewMultipartUpload(context.Background(), bucketName, objectName, opts)
 		if err != nil {
 			// Failed to create NewMultipartUpload, abort.
-			t.Fatalf("OtterIO %s : <ERROR>  %s", instanceType, err)
+			t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
 		}
 
 		uploadIDs = append(uploadIDs, uploadID)
@@ -3178,7 +2962,7 @@ func testAPIAbortMultipartHandler(obj ObjectLayer, instanceType, bucketName stri
 		apiRouter.ServeHTTP(rec, req)
 		// Assert the response code with the expected status.
 		if rec.Code != testCase.expectedRespStatus {
-			t.Errorf("Case %d: OtterIO %s: Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, testCase.expectedRespStatus, rec.Code)
+			t.Errorf("Case %d: OpenStor %s: Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, testCase.expectedRespStatus, rec.Code)
 		}
 	}
 
@@ -3186,7 +2970,7 @@ func testAPIAbortMultipartHandler(obj ObjectLayer, instanceType, bucketName stri
 	anonReq, err := newTestRequest(http.MethodDelete, getAbortMultipartUploadURL("", bucketName, objectName, uploadIDs[1]),
 		0, nil)
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, objectName, err)
 	}
 
@@ -3208,7 +2992,7 @@ func testAPIAbortMultipartHandler(obj ObjectLayer, instanceType, bucketName stri
 		0, nil, "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -3305,7 +3089,7 @@ func testAPIDeleteObjectHandler(obj ObjectLayer, instanceType, bucketName string
 
 	// Iterating over the cases, call DeleteObjectHandler and validate the HTTP response.
 	for i, testCase := range testCases {
-		var req, reqV2 *http.Request
+		var req *http.Request
 		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
 		rec := httptest.NewRecorder()
 		// construct HTTP request for Delete Object end point.
@@ -3320,27 +3104,7 @@ func testAPIDeleteObjectHandler(obj ObjectLayer, instanceType, bucketName string
 		apiRouter.ServeHTTP(rec, req)
 		// Assert the response code with the expected status.
 		if rec.Code != testCase.expectedRespStatus {
-			t.Fatalf("OtterIO %s: Case %d: Expected the response status to be `%d`, but instead found `%d`", instanceType, i+1, testCase.expectedRespStatus, rec.Code)
-		}
-
-		// Verify response of the V2 signed HTTP request.
-		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
-		recV2 := httptest.NewRecorder()
-		// construct HTTP request for Delete Object endpoint.
-		reqV2, err = newTestSignedRequestV2(http.MethodDelete, getDeleteObjectURL("", testCase.bucketName, testCase.objectName),
-			0, nil, testCase.accessKey, testCase.secretKey, nil)
-
-		if err != nil {
-			t.Fatalf("Failed to create HTTP request for NewMultipart Request: <ERROR> %v", err)
-		}
-
-		// Since `apiRouter` satisfies `http.Handler` it has a ServeHTTP to execute the logic of the handler.
-		// Call the ServeHTTP to execute the handler.
-		apiRouter.ServeHTTP(recV2, reqV2)
-		// Assert the response code with the expected status.
-		if recV2.Code != testCase.expectedRespStatus {
-			t.Errorf("Case %d: OtterIO %s: Expected the response status to be `%d`, but instead found `%d`", i+1,
-				instanceType, testCase.expectedRespStatus, recV2.Code)
+			t.Fatalf("OpenStor %s: Case %d: Expected the response status to be `%d`, but instead found `%d`", instanceType, i+1, testCase.expectedRespStatus, rec.Code)
 		}
 
 	}
@@ -3348,7 +3112,7 @@ func testAPIDeleteObjectHandler(obj ObjectLayer, instanceType, bucketName string
 	// Test for Anonymous/unsigned http request.
 	anonReq, err := newTestRequest(http.MethodDelete, getDeleteObjectURL("", bucketName, anonObjectName), 0, nil)
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, anonObjectName, err)
 	}
 
@@ -3368,7 +3132,7 @@ func testAPIDeleteObjectHandler(obj ObjectLayer, instanceType, bucketName string
 		0, nil, "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -3483,7 +3247,7 @@ func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName strin
 	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
-		t.Fatalf("OtterIO %s : <ERROR>  %s", instanceType, err)
+		t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
 	}
 
 	uploadIDCopy := uploadID
@@ -3630,7 +3394,6 @@ func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName strin
 		},
 	}
 
-	reqV2Str := "V2 Signed HTTP request"
 	reqV4Str := "V4 Signed HTTP request"
 
 	// collection of input HTTP request, ResponseRecorder and request type.
@@ -3643,14 +3406,13 @@ func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName strin
 
 	for i, test := range testCases {
 		// Using sub-tests introduced in Go 1.7.
-		t.Run(fmt.Sprintf("OtterIO %s : Test case %d.", instanceType, i+1), func(t *testing.T) {
+		t.Run(fmt.Sprintf("OpenStor %s : Test case %d.", instanceType, i+1), func(t *testing.T) {
 
-			var reqV4, reqV2 *http.Request
-			var recV4, recV2 *httptest.ResponseRecorder
+			var reqV4 *http.Request
+			var recV4 *httptest.ResponseRecorder
 
 			// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
 			recV4 = httptest.NewRecorder()
-			recV2 = httptest.NewRecorder()
 			// setting a non-existent uploadID.
 			// deliberately introducing the invalid value to be able to assert the response with the expected error response.
 			if test.fault == MissingUploadID {
@@ -3664,28 +3426,12 @@ func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName strin
 				t.Fatalf("Failed to create a signed V4 request to upload part for %s/%s: <ERROR> %v",
 					bucketName, test.objectName, err)
 			}
-			// Verify response of the V2 signed HTTP request.
-			// construct HTTP request for PutObject Part Object endpoint.
-			reqV2, err = newTestSignedRequestV2(http.MethodPut,
-				getPutObjectPartURL("", bucketName, test.objectName, uploadID, test.partNumber),
-				0, test.reader, test.accessKey, test.secretKey, nil)
-
-			if err != nil {
-				t.Fatalf("Test %d %s Failed to create a V2  signed request to upload part for %s/%s: <ERROR> %v", i+1, instanceType,
-					bucketName, test.objectName, err)
-			}
-
 			// collection of input HTTP request, ResponseRecorder and request type.
 			reqRecs := []inputReqRec{
 				{
 					req:     reqV4,
 					rec:     recV4,
 					reqType: reqV4Str,
-				},
-				{
-					req:     reqV2,
-					rec:     recV2,
-					reqType: reqV2Str,
 				},
 			}
 
@@ -3694,7 +3440,7 @@ func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName strin
 				rec := reqRec.rec
 				// HTTP request used to call the handler.
 				req := reqRec.req
-				// HTTP request type string for V4/V2 requests.
+				// HTTP request type string for V4 requests.
 				reqType := reqRec.reqType
 
 				// introduce faults in the request.
@@ -3753,7 +3499,7 @@ func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName strin
 	anonReq, err := newTestRequest(http.MethodPut, getPutObjectPartURL("", bucketName, testObject, uploadIDCopy, "1"),
 		int64(len("hello")), bytes.NewReader([]byte("hello")))
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, testObject, err)
 	}
 
@@ -3773,7 +3519,7 @@ func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName strin
 		0, bytes.NewReader([]byte("testNilObjLayer")), "", "", nil)
 
 	if err != nil {
-		t.Errorf("OtterIO %s: Failed to create http request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s: Failed to create http request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -3837,27 +3583,6 @@ func testAPIListObjectPartsHandlerPreSign(_ ObjectLayer, instanceType, bucketNam
 			instanceType, bucketName, mpartResp.UploadID)
 	}
 
-	req.Header = http.Header{}
-	err = preSignV2(req, credentials.AccessKey, credentials.SecretKey, int64(10*60*60))
-	if err != nil {
-		t.Fatalf("[%s] - Failed to presignV2 an unsigned request to list object parts for bucket %s, uploadId %s",
-			instanceType, bucketName, mpartResp.UploadID)
-	}
-	apiRouter.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Errorf("Test %d %s expected to succeed but failed with HTTP status code %d",
-			1, instanceType, rec.Code)
-	}
-
-	rec = httptest.NewRecorder()
-	req, err = newTestRequest(http.MethodGet,
-		getListMultipartURLWithParams("", bucketName, testObject, mpartResp.UploadID, "", "", ""),
-		0, nil)
-	if err != nil {
-		t.Fatalf("[%s] - Failed to create an unsigned request to list object parts for bucket %s, uploadId %s",
-			instanceType, bucketName, mpartResp.UploadID)
-	}
-
 	err = preSignV4(req, credentials.AccessKey, credentials.SecretKey, int64(10*60*60))
 	if err != nil {
 		t.Fatalf("[%s] - Failed to presignV2 an unsigned request to list object parts for bucket %s, uploadId %s",
@@ -3888,7 +3613,7 @@ func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName str
 	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
-		t.Fatalf("OtterIO %s : <ERROR>  %s", instanceType, err)
+		t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
 	}
 
 	uploadIDCopy := uploadID
@@ -3896,7 +3621,7 @@ func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName str
 	// create an object Part, will be used to test list object parts.
 	_, err = obj.PutObjectPart(context.Background(), bucketName, testObject, uploadID, 1, mustGetPutObjReader(t, bytes.NewReader([]byte("hello")), int64(len("hello")), "5d41402abc4b2a76b9719d911017c592", ""), opts)
 	if err != nil {
-		t.Fatalf("OtterIO %s : %s.", instanceType, err)
+		t.Fatalf("OpenStor %s : %s.", instanceType, err)
 	}
 
 	// expected error types for invalid inputs to ListObjectParts handler.
@@ -3951,8 +3676,6 @@ func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName str
 		},
 	}
 
-	// string to represent V2 signed HTTP request.
-	reqV2Str := "V2 Signed HTTP request"
 	// string to represent V4 signed HTTP request.
 	reqV4Str := "V4 Signed HTTP request"
 	// Collection of HTTP request and ResponseRecorder and request type string.
@@ -3963,10 +3686,9 @@ func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName str
 	}
 
 	for i, test := range testCases {
-		var reqV4, reqV2 *http.Request
+		var reqV4 *http.Request
 		// Using sub-tests introduced in Go 1.7.
-		t.Run(fmt.Sprintf("OtterIO %s: Test case %d failed.", instanceType, i+1), func(t *testing.T) {
-			recV2 := httptest.NewRecorder()
+		t.Run(fmt.Sprintf("OpenStor %s: Test case %d failed.", instanceType, i+1), func(t *testing.T) {
 			recV4 := httptest.NewRecorder()
 
 			// setting a non-existent uploadID.
@@ -3984,17 +3706,6 @@ func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName str
 				t.Fatalf("Failed to create a V4 signed request to list object parts for %s/%s: <ERROR> %v.",
 					bucketName, testObject, err)
 			}
-			// Verify response of the V2 signed HTTP request.
-			// construct HTTP request for PutObject Part Object endpoint.
-			reqV2, err = newTestSignedRequestV2(http.MethodGet,
-				getListMultipartURLWithParams("", bucketName, testObject, uploadID, test.maxParts, test.partNumberMarker, ""),
-				0, nil, credentials.AccessKey, credentials.SecretKey, nil)
-
-			if err != nil {
-				t.Fatalf("Failed to create a V2 signed request to list object parts for %s/%s: <ERROR> %v.",
-					bucketName, testObject, err)
-			}
-
 			// collection of input HTTP request, ResponseRecorder and request type.
 			reqRecs := []inputReqRec{
 				{
@@ -4002,18 +3713,13 @@ func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName str
 					rec:     recV4,
 					reqType: reqV4Str,
 				},
-				{
-					req:     reqV2,
-					rec:     recV2,
-					reqType: reqV2Str,
-				},
 			}
 			for _, reqRec := range reqRecs {
 				// Response recorder to record the response of the handler.
 				rec := reqRec.rec
 				// HTTP request used to call the handler.
 				req := reqRec.req
-				// HTTP request type string for V4/V2 requests.
+				// HTTP request type string for V4 requests.
 				reqType := reqRec.reqType
 				// Malformed signature.
 				if test.fault == BadSignature {
@@ -4058,7 +3764,7 @@ func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName str
 	anonReq, err := newTestRequest(http.MethodGet,
 		getListMultipartURLWithParams("", bucketName, testObject, uploadIDCopy, "", "", ""), 0, nil)
 	if err != nil {
-		t.Fatalf("OtterIO %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
+		t.Fatalf("OpenStor %s: Failed to create an anonymous request for %s/%s: <ERROR> %v",
 			instanceType, bucketName, testObject, err)
 	}
 
@@ -4078,7 +3784,7 @@ func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName str
 		getListMultipartURLWithParams("", nilBucket, nilObject, "dummy-uploadID", "0", "0", ""),
 		0, nil, "", "", nil)
 	if err != nil {
-		t.Errorf("OtterIO %s:Failed to create http request for testing the response when object Layer is set to `nil`.", instanceType)
+		t.Errorf("OpenStor %s:Failed to create http request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` sets the Object Layer to `nil` and calls the handler.

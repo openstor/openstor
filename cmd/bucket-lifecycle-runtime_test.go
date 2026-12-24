@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/hash"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/hash"
 )
 
 const runtimeRestoreDocument = `<RestoreRequest xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Days>2</Days></RestoreRequest>`
@@ -57,18 +57,30 @@ func TestParseRestoreRequestAuthenticatesWholeBody(t *testing.T) {
 }
 
 func TestRestoreRequestRejectsUnknownTypeAndNegativeDays(t *testing.T) {
-	for _, req := range []RestoreObjectRequest{
-		{Type: "ARCHIVE", Days: 1}, {Type: "select", Days: 1}, {Days: -1}, {Days: 0}, {Type: SelectRestoreRequest, Days: -1},
-	} {
+	for _, req := range []RestoreObjectRequest{{Days: -1}, {Days: 0}} {
 		if err := req.validate(context.Background(), nil); err == nil {
 			t.Fatalf("unsupported restore request accepted: %#v", req)
+		}
+	}
+	selectDoc := strings.Replace(runtimeRestoreDocument, `<Days>2</Days>`, `<Days>2</Days><Type>SELECT</Type>`, 1)
+	if _, err := parseRestoreRequest(strings.NewReader(selectDoc)); !errors.Is(err, errRestoreSelectNotSupported) {
+		t.Fatalf("SELECT restore request did not fail explicitly: %v", err)
+	}
+	for _, field := range []string{
+		`<SelectParameters><Expression>select * from s3object</Expression></SelectParameters>`,
+		`<OutputLocation><S3><BucketName>bucket</BucketName></S3></OutputLocation>`,
+		`<Type>ARCHIVE</Type>`,
+	} {
+		doc := strings.Replace(runtimeRestoreDocument, `<Days>2</Days>`, `<Days>2</Days>`+field, 1)
+		if _, err := parseRestoreRequest(strings.NewReader(doc)); err == nil {
+			t.Fatalf("removed restore field accepted: %s", field)
 		}
 	}
 }
 
 func TestPrepareTransitionRejectsStaleSourceBeforeRemoteCalls(t *testing.T) {
 	base := ObjectInfo{Bucket: "bucket", Name: "item", VersionID: "old", ModTime: time.Now().Add(-30 * 24 * time.Hour), ETag: "original", Size: 23, TransitionStatus: lifecycle.TransitionPending,
-		TransitionedObject: &TransitionedObject{ARN: "arn:otterio:ilm::persisted-tier:archive", Key: "unique-key", VersionID: "remote-version"}}
+		TransitionedObject: &TransitionedObject{ARN: "arn:openstor:ilm::persisted-tier:archive", Key: "unique-key", VersionID: "remote-version"}}
 	for _, tc := range []struct {
 		name   string
 		change func(*ObjectInfo)
@@ -126,15 +138,15 @@ func TestRestoredVersionCleanupDoesNotRequirePermanentDeletionAccess(t *testing.
 
 func TestTransitionIdentityMetadataCannotBeShadowed(t *testing.T) {
 	oi := ObjectInfo{VersionID: "source-version", ModTime: time.Now(), ETag: "source-etag", UserDefined: map[string]string{
-		"x-amz-meta-otterio-transition-id": "user-value", "x-amz-meta-description": "preserve-me",
-	}, TransitionedObject: &TransitionedObject{ARN: "arn:otterio:ilm::persisted-tier:archive", Key: "unique-owned-key", VersionID: "destination-version"}}
+		"x-amz-meta-openstor-transition-id": "user-value", "x-amz-meta-description": "preserve-me",
+	}, TransitionedObject: &TransitionedObject{ARN: "arn:openstor:ilm::persisted-tier:archive", Key: "unique-owned-key", VersionID: "destination-version"}}
 	opts, err := putTransitionOpts(oi)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 64 {
 		hdr := opts.Header()
-		if got := hdr.Get("X-Amz-Meta-Otterio-Transition-Id"); got != oi.TransitionedObject.Key {
+		if got := hdr.Get("X-Amz-Meta-OpenStor-Transition-Id"); got != oi.TransitionedObject.Key {
 			t.Fatalf("source user metadata replaced the remote ownership marker: got %q want %q", got, oi.TransitionedObject.Key)
 		}
 		if hdr.Get("X-Amz-Meta-Description") != "preserve-me" || opts.Internal.SourceVersionID != oi.TransitionedObject.VersionID {
@@ -145,7 +157,7 @@ func TestTransitionIdentityMetadataCannotBeShadowed(t *testing.T) {
 
 func TestTransitionExpiryRejectsReplacedNullVersion(t *testing.T) {
 	expected := ObjectInfo{Bucket: "bucket", Name: "item", VersionID: "null", ModTime: time.Now().Add(-30 * 24 * time.Hour), ETag: "old", Size: 23, TransitionStatus: lifecycle.TransitionComplete,
-		TransitionedObject: &TransitionedObject{ARN: "arn:otterio:ilm::persisted-tier:archive", Key: "old-key", VersionID: "old-remote-version"}}
+		TransitionedObject: &TransitionedObject{ARN: "arn:openstor:ilm::persisted-tier:archive", Key: "old-key", VersionID: "old-remote-version"}}
 	for _, sameModTime := range []bool{false, true} {
 		fresh := expected
 		fresh.ETag, fresh.Size = "replacement", 24

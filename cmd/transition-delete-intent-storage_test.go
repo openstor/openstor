@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 type transitionIntentFaultDisk struct {
@@ -103,7 +103,7 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 							return
 						}
 						w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-						w.Header().Set("X-Amz-Meta-Otterio-Transition-Id", "remote-key")
+						w.Header().Set("X-Amz-Meta-OpenStor-Transition-Id", "remote-key")
 						w.Header().Set("X-Amz-Version-Id", "remote-version")
 						w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
 						w.Header().Set("ETag", `"remote-etag"`)

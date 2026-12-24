@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,12 +25,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/soulteary/otterio/cmd/config/identity/ldap"
-	"github.com/soulteary/otterio/cmd/config/identity/openid"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	"github.com/openstor/openstor/cmd/config/identity/openid"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 const (
@@ -42,13 +41,10 @@ const (
 	stsToken            = "Token"
 	stsWebIdentityToken = "WebIdentityToken"
 	stsDurationSeconds  = "DurationSeconds"
-	stsLDAPUsername     = "LDAPUsername"
-	stsLDAPPassword     = "LDAPPassword"
 
 	// STS API action constants
 	clientGrants = "AssumeRoleWithClientGrants"
 	webIdentity  = "AssumeRoleWithWebIdentity"
-	ldapIdentity = "AssumeRoleWithLDAPIdentity"
 	assumeRole   = "AssumeRole"
 
 	stsRequestBodyLimit = 10 * (1 << 20) // 10 MiB
@@ -59,9 +55,6 @@ const (
 
 	// JWT claim to check the parent user
 	parentClaim = "parent"
-
-	// LDAP claim keys
-	ldapUser = "ldapUser"
 )
 
 // stsAPIHandlers implements and provides http handlers for AWS STS API.
@@ -101,7 +94,7 @@ func checkAssumeRoleAuth(ctx context.Context, r *http.Request) (user auth.Creden
 }
 
 // AssumeRole - implementation of AWS STS API AssumeRole to get temporary
-// credentials for regular users on Otterio.
+// credentials for regular users on OpenStor.
 // https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html
 func (sts *stsAPIHandlers) AssumeRole(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "AssumeRole")
@@ -197,7 +190,7 @@ func (sts *stsAPIHandlers) AssumeRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Notify all other OtterIO peers to reload temp users
+	// Notify all other OpenStor peers to reload temp users
 	for _, nerr := range globalNotificationSys.LoadUser(cred.AccessKey, true) {
 		if nerr.Err != nil {
 			logger.GetReqInfo(ctx).SetTags("peerAddress", nerr.Host.String())
@@ -231,9 +224,6 @@ func (sts *stsAPIHandlers) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Requ
 
 	action := r.Form.Get(stsAction)
 	switch action {
-	case ldapIdentity:
-		sts.AssumeRoleWithLDAPIdentity(w, r)
-		return
 	case clientGrants, webIdentity:
 	default:
 		writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, fmt.Errorf("Unsupported action %s", action))
@@ -279,7 +269,7 @@ func (sts *stsAPIHandlers) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Requ
 	}
 
 	// JWT has requested a custom claim with policy value set.
-	// This is a OtterIO STS API specific value, this value should
+	// This is a OpenStor STS API specific value, this value should
 	// be set and configured on your identity provider as part of
 	// JWT custom claims.
 	var policyName string
@@ -288,7 +278,7 @@ func (sts *stsAPIHandlers) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Requ
 		policyName = globalIAMSys.CurrentPolicies(strings.Join(policySet.ToSlice(), ","))
 	}
 
-	if policyName == "" && globalPolicyOPA == nil {
+	if policyName == "" {
 		writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue,
 			fmt.Errorf("%s claim missing from the JWT token, credentials will not be generated", iamPolicyClaimNameOpenID()))
 		return
@@ -338,7 +328,7 @@ func (sts *stsAPIHandlers) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Notify all other OtterIO peers to reload temp users
+	// Notify all other OpenStor peers to reload temp users
 	for _, nerr := range globalNotificationSys.LoadUser(cred.AccessKey, true) {
 		if nerr.Err != nil {
 			logger.GetReqInfo(ctx).SetTags("peerAddress", nerr.Host.String())
@@ -377,7 +367,7 @@ func (sts *stsAPIHandlers) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Requ
 //
 // Eg:-
 //
-//	$ curl https://otterio:9000/?Action=AssumeRoleWithWebIdentity&WebIdentityToken=<jwt>
+//	$ curl https://openstor:9000/?Action=AssumeRoleWithWebIdentity&WebIdentityToken=<jwt>
 func (sts *stsAPIHandlers) AssumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Request) {
 	sts.AssumeRoleWithSSO(w, r)
 }
@@ -387,153 +377,7 @@ func (sts *stsAPIHandlers) AssumeRoleWithWebIdentity(w http.ResponseWriter, r *h
 //
 // Eg:-
 //
-//	$ curl https://otterio:9000/?Action=AssumeRoleWithClientGrants&Token=<jwt>
+//	$ curl https://openstor:9000/?Action=AssumeRoleWithClientGrants&Token=<jwt>
 func (sts *stsAPIHandlers) AssumeRoleWithClientGrants(w http.ResponseWriter, r *http.Request) {
 	sts.AssumeRoleWithSSO(w, r)
-}
-
-// AssumeRoleWithLDAPIdentity - implements user auth against LDAP server
-func (sts *stsAPIHandlers) AssumeRoleWithLDAPIdentity(w http.ResponseWriter, r *http.Request) {
-	ctx := newContext(r, w, "AssumeRoleWithLDAPIdentity")
-
-	defer logger.AuditLog(ctx, w, r, nil, stsLDAPPassword)
-
-	// Parse the incoming form data.
-	if err := r.ParseForm(); err != nil {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, err)
-		return
-	}
-
-	if r.Form.Get(stsVersion) != stsAPIVersion {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSMissingParameter,
-			fmt.Errorf("Invalid STS API version %s, expecting %s", r.Form.Get("Version"), stsAPIVersion))
-		return
-	}
-
-	ldapUsername := r.Form.Get(stsLDAPUsername)
-	ldapPassword := r.Form.Get(stsLDAPPassword)
-
-	if ldapUsername == "" || ldapPassword == "" {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSMissingParameter, fmt.Errorf("LDAPUsername and LDAPPassword cannot be empty"))
-		return
-	}
-
-	action := r.Form.Get(stsAction)
-	switch action {
-	case ldapIdentity:
-	default:
-		writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, fmt.Errorf("Unsupported action %s", action))
-		return
-	}
-
-	sessionPolicyStr := r.Form.Get(stsPolicy)
-	// https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html
-	// The plain text that you use for both inline and managed session
-	// policies shouldn't exceed 2048 characters.
-	if len(sessionPolicyStr) > 2048 {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, fmt.Errorf("Session policy should not exceed 2048 characters"))
-		return
-	}
-
-	if len(sessionPolicyStr) > 0 {
-		sessionPolicy, err := iampolicy.ParseConfig(bytes.NewReader([]byte(sessionPolicyStr)))
-		if err != nil {
-			writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, err)
-			return
-		}
-
-		// Version in policy must not be empty
-		if sessionPolicy.Version == "" {
-			writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, fmt.Errorf("Version needs to be specified in session policy"))
-			return
-		}
-	}
-
-	ldapUserDN, groupDistNames, err := globalLDAPConfig.Bind(ldapUsername, ldapPassword)
-	if err != nil {
-		err = fmt.Errorf("LDAP server error: %w", err)
-		writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, err)
-		return
-	}
-
-	// SECURITY (LDAP DN normalization): Bind() guarantees that ldapUserDN and
-	// every entry in groupDistNames are already in canonical NormalizeDN form
-	// (see cmd/config/identity/ldap/config.go). The IAM policy lookup,
-	// SetTempUser, ParentUser and JWT ldapUser claim below all rely on that
-	// invariant. We re-assert it here so that a future refactor that introduces
-	// a new bind helper without canonicalisation cannot silently widen the
-	// attack surface; on failure we abort with an STS error rather than
-	// minting a credential bound to a non-canonical key.
-	if canonical, normErr := ldap.NormalizeDN(ldapUserDN); normErr != nil || canonical != ldapUserDN {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError,
-			fmt.Errorf("LDAP DN invariant violated for bind DN %q (canonical=%q, err=%v)", ldapUserDN, canonical, normErr))
-		return
-	}
-	for _, g := range groupDistNames {
-		if canonical, normErr := ldap.NormalizeDN(g); normErr != nil || canonical != g {
-			writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError,
-				fmt.Errorf("LDAP DN invariant violated for group DN %q (canonical=%q, err=%v)", g, canonical, normErr))
-			return
-		}
-	}
-
-	// Check if this user or their groups have a policy applied.
-	ldapPolicies, _ := globalIAMSys.PolicyDBGet(ldapUserDN, false, groupDistNames...)
-	if len(ldapPolicies) == 0 {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue,
-			fmt.Errorf("expecting a policy to be set for user `%s` or one of their groups: `%s` - rejecting this request",
-				ldapUserDN, strings.Join(groupDistNames, "`,`")))
-		return
-	}
-
-	expiryDur := globalLDAPConfig.GetExpiryDuration()
-	m := map[string]interface{}{
-		expClaim: UTCNow().Add(expiryDur).Unix(),
-		ldapUser: ldapUserDN,
-	}
-
-	if len(sessionPolicyStr) > 0 {
-		m[iampolicy.SessionPolicyName] = base64.StdEncoding.EncodeToString([]byte(sessionPolicyStr))
-	}
-
-	secret := globalActiveCred.SecretKey
-	cred, err := auth.GetNewCredentialsWithMetadata(m, secret)
-	if err != nil {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
-		return
-	}
-
-	// Set the parent of the temporary access key, this is useful
-	// in obtaining service accounts by this cred.
-	cred.ParentUser = ldapUserDN
-
-	// Set this value to LDAP groups, LDAP user can be part
-	// of large number of groups
-	cred.Groups = groupDistNames
-
-	// Set the newly generated credentials, policyName is empty on purpose
-	// LDAP policies are applied automatically using their ldapUser, ldapGroups
-	// mapping.
-	if err = globalIAMSys.SetTempUser(cred.AccessKey, cred, ""); err != nil {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
-		return
-	}
-
-	// Notify all other OtterIO peers to reload temp users
-	for _, nerr := range globalNotificationSys.LoadUser(cred.AccessKey, true) {
-		if nerr.Err != nil {
-			logger.GetReqInfo(ctx).SetTags("peerAddress", nerr.Host.String())
-			logger.LogIf(ctx, nerr.Err)
-		}
-	}
-
-	ldapIdentityResponse := &AssumeRoleWithLDAPResponse{
-		Result: LDAPIdentityResult{
-			Credentials: cred,
-		},
-	}
-	ldapIdentityResponse.ResponseMetadata.RequestID = w.Header().Get(xhttp.AmzRequestID)
-	encodedSuccessResponse := encodeResponse(ldapIdentityResponse)
-
-	writeSuccessResponseXML(w, encodedSuccessResponse)
 }

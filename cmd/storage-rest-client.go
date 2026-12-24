@@ -30,12 +30,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/cmd/rest"
+	xnet "github.com/openstor/openstor/pkg/net"
 	xbufio "github.com/philhofer/fwd"
-	"github.com/soulteary/otterio/cmd/http"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/cmd/rest"
-	xnet "github.com/soulteary/otterio/pkg/net"
 	"github.com/tinylib/msgp/msgp"
 )
 
@@ -185,7 +185,7 @@ func (client *storageRESTClient) Healing() *healingTracker {
 		client.diskHealCache.Update = func() (interface{}, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			b, err := client.ReadAll(ctx, otterioMetaBucket,
+			b, err := client.ReadAll(ctx, openstorMetaBucket,
 				pathJoin(bucketMetaPrefix, healingTrackerFilename))
 			if err != nil {
 				// If error, likely not healing.

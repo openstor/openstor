@@ -24,8 +24,8 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/sys"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/sys"
 )
 
 const (

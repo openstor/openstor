@@ -1081,31 +1081,31 @@ func (z *xlMetaV1Object) DecodeMsg(dc *msgp.Reader) (err error) {
 				err = msgp.WrapError(err, "Erasure")
 				return
 			}
-		case "Otterio":
+		case "OpenStor":
 			var zb0003 uint32
 			zb0003, err = dc.ReadMapHeader()
 			if err != nil {
-				err = msgp.WrapError(err, "Otterio")
+				err = msgp.WrapError(err, "OpenStor")
 				return
 			}
 			for zb0003 > 0 {
 				zb0003--
 				field, err = dc.ReadMapKeyPtr()
 				if err != nil {
-					err = msgp.WrapError(err, "Otterio")
+					err = msgp.WrapError(err, "OpenStor")
 					return
 				}
 				switch msgp.UnsafeString(field) {
 				case "Release":
-					z.Otterio.Release, err = dc.ReadString()
+					z.OpenStor.Release, err = dc.ReadString()
 					if err != nil {
-						err = msgp.WrapError(err, "Otterio", "Release")
+						err = msgp.WrapError(err, "OpenStor", "Release")
 						return
 					}
 				default:
 					err = dc.Skip()
 					if err != nil {
-						err = msgp.WrapError(err, "Otterio")
+						err = msgp.WrapError(err, "OpenStor")
 						return
 					}
 				}
@@ -1239,7 +1239,7 @@ func (z *xlMetaV1Object) EncodeMsg(en *msgp.Writer) (err error) {
 		err = msgp.WrapError(err, "Erasure")
 		return
 	}
-	// write "Otterio"
+	// write "OpenStor"
 	err = en.Append(0xa7, 0x4f, 0x74, 0x74, 0x65, 0x72, 0x69, 0x6f)
 	if err != nil {
 		return
@@ -1250,9 +1250,9 @@ func (z *xlMetaV1Object) EncodeMsg(en *msgp.Writer) (err error) {
 	if err != nil {
 		return
 	}
-	err = en.WriteString(z.Otterio.Release)
+	err = en.WriteString(z.OpenStor.Release)
 	if err != nil {
-		err = msgp.WrapError(err, "Otterio", "Release")
+		err = msgp.WrapError(err, "OpenStor", "Release")
 		return
 	}
 	// write "Meta"
@@ -1343,12 +1343,12 @@ func (z *xlMetaV1Object) MarshalMsg(b []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Erasure")
 		return
 	}
-	// string "Otterio"
+	// string "OpenStor"
 	o = append(o, 0xa7, 0x4f, 0x74, 0x74, 0x65, 0x72, 0x69, 0x6f)
 	// map header, size 1
 	// string "Release"
 	o = append(o, 0x81, 0xa7, 0x52, 0x65, 0x6c, 0x65, 0x61, 0x73, 0x65)
-	o = msgp.AppendString(o, z.Otterio.Release)
+	o = msgp.AppendString(o, z.OpenStor.Release)
 	// string "Meta"
 	o = append(o, 0xa4, 0x4d, 0x65, 0x74, 0x61)
 	o = msgp.AppendMapHeader(o, uint32(len(z.Meta)))
@@ -1446,31 +1446,31 @@ func (z *xlMetaV1Object) UnmarshalMsg(bts []byte) (o []byte, err error) {
 				err = msgp.WrapError(err, "Erasure")
 				return
 			}
-		case "Otterio":
+		case "OpenStor":
 			var zb0003 uint32
 			zb0003, bts, err = msgp.ReadMapHeaderBytes(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Otterio")
+				err = msgp.WrapError(err, "OpenStor")
 				return
 			}
 			for zb0003 > 0 {
 				zb0003--
 				field, bts, err = msgp.ReadMapKeyZC(bts)
 				if err != nil {
-					err = msgp.WrapError(err, "Otterio")
+					err = msgp.WrapError(err, "OpenStor")
 					return
 				}
 				switch msgp.UnsafeString(field) {
 				case "Release":
-					z.Otterio.Release, bts, err = msgp.ReadStringBytes(bts)
+					z.OpenStor.Release, bts, err = msgp.ReadStringBytes(bts)
 					if err != nil {
-						err = msgp.WrapError(err, "Otterio", "Release")
+						err = msgp.WrapError(err, "OpenStor", "Release")
 						return
 					}
 				default:
 					bts, err = msgp.Skip(bts)
 					if err != nil {
-						err = msgp.WrapError(err, "Otterio")
+						err = msgp.WrapError(err, "OpenStor")
 						return
 					}
 				}
@@ -1548,7 +1548,7 @@ func (z *xlMetaV1Object) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *xlMetaV1Object) Msgsize() (s int) {
-	s = 1 + 8 + msgp.StringPrefixSize + len(z.Version) + 7 + msgp.StringPrefixSize + len(z.Format) + 5 + 1 + 5 + msgp.Int64Size + 8 + msgp.TimeSize + 8 + z.Erasure.Msgsize() + 8 + 1 + 8 + msgp.StringPrefixSize + len(z.Otterio.Release) + 5 + msgp.MapHeaderSize
+	s = 1 + 8 + msgp.StringPrefixSize + len(z.Version) + 7 + msgp.StringPrefixSize + len(z.Format) + 5 + 1 + 5 + msgp.Int64Size + 8 + msgp.TimeSize + 8 + z.Erasure.Msgsize() + 8 + 1 + 8 + msgp.StringPrefixSize + len(z.OpenStor.Release) + 5 + msgp.MapHeaderSize
 	if z.Meta != nil {
 		for za0001, za0002 := range z.Meta {
 			_ = za0002

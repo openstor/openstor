@@ -20,8 +20,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/env"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/env"
 )
 
 // Config represents the compression settings.
@@ -38,10 +38,10 @@ const (
 	AllowEncrypted = "allow_encryption"
 	MimeTypes      = "mime_types"
 
-	EnvCompressState           = "OTTERIO_COMPRESS_ENABLE"
-	EnvCompressAllowEncryption = "OTTERIO_COMPRESS_ALLOW_ENCRYPTION"
-	EnvCompressExtensions      = "OTTERIO_COMPRESS_EXTENSIONS"
-	EnvCompressMimeTypes       = "OTTERIO_COMPRESS_MIME_TYPES"
+	EnvCompressState           = "OPENSTOR_COMPRESS_ENABLE"
+	EnvCompressAllowEncryption = "OPENSTOR_COMPRESS_ALLOW_ENCRYPTION"
+	EnvCompressExtensions      = "OPENSTOR_COMPRESS_EXTENSIONS"
+	EnvCompressMimeTypes       = "OPENSTOR_COMPRESS_MIME_TYPES"
 
 	// Include-list for compression.
 	DefaultExtensions = ".txt,.log,.csv,.json,.tar,.xml,.bin"
@@ -92,10 +92,7 @@ func LookupConfig(kvs config.KVS) (Config, error) {
 		return cfg, err
 	}
 
-	compress := env.Get(EnvCompress, "")
-	if compress == "" {
-		compress = env.Get(EnvCompressState, kvs.Get(config.Enable))
-	}
+	compress := env.Get(EnvCompressState, kvs.Get(config.Enable))
 	cfg.Enabled, err = config.ParseBool(compress)
 	if err != nil {
 		// Parsing failures happen due to empty KVS, ignore it.
@@ -116,26 +113,18 @@ func LookupConfig(kvs config.KVS) (Config, error) {
 
 	compressExtensions := env.Get(EnvCompressExtensions, kvs.Get(Extensions))
 	compressMimeTypes := env.Get(EnvCompressMimeTypes, kvs.Get(MimeTypes))
-	compressMimeTypesLegacy := env.Get(EnvCompressMimeTypesLegacy, kvs.Get(MimeTypes))
-	if compressExtensions != "" || compressMimeTypes != "" || compressMimeTypesLegacy != "" {
+	if compressExtensions != "" || compressMimeTypes != "" {
 		if compressExtensions != "" {
 			extensions, err := parseCompressIncludes(compressExtensions)
 			if err != nil {
-				return cfg, fmt.Errorf("%s: Invalid OTTERIO_COMPRESS_EXTENSIONS value (`%s`)", err, extensions)
+				return cfg, fmt.Errorf("%s: Invalid OPENSTOR_COMPRESS_EXTENSIONS value (`%s`)", err, extensions)
 			}
 			cfg.Extensions = extensions
 		}
 		if compressMimeTypes != "" {
 			mimeTypes, err := parseCompressIncludes(compressMimeTypes)
 			if err != nil {
-				return cfg, fmt.Errorf("%s: Invalid OTTERIO_COMPRESS_MIME_TYPES value (`%s`)", err, mimeTypes)
-			}
-			cfg.MimeTypes = mimeTypes
-		}
-		if compressMimeTypesLegacy != "" {
-			mimeTypes, err := parseCompressIncludes(compressMimeTypesLegacy)
-			if err != nil {
-				return cfg, fmt.Errorf("%s: Invalid OTTERIO_COMPRESS_MIME_TYPES value (`%s`)", err, mimeTypes)
+				return cfg, fmt.Errorf("%s: Invalid OPENSTOR_COMPRESS_MIME_TYPES value (`%s`)", err, mimeTypes)
 			}
 			cfg.MimeTypes = mimeTypes
 		}

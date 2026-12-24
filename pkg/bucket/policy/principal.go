@@ -19,8 +19,8 @@ package policy
 import (
 	"encoding/json"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 // Principal - policy principal.

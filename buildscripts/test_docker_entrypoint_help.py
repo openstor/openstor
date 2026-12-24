@@ -11,12 +11,12 @@ ENTRYPOINT = Path(__file__).resolve().parents[1] / "dockerscripts/docker-entrypo
 class EntrypointHelpTests(unittest.TestCase):
     def probe(self, args, values=None):
         with tempfile.TemporaryDirectory() as directory:
-            binary = Path(directory) / "otterio"
+            binary = Path(directory) / "openstor"
             # Deliberately exit 1, like serverCmdArgs' implicit help path.
             # Reaching the binary, not exit==0, proves help was not intercepted.
             binary.write_text('#!/bin/sh\nprintf "CLI reached\\n"\nprintf "<%s>\\n" "$@"\nexit 1\n')
             binary.chmod(0o755)
-            env = {k: v for k, v in os.environ.items() if not k.startswith("OTTERIO_")}
+            env = {k: v for k, v in os.environ.items() if not k.startswith("OPENSTOR_")}
             env["PATH"] = directory + os.pathsep + env.get("PATH", "")
             env.update(values or {})
             return subprocess.run(
@@ -28,17 +28,17 @@ class EntrypointHelpTests(unittest.TestCase):
         result = self.probe(args, values)
         self.assertEqual(result.returncode, 1)
         self.assertIn("CLI reached", result.stdout)
-        self.assertNotIn("configure OTTERIO_ROOT_USER", result.stderr)
+        self.assertNotIn("configure OPENSTOR_ROOT_USER", result.stderr)
         self.assertNotIn("WARNING", result.stderr)
 
     def assert_gated(self, args, values=None):
         result = self.probe(args, values)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("CLI reached", result.stdout)
-        self.assertIn("configure OTTERIO_ROOT_USER", result.stderr)
+        self.assertIn("configure OPENSTOR_ROOT_USER", result.stderr)
 
     def test_positional_help_and_empty_server(self):
-        for args in (("server",), ("server", "help"), ("otterio", "server", "help")):
+        for args in (("server",), ("server", "help"), ("openstor", "server", "help")):
             with self.subTest(args=args):
                 self.assert_help(args)
 
@@ -54,13 +54,13 @@ class EntrypointHelpTests(unittest.TestCase):
                 self.assert_help(args)
 
     def test_environment_endpoints_remain_gated(self):
-        for name in ("OTTERIO_ARGS", "OTTERIO_ENDPOINTS"):
+        for name in ("OPENSTOR_ARGS", "OPENSTOR_ENDPOINTS"):
             for args in (("server",), ("server", "help"), ("server", "--address", ":9000")):
                 with self.subTest(name=name, args=args):
                     self.assert_gated(args, {name: "/data"})
 
     def test_empty_environment_endpoints_allow_help(self):
-        self.assert_help(("server",), {"OTTERIO_ARGS": "", "OTTERIO_ENDPOINTS": ""})
+        self.assert_help(("server",), {"OPENSTOR_ARGS": "", "OPENSTOR_ENDPOINTS": ""})
 
     def test_explicit_help_and_version(self):
         for args in (
@@ -68,7 +68,7 @@ class EntrypointHelpTests(unittest.TestCase):
             ("server", "--help"), ("gateway",), ("gateway", "s3", "--help"),
         ):
             with self.subTest(args=args):
-                self.assert_help(args, {"OTTERIO_ARGS": "/data"})
+                self.assert_help(args, {"OPENSTOR_ARGS": "/data"})
 
     def test_help_like_flag_values_do_not_bypass_startup(self):
         for value in ("help", "--help", "-h", "--version"):
@@ -93,19 +93,19 @@ class EntrypointHelpTests(unittest.TestCase):
 
     def test_valid_credentials_preserve_arguments(self):
         args = ("server", "--address", ":9000", "/a path", "help")
-        result = self.probe(args, {"OTTERIO_ROOT_USER": "test-admin", "OTTERIO_ROOT_PASSWORD": "test-password"})
+        result = self.probe(args, {"OPENSTOR_ROOT_USER": "test-admin", "OPENSTOR_ROOT_PASSWORD": "test-password"})
         self.assertIn("CLI reached", result.stdout)
         self.assertEqual(result.stdout.splitlines()[1:], ["<" + arg + ">" for arg in args])
 
 
-@unittest.skipUnless(os.environ.get("OTTERIO_TEST_BINARY"), "set OTTERIO_TEST_BINARY to test the real CLI")
+@unittest.skipUnless(os.environ.get("OPENSTOR_TEST_BINARY"), "set OPENSTOR_TEST_BINARY to test the real CLI")
 class RealCLIHelpTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        (self.root / "otterio").symlink_to(Path(os.environ["OTTERIO_TEST_BINARY"]).resolve())
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("OTTERIO_")}
+        (self.root / "openstor").symlink_to(Path(os.environ["OPENSTOR_TEST_BINARY"]).resolve())
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("OPENSTOR_")}
         self.env.update(PATH=str(self.root) + os.pathsep + self.env.get("PATH", ""), HOME=str(self.root))
 
     def run_cli(self, args, values=None):
@@ -121,19 +121,19 @@ class RealCLIHelpTests(unittest.TestCase):
                 result = self.run_cli(args)
                 self.assertIn(result.returncode, (0, 1))
                 self.assertIn("USAGE:", result.stdout + result.stderr)
-                self.assertNotIn("OtterIO entrypoint:", result.stdout + result.stderr)
+                self.assertNotIn("OpenStor entrypoint:", result.stdout + result.stderr)
         result = self.run_cli(("--version",))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("version", (result.stdout + result.stderr).lower())
 
     def test_environment_endpoints_cannot_start_without_credentials(self):
-        for name in ("OTTERIO_ARGS", "OTTERIO_ENDPOINTS"):
+        for name in ("OPENSTOR_ARGS", "OPENSTOR_ENDPOINTS"):
             for args in (("server", "--address", "127.0.0.1:0"),
                          ("server", "--address", "127.0.0.1:0", "help")):
                 with self.subTest(name=name, args=args):
                     result = self.run_cli(args, {name: str(self.root / "data")})
                     self.assertEqual(result.returncode, 1)
-                    self.assertIn("configure OTTERIO_ROOT_USER", result.stderr)
+                    self.assertIn("configure OPENSTOR_ROOT_USER", result.stderr)
 
 
 if __name__ == "__main__":

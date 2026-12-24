@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,8 +31,8 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 // Streaming AWS Signature Version '4' constants.
@@ -96,7 +96,7 @@ func calculateSeedSignature(r *http.Request) (cred auth.Credentials, signature s
 	// against a different endpoint) can rewrite the value at will and
 	// either truncate the upload, smuggle extra bytes, or desync the
 	// length-checking layer above the chunked reader. Real-world SDKs
-	// (otterio-go in this codebase, AWS official SDK v1/v2 for S3) all
+	// (openstor-go in this codebase, AWS official SDK v1/v2 for S3) all
 	// include this header in SignedHeaders by default for aws-chunked
 	// uploads, so a hard-reject here only fires on hand-rolled or
 	// hostile clients.

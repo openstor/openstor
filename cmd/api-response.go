@@ -28,9 +28,9 @@ import (
 	"strings"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/handlers"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/handlers"
 )
 
 const (
@@ -417,8 +417,8 @@ func generateListBucketsResponse(buckets []BucketInfo) ListBucketsResponse {
 	listbuckets := make([]Bucket, 0, len(buckets))
 	var data = ListBucketsResponse{}
 	var owner = Owner{
-		ID:          globalOtterioDefaultOwnerID,
-		DisplayName: "otterio",
+		ID:          globalOpenStorDefaultOwnerID,
+		DisplayName: "openstor",
 	}
 
 	for _, bucket := range buckets {
@@ -438,8 +438,8 @@ func generateListBucketsResponse(buckets []BucketInfo) ListBucketsResponse {
 func generateListVersionsResponse(bucket, prefix, marker, versionIDMarker, delimiter, encodingType string, maxKeys int, resp ListObjectVersionsInfo) ListVersionsResponse {
 	versions := make([]ObjectVersion, 0, len(resp.Objects))
 	var owner = Owner{
-		ID:          globalOtterioDefaultOwnerID,
-		DisplayName: "otterio",
+		ID:          globalOpenStorDefaultOwnerID,
+		DisplayName: "openstor",
 	}
 	var data = ListVersionsResponse{}
 
@@ -457,7 +457,7 @@ func generateListVersionsResponse(bucket, prefix, marker, versionIDMarker, delim
 		if object.StorageClass != "" {
 			content.StorageClass = object.StorageClass
 		} else {
-			content.StorageClass = globalOtterioDefaultStorageClass
+			content.StorageClass = globalOpenStorDefaultStorageClass
 		}
 		content.Owner = owner
 		content.VersionID = object.VersionID
@@ -496,8 +496,8 @@ func generateListVersionsResponse(bucket, prefix, marker, versionIDMarker, delim
 func generateListObjectsV1Response(bucket, prefix, marker, delimiter, encodingType string, maxKeys int, resp ListObjectsInfo) ListObjectsResponse {
 	contents := make([]Object, 0, len(resp.Objects))
 	var owner = Owner{
-		ID:          globalOtterioDefaultOwnerID,
-		DisplayName: "otterio",
+		ID:          globalOpenStorDefaultOwnerID,
+		DisplayName: "openstor",
 	}
 	var data = ListObjectsResponse{}
 
@@ -515,7 +515,7 @@ func generateListObjectsV1Response(bucket, prefix, marker, delimiter, encodingTy
 		if object.StorageClass != "" {
 			content.StorageClass = object.StorageClass
 		} else {
-			content.StorageClass = globalOtterioDefaultStorageClass
+			content.StorageClass = globalOpenStorDefaultStorageClass
 		}
 		content.Owner = owner
 		contents = append(contents, content)
@@ -545,8 +545,8 @@ func generateListObjectsV1Response(bucket, prefix, marker, delimiter, encodingTy
 func generateListObjectsV2Response(bucket, prefix, token, nextToken, startAfter, delimiter, encodingType string, _, isTruncated bool, maxKeys int, objects []ObjectInfo, prefixes []string, metadata bool) ListObjectsV2Response {
 	contents := make([]Object, 0, len(objects))
 	var owner = Owner{
-		ID:          globalOtterioDefaultOwnerID,
-		DisplayName: "otterio",
+		ID:          globalOpenStorDefaultOwnerID,
+		DisplayName: "openstor",
 	}
 	var data = ListObjectsV2Response{}
 
@@ -564,12 +564,12 @@ func generateListObjectsV2Response(bucket, prefix, token, nextToken, startAfter,
 		if object.StorageClass != "" {
 			content.StorageClass = object.StorageClass
 		} else {
-			content.StorageClass = globalOtterioDefaultStorageClass
+			content.StorageClass = globalOpenStorDefaultStorageClass
 		}
 		content.Owner = owner
 		if metadata {
 			content.UserMetadata = make(StringMap)
-			for k, v := range CleanOtterioInternalMetadataKeys(object.UserDefined) {
+			for k, v := range CleanOpenStorInternalMetadataKeys(object.UserDefined) {
 				if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
 					// Do not need to send any internal metadata
 					// values to client.
@@ -649,16 +649,16 @@ func generateListPartsResponse(partsInfo ListPartsInfo, encodingType string) Lis
 	listPartsResponse.Bucket = partsInfo.Bucket
 	listPartsResponse.Key = s3EncodeName(partsInfo.Object, encodingType)
 	listPartsResponse.UploadID = partsInfo.UploadID
-	listPartsResponse.StorageClass = globalOtterioDefaultStorageClass
+	listPartsResponse.StorageClass = globalOpenStorDefaultStorageClass
 
 	// Dumb values not meaningful
 	listPartsResponse.Initiator = Initiator{
-		ID:          globalOtterioDefaultOwnerID,
-		DisplayName: globalOtterioDefaultOwnerID,
+		ID:          globalOpenStorDefaultOwnerID,
+		DisplayName: globalOpenStorDefaultOwnerID,
 	}
 	listPartsResponse.Owner = Owner{
-		ID:          globalOtterioDefaultOwnerID,
-		DisplayName: globalOtterioDefaultOwnerID,
+		ID:          globalOpenStorDefaultOwnerID,
+		DisplayName: globalOpenStorDefaultOwnerID,
 	}
 
 	listPartsResponse.MaxParts = partsInfo.MaxParts
@@ -776,7 +776,7 @@ func writeSuccessResponseHeadersOnly(w http.ResponseWriter) {
 // writeErrorResponse writes error headers
 func writeErrorResponse(ctx context.Context, w http.ResponseWriter, err APIError, reqURL *url.URL) {
 	switch err.Code {
-	case "SlowDown", "XOtterioServerNotInitialized", "XOtterioReadQuorum", "XOtterioWriteQuorum":
+	case "SlowDown", "XOpenStorServerNotInitialized", "XOpenStorReadQuorum", "XOpenStorWriteQuorum":
 		// Set retry-after header to indicate user-agents to retry request after 120secs.
 		// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Retry-After
 		w.Header().Set(xhttp.RetryAfter, "120")

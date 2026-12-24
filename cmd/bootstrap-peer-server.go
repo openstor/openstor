@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,16 +27,16 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/cmd/rest"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/cmd/rest"
 )
 
 const (
 	bootstrapRESTVersion       = "v1"
 	bootstrapRESTVersionPrefix = SlashSeparator + bootstrapRESTVersion
-	bootstrapRESTPrefix        = otterioReservedBucketPath + "/bootstrap"
+	bootstrapRESTPrefix        = openstorReservedBucketPath + "/bootstrap"
 	bootstrapRESTPath          = bootstrapRESTPrefix + bootstrapRESTVersionPrefix
 )
 
@@ -50,35 +50,35 @@ type bootstrapRESTServer struct{}
 
 // ServerSystemConfig - captures information about server configuration.
 type ServerSystemConfig struct {
-	OtterioPlatform  string
-	OtterioRuntime   string
-	OtterioEndpoints EndpointServerPools
+	OpenStorPlatform  string
+	OpenStorRuntime   string
+	OpenStorEndpoints EndpointServerPools
 }
 
 // Diff - returns error on first difference found in two configs.
 func (s1 ServerSystemConfig) Diff(s2 ServerSystemConfig) error {
-	if s1.OtterioPlatform != s2.OtterioPlatform {
+	if s1.OpenStorPlatform != s2.OpenStorPlatform {
 		return fmt.Errorf("Expected platform '%s', found to be running '%s'",
-			s1.OtterioPlatform, s2.OtterioPlatform)
+			s1.OpenStorPlatform, s2.OpenStorPlatform)
 	}
-	if s1.OtterioEndpoints.NEndpoints() != s2.OtterioEndpoints.NEndpoints() {
-		return fmt.Errorf("Expected number of endpoints %d, seen %d", s1.OtterioEndpoints.NEndpoints(),
-			s2.OtterioEndpoints.NEndpoints())
+	if s1.OpenStorEndpoints.NEndpoints() != s2.OpenStorEndpoints.NEndpoints() {
+		return fmt.Errorf("Expected number of endpoints %d, seen %d", s1.OpenStorEndpoints.NEndpoints(),
+			s2.OpenStorEndpoints.NEndpoints())
 	}
 
-	for i, ep := range s1.OtterioEndpoints {
-		if ep.SetCount != s2.OtterioEndpoints[i].SetCount {
+	for i, ep := range s1.OpenStorEndpoints {
+		if ep.SetCount != s2.OpenStorEndpoints[i].SetCount {
 			return fmt.Errorf("Expected set count %d, seen %d", ep.SetCount,
-				s2.OtterioEndpoints[i].SetCount)
+				s2.OpenStorEndpoints[i].SetCount)
 		}
-		if ep.DrivesPerSet != s2.OtterioEndpoints[i].DrivesPerSet {
+		if ep.DrivesPerSet != s2.OpenStorEndpoints[i].DrivesPerSet {
 			return fmt.Errorf("Expected drives pet set %d, seen %d", ep.DrivesPerSet,
-				s2.OtterioEndpoints[i].DrivesPerSet)
+				s2.OpenStorEndpoints[i].DrivesPerSet)
 		}
 		for j, endpoint := range ep.Endpoints {
-			if endpoint.String() != s2.OtterioEndpoints[i].Endpoints[j].String() {
+			if endpoint.String() != s2.OpenStorEndpoints[i].Endpoints[j].String() {
 				return fmt.Errorf("Expected endpoint %s, seen %s", endpoint,
-					s2.OtterioEndpoints[i].Endpoints[j])
+					s2.OpenStorEndpoints[i].Endpoints[j])
 			}
 		}
 
@@ -88,8 +88,8 @@ func (s1 ServerSystemConfig) Diff(s2 ServerSystemConfig) error {
 
 func getServerSystemCfg() ServerSystemConfig {
 	return ServerSystemConfig{
-		OtterioPlatform:  fmt.Sprintf("OS: %s | Arch: %s", runtime.GOOS, runtime.GOARCH),
-		OtterioEndpoints: globalEndpoints,
+		OpenStorPlatform:  fmt.Sprintf("OS: %s | Arch: %s", runtime.GOOS, runtime.GOARCH),
+		OpenStorEndpoints: globalEndpoints,
 	}
 }
 
@@ -99,14 +99,14 @@ func (b *bootstrapRESTServer) HealthHandler(_ http.ResponseWriter, _ *http.Reque
 func (b *bootstrapRESTServer) VerifyHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "VerifyHandler")
 	// SECURITY (CVE-2023-28432): the bootstrap verify endpoint replies with
-	// the cluster topology (OtterioPlatform / OtterioRuntime / OtterioEndpoints).
+	// the cluster topology (OpenStorPlatform / OpenStorRuntime / OpenStorEndpoints).
 	// Authenticate the caller against the inter-node JWT (the same validator
 	// peer-rest / storage-rest / lock-rest already use) so an unauthenticated
-	// probe of /otterio/bootstrap/v1/verify cannot enumerate the cluster.
+	// probe of /openstor/bootstrap/v1/verify cannot enumerate the cluster.
 	// HealthHandler intentionally stays anonymous: it returns no body and
 	// exists for external liveness probes.
 	if err := storageServerRequestValidate(r); err != nil {
-		w.Header().Set("X-Otterio-Bootstrap-Error", err.Error())
+		w.Header().Set("X-OpenStor-Bootstrap-Error", err.Error())
 		w.WriteHeader(http.StatusForbidden)
 		w.Write([]byte(err.Error()))
 		w.(http.Flusher).Flush()

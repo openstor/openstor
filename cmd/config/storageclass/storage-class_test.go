@@ -224,8 +224,8 @@ func TestIsValidStorageClassKind(t *testing.T) {
 		{"", false},
 		{"INVALID", false},
 		{"123", false},
-		{"OTTERIO_STORAGE_CLASS_RRS", false},
-		{"OTTERIO_STORAGE_CLASS_STANDARD", false},
+		{"OPENSTOR_STORAGE_CLASS_RRS", false},
+		{"OPENSTOR_STORAGE_CLASS_STANDARD", false},
 	}
 	for i, tt := range tests {
 		if got := IsValid(tt.sc); got != tt.want {

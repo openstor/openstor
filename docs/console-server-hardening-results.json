@@ -3,7 +3,7 @@
   "status": "passed",
   "base": "6f6d0835ddff68020f1491c403b958fade22841f",
   "source": {
-    "path": "/Users/soulteary/Lab/github/otterio-group/otterio",
+    "path": "/Users/soulteary/Lab/github/openstor-group/openstor",
     "type": "git-archive",
     "identityVerified": true,
     "archivedRevision": "6f6d0835ddff68020f1491c403b958fade22841f",
@@ -13,15 +13,15 @@
   "requestedProfile": "lifecycle",
   "patches": {
     "console-server-p3.patch": {
-      "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-p3.patch",
+      "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-p3.patch",
       "sha256": "a0281fc4489fc8c145f78bd1cb50eb41ae50252b812761ccc3340d4b626e18d9"
     },
     "console-server-base.patch": {
-      "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-base.patch",
+      "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-base.patch",
       "sha256": "8cf08e797c2d5fff2aff0fd78202bc9e94d03ecd609f26e171fc62c7b6d58d18"
     },
     "lifecycle-storage.patch": {
-      "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage.patch",
+      "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage.patch",
       "sha256": "7fc7e76a3a67968d1b3f3ac61c4a38c82c698ba3e1fd3aa6020cf07089167539"
     }
   },
@@ -32,7 +32,7 @@
         "git",
         "apply",
         "--check",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-base.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-base.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -46,7 +46,7 @@
       "command": [
         "git",
         "apply",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-base.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-base.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -61,7 +61,7 @@
         "git",
         "apply",
         "--check",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -75,7 +75,7 @@
       "command": [
         "git",
         "apply",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -90,7 +90,7 @@
         "git",
         "apply",
         "--check",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-p3.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-p3.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -104,7 +104,7 @@
       "command": [
         "git",
         "apply",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-p3.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-p3.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -132,7 +132,7 @@
         "git",
         "apply",
         "--check",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage-hardening.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage-hardening.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -146,7 +146,7 @@
       "command": [
         "git",
         "apply",
-        "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage-hardening.patch"
+        "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage-hardening.patch"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -161,7 +161,7 @@
         "go",
         "build",
         "-o",
-        "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/otterio-lifecycle",
+        "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/openstor-lifecycle",
         "."
       ],
       "exitCode": 0,
@@ -178,7 +178,7 @@
         "version",
         "-m",
         "-json",
-        "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/otterio-lifecycle"
+        "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/openstor-lifecycle"
       ],
       "exitCode": 0,
       "status": "passed",
@@ -203,7 +203,7 @@
       "elapsedSeconds": 82.481,
       "logPath": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/logs/12-lifecycle-cmd-tests.log",
       "logSHA256": "edc76e00cb0da71b8b4c5f54b585ded725e2915f17405566b00d46065fb5a746",
-      "outputTail": "ok  \tgithub.com/soulteary/otterio/cmd\t48.774s\n"
+      "outputTail": "ok  \tgithub.com/openstor/openstor/cmd\t48.774s\n"
     },
     {
       "name": "lifecycle package tests",
@@ -219,7 +219,7 @@
       "elapsedSeconds": 2.132,
       "logPath": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/logs/13-lifecycle-package-tests.log",
       "logSHA256": "d2c26a6e3933d8d80b834da90ff2485a8190605914a12289008e7c1913dff1d8",
-      "outputTail": "ok  \tgithub.com/soulteary/otterio/pkg/bucket/lifecycle\t1.489s\n"
+      "outputTail": "ok  \tgithub.com/openstor/openstor/pkg/bucket/lifecycle\t1.489s\n"
     },
     {
       "name": "storage class package tests",
@@ -235,7 +235,7 @@
       "elapsedSeconds": 2.253,
       "logPath": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/logs/14-storage-class-package-tests.log",
       "logSHA256": "f8ac5df79c12484a93cf23aef6512f003db8dc1508e48fc3981e81ddbc3388a1",
-      "outputTail": "ok  \tgithub.com/soulteary/otterio/cmd/config/storageclass\t1.554s\n"
+      "outputTail": "ok  \tgithub.com/openstor/openstor/cmd/config/storageclass\t1.554s\n"
     }
   ],
   "profiles": {
@@ -250,32 +250,32 @@
         "appliedPatches": [
           {
             "name": "console-server-base.patch",
-            "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/console-server-base.patch",
+            "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/console-server-base.patch",
             "sha256": "8cf08e797c2d5fff2aff0fd78202bc9e94d03ecd609f26e171fc62c7b6d58d18"
           },
           {
             "name": "lifecycle-storage.patch",
-            "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage.patch",
+            "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage.patch",
             "sha256": "7fc7e76a3a67968d1b3f3ac61c4a38c82c698ba3e1fd3aa6020cf07089167539"
           },
           {
             "name": "lifecycle-storage-hardening.patch",
-            "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage-hardening.patch",
+            "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage-hardening.patch",
             "sha256": "2a7e451617daa1895f0e7f96f86c9d08b9bf896702c4251c5bc4c7183cc14a05"
           }
         ],
         "sourceTreeSHA256": "c4e4c59eb3fb1469bb1878428884851bad1991b96a80ae65e424d338556b3951"
       },
       "binary": {
-        "path": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/otterio-lifecycle",
+        "path": "/private/var/folders/g8/0v6103r55c39jfs_ngl4fgbh0000gn/T/console-server-patches-g4f0yrz2/openstor-lifecycle",
         "sha256": "e74463643ec1f2bf5762058ca5fd9a35196747140986e6839667df63b179b68e",
         "profile": "lifecycle",
         "sourceTreeSHA256": "c4e4c59eb3fb1469bb1878428884851bad1991b96a80ae65e424d338556b3951",
         "buildInfo": {
           "GoVersion": "go1.27.1",
-          "Path": "github.com/soulteary/otterio",
+          "Path": "github.com/openstor/openstor",
           "Main": {
-            "Path": "github.com/soulteary/otterio",
+            "Path": "github.com/openstor/openstor",
             "Version": "(devel)"
           },
           "Deps": [
@@ -680,37 +680,37 @@
               "Sum": "h1:srqcACMKqJblLvPAN61ylvMaylv/bl+g703XKgeAXZ8="
             },
             {
-              "Path": "github.com/soulteary/otterio-kits/crc64nvme",
+              "Path": "github.com/openstor/openstor-kits/crc64nvme",
               "Version": "v1.1.2",
               "Sum": "h1:PJnTq7jdleWnSL53Q0JbVL6zqwb/DQXRgAp2BuMkK3w="
             },
             {
-              "Path": "github.com/soulteary/otterio-kits/highwayhash",
+              "Path": "github.com/openstor/openstor-kits/highwayhash",
               "Version": "v1.0.5",
               "Sum": "h1:/zn6ffvq99CdixCWUCZFWV8zZV8UWQ9BsjF14g+MYjU="
             },
             {
-              "Path": "github.com/soulteary/otterio-kits/md5-simd",
+              "Path": "github.com/openstor/openstor-kits/md5-simd",
               "Version": "v1.1.3",
               "Sum": "h1:c3FJYcEqy0v0TLsnOA9bHZ/F8KBocp6IC+gquzAu0lE="
             },
             {
-              "Path": "github.com/soulteary/otterio-kits/sha256-simd",
+              "Path": "github.com/openstor/openstor-kits/sha256-simd",
               "Version": "v1.0.2",
               "Sum": "h1:gOXzb/veADlfR0y3IzIol3IMwOPIlK3cXDqZLVzyo40="
             },
             {
-              "Path": "github.com/soulteary/otterio-kits/simdjson-go",
+              "Path": "github.com/openstor/openstor-kits/simdjson-go",
               "Version": "v0.4.6",
               "Sum": "h1:Jc5ghh5FWMjNA2pfhldry5f0S8cqf7LWOU1RK8DzaqM="
             },
             {
-              "Path": "github.com/soulteary/otterio-kits/sio",
+              "Path": "github.com/openstor/openstor-kits/sio",
               "Version": "v0.5.2",
               "Sum": "h1:8V/50Zg0XaH47WweB6onfqT95p6ywEsMm05m/1KLOmg="
             },
             {
-              "Path": "github.com/soulteary/otterio-sdk/v7",
+              "Path": "github.com/openstor/openstor-sdk/v7",
               "Version": "v7.3.1",
               "Sum": "h1:f55ypw3ygmDGFYO4xuZrl0puN3+u4CQDiJYvlOtquRo="
             },
@@ -904,7 +904,7 @@
   "extraPatches": [],
   "storageExtraPatches": [
     {
-      "path": "/Users/soulteary/Lab/github/otterio-group/oc/buildscripts/lifecycle-storage-hardening.patch",
+      "path": "/Users/soulteary/Lab/github/openstor-group/oc/buildscripts/lifecycle-storage-hardening.patch",
       "sha256": "2a7e451617daa1895f0e7f96f86c9d08b9bf896702c4251c5bc4c7183cc14a05"
     }
   ],

@@ -1,10 +1,10 @@
-# Distributed OtterIO Quickstart Guide
+# Distributed OpenStor Quickstart Guide
 
-Distributed OtterIO combines drive endpoints on multiple machines into one object storage deployment. Data is grouped into erasure sets; multiple sets form a server pool, and a deployment can contain multiple pools. Each object is stored in one erasure set, rather than being replicated to every node.
+Distributed OpenStor combines drive endpoints on multiple machines into one object storage deployment. Data is grouped into erasure sets; multiple sets form a server pool, and a deployment can contain multiple pools. Each object is stored in one erasure set, rather than being replicated to every node.
 
 ## Data protection and availability
 
-OtterIO uses [erasure coding and checksums](../erasure/README.md) to recover missing or corrupted shards when enough healthy shards remain. The default `STANDARD` parity is 2 for 4–5-drive sets, 3 for 6–7-drive sets, and 4 for 8–16-drive sets. It is not always half of the set.
+OpenStor uses [erasure coding and checksums](../erasure/README.md) to recover missing or corrupted shards when enough healthy shards remain. The default `STANDARD` parity is 2 for 4–5-drive sets, 3 for 6–7-drive sets, and 4 for 8–16-drive sets. It is not always half of the set.
 
 For a set of `N` drives with `P` parity shards, reading requires `N - P` healthy shards and usable metadata. Writing normally requires `N - P` drives; when data and parity counts are equal, writing requires one additional drive. Calculate node-failure tolerance from **how each node's drives are distributed across every set**. A deployment-wide percentage of online nodes or drives is insufficient: failures concentrated in one set can make its objects unavailable while other sets remain healthy.
 
@@ -14,25 +14,25 @@ Successful object operations follow the server's read-after-write and list-after
 
 ## Prerequisites
 
-- Install and configure OtterIO using the [Quick Start](../../README.md#quick-start).
-- Use the same OtterIO version, saved root credentials (`OTTERIO_ROOT_USER` and `OTTERIO_ROOT_PASSWORD`), and endpoint arguments on every participating node.
+- Install and configure OpenStor using the [Quick Start](../../README.md#quick-start).
+- Use the same OpenStor version, saved root credentials (`OPENSTOR_ROOT_USER` and `OPENSTOR_ROOT_PASSWORD`), and endpoint arguments on every participating node.
 - Prepare similarly sized physical drives and dedicated empty directories for a new deployment. Reuse the existing directories when restarting that deployment. Multiple directories on one disk share a failure domain.
 - Ensure every node can resolve and reach every endpoint and that each node's advertised drive paths exist on that node. Use consistent endpoint schemes and ports.
 - Synchronize node clocks. Inter-node requests enforce a 15-minute skew limit, so keep clocks much closer using a time synchronization service.
-- Configure [TLS](../tls/README.md) for traffic that crosses untrusted networks. `OTTERIO_DOMAIN` is optional and is used when configuring virtual-host-style bucket access.
+- Configure [TLS](../tls/README.md) for traffic that crosses untrusted networks. `OPENSTOR_DOMAIN` is optional and is used when configuring virtual-host-style bucket access.
 
 ## Start the deployment
 
 Run the same command on each of four hosts. The example uses four drives per host, mounted at `/export1` through `/export4`. Replace `host1` through `host4` with names that resolve to the participating nodes. The HTTP example assumes a controlled network; use `https://` after provisioning certificates for all endpoints.
 
 ```sh
-: "${OTTERIO_ROOT_USER:?Set the shared saved username first}"
-: "${OTTERIO_ROOT_PASSWORD:?Set the shared saved password first}"
-export OTTERIO_ROOT_USER OTTERIO_ROOT_PASSWORD
-otterio server 'http://host{1...4}:9000/export{1...4}'
+: "${OPENSTOR_ROOT_USER:?Set the shared saved username first}"
+: "${OPENSTOR_ROOT_PASSWORD:?Set the shared saved password first}"
+export OPENSTOR_ROOT_USER OPENSTOR_ROOT_PASSWORD
+openstor server 'http://host{1...4}:9000/export{1...4}'
 ```
 
-Use OtterIO's literal three-dot range syntax (`{1...4}`) and quote the endpoint pattern. The server expands it and chooses a supported set size from 4 through 16 that divides the endpoint count while accounting for pattern symmetry. Shell expansion with `{1..4}` is a different syntax and can change endpoint ordering and grouping.
+Use OpenStor's literal three-dot range syntax (`{1...4}`) and quote the endpoint pattern. The server expands it and chooses a supported set size from 4 through 16 that divides the endpoint count while accounting for pattern symmetry. Shell expansion with `{1..4}` is a different syntax and can change endpoint ordering and grouping.
 
 ![Distributed deployment with multiple nodes and drives](../screenshots/Architecture-diagram_distributed_nm.png)
 
@@ -43,7 +43,7 @@ All nodes must agree on the complete endpoint list and ordering. Use a load bala
 Expansion adds a new pool; it does not enlarge or reorder the erasure sets already recorded on existing drives. Retain the original endpoint group and append a new group, then update the startup command on every participating node. For example, expand the preceding deployment with another four hosts:
 
 ```sh
-otterio server 'http://host{1...4}:9000/export{1...4}' \
+openstor server 'http://host{1...4}:9000/export{1...4}' \
   'http://host{5...8}:9000/export{1...4}'
 ```
 
@@ -55,6 +55,6 @@ Placement of new objects is weighted by available space in eligible pools. Withi
 
 ## Validate the deployment
 
-Configure an S3 client such as `oc`, the AWS CLI, or the [OtterIO Go SDK](https://github.com/soulteary/otterio-sdk) for a client-facing endpoint. Verify bucket creation, upload, download checksums, and listing. In a disposable test cluster, test controlled node outages against the set-level read and write thresholds and verify recovery after the nodes return.
+Configure an S3 client such as `oc`, the AWS CLI, or the [OpenStor Go SDK](https://github.com/openstor/openstor-sdk) for a client-facing endpoint. Verify bucket creation, upload, download checksums, and listing. In a disposable test cluster, test controlled node outages against the set-level read and write thresholds and verify recovery after the nodes return.
 
-The [endpoint grouping](../../cmd/endpoint-ellipses.go), [pool initialization and placement](../../cmd/erasure-server-pool.go), and [quorum implementation](../../cmd/erasure-metadata.go) define the behavior described here. Upstream MinIO documentation can explain general S3 workflows, but it does not define the capabilities or limits of this OtterIO revision.
+The [endpoint grouping](../../cmd/endpoint-ellipses.go), [pool initialization and placement](../../cmd/erasure-server-pool.go), and [quorum implementation](../../cmd/erasure-metadata.go) define the behavior described here. Upstream MinIO documentation can explain general S3 workflows, but it does not define the capabilities or limits of this OpenStor revision.

@@ -17,3 +17,5 @@ This fork is based on the last Apache License 2.0 release of MinIO
 (prior to MinIO's relicensing to GNU AGPLv3), and remains licensed
 under the Apache License, Version 2.0. The original copyright notices
 of MinIO, Inc. and all third-party subcomponents are retained.
+
+OpenStor modifications: independently maintained under https://github.com/openstor/openstor, derived from the historical Apache-licensed MinIO/OtterIO codebase at baseline commit f3a7cfa53c1a3a7c88b595f0cf134db61678e067. Prior notices and licenses remain unchanged.

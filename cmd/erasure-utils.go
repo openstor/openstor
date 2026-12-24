@@ -23,7 +23,7 @@ import (
 	"io"
 
 	"github.com/klauspost/reedsolomon"
-	"github.com/soulteary/otterio/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger"
 )
 
 // getDataBlockLen - get length of data blocks from encoded blocks.

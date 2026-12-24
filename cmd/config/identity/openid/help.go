@@ -16,7 +16,7 @@
 
 package openid
 
-import "github.com/soulteary/otterio/cmd/config"
+import "github.com/openstor/openstor/cmd/config"
 
 // Help template for OpenID identity feature.
 var (

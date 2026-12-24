@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2026 soulteary, https://github.com/openstor/openstor
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -38,7 +38,7 @@ func securityFileInfo() FileInfo {
 
 func TestStorageSecurityPaths(t *testing.T) {
 	s := securityStorage(t)
-	for _, name := range []string{"bucket", "bucket/nested", otterioMetaBucket, otterioMetaTmpBucket, otterioMetaMultipartBucket, "bucket/目录/", "bucket/a..b"} {
+	for _, name := range []string{"bucket", "bucket/nested", openstorMetaBucket, openstorMetaTmpBucket, openstorMetaMultipartBucket, "bucket/目录/", "bucket/a..b"} {
 		t.Run("valid/"+name, func(t *testing.T) {
 			got, err := s.getVolDir(name)
 			if err != nil || !storagePathWithin(s.diskPath, got) {
@@ -264,7 +264,7 @@ func securityRequest(t *testing.T, values url.Values, body []byte) *http.Request
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/internal?"+values.Encode(), bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+newAuthToken(req.URL.RawQuery))
-	req.Header.Set("X-Otterio-Time", UTCNow().Format(time.RFC3339))
+	req.Header.Set("X-OpenStor-Time", UTCNow().Format(time.RFC3339))
 	return req
 }
 

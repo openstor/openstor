@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018-2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,32 +30,17 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/config/identity/ldap"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
-)
-
-// UsersSysType - defines the type of users and groups system that is
-// active on the server.
-type UsersSysType string
-
-// Types of users configured in the server.
-const (
-	// This mode uses the internal users system in OtterIO.
-	OtterIOUsersSysType UsersSysType = "OtterIOUsersSys"
-
-	// This mode uses users and groups from a configured LDAP
-	// server.
-	LDAPUsersSysType UsersSysType = "LDAPUsersSys"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
 	// IAM configuration directory.
-	iamConfigPrefix = otterioConfigPrefix + "/iam"
+	iamConfigPrefix = openstorConfigPrefix + "/iam"
 
 	// IAM users directory.
 	iamConfigUsersPrefix = iamConfigPrefix + "/users/"
@@ -134,16 +119,6 @@ func getPolicyDocPath(name string) string {
 
 // getMappedPolicyPath returns the persistent storage key for a user/group
 // policy mapping.
-//
-// SECURITY (LDAP DN normalization): when this path encodes an LDAP DN
-// (i.e. the IAMSys is configured with usersSysType == LDAPUsersSysType),
-// callers MUST pass `name` already canonicalised via ldap.NormalizeDN.
-// Otherwise the same logical identity can be persisted to multiple files
-// (`CN=Alice.json` vs `cn=alice.json`) and a directory that switches
-// casing during a Bind can pick whichever mapping the administrator did
-// NOT intend. policyDBSet/PolicyDBGet enforce that invariant on the
-// in-memory side; iam-object-store.loadMappedPolicies handles persisted
-// data via a one-time migration.
 func getMappedPolicyPath(name string, userType IAMUserType, isGroup bool) string {
 	if isGroup {
 		return pathJoin(iamConfigPolicyDBGroupsPrefix, name+".json")
@@ -218,8 +193,6 @@ func newMappedPolicy(policy string) MappedPolicy {
 type IAMSys struct {
 	sync.Mutex
 
-	usersSysType UsersSysType
-
 	// map of policy names to policy definitions
 	iamPolicyDocsMap map[string]iampolicy.Policy
 	// map of usernames to credentials
@@ -242,7 +215,7 @@ type IAMSys struct {
 	configLoaded chan struct{}
 }
 
-// IAMUserType represents a user type inside OtterIO server
+// IAMUserType represents a user type inside OpenStor server
 type IAMUserType int
 
 const (
@@ -263,8 +236,6 @@ type IAMStorageAPI interface {
 
 	rlock()
 	runlock()
-
-	migrateBackendFormat(context.Context) error
 
 	loadPolicyDoc(ctx context.Context, policy string, m map[string]iampolicy.Policy) error
 	loadPolicyDocs(ctx context.Context, m map[string]iampolicy.Policy) error
@@ -307,11 +278,6 @@ func (sys *IAMSys) LoadGroup(_ ObjectLayer, group string) error {
 		return errServerNotInitialized
 	}
 
-	if globalEtcdClient != nil {
-		// Watch APIs cover this case, so nothing to do.
-		return nil
-	}
-
 	sys.store.lock()
 	defer sys.store.unlock()
 
@@ -342,7 +308,7 @@ func (sys *IAMSys) LoadGroup(_ ObjectLayer, group string) error {
 	return nil
 }
 
-// LoadPolicy - reloads a specific canned policy from backend disks or etcd.
+// LoadPolicy reloads a canned policy from backend storage.
 func (sys *IAMSys) LoadPolicy(_ ObjectLayer, policyName string) error {
 	if !sys.Initialized() {
 		return errServerNotInitialized
@@ -351,12 +317,7 @@ func (sys *IAMSys) LoadPolicy(_ ObjectLayer, policyName string) error {
 	sys.store.lock()
 	defer sys.store.unlock()
 
-	if globalEtcdClient == nil {
-		return sys.store.loadPolicyDoc(context.Background(), policyName, sys.iamPolicyDocsMap)
-	}
-
-	// When etcd is set, we use watch APIs so this code is not needed.
-	return nil
+	return sys.store.loadPolicyDoc(context.Background(), policyName, sys.iamPolicyDocsMap)
 }
 
 // LoadPolicyMapping - loads the mapped policy for a user or group
@@ -369,24 +330,22 @@ func (sys *IAMSys) LoadPolicyMapping(_ ObjectLayer, userOrGroup string, isGroup 
 	sys.store.lock()
 	defer sys.store.unlock()
 
-	if globalEtcdClient == nil {
-		var err error
-		if isGroup {
-			err = sys.store.loadMappedPolicy(context.Background(), userOrGroup, regularUser, isGroup, sys.iamGroupPolicyMap)
-		} else {
-			err = sys.store.loadMappedPolicy(context.Background(), userOrGroup, regularUser, isGroup, sys.iamUserPolicyMap)
-		}
-
-		// Ignore policy not mapped error
-		if err != nil && err != errNoSuchPolicy {
-			return err
-		}
+	var err error
+	if isGroup {
+		err = sys.store.loadMappedPolicy(context.Background(), userOrGroup, regularUser, isGroup, sys.iamGroupPolicyMap)
+	} else {
+		err = sys.store.loadMappedPolicy(context.Background(), userOrGroup, regularUser, isGroup, sys.iamUserPolicyMap)
 	}
-	// When etcd is set, we use watch APIs so this code is not needed.
+
+	// Ignore policy not mapped error
+	if err != nil && err != errNoSuchPolicy {
+		return err
+	}
+
 	return nil
 }
 
-// LoadUser - reloads a specific user from backend disks or etcd.
+// LoadUser reloads a user from backend storage.
 func (sys *IAMSys) LoadUser(_ ObjectLayer, accessKey string, userType IAMUserType) error {
 	if !sys.Initialized() {
 		return errServerNotInitialized
@@ -395,22 +354,20 @@ func (sys *IAMSys) LoadUser(_ ObjectLayer, accessKey string, userType IAMUserTyp
 	sys.store.lock()
 	defer sys.store.unlock()
 
-	if globalEtcdClient == nil {
-		err := sys.store.loadUser(context.Background(), accessKey, userType, sys.iamUsersMap)
-		if err != nil {
-			return err
-		}
-		err = sys.store.loadMappedPolicy(context.Background(), accessKey, userType, false, sys.iamUserPolicyMap)
-		// Ignore policy not mapped error
-		if err != nil && err != errNoSuchPolicy {
-			return err
-		}
+	err := sys.store.loadUser(context.Background(), accessKey, userType, sys.iamUsersMap)
+	if err != nil {
+		return err
 	}
-	// When etcd is set, we use watch APIs so this code is not needed.
+	err = sys.store.loadMappedPolicy(context.Background(), accessKey, userType, false, sys.iamUserPolicyMap)
+	// Ignore policy not mapped error
+	if err != nil && err != errNoSuchPolicy {
+		return err
+	}
+
 	return nil
 }
 
-// LoadServiceAccount - reloads a specific service account from backend disks or etcd.
+// LoadServiceAccount reloads a service account from backend storage.
 func (sys *IAMSys) LoadServiceAccount(accessKey string) error {
 	if !sys.Initialized() {
 		return errServerNotInitialized
@@ -419,35 +376,19 @@ func (sys *IAMSys) LoadServiceAccount(accessKey string) error {
 	sys.store.lock()
 	defer sys.store.unlock()
 
-	if globalEtcdClient == nil {
-		err := sys.store.loadUser(context.Background(), accessKey, srvAccUser, sys.iamUsersMap)
-		if err != nil {
-			return err
-		}
+	err := sys.store.loadUser(context.Background(), accessKey, srvAccUser, sys.iamUsersMap)
+	if err != nil {
+		return err
 	}
-	// When etcd is set, we use watch APIs so this code is not needed.
-	return nil
-}
 
-// Perform IAM configuration migration.
-func (sys *IAMSys) doIAMConfigMigration(ctx context.Context) error {
-	return sys.store.migrateBackendFormat(ctx)
+	return nil
 }
 
 // InitStore initializes IAM stores
 func (sys *IAMSys) InitStore(objAPI ObjectLayer) {
 	sys.Lock()
 	defer sys.Unlock()
-
-	if globalEtcdClient == nil {
-		sys.store = newIAMObjectStore(objAPI)
-	} else {
-		sys.store = newIAMEtcdStore()
-	}
-
-	if globalLDAPConfig.Enabled {
-		sys.EnableLDAPSys()
-	}
+	sys.store = newIAMObjectStore(objAPI)
 }
 
 // Initialized check if IAM is initialized
@@ -468,10 +409,6 @@ func (sys *IAMSys) Load(ctx context.Context, store IAMStorageAPI) error {
 	iamGroupPolicyMap := make(map[string]MappedPolicy)
 	iamPolicyDocsMap := make(map[string]iampolicy.Policy)
 
-	store.rlock()
-	isOtterIOUsersSys := sys.usersSysType == OtterIOUsersSysType
-	store.runlock()
-
 	if err := store.loadPolicyDocs(ctx, iamPolicyDocsMap); err != nil {
 		return err
 	}
@@ -479,13 +416,11 @@ func (sys *IAMSys) Load(ctx context.Context, store IAMStorageAPI) error {
 	// Sets default canned policies, if none are set.
 	setDefaultCannedPolicies(iamPolicyDocsMap)
 
-	if isOtterIOUsersSys {
-		if err := store.loadUsers(ctx, regularUser, iamUsersMap); err != nil {
-			return err
-		}
-		if err := store.loadGroups(ctx, iamGroupsMap); err != nil {
-			return err
-		}
+	if err := store.loadUsers(ctx, regularUser, iamUsersMap); err != nil {
+		return err
+	}
+	if err := store.loadGroups(ctx, iamGroupsMap); err != nil {
+		return err
 	}
 
 	// load polices mapped to users
@@ -520,7 +455,7 @@ func (sys *IAMSys) Load(ctx context.Context, store IAMStorageAPI) error {
 	}
 
 	// Merge the new reloaded entries into global map.
-	// See issue https://github.com/soulteary/otterio/issues/9651
+	// See issue https://github.com/openstor/openstor/issues/9651
 	// where the present list of entries on disk are not yet
 	// latest, there is a small window where this can make
 	// valid users invalid.
@@ -559,7 +494,6 @@ func (sys *IAMSys) Load(ctx context.Context, store IAMStorageAPI) error {
 		if v.IsExpired() {
 			delete(sys.iamUsersMap, k)
 			delete(sys.iamUserPolicyMap, k)
-			// Deleting on the etcd is taken care of in the next cycle
 		}
 	}
 
@@ -591,7 +525,7 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 	defer cancel()
 
 	// Hold the lock for migration only.
-	txnLk := objAPI.NewNSLock(otterioMetaBucket, otterioConfigPrefix+"/iam.lock")
+	txnLk := objAPI.NewNSLock(openstorMetaBucket, openstorConfigPrefix+"/iam.lock")
 
 	// allocate dynamic timeout once before the loop
 	iamLockTimeout := newDynamicTimeout(5*time.Second, 3*time.Second)
@@ -602,41 +536,16 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 		// let one of the server acquire the lock, if not let them timeout.
 		// which shall be retried again by this loop.
 		if _, err := txnLk.GetLock(retryCtx, iamLockTimeout); err != nil {
-			logger.Info("Waiting for all OtterIO IAM sub-system to be initialized.. trying to acquire lock")
+			logger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. trying to acquire lock")
 			time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 			continue
 		}
 
-		if globalEtcdClient != nil {
-			// ****  WARNING ****
-			// Migrating to encrypted backend on etcd should happen before initialization of
-			// IAM sub-system, make sure that we do not move the above codeblock elsewhere.
-			if err := migrateIAMConfigsEtcdToEncrypted(ctx, globalEtcdClient); err != nil {
-				txnLk.Unlock()
-				logger.LogIf(ctx, fmt.Errorf("Unable to decrypt an encrypted ETCD backend for IAM users and policies: %w", err))
-				logger.LogIf(ctx, errors.New("IAM sub-system is partially initialized, some users may not be available"))
-				return
-			}
-		}
-
 		// These messages only meant primarily for distributed setup, so only log during distributed setup.
 		if globalIsDistErasure {
-			logger.Info("Waiting for all OtterIO IAM sub-system to be initialized.. lock acquired")
+			logger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. lock acquired")
 		}
 
-		// Migrate IAM configuration, if necessary.
-		if err := sys.doIAMConfigMigration(ctx); err != nil {
-			txnLk.Unlock()
-			if configRetriableErrors(err) {
-				logger.Info("Waiting for all OtterIO IAM sub-system to be initialized.. possible cause (%v)", err)
-				continue
-			}
-			logger.LogIf(ctx, fmt.Errorf("Unable to migrate IAM users and policies to new format: %w", err))
-			logger.LogIf(ctx, errors.New("IAM sub-system is partially initialized, some users may not be available"))
-			return
-		}
-
-		// Successfully migrated, proceed to load the users.
 		txnLk.Unlock()
 		break
 	}
@@ -644,7 +553,7 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 	for {
 		if err := sys.store.loadAll(ctx, sys); err != nil {
 			if configRetriableErrors(err) {
-				logger.Info("Waiting for all OtterIO IAM sub-system to be initialized.. possible cause (%v)", err)
+				logger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. possible cause (%v)", err)
 				time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 				continue
 			}
@@ -656,13 +565,12 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 	}
 
 	// Invalidate the old cred always, even upon error to avoid any leakage.
-	globalOldCred = auth.Credentials{}
 	go sys.store.watch(ctx, sys)
 
 	logger.Info("IAM initialization complete")
 }
 
-// DeletePolicy - deletes a canned policy from backend or etcd.
+// DeletePolicy deletes a canned policy from backend storage.
 func (sys *IAMSys) DeletePolicy(policyName string) error {
 	if !sys.Initialized() {
 		return errServerNotInitialized
@@ -779,10 +687,6 @@ func (sys *IAMSys) DeleteUser(accessKey string) error {
 		return errServerNotInitialized
 	}
 
-	if sys.usersSysType != OtterIOUsersSysType {
-		return errIAMActionNotAllowed
-	}
-
 	// First we remove the user from their groups.
 	userInfo, getErr := sys.GetUserInfo(accessKey)
 	if getErr != nil {
@@ -840,7 +744,7 @@ func (sys *IAMSys) DeleteUser(accessKey string) error {
 
 // CurrentPolicies - returns comma separated policy string, from
 // an input policy after validating if there are any current
-// policies which exist on OtterIO corresponding to the input.
+// policies which exist on OpenStor corresponding to the input.
 func (sys *IAMSys) CurrentPolicies(policyName string) string {
 	if !sys.Initialized() {
 		return ""
@@ -868,10 +772,8 @@ func (sys *IAMSys) SetTempUser(accessKey string, cred auth.Credentials, policyNa
 
 	ttl := int64(cred.Expiration.Sub(UTCNow()).Seconds())
 
-	// If OPA is not set we honor any policy claims for this
-	// temporary user which match with pre-configured canned
-	// policies for this server.
-	if globalPolicyOPA == nil && policyName != "" {
+	// Honor policy claims for temporary users that match configured canned policies.
+	if policyName != "" {
 		mp := newMappedPolicy(policyName)
 		combinedPolicy := sys.GetCombinedPolicy(mp.toSlice()...)
 
@@ -906,10 +808,6 @@ func (sys *IAMSys) SetTempUser(accessKey string, cred auth.Credentials, policyNa
 func (sys *IAMSys) ListUsers() (map[string]madmin.UserInfo, error) {
 	if !sys.Initialized() {
 		return nil, errServerNotInitialized
-	}
-
-	if sys.usersSysType != OtterIOUsersSysType {
-		return nil, errIAMActionNotAllowed
 	}
 
 	<-sys.configLoaded
@@ -990,22 +888,6 @@ func (sys *IAMSys) GetUserInfo(name string) (u madmin.UserInfo, err error) {
 		sys.loadUserFromStore(name)
 	}
 
-	if sys.usersSysType != OtterIOUsersSysType {
-		sys.store.rlock()
-		// If the user has a mapped policy or is a member of a group, we
-		// return that info. Otherwise we return error.
-		mappedPolicy, ok1 := sys.iamUserPolicyMap[name]
-		memberships, ok2 := sys.iamUserGroupMemberships[name]
-		sys.store.runlock()
-		if !ok1 && !ok2 {
-			return u, errNoSuchUser
-		}
-		return madmin.UserInfo{
-			PolicyName: mappedPolicy.Policies,
-			MemberOf:   memberships.ToSlice(),
-		}, nil
-	}
-
 	sys.store.rlock()
 	defer sys.store.runlock()
 
@@ -1035,10 +917,6 @@ func (sys *IAMSys) GetUserInfo(name string) (u madmin.UserInfo, err error) {
 func (sys *IAMSys) SetUserStatus(accessKey string, status madmin.AccountStatus) error {
 	if !sys.Initialized() {
 		return errServerNotInitialized
-	}
-
-	if sys.usersSysType != OtterIOUsersSysType {
-		return errIAMActionNotAllowed
 	}
 
 	if status != madmin.AccountEnabled && status != madmin.AccountDisabled {
@@ -1191,28 +1069,10 @@ func (sys *IAMSys) newServiceAccountLocked(parentUser string, groups []string, o
 
 	cr, ok := sys.iamUsersMap[parentUser]
 	externalTemporarySelf := opts.allowExternalParent && ok && cr.IsTemp() && cr.ParentUser == ""
-	if sys.usersSysType == OtterIOUsersSysType && (!ok || !cr.IsValid() || cr.Status == auth.AccountOff || (!externalTemporarySelf && cr.IsTemp()) || cr.IsServiceAccount() || cr.ParentUser != "") {
+	if !ok || !cr.IsValid() || cr.Status == auth.AccountOff || (!externalTemporarySelf && cr.IsTemp()) || cr.IsServiceAccount() || cr.ParentUser != "" {
 		return auth.Credentials{}, errIAMActionNotAllowed
 	}
 	if !ok {
-		// For LDAP users we would need this fallback
-		if sys.usersSysType != OtterIOUsersSysType {
-			_, ok = sys.iamUserPolicyMap[parentUser]
-			if !ok {
-				var found bool
-				for _, group := range groups {
-					_, ok = sys.iamGroupPolicyMap[group]
-					if !ok {
-						continue
-					}
-					found = true
-					break
-				}
-				if !found {
-					return auth.Credentials{}, errNoSuchUser
-				}
-			}
-		}
 	}
 
 	// Disallow service accounts to further create more service accounts.
@@ -1428,10 +1288,6 @@ func (sys *IAMSys) CreateUser(accessKey string, uinfo madmin.UserInfo) error {
 		return errServerNotInitialized
 	}
 
-	if sys.usersSysType != OtterIOUsersSysType {
-		return errIAMActionNotAllowed
-	}
-
 	// SECURITY (CVE-2023-27589): never allow creating an IAM user whose access
 	// key collides with the server root credential. Such a user would shadow
 	// the root credential in the IAM subsystem and permanently disable root
@@ -1482,10 +1338,6 @@ func (sys *IAMSys) SetUserSecretKey(accessKey string, secretKey string) error {
 		return errServerNotInitialized
 	}
 
-	if sys.usersSysType != OtterIOUsersSysType {
-		return errIAMActionNotAllowed
-	}
-
 	sys.store.lock()
 	defer sys.store.unlock()
 
@@ -1517,9 +1369,8 @@ func (sys *IAMSys) loadUserFromStore(accessKey string) {
 			sys.store.loadUser(context.Background(), accessKey, srvAccUser, sys.iamUsersMap)
 			if svc, found := sys.iamUsersMap[accessKey]; found {
 				// Found service account, load its parent user and its mapped policies.
-				if sys.usersSysType == OtterIOUsersSysType {
-					sys.store.loadUser(context.Background(), svc.ParentUser, regularUser, sys.iamUsersMap)
-				}
+				sys.store.loadUser(context.Background(), svc.ParentUser, regularUser, sys.iamUsersMap)
+
 				sys.store.loadMappedPolicy(context.Background(), svc.ParentUser, regularUser, false, sys.iamUserPolicyMap)
 			} else {
 				// None found fall back to STS users.
@@ -1575,15 +1426,9 @@ func (sys *IAMSys) GetUser(accessKey string) (cred auth.Credentials, ok bool) {
 	defer sys.store.runlock()
 
 	if ok && cred.IsValid() {
-		if cred.ParentUser != "" && sys.usersSysType == OtterIOUsersSysType {
+		if cred.ParentUser != "" {
 			_, ok = sys.iamUsersMap[cred.ParentUser]
 		}
-		// for LDAP service accounts with ParentUser set
-		// we have no way to validate, either because user
-		// doesn't need an explicit policy as it can come
-		// automatically from a group. We are safe to ignore
-		// this and continue as policies would fail eventually
-		// the policies are missing or not configured.
 	}
 	return cred, ok && cred.IsValid()
 }
@@ -1597,10 +1442,6 @@ func (sys *IAMSys) AddUsersToGroup(group string, members []string) error {
 
 	if group == "" {
 		return errInvalidArgument
-	}
-
-	if sys.usersSysType != OtterIOUsersSysType {
-		return errIAMActionNotAllowed
 	}
 
 	sys.store.lock()
@@ -1656,10 +1497,6 @@ func (sys *IAMSys) AddUsersToGroup(group string, members []string) error {
 func (sys *IAMSys) RemoveUsersFromGroup(group string, members []string) error {
 	if !sys.Initialized() {
 		return errServerNotInitialized
-	}
-
-	if sys.usersSysType != OtterIOUsersSysType {
-		return errIAMActionNotAllowed
 	}
 
 	if group == "" {
@@ -1740,10 +1577,6 @@ func (sys *IAMSys) SetGroupStatus(group string, enabled bool) error {
 		return errServerNotInitialized
 	}
 
-	if sys.usersSysType != OtterIOUsersSysType {
-		return errIAMActionNotAllowed
-	}
-
 	sys.store.lock()
 	defer sys.store.unlock()
 
@@ -1782,13 +1615,6 @@ func (sys *IAMSys) GetGroupDescription(group string) (gd madmin.GroupDesc, err e
 
 	policy := strings.Join(ps, ",")
 
-	if sys.usersSysType != OtterIOUsersSysType {
-		return madmin.GroupDesc{
-			Name:   group,
-			Policy: policy,
-		}, nil
-	}
-
 	sys.store.rlock()
 	defer sys.store.runlock()
 
@@ -1809,10 +1635,6 @@ func (sys *IAMSys) GetGroupDescription(group string) (gd madmin.GroupDesc, err e
 func (sys *IAMSys) ListGroups() (r []string, err error) {
 	if !sys.Initialized() {
 		return r, errServerNotInitialized
-	}
-
-	if sys.usersSysType != OtterIOUsersSysType {
-		return nil, errIAMActionNotAllowed
 	}
 
 	<-sys.configLoaded
@@ -1837,58 +1659,28 @@ func (sys *IAMSys) PolicyDBSet(name, policy string, isGroup bool) error {
 	sys.store.lock()
 	defer sys.store.unlock()
 
-	if sys.usersSysType == LDAPUsersSysType {
-		return sys.policyDBSet(name, policy, stsUser, isGroup)
-	}
-
 	return sys.policyDBSet(name, policy, regularUser, isGroup)
 }
 
 // policyDBSet - sets a policy for user in the policy db. Assumes that caller
 // has sys.Lock(). If policy == "", then policy mapping is removed.
-//
-// SECURITY (LDAP DN normalization): when usersSysType is LDAPUsersSysType the
-// `name` argument is an LDAP distinguished name returned by an upstream Bind
-// or LookupUserDN call. Those helpers already canonicalise via
-// ldap.NormalizeDN, but we re-normalise here as an invariant check so that a
-// new caller path that forgets to normalise still cannot fragment the IAM
-// map across case-only DN variants. A parse error is reported as
-// errInvalidArgument so the caller surfaces a 400, mirroring the upstream
-// LDAP CVE fixes.
 func (sys *IAMSys) policyDBSet(name, policyName string, userType IAMUserType, isGroup bool) error {
 	if name == "" {
 		return errInvalidArgument
 	}
 
-	if sys.usersSysType == LDAPUsersSysType {
-		canonical, err := ldap.NormalizeDN(name)
-		if err != nil {
-			logger.LogIf(GlobalContext, fmt.Errorf("policyDBSet: refusing non-canonical LDAP DN %q: %w", name, err))
-			return errInvalidArgument
+	if !isGroup {
+		if _, ok := sys.iamUsersMap[name]; !ok {
+			return errNoSuchUser
 		}
-		name = canonical
-	}
-
-	if sys.usersSysType == OtterIOUsersSysType {
-		if !isGroup {
-			if _, ok := sys.iamUsersMap[name]; !ok {
-				return errNoSuchUser
-			}
-		} else {
-			if _, ok := sys.iamGroupsMap[name]; !ok {
-				return errNoSuchGroup
-			}
+	} else {
+		if _, ok := sys.iamGroupsMap[name]; !ok {
+			return errNoSuchGroup
 		}
 	}
 
 	// Handle policy mapping removal
 	if policyName == "" {
-		if sys.usersSysType == LDAPUsersSysType {
-			// Add a fallback removal towards previous content that may come back
-			// as a ghost user due to lack of delete, this change occurred
-			// introduced in PR #11840
-			sys.store.deleteMappedPolicy(context.Background(), name, regularUser, false)
-		}
 		err := sys.store.deleteMappedPolicy(context.Background(), name, userType, isGroup)
 		if err != nil && err != errNoSuchPolicy {
 			return err
@@ -1923,10 +1715,6 @@ func (sys *IAMSys) policyDBSet(name, policyName string, userType IAMUserType, is
 
 // PolicyDBGet - gets policy set on a user or group. If a list of groups is
 // given, policies associated with them are included as well.
-//
-// SECURITY (LDAP DN normalization): see policyDBSet for the rationale; the
-// same canonicalisation is applied to `name` and `groups` here so look-ups
-// always see the same key that policyDBSet wrote.
 func (sys *IAMSys) PolicyDBGet(name string, isGroup bool, groups ...string) ([]string, error) {
 	if !sys.Initialized() {
 		return nil, errServerNotInitialized
@@ -1934,24 +1722,6 @@ func (sys *IAMSys) PolicyDBGet(name string, isGroup bool, groups ...string) ([]s
 
 	if name == "" {
 		return nil, errInvalidArgument
-	}
-
-	if sys.usersSysType == LDAPUsersSysType {
-		canonical, err := ldap.NormalizeDN(name)
-		if err != nil {
-			logger.LogIf(GlobalContext, fmt.Errorf("PolicyDBGet: refusing non-canonical LDAP DN %q: %w", name, err))
-			return nil, errInvalidArgument
-		}
-		name = canonical
-		if len(groups) > 0 {
-			canonGroups := make([]string, len(groups))
-			copy(canonGroups, groups)
-			if err := ldap.NormalizeDNSlice(canonGroups); err != nil {
-				logger.LogIf(GlobalContext, fmt.Errorf("PolicyDBGet: refusing non-canonical LDAP group DN: %w", err))
-				return nil, errInvalidArgument
-			}
-			groups = canonGroups
-		}
 	}
 
 	sys.store.rlock()
@@ -1981,42 +1751,24 @@ func (sys *IAMSys) PolicyDBGet(name string, isGroup bool, groups ...string) ([]s
 //
 // If a user is passed, it returns policies of the user along with any groups
 // that the server knows the user is a member of.
-//
-// In LDAP users mode, the server does not store any group membership
-// information in IAM (i.e sys.iam*Map) - this info is stored only in the STS
-// generated credentials. Thus we skip looking up group memberships, user map,
-// and group map and check the appropriate policy maps directly.
 func (sys *IAMSys) policyDBGet(name string, isGroup bool) (policies []string, err error) {
 	if isGroup {
-		if sys.usersSysType == OtterIOUsersSysType {
-			g, ok := sys.iamGroupsMap[name]
-			if !ok {
-				return nil, errNoSuchGroup
-			}
-
-			// Group is disabled, so we return no policy - this
-			// ensures the request is denied.
-			if g.Status == statusDisabled {
-				return nil, nil
-			}
+		g, ok := sys.iamGroupsMap[name]
+		if !ok {
+			return nil, errNoSuchGroup
 		}
-
+		if g.Status == statusDisabled {
+			return nil, nil
+		}
 		return sys.iamGroupPolicyMap[name].toSlice(), nil
 	}
 
-	var u auth.Credentials
-	var ok bool
-	if sys.usersSysType == OtterIOUsersSysType {
-		// When looking for a user's policies, we also check if the user
-		// and the groups they are member of are enabled.
-
-		u, ok = sys.iamUsersMap[name]
-		if !ok {
-			return nil, errNoSuchUser
-		}
-		if !u.IsValid() {
-			return nil, nil
-		}
+	u, ok := sys.iamUsersMap[name]
+	if !ok {
+		return nil, errNoSuchUser
+	}
+	if !u.IsValid() {
+		return nil, nil
 	}
 
 	mp, ok := sys.iamUserPolicyMap[name]
@@ -2158,71 +1910,10 @@ func (sys *IAMSys) IsAllowedServiceAccount(args iampolicy.Args, parent string) b
 	return combinedPolicy.IsAllowed(parentArgs) && subPolicy.IsAllowed(subPolicyArgs)
 }
 
-// IsAllowedLDAPSTS - checks for LDAP specific claims and values
-func (sys *IAMSys) IsAllowedLDAPSTS(args iampolicy.Args, parentUser string) bool {
-	parentInClaimIface, ok := args.Claims[ldapUser]
-	if ok {
-		parentInClaim, ok := parentInClaimIface.(string)
-		if !ok {
-			// ldap parentInClaim name is not a string reject it.
-			return false
-		}
-
-		if parentInClaim != parentUser {
-			// ldap claim has been modified maliciously reject it.
-			return false
-		}
-	} else {
-		// no ldap parentInClaim claim present reject it.
-		return false
-	}
-
-	// Check policy for this LDAP user.
-	ldapPolicies, err := sys.PolicyDBGet(parentUser, false, args.Groups...)
-	if err != nil {
-		return false
-	}
-
-	if len(ldapPolicies) == 0 {
-		return false
-	}
-
-	var availablePolicies []iampolicy.Policy
-
-	// Policies were found, evaluate all of them.
-	sys.store.rlock()
-	for _, pname := range ldapPolicies {
-		p, found := sys.iamPolicyDocsMap[pname]
-		if found {
-			availablePolicies = append(availablePolicies, p)
-		}
-	}
-	sys.store.runlock()
-
-	if len(availablePolicies) == 0 {
-		return false
-	}
-
-	combinedPolicy := availablePolicies[0]
-	for i := 1; i < len(availablePolicies); i++ {
-		combinedPolicy.Statements =
-			append(combinedPolicy.Statements,
-				availablePolicies[i].Statements...)
-	}
-
-	return combinedPolicy.IsAllowed(args)
-}
-
 // IsAllowedSTS is meant for STS based temporary credentials,
 // which implements claims validation and verification other than
 // applying policies.
 func (sys *IAMSys) IsAllowedSTS(args iampolicy.Args, parentUser string) bool {
-	// If it is an LDAP request, check that user and group
-	// policies allow the request.
-	if sys.usersSysType == LDAPUsersSysType {
-		return sys.IsAllowedLDAPSTS(args, parentUser)
-	}
-
 	policies, ok := args.GetPolicies(iamPolicyClaimNameOpenID())
 	if !ok {
 		// When claims are set, it should have a policy claim field.
@@ -2241,7 +1932,7 @@ func (sys *IAMSys) IsAllowedSTS(args iampolicy.Args, parentUser string) bool {
 	if parentUser != "" {
 		// Native AssumeRole children retain an issuance policy, but that snapshot
 		// cannot outlive the authoritative parent or exceed its current authority.
-		// WebIdentity has no stored native parent; LDAP returned above.
+		// WebIdentity has no stored native parent.
 		parent, exists := sys.iamUsersMap[parentUser]
 		child, childExists := sys.iamUsersMap[args.AccountName]
 		if !exists || !parent.IsValid() || parent.IsTemp() || parent.IsServiceAccount() || parent.ParentUser != "" ||
@@ -2368,15 +2059,6 @@ func (sys *IAMSys) GetCombinedPolicy(policies ...string) iampolicy.Policy {
 
 // IsAllowed - checks given policy args is allowed to continue the Rest API.
 func (sys *IAMSys) IsAllowed(args iampolicy.Args) bool {
-	// If opa is configured, use OPA always.
-	if globalPolicyOPA != nil {
-		ok, err := globalPolicyOPA.IsAllowed(args)
-		if err != nil {
-			logger.LogIf(GlobalContext, err)
-		}
-		return ok
-	}
-
 	// Policies don't apply to the owner.
 	if args.IsOwner {
 		return true
@@ -2476,15 +2158,9 @@ func (sys *IAMSys) removeGroupFromMembershipsMap(group string) {
 	}
 }
 
-// EnableLDAPSys - enable ldap system users type.
-func (sys *IAMSys) EnableLDAPSys() {
-	sys.usersSysType = LDAPUsersSysType
-}
-
 // NewIAMSys - creates new config system object.
 func NewIAMSys() *IAMSys {
 	return &IAMSys{
-		usersSysType:            OtterIOUsersSysType,
 		iamUsersMap:             make(map[string]auth.Credentials),
 		iamPolicyDocsMap:        make(map[string]iampolicy.Policy),
 		iamUserPolicyMap:        make(map[string]MappedPolicy),

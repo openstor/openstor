@@ -52,21 +52,6 @@ func TestParseBucketSSEConfig(t *testing.T) {
 		},
 	}
 
-	actualKMSConfig := &BucketSSEConfig{
-		XMLNS: xmlNS,
-		XMLName: xml.Name{
-			Local: "ServerSideEncryptionConfiguration",
-		},
-		Rules: []SSERule{
-			{
-				DefaultEncryptionAction: EncryptionAction{
-					Algorithm:   AWSKms,
-					MasterKeyID: "arn:aws:kms:us-east-1:1234/5678example",
-				},
-			},
-		},
-	}
-
 	testCases := []struct {
 		inputXML       string
 		expectedErr    error
@@ -80,12 +65,11 @@ func TestParseBucketSSEConfig(t *testing.T) {
 			shouldPass:     true,
 			expectedConfig: actualAES256Config,
 		},
-		// 2. Valid XML SSE-KMS
+		// 2. SSE-KMS is not supported
 		{
-			inputXML:       `<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault><SSEAlgorithm>aws:kms</SSEAlgorithm><KMSMasterKeyID>arn:aws:kms:us-east-1:1234/5678example</KMSMasterKeyID></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`,
-			expectedErr:    nil,
-			shouldPass:     true,
-			expectedConfig: actualKMSConfig,
+			inputXML:    `<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault><SSEAlgorithm>aws:kms</SSEAlgorithm><KMSMasterKeyID>arn:aws:kms:us-east-1:1234/5678example</KMSMasterKeyID></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`,
+			expectedErr: errors.New("KMSMasterKeyID is not supported"),
+			shouldPass:  false,
 		},
 		// 3. Invalid - more than one rule
 		{
@@ -96,13 +80,13 @@ func TestParseBucketSSEConfig(t *testing.T) {
 		// 4. Invalid XML - master key ID present along with AES256
 		{
 			inputXML:    `<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault><SSEAlgorithm>AES256</SSEAlgorithm><KMSMasterKeyID>arn:aws:kms:us-east-1:1234/5678example</KMSMasterKeyID></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`,
-			expectedErr: errors.New("MasterKeyID is allowed with aws:kms only"),
+			expectedErr: errors.New("KMSMasterKeyID is not supported"),
 			shouldPass:  false,
 		},
 		// 5. Invalid XML - master key ID not provided when algorithm is set to aws:kms algorithm
 		{
 			inputXML:    `<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault><SSEAlgorithm>aws:kms</SSEAlgorithm></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`,
-			expectedErr: errors.New("MasterKeyID is missing with aws:kms"),
+			expectedErr: errors.New("Unknown SSE algorithm"),
 			shouldPass:  false,
 		},
 		// 6. Invalid Algorithm

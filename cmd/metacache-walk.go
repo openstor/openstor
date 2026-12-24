@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,8 +27,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	xioutil "github.com/soulteary/otterio/pkg/ioutil"
+	"github.com/openstor/openstor/cmd/logger"
+	xioutil "github.com/openstor/openstor/pkg/ioutil"
 )
 
 // WalkDirOptions provides options for WalkDir operations.
@@ -197,7 +197,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 			if contextCanceled(ctx) {
 				return ctx.Err()
 			}
-			meta := metaCacheEntry{name: PathJoin(current, entry)}
+			meta := metaCacheEntry{name: pathJoin(current, entry)}
 
 			// If directory entry on stack before this, pop it now.
 			for len(dirStack) > 0 && dirStack[len(dirStack)-1] < meta.name {

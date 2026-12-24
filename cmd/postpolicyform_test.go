@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	otterio "github.com/soulteary/otterio-sdk/v7"
+	openstor "github.com/openstor/openstor-sdk/v8"
 )
 
 func TestParsePostPolicyForm(t *testing.T) {
@@ -79,7 +79,7 @@ func TestParsePostPolicyForm(t *testing.T) {
 
 // Test Post Policy parsing and checking conditions
 func TestPostPolicyForm(t *testing.T) {
-	pp := otterio.NewPostPolicy()
+	pp := openstor.NewPostPolicy()
 	pp.SetBucket("testbucket")
 	pp.SetContentType("image/jpeg")
 	pp.SetUserMetadata("uuid", "14365123651274")

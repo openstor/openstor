@@ -25,13 +25,13 @@ import (
 	"time"
 
 	jsoniter "github.com/json-iterator/go"
-	otteriogopolicy "github.com/soulteary/otterio-sdk/v7/pkg/policy"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
-	"github.com/soulteary/otterio/pkg/handlers"
+	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/handlers"
 )
 
 // PolicySys - policy subsystem.
@@ -122,17 +122,15 @@ func getConditionValues(r *http.Request, lc string, username string, claims map[
 	authType := getRequestAuthType(r)
 	var signatureVersion string
 	switch authType {
-	case authTypeSignedV2, authTypePresignedV2:
-		signatureVersion = signV2Algorithm
 	case authTypeSigned, authTypePresigned, authTypeStreamingSigned, authTypePostPolicy:
 		signatureVersion = signV4Algorithm
 	}
 
 	var authtype string
 	switch authType {
-	case authTypePresignedV2, authTypePresigned:
+	case authTypePresigned:
 		authtype = "REST-QUERY-STRING"
-	case authTypeSignedV2, authTypeSigned, authTypeStreamingSigned:
+	case authTypeSigned, authTypeStreamingSigned:
 		authtype = "REST-HEADER"
 	case authTypePostPolicy:
 		authtype = "POST"
@@ -205,11 +203,6 @@ func getConditionValues(r *http.Request, lc string, username string, claims map[
 		if !ok {
 			continue
 		}
-		// Special case for AD/LDAP STS users
-		if k == ldapUser {
-			args["user"] = []string{vStr}
-			continue
-		}
 		// Only supported JWT condition keys may come from identity claims.
 		// Custom claims cannot replace server-derived or request-parameter
 		// condition values.
@@ -251,11 +244,11 @@ func getConditionValues(r *http.Request, lc string, username string, claims map[
 	return args
 }
 
-// PolicyToBucketAccessPolicy converts a OtterIO policy into a otterio-go policy data structure.
-func PolicyToBucketAccessPolicy(bucketPolicy *policy.Policy) (*otteriogopolicy.BucketAccessPolicy, error) {
+// PolicyToBucketAccessPolicy converts a OpenStor policy into a openstor-go policy data structure.
+func PolicyToBucketAccessPolicy(bucketPolicy *policy.Policy) (*openstorgopolicy.BucketAccessPolicy, error) {
 	// Return empty BucketAccessPolicy for empty bucket policy.
 	if bucketPolicy == nil {
-		return &otteriogopolicy.BucketAccessPolicy{Version: policy.DefaultVersion}, nil
+		return &openstorgopolicy.BucketAccessPolicy{Version: policy.DefaultVersion}, nil
 	}
 
 	data, err := json.Marshal(bucketPolicy)
@@ -264,7 +257,7 @@ func PolicyToBucketAccessPolicy(bucketPolicy *policy.Policy) (*otteriogopolicy.B
 		return nil, err
 	}
 
-	var policyInfo otteriogopolicy.BucketAccessPolicy
+	var policyInfo openstorgopolicy.BucketAccessPolicy
 	var json = jsoniter.ConfigCompatibleWithStandardLibrary
 	if err = json.Unmarshal(data, &policyInfo); err != nil {
 		// This should not happen because data is valid to JSON data.
@@ -274,8 +267,8 @@ func PolicyToBucketAccessPolicy(bucketPolicy *policy.Policy) (*otteriogopolicy.B
 	return &policyInfo, nil
 }
 
-// BucketAccessPolicyToPolicy - converts otterio-go/policy.BucketAccessPolicy to policy.Policy.
-func BucketAccessPolicyToPolicy(policyInfo *otteriogopolicy.BucketAccessPolicy) (*policy.Policy, error) {
+// BucketAccessPolicyToPolicy - converts openstor-go/policy.BucketAccessPolicy to policy.Policy.
+func BucketAccessPolicyToPolicy(policyInfo *openstorgopolicy.BucketAccessPolicy) (*policy.Policy, error) {
 	data, err := json.Marshal(policyInfo)
 	if err != nil {
 		// This should not happen because policyInfo is valid to convert to JSON data.

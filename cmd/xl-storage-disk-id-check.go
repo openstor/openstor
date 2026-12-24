@@ -25,7 +25,7 @@ import (
 	"time"
 
 	ewma "github.com/VividCortex/ewma"
-	trace "github.com/soulteary/otterio/pkg/trace"
+	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 //go:generate stringer -type=storageMetric -trimprefix=storageMetric $GOFILE

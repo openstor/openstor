@@ -23,11 +23,11 @@ import (
 	"sort"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/color"
-	"github.com/soulteary/otterio/pkg/console"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/color"
+	"github.com/openstor/openstor/pkg/console"
+	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 const (
@@ -52,7 +52,7 @@ func newBgHealSequence() *healSequence {
 		startTime:   UTCNow(),
 		clientToken: bgHealingUUID,
 		// run-background heal with reserved bucket
-		bucket:   otterioReservedBucket,
+		bucket:   openstorReservedBucket,
 		settings: hs,
 		currentStatus: healSequenceStatus{
 			Summary:      healNotStartedStatus,
@@ -165,11 +165,11 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 		return ctx.Err()
 	}
 	buckets = append(buckets, BucketInfo{
-		Name: pathJoin(otterioMetaBucket, otterioConfigPrefix),
+		Name: pathJoin(openstorMetaBucket, openstorConfigPrefix),
 	})
 
 	// Try to pro-actively heal backend-encrypted file.
-	if _, err := er.HealObject(ctx, otterioMetaBucket, backendEncryptedFile, "", madmin.HealOpts{}); err != nil {
+	if _, err := er.HealObject(ctx, openstorMetaBucket, backendEncryptedFile, "", madmin.HealOpts{}); err != nil {
 		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
 			logger.LogIf(ctx, err)
 		}
@@ -219,8 +219,8 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 			}
 			// We might land at .metacache, .trash, .multipart
 			// no need to heal them skip, only when bucket
-			// is '.otterio.sys'
-			if bucket.Name == otterioMetaBucket {
+			// is '.openstor.sys'
+			if bucket.Name == openstorMetaBucket {
 				if wildcard.Match("buckets/*/.metacache/*", entry.name) {
 					return
 				}

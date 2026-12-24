@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,9 +32,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/handlers"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/handlers"
 	"github.com/valyala/fasthttp"
 )
 
@@ -105,8 +105,8 @@ func (c *fiberRequestCtx) Value(key any) any {
 	return c.values[key]
 }
 
-// OtterioHandler is the standard Fiber handler signature for OtterIO APIs.
-type OtterioHandler = fiber.Handler
+// OpenStorHandler is the standard Fiber handler signature for OpenStor APIs.
+type OpenStorHandler = fiber.Handler
 
 // urlVarsKey is the context key for path variables bridged from Fiber.
 type urlVarsKey struct{}
@@ -177,8 +177,8 @@ func allPathParams(c fiber.Ctx) map[string]string {
 	return m
 }
 
-// toOtterioHandler adapts a legacy net/http handler to OtterioHandler.
-func toOtterioHandler(h func(http.ResponseWriter, *http.Request)) OtterioHandler {
+// toOpenStorHandler adapts a legacy net/http handler to OpenStorHandler.
+func toOpenStorHandler(h func(http.ResponseWriter, *http.Request)) OpenStorHandler {
 	return func(c fiber.Ctx) error {
 		r, err := fiberRequest(c)
 		if err != nil {
@@ -192,10 +192,10 @@ func toOtterioHandler(h func(http.ResponseWriter, *http.Request)) OtterioHandler
 	}
 }
 
-// toOtterioStreamHandler adapts a legacy net/http handler to a streaming
-// OtterioHandler. Headers/status are captured from the first write and applied to
+// toOpenStorStreamHandler adapts a legacy net/http handler to a streaming
+// OpenStorHandler. Headers/status are captured from the first write and applied to
 // the response, then the body is streamed from the handler goroutine.
-func toOtterioStreamHandler(h func(http.ResponseWriter, *http.Request)) OtterioHandler {
+func toOpenStorStreamHandler(h func(http.ResponseWriter, *http.Request)) OpenStorHandler {
 	return func(c fiber.Ctx) error {
 		r, err := fiberRequest(c)
 		if err != nil {
@@ -631,9 +631,9 @@ func guessIsHealthCheckReqFiber(c fiber.Ctx) bool {
 //nolint:unused
 func guessIsMetricsReqFiber(c fiber.Ctx) bool {
 	switch c.Path() {
-	case otterioReservedBucketPath + prometheusMetricsPathLegacy,
-		otterioReservedBucketPath + prometheusMetricsV2ClusterPath,
-		otterioReservedBucketPath + prometheusMetricsV2NodePath:
+	case openstorReservedBucketPath + prometheusMetricsPathLegacy,
+		openstorReservedBucketPath + prometheusMetricsV2ClusterPath,
+		openstorReservedBucketPath + prometheusMetricsV2NodePath:
 	default:
 		return false
 	}
@@ -650,7 +650,7 @@ func guessIsMetricsReqFiber(c fiber.Ctx) bool {
 //nolint:unused
 func guessIsRPCReqFiber(c fiber.Ctx) bool {
 	return c.Method() == fiber.MethodPost &&
-		strings.HasPrefix(c.Path(), otterioReservedBucketPath+SlashSeparator)
+		strings.HasPrefix(c.Path(), openstorReservedBucketPath+SlashSeparator)
 }
 
 //nolint:unused

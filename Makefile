@@ -6,7 +6,7 @@ GOARCH := $(shell go env GOARCH)
 GOOS := $(shell go env GOOS)
 
 VERSION ?= $(shell git describe --tags)
-TAG ?= "soulteary/otterio:$(VERSION)"
+TAG ?= "openstor/openstor:$(VERSION)"
 
 # Versions of code generation / lint tools.
 # IMPORTANT: keep MSGP_VERSION in sync with the github.com/tinylib/msgp version
@@ -44,7 +44,7 @@ lint:
 	@GO111MODULE=on ${GOPATH}/bin/golangci-lint cache clean
 	@GO111MODULE=on ${GOPATH}/bin/golangci-lint run --config ./.golangci.yml
 
-# Builds otterio, runs the verifiers then runs the tests.
+# Builds openstor, runs the verifiers then runs the tests.
 check: test
 test: verifiers build
 	@echo "Running unit tests"
@@ -55,48 +55,48 @@ test-race:
 	@echo "Running unit tests under -race"
 	@(env bash $(PWD)/buildscripts/race.sh)
 
-# Verify otterio binary
+# Verify openstor binary
 verify:
 	@echo "Verifying build with race"
-	@GO111MODULE=on CGO_ENABLED=1 go build -tags kqueue -trimpath --ldflags "$(LDFLAGS)" -o $(PWD)/otterio 1>/dev/null
+	@GO111MODULE=on CGO_ENABLED=1 go build -tags kqueue -trimpath --ldflags "$(LDFLAGS)" -o $(PWD)/openstor 1>/dev/null
 	@(env bash $(PWD)/buildscripts/verify-build.sh)
 
-# Verify healing of disks with otterio binary
+# Verify healing of disks with openstor binary
 verify-healing:
 	@echo "Verify healing build with race"
-	@GO111MODULE=on CGO_ENABLED=1 go build -race -tags kqueue -trimpath --ldflags "$(LDFLAGS)" -o $(PWD)/otterio 1>/dev/null
+	@GO111MODULE=on CGO_ENABLED=1 go build -race -tags kqueue -trimpath --ldflags "$(LDFLAGS)" -o $(PWD)/openstor 1>/dev/null
 	@(env bash $(PWD)/buildscripts/verify-healing.sh)
 
-# Builds otterio locally.
+# Builds openstor locally.
 build: checks
-	@echo "Building otterio binary to './otterio'"
-	@GO111MODULE=on CGO_ENABLED=0 go build -tags kqueue -trimpath --ldflags "$(LDFLAGS)" -o $(PWD)/otterio 1>/dev/null
+	@echo "Building openstor binary to './openstor'"
+	@GO111MODULE=on CGO_ENABLED=0 go build -tags kqueue -trimpath --ldflags "$(LDFLAGS)" -o $(PWD)/openstor 1>/dev/null
 
 hotfix-vars:
-	$(eval LDFLAGS := $(shell OTTERIO_RELEASE="RELEASE" OTTERIO_HOTFIX="hotfix.$(shell git rev-parse --short HEAD)" go run buildscripts/gen-ldflags.go $(shell git describe --tags --abbrev=0 | \
+	$(eval LDFLAGS := $(shell OPENSTOR_RELEASE="RELEASE" OPENSTOR_HOTFIX="hotfix.$(shell git rev-parse --short HEAD)" go run buildscripts/gen-ldflags.go $(shell git describe --tags --abbrev=0 | \
     sed 's#RELEASE\.\([0-9]\+\)-\([0-9]\+\)-\([0-9]\+\)T\([0-9]\+\)-\([0-9]\+\)-\([0-9]\+\)Z#\1-\2-\3T\4:\5:\6Z#')))
-	$(eval TAG := "soulteary/otterio:$(shell git describe --tags --abbrev=0).hotfix.$(shell git rev-parse --short HEAD)")
+	$(eval TAG := "openstor/openstor:$(shell git describe --tags --abbrev=0).hotfix.$(shell git rev-parse --short HEAD)")
 hotfix: hotfix-vars install
 
 docker-hotfix: hotfix checks
-	@echo "Building otterio docker image '$(TAG)'"
+	@echo "Building openstor docker image '$(TAG)'"
 	@docker build -t $(TAG) . -f Dockerfile.dev
 
 docker: build checks
-	@echo "Building otterio docker image '$(TAG)'"
+	@echo "Building openstor docker image '$(TAG)'"
 	@docker build -t $(TAG) . -f Dockerfile.dev
 
-# Builds otterio and installs it to $GOPATH/bin.
+# Builds openstor and installs it to $GOPATH/bin.
 install: build
-	@echo "Installing otterio binary to '$(GOPATH)/bin/otterio'"
-	@mkdir -p $(GOPATH)/bin && cp -f $(PWD)/otterio $(GOPATH)/bin/otterio
-	@echo "Installation successful. To learn more, try \"otterio --help\"."
+	@echo "Installing openstor binary to '$(GOPATH)/bin/openstor'"
+	@mkdir -p $(GOPATH)/bin && cp -f $(PWD)/openstor $(GOPATH)/bin/openstor
+	@echo "Installation successful. To learn more, try \"openstor --help\"."
 
 clean:
 	@echo "Cleaning up all the generated files"
 	@find . -name '*.test' | xargs rm -fv
 	@find . -name '*~' | xargs rm -fv
-	@rm -rvf otterio
+	@rm -rvf openstor
 	@rm -rvf build
 	@rm -rvf release
 	@rm -rvf .verify*

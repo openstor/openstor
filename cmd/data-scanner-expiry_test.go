@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/bucket/versioning"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/versioning"
 )
 
 type expiryFreshObjectLayer struct {
@@ -40,7 +40,7 @@ func (l expiryObservedTargetLock) GetRLock(ctx context.Context, timeout *dynamic
 }
 
 func (o *expiryFreshObjectLayer) GetObjectNInfo(_ context.Context, bucket, key string, _ *HTTPRangeSpec, _ http.Header, _ LockType, _ ObjectOptions) (*GetObjectReader, error) {
-	if bucket != otterioMetaBucket || key != pathJoin(bucketConfigPrefix, "expiry-bucket", bucketMetadataFile) {
+	if bucket != openstorMetaBucket || key != pathJoin(bucketConfigPrefix, "expiry-bucket", bucketMetadataFile) {
 		return nil, ObjectNotFound{Bucket: bucket, Object: key}
 	}
 	return NewGetObjectReaderFromReader(bytes.NewReader(o.metadata), ObjectInfo{}, ObjectOptions{})
@@ -98,7 +98,7 @@ func expiryTestMockMetadata(t *testing.T, obj *expiryFreshObjectLayer, meta Buck
 
 func (o *expiryFreshObjectLayer) NewNSLock(bucket string, names ...string) RWLocker {
 	lk := o.locks.NewNSLock(nil, bucket, names...)
-	if bucket == otterioMetaBucket && o.targetReadEntered != nil {
+	if bucket == openstorMetaBucket && o.targetReadEntered != nil {
 		return expiryObservedTargetLock{RWLocker: lk, entered: o.targetReadEntered}
 	}
 	return lk
@@ -223,13 +223,12 @@ func TestExpiryPendingDeletionLocalFailureRemainsQueuedWithoutRules(t *testing.T
 
 func expiryTestGlobals(t *testing.T, obj ObjectLayer, lc *lifecycle.Lifecycle, status versioning.State) {
 	t.Helper()
-	savedObject, savedMetadata, savedLifecycle, savedGateway := newObjectLayerFn(), globalBucketMetadataSys, globalLifecycleSys, globalIsGateway
+	savedObject, savedMetadata, savedLifecycle := newObjectLayerFn(), globalBucketMetadataSys, globalLifecycleSys
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
-		globalBucketMetadataSys, globalLifecycleSys, globalIsGateway = savedMetadata, savedLifecycle, savedGateway
+		globalBucketMetadataSys, globalLifecycleSys = savedMetadata, savedLifecycle
 	})
 	setObjectLayer(obj)
-	globalIsGateway = false
 	globalLifecycleSys = NewLifecycleSys()
 	globalBucketMetadataSys = NewBucketMetadataSys()
 	meta := expiryTestMetadata(t, lc, status)

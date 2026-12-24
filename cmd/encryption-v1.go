@@ -27,15 +27,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
 
-	"github.com/soulteary/otterio-kits/sio"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/fips"
+	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/fips"
 )
 
 var (
@@ -43,7 +42,7 @@ var (
 	errEncryptedObject      = errors.New("The object was stored using a form of SSE")
 	errInvalidSSEParameters = errors.New("The SSE-C key for key-rotation is not correct") // special access denied
 	errKMSNotConfigured     = errors.New("KMS not configured for a server side encrypted object")
-	// Additional OtterIO errors for SSE-C requests.
+	// Additional OpenStor errors for SSE-C requests.
 	errObjectTampered = errors.New("The requested object was modified and may be compromised")
 	// error returned when invalid encryption parameters are specified
 	errInvalidEncryptionParameters = errors.New("The encryption parameters are not applicable to this object")
@@ -90,7 +89,7 @@ func isEncryptedMultipart(objInfo ObjectInfo) bool {
 // ParseSSECopyCustomerRequest parses the SSE-C header fields of the provided request.
 // It returns the client provided key on success.
 func ParseSSECopyCustomerRequest(h http.Header, metadata map[string]string) (key []byte, err error) {
-	if (crypto.S3.IsEncrypted(metadata) || crypto.S3KMS.IsEncrypted(metadata)) && crypto.SSECopy.IsRequested(h) {
+	if (crypto.S3.IsEncrypted(metadata)) && crypto.SSECopy.IsRequested(h) {
 		return nil, crypto.ErrIncompatibleEncryptionMethod
 	}
 	k, err := crypto.SSECopy.ParseHTTP(h)
@@ -188,39 +187,6 @@ func newEncryptMetadata(key []byte, bucket, object string, metadata map[string]s
 	return objectKey, nil
 }
 
-// newEncryptMetadataKMS generates a fresh object encryption key for an
-// SSE-KMS PUT and persists the sealed-key + client-supplied KMS context
-// into the object's metadata map.
-//
-// SECURITY: This function MUST only be called after enforceSSEKMSRequest
-// has returned ErrNone for the same (kmsKeyID, kmsCtx). The merge here
-// is non-conflict by construction (the gate has already rejected any
-// reserved-key override), so the only error paths are KMS transport
-// errors. The persisted MetaContext contains ONLY the client-supplied
-// part (see crypto.S3KMS.CreateMetadata), the server-bound bucket key
-// is reconstructed deterministically by UnsealObjectKey on every read.
-func newEncryptMetadataKMS(bucket, object string, metadata map[string]string, kmsKeyID string, kmsCtx crypto.Context) (crypto.ObjectKey, error) {
-	if GlobalKMS == nil {
-		return crypto.ObjectKey{}, errKMSNotConfigured
-	}
-	bound, err := crypto.MergeBindingContext(bucket, object, kmsCtx)
-	if err != nil {
-		// This branch is unreachable when the request boundary went
-		// through enforceSSEKMSRequest first, but keep the defensive
-		// check so a future refactor that calls this helper directly
-		// cannot smuggle a bucket-binding override into the AAD.
-		return crypto.ObjectKey{}, err
-	}
-	dek, err := GlobalKMS.GenerateKey(kmsKeyID, bound)
-	if err != nil {
-		return crypto.ObjectKey{}, err
-	}
-	objectKey := crypto.GenerateKey(dek.Plaintext, rand.Reader)
-	sealedKey := objectKey.Seal(dek.Plaintext, crypto.GenerateIV(rand.Reader), crypto.S3KMS.String(), bucket, object)
-	crypto.S3KMS.CreateMetadata(metadata, dek.KeyID, dek.Ciphertext, sealedKey, kmsCtx)
-	return objectKey, nil
-}
-
 func newEncryptReader(content io.Reader, key []byte, bucket, object string, metadata map[string]string, sseS3 bool) (io.Reader, crypto.ObjectKey, error) {
 	objectEncryptionKey, err := newEncryptMetadata(key, bucket, object, metadata, sseS3)
 	if err != nil {
@@ -235,52 +201,18 @@ func newEncryptReader(content io.Reader, key []byte, bucket, object string, meta
 	return reader, objectEncryptionKey, nil
 }
 
-// newEncryptReaderKMS is the SSE-KMS variant of newEncryptReader, used
-// by CopyObject's target-side encrypt path. The (kmsKeyID, kmsCtx)
-// pair MUST have already been validated by enforceSSEKMSRequest at the
-// request boundary.
-func newEncryptReaderKMS(content io.Reader, bucket, object string, metadata map[string]string, kmsKeyID string, kmsCtx crypto.Context) (io.Reader, crypto.ObjectKey, error) {
-	objectEncryptionKey, err := newEncryptMetadataKMS(bucket, object, metadata, kmsKeyID, kmsCtx)
-	if err != nil {
-		return nil, crypto.ObjectKey{}, err
-	}
-	reader, err := sio.EncryptReader(content, sio.Config{Key: objectEncryptionKey[:], MinVersion: sio.Version20, CipherSuites: fips.CipherSuitesDARE()})
-	if err != nil {
-		return nil, crypto.ObjectKey{}, crypto.ErrInvalidCustomerKey
-	}
-	return reader, objectEncryptionKey, nil
-}
-
-// set new encryption metadata from http request headers for SSE-C and generated key from KMS in the case of
-// SSE-S3 / SSE-KMS.
-//
-// SECURITY (SSE-KMS): When the request carries SSE-KMS headers the
-// caller MUST have already passed enforceSSEKMSRequest so that the
-// supplied keyID / clientCtx are validated against the bucket-binding
-// reserved key BEFORE any KMS or object-layer effect. The keyID and
-// clientCtx are re-parsed here from r.Header for the SSE-KMS branch,
-// which is safe because ParseHTTP is deterministic and the same headers
-// are unchanged between the gate and this call site.
+// setEncryptionMetadata sets SSE-S3 (local master key) or SSE-C metadata
+// from the request headers.
 func setEncryptionMetadata(r *http.Request, bucket, object string, metadata map[string]string) (err error) {
-	if crypto.S3KMS.IsRequested(r.Header) {
-		keyID, kmsCtx, perr := crypto.S3KMS.ParseHTTP(r.Header)
-		if perr != nil {
-			return perr
-		}
-		_, err = newEncryptMetadataKMS(bucket, object, metadata, keyID, kmsCtx)
-		return
-	}
-	var (
-		key []byte
-	)
+	var key []byte
 	if crypto.SSEC.IsRequested(r.Header) {
 		key, err = ParseSSECustomerRequest(r)
 		if err != nil {
-			return
+			return err
 		}
 	}
 	_, err = newEncryptMetadata(key, bucket, object, metadata, crypto.S3.IsRequested(r.Header))
-	return
+	return err
 }
 
 // EncryptRequest takes the client provided content and encrypts the data
@@ -295,9 +227,6 @@ func setEncryptionMetadata(r *http.Request, bucket, object string, metadata map[
 // returns crypto.ErrIncompatibleEncryptionMethod as a defense-in-depth
 // signal so a future caller cannot accidentally bypass the gate.
 func EncryptRequest(content io.Reader, r *http.Request, bucket, object string, metadata map[string]string) (io.Reader, crypto.ObjectKey, error) {
-	if crypto.S3KMS.IsRequested(r.Header) {
-		return nil, crypto.ObjectKey{}, crypto.ErrIncompatibleEncryptionMethod
-	}
 	if crypto.S3.IsRequested(r.Header) && crypto.SSEC.IsRequested(r.Header) {
 		return nil, crypto.ObjectKey{}, crypto.ErrIncompatibleEncryptionMethod
 	}
@@ -318,53 +247,13 @@ func EncryptRequest(content io.Reader, r *http.Request, bucket, object string, m
 	return newEncryptReader(content, key, bucket, object, metadata, crypto.S3.IsRequested(r.Header))
 }
 
-// EncryptRequestWithKMS is the SSE-KMS counterpart of EncryptRequest.
-// It is the encrypt-side glue between an SSE-KMS request that has
-// passed enforceSSEKMSRequest and the object-layer write.
-//
-// SECURITY: This function assumes (kmsKeyID, kmsCtx) have already been
-// validated by enforceSSEKMSRequest at the request boundary. It still
-// re-runs the merge inside newEncryptMetadataKMS so that a future
-// caller that forgets the gate cannot bypass the reserved-key check;
-// in normal flow the second merge is a no-op.
-func EncryptRequestWithKMS(content io.Reader, r *http.Request, bucket, object string, metadata map[string]string, kmsKeyID string, kmsCtx crypto.Context) (io.Reader, crypto.ObjectKey, error) {
-	if crypto.SSEC.IsRequested(r.Header) || crypto.S3.IsRequested(r.Header) {
-		return nil, crypto.ObjectKey{}, crypto.ErrIncompatibleEncryptionMethod
-	}
-	if r.ContentLength > encryptBufferThreshold {
-		content = bufio.NewReaderSize(content, encryptBufferSize)
-	}
-	objectEncryptionKey, err := newEncryptMetadataKMS(bucket, object, metadata, kmsKeyID, kmsCtx)
-	if err != nil {
-		return nil, crypto.ObjectKey{}, err
-	}
-	reader, err := sio.EncryptReader(content, sio.Config{Key: objectEncryptionKey[:], MinVersion: sio.Version20, CipherSuites: fips.CipherSuitesDARE()})
-	if err != nil {
-		return nil, crypto.ObjectKey{}, crypto.ErrInvalidCustomerKey
-	}
-	return reader, objectEncryptionKey, nil
-}
-
 func decryptObjectInfo(key []byte, bucket, object string, metadata map[string]string) ([]byte, error) {
 	switch kind, _ := crypto.IsEncrypted(metadata); kind {
 	case crypto.S3:
-		var KMS crypto.KMS = GlobalKMS
-		if isCacheEncrypted(metadata) {
-			KMS = globalCacheKMS
-		}
-		if KMS == nil {
-			return nil, errKMSNotConfigured
-		}
-		objectKey, err := crypto.S3.UnsealObjectKey(KMS, metadata, bucket, object)
-		if err != nil {
-			return nil, err
-		}
-		return objectKey[:], nil
-	case crypto.S3KMS:
 		if GlobalKMS == nil {
 			return nil, errKMSNotConfigured
 		}
-		objectKey, err := crypto.S3KMS.UnsealObjectKey(GlobalKMS, metadata, bucket, object)
+		objectKey, err := crypto.S3.UnsealObjectKey(GlobalKMS, metadata, bucket, object)
 		if err != nil {
 			return nil, err
 		}
@@ -391,7 +280,7 @@ func decryptObjectInfo(key []byte, bucket, object string, metadata map[string]st
 func DecryptRequestWithSequenceNumberR(client io.Reader, h http.Header, bucket, object string, seqNumber uint32, metadata map[string]string) (io.Reader, error) {
 	// Both server-managed modes recover the object key from stored metadata;
 	// only SSE-C reads require a customer key in the request headers.
-	if crypto.S3.IsEncrypted(metadata) || crypto.S3KMS.IsEncrypted(metadata) {
+	if crypto.S3.IsEncrypted(metadata) {
 		return newDecryptReader(client, nil, bucket, object, seqNumber, metadata)
 	}
 
@@ -632,7 +521,7 @@ func (o *ObjectInfo) DecryptedSize() (int64, error) {
 // it consists of a 128 bit hex value (32 hex chars) and exactly
 // one '-' followed by a 32-bit number.
 // This special case addresses randomly-generated ETags generated
-// by the OtterIO server when running in non-compat mode. These
+// by the OpenStor server when running in non-compat mode. These
 // random ETags are not encrypt.
 //
 // Calling DecryptETag with a non-randomly generated ETag will
@@ -878,7 +767,7 @@ func DecryptObjectInfo(info *ObjectInfo, r *http.Request) (encrypted bool, err e
 	// disallow X-Amz-Server-Side-Encryption header on HEAD and GET
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		if crypto.S3.IsRequested(headers) || crypto.S3KMS.IsRequested(headers) {
+		if crypto.S3.IsRequested(headers) {
 			return false, errInvalidEncryptionParameters
 		}
 	}
@@ -895,7 +784,7 @@ func DecryptObjectInfo(info *ObjectInfo, r *http.Request) (encrypted bool, err e
 			}
 		}
 
-		if (crypto.S3.IsEncrypted(info.UserDefined) || crypto.S3KMS.IsEncrypted(info.UserDefined)) && r.Header.Get(xhttp.AmzCopySource) == "" {
+		if (crypto.S3.IsEncrypted(info.UserDefined)) && r.Header.Get(xhttp.AmzCopySource) == "" {
 			if crypto.SSEC.IsRequested(headers) || crypto.SSECopy.IsRequested(headers) {
 				return encrypted, errEncryptedObject
 			}
@@ -911,16 +800,4 @@ func DecryptObjectInfo(info *ObjectInfo, r *http.Request) (encrypted bool, err e
 	}
 
 	return encrypted, nil
-}
-
-// The customer key in the header is used by the gateway for encryption in the case of
-// s3 gateway double encryption. A new client key is derived from the customer provided
-// key to be sent to the s3 backend for encryption at the backend.
-func deriveClientKey(clientKey [32]byte, bucket, object string) [32]byte {
-	var key [32]byte
-	mac := hmac.New(sha256.New, clientKey[:])
-	mac.Write([]byte(crypto.SSEC.String()))
-	mac.Write([]byte(path.Join(bucket, object)))
-	mac.Sum(key[:0])
-	return key
 }

@@ -1,11 +1,11 @@
 # SN-2026-002-related internal storage hardening
 
-This is an OtterIO-specific remediation of the inherited defect classes discussed
+This is an OpenStor-specific remediation of the inherited defect classes discussed
 in [SILO SN-2026-002](https://silo.pgsty.com/about/security-advisories/).
 It is not an assertion that SILO's twelve findings or CVE-2026-42600's exact
-ReadMultiple exploit apply unchanged to OtterIO. This tree has neither the
+ReadMultiple exploit apply unchanged to OpenStor. This tree has neither the
 ReadMultiple endpoint nor the newer grid transport. The implementation here is
-independent and retains OtterIO's Apache-2.0 licensing.
+independent and retains OpenStor's Apache-2.0 licensing.
 
 ## Trust boundary and changes
 

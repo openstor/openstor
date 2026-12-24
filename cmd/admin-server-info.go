@@ -22,8 +22,8 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // getLocalServerProperty - returns madmin.ServerProperties for only the
@@ -71,7 +71,7 @@ func getLocalServerProperty(endpointServerPools EndpointServerPools, r *http.Req
 	runtime.ReadMemStats(&props.MemStats)
 
 	objLayer := newObjectLayerFn()
-	if objLayer != nil && !globalIsGateway {
+	if objLayer != nil {
 		// only need Disks information in server mode.
 		storageInfo, _ := objLayer.LocalStorageInfo(GlobalContext)
 		props.State = string(madmin.ItemOnline)

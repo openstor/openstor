@@ -14,11 +14,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 type consoleVersionCopyOptions struct {
@@ -195,7 +195,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 			t.Fatalf("copied bytes=%q, err=%v, want=%q", data, err, want)
 		}
 	}
-	for _, signature := range []string{"v4", "v2", "presigned"} {
+	for _, signature := range []string{"v4", "presigned"} {
 		for _, operation := range []string{"CopyObject", "UploadPartCopy"} {
 			for index, test := range cases {
 				t.Run(signature+"/"+operation+"/"+test.name, func(t *testing.T) {
@@ -226,7 +226,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 					if test.destinationVersion != "" {
 						query.Set("versionId", test.destinationVersion)
 					}
-					target := "http://otterio.test/" + destination + "/" + object
+					target := "http://openstor.test/" + destination + "/" + object
 					if len(query) > 0 {
 						target += "?" + query.Encode()
 					}
@@ -247,8 +247,6 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 					var request *http.Request
 					var err error
 					switch signature {
-					case "v2":
-						request, err = newTestSignedRequestV2(http.MethodPut, target, 0, bytes.NewReader(nil), user.AccessKey, user.SecretKey, headers)
 					case "presigned":
 						request, err = newTestRequest(http.MethodPut, target, 0, bytes.NewReader(nil))
 						if err == nil {
@@ -329,7 +327,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 		{name: "missing-no-list", policy: "history", object: "missing", status: 403},
 		{name: "missing-with-list", policy: "history", object: "missing", status: 404},
 	}
-	for _, signature := range []string{"v4", "v2", "presigned", "anonymous"} {
+	for _, signature := range []string{"v4", "presigned", "anonymous"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			for _, test := range readCases {
 				t.Run("StoredTagRead/"+signature+"/"+method+"/"+test.name, func(t *testing.T) {
@@ -358,7 +356,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 					if test.version != "" {
 						query.Set("versionId", test.version)
 					}
-					target := "http://otterio.test/" + source + "/" + test.object
+					target := "http://openstor.test/" + source + "/" + test.object
 					if len(query) > 0 {
 						target += "?" + query.Encode()
 					}
@@ -372,8 +370,6 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 					var request *http.Request
 					var err error
 					switch signature {
-					case "v2":
-						request, err = newTestSignedRequestV2(method, target, 0, bytes.NewReader(nil), user.AccessKey, user.SecretKey, headers)
 					case "presigned", "anonymous":
 						request, err = newTestRequest(method, target, 0, bytes.NewReader(nil))
 						if err == nil {

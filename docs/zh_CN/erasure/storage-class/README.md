@@ -1,6 +1,6 @@
-# OtterIO 存储类型
+# OpenStor 存储类型
 
-在纠删码模式下，本地存储类型决定 OtterIO 为每个对象写入多少个数据分片和奇偶校验分片，控制的是[纠删码集合](../README.md)内的里德-所罗门冗余。生命周期转移中的 `StorageClass` 表示远端目标标签，使用[另一套配置](../../bucket/lifecycle/README.md#将数据转移到远端存储桶)。
+在纠删码模式下，本地存储类型决定 OpenStor 为每个对象写入多少个数据分片和奇偶校验分片，控制的是[纠删码集合](../README.md)内的里德-所罗门冗余。生命周期转移中的 `StorageClass` 表示远端目标标签，使用[另一套配置](../../bucket/lifecycle/README.md#将数据转移到远端存储桶)。
 
 ## 默认值和允许范围
 
@@ -31,15 +31,15 @@
 在启动服务之前设置以下环境变量。对至少有 6 块盘的集合，这个示例让标准上传使用 3 个奇偶校验分片，低冗余上传使用 2 个：
 
 ```sh
-export OTTERIO_STORAGE_CLASS_STANDARD=EC:3
-export OTTERIO_STORAGE_CLASS_RRS=EC:2
+export OPENSTOR_STORAGE_CLASS_STANDARD=EC:3
+export OPENSTOR_STORAGE_CLASS_RRS=EC:2
 ```
 
 对应的服务配置项为 `storage_class standard` 和 `storage_class rrs`，详见[配置指南](../../config/README.md#存储类型)。环境变量优先于已保存的配置。各节点应保持相同设置。修改只影响后续写入，不会重新编码已有对象版本。
 
 ## 上传时选择类型
 
-先为 AWS CLI 配置 OtterIO 凭据和区域，再以低冗余类型上传一个已存在的本地文件：
+先为 AWS CLI 配置 OpenStor 凭据和区域，再以低冗余类型上传一个已存在的本地文件：
 
 ```sh
 aws --endpoint-url http://127.0.0.1:9000 s3api put-object \
@@ -47,6 +47,6 @@ aws --endpoint-url http://127.0.0.1:9000 s3api put-object \
   --storage-class REDUCED_REDUNDANCY
 ```
 
-将桶名和端点替换为实际值，访问远端端点时使用 HTTPS。8 盘集合配置低冗余 `EC:2` 时，该对象使用 6 个数据分片和 2 个奇偶校验分片。[OtterIO Go SDK](https://github.com/soulteary/otterio-sdk)也提供 `PutObjectOptions.StorageClass` 上传选项。
+将桶名和端点替换为实际值，访问远端端点时使用 HTTPS。8 盘集合配置低冗余 `EC:2` 时，该对象使用 6 个数据分片和 2 个奇偶校验分片。[OpenStor Go SDK](https://github.com/openstor/openstor-sdk)也提供 `PutObjectOptions.StorageClass` 上传选项。
 
-OtterIO 的当前行为以[奇偶校验数验证](../../../../cmd/config/storageclass/storage-class.go)和[默认奇偶校验数](../../../../cmd/format-erasure.go)实现为准。[AWS CLI 上传文档](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html)用于了解客户端语法，其中 AWS 的存储层级选项不会扩展 OtterIO 支持的本地存储类型。
+OpenStor 的当前行为以[奇偶校验数验证](../../../../cmd/config/storageclass/storage-class.go)和[默认奇偶校验数](../../../../cmd/format-erasure.go)实现为准。[AWS CLI 上传文档](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html)用于了解客户端语法，其中 AWS 的存储层级选项不会扩展 OpenStor 支持的本地存储类型。

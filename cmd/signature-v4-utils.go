@@ -27,9 +27,9 @@ import (
 	"strconv"
 	"strings"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 // http Header "x-amz-content-sha256" == "UNSIGNED-PAYLOAD" indicates that the
@@ -111,12 +111,12 @@ func isValidRegion(reqRegion string, confRegion string) bool {
 		return true
 	}
 	if confRegion == "US" {
-		confRegion = globalOtterioDefaultRegion
+		confRegion = globalOpenStorDefaultRegion
 	}
 	// Some older s3 clients set region as "US" instead of
-	// globalOtterioDefaultRegion, handle it.
+	// globalOpenStorDefaultRegion, handle it.
 	if reqRegion == "US" {
-		reqRegion = globalOtterioDefaultRegion
+		reqRegion = globalOpenStorDefaultRegion
 	}
 	return reqRegion == confRegion
 }
@@ -160,7 +160,7 @@ func extractSignedHeaders(signedHeaders []string, r *http.Request) (http.Header,
 	presigned := isRequestPresignedSignatureV4(r)
 	for name, values := range reqHeaders {
 		name = strings.ToLower(name)
-		if !strings.HasPrefix(name, "x-amz-") && !strings.HasPrefix(name, "x-otterio-") {
+		if !strings.HasPrefix(name, "x-amz-") && !strings.HasPrefix(name, "x-openstor-") {
 			continue
 		}
 		// SDKs may hoist headers into the signed query string. A repeated

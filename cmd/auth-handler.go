@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015-2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,15 +32,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	xjwt "github.com/soulteary/otterio/cmd/jwt"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	objectlock "github.com/soulteary/otterio/pkg/bucket/object/lock"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/etag"
-	"github.com/soulteary/otterio/pkg/hash"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	xjwt "github.com/openstor/openstor/cmd/jwt"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/etag"
+	"github.com/openstor/openstor/pkg/hash"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // Verify if request has JWT.
@@ -53,21 +53,9 @@ func isRequestSignatureV4(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get(xhttp.Authorization), signV4Algorithm)
 }
 
-// Verify if request has AWS Signature Version '2'.
-func isRequestSignatureV2(r *http.Request) bool {
-	return (!strings.HasPrefix(r.Header.Get(xhttp.Authorization), signV4Algorithm) &&
-		strings.HasPrefix(r.Header.Get(xhttp.Authorization), signV2Algorithm))
-}
-
 // Verify if request has AWS PreSign Version '4'.
 func isRequestPresignedSignatureV4(r *http.Request) bool {
 	_, ok := r.URL.Query()[xhttp.AmzCredential]
-	return ok
-}
-
-// Verify request has AWS PreSign Version '2'.
-func isRequestPresignedSignatureV2(r *http.Request) bool {
-	_, ok := r.URL.Query()[xhttp.AmzAccessKeyID]
 	return ok
 }
 
@@ -102,22 +90,16 @@ const (
 	authTypeUnknown authType = iota
 	authTypeAnonymous
 	authTypePresigned
-	authTypePresignedV2
 	authTypePostPolicy
 	authTypeStreamingSigned
 	authTypeSigned
-	authTypeSignedV2
 	authTypeJWT
 	authTypeSTS
 )
 
 // Get request authentication type.
 func getRequestAuthType(r *http.Request) authType {
-	if isRequestSignatureV2(r) {
-		return authTypeSignedV2
-	} else if isRequestPresignedSignatureV2(r) {
-		return authTypePresignedV2
-	} else if isRequestSignStreamingV4(r) {
+	if isRequestSignStreamingV4(r) {
 		return authTypeStreamingSigned
 	} else if isRequestSignatureV4(r) {
 		return authTypeSigned
@@ -224,36 +206,29 @@ func getClaimsFromToken(token string) (map[string]interface{}, error) {
 		return nil, errAuthentication
 	}
 
-	if globalPolicyOPA == nil {
-		// If OPA is not set and if ldap claim key is set, allow the claim.
-		if _, ok := claims.MapClaims[ldapUser]; ok {
-			return claims.Map(), nil
-		}
-
-		// If OPA is not set, session token should
-		// have a policy and its mandatory, reject
-		// requests without policy claim.
-		_, pokOpenID := claims.MapClaims[iamPolicyClaimNameOpenID()]
-		_, pokSA := claims.MapClaims[iamPolicyClaimNameSA()]
-		if !pokOpenID && !pokSA {
-			return nil, errAuthentication
-		}
-
-		sp, spok := claims.Lookup(iampolicy.SessionPolicyName)
-		if !spok {
-			return claims.Map(), nil
-		}
-		// Looks like subpolicy is set and is a string, if set then its
-		// base64 encoded, decode it. Decoding fails reject such requests.
-		spBytes, err := base64.StdEncoding.DecodeString(sp)
-		if err != nil {
-			// Base64 decoding fails, we should log to indicate
-			// something is malforming the request sent by client.
-			logger.LogIf(GlobalContext, err, logger.Application)
-			return nil, errAuthentication
-		}
-		claims.MapClaims[iampolicy.SessionPolicyName] = string(spBytes)
+	// Session token should
+	// have a policy and its mandatory, reject
+	// requests without policy claim.
+	_, pokOpenID := claims.MapClaims[iamPolicyClaimNameOpenID()]
+	_, pokSA := claims.MapClaims[iamPolicyClaimNameSA()]
+	if !pokOpenID && !pokSA {
+		return nil, errAuthentication
 	}
+
+	sp, spok := claims.Lookup(iampolicy.SessionPolicyName)
+	if !spok {
+		return claims.Map(), nil
+	}
+	// Looks like subpolicy is set and is a string, if set then its
+	// base64 encoded, decode it. Decoding fails reject such requests.
+	spBytes, err := base64.StdEncoding.DecodeString(sp)
+	if err != nil {
+		// Base64 decoding fails, we should log to indicate
+		// something is malforming the request sent by client.
+		logger.LogIf(GlobalContext, err, logger.Application)
+		return nil, errAuthentication
+	}
+	claims.MapClaims[iampolicy.SessionPolicyName] = string(spBytes)
 
 	return claims.Map(), nil
 }
@@ -304,11 +279,6 @@ func checkRequestAuthTypeCredential(ctx context.Context, r *http.Request, action
 	switch getRequestAuthType(r) {
 	case authTypeUnknown, authTypeStreamingSigned:
 		return cred, owner, ErrSignatureVersionNotSupported
-	case authTypePresignedV2, authTypeSignedV2:
-		if s3Err = isReqAuthenticatedV2(r); s3Err != ErrNone {
-			return cred, owner, s3Err
-		}
-		cred, owner, s3Err = getReqAccessKeyV2(r)
 	case authTypeSigned, authTypePresigned:
 		region := globalServerRegion
 		switch action {
@@ -419,14 +389,6 @@ func checkObjectReadAuthType(ctx context.Context, r *http.Request, bucket, objec
 	return s3Error
 }
 
-// Verify if request has valid AWS Signature Version '2'.
-func isReqAuthenticatedV2(r *http.Request) (s3Error APIErrorCode) {
-	if isRequestSignatureV2(r) {
-		return doesSignV2Match(r)
-	}
-	return doesPresignV2SignatureMatch(r)
-}
-
 func reqSignatureV4Verify(r *http.Request, region string, stype serviceType) (s3Error APIErrorCode) {
 	sha256sum := getContentSha256Cksum(r, stype)
 	switch {
@@ -481,9 +443,7 @@ func isReqAuthenticated(ctx context.Context, r *http.Request, region string, sty
 var supportedS3AuthTypes = map[authType]struct{}{
 	authTypeAnonymous:       {},
 	authTypePresigned:       {},
-	authTypePresignedV2:     {},
 	authTypeSigned:          {},
-	authTypeSignedV2:        {},
 	authTypePostPolicy:      {},
 	authTypeStreamingSigned: {},
 }
@@ -530,11 +490,6 @@ func validateSignature(atype authType, r *http.Request) (auth.Credentials, bool,
 	switch atype {
 	case authTypeUnknown, authTypeStreamingSigned:
 		return cred, owner, nil, ErrSignatureVersionNotSupported
-	case authTypeSignedV2, authTypePresignedV2:
-		if s3Err = isReqAuthenticatedV2(r); s3Err != ErrNone {
-			return cred, owner, nil, s3Err
-		}
-		cred, owner, s3Err = getReqAccessKeyV2(r)
 	case authTypePresigned, authTypeSigned:
 		region := globalServerRegion
 		if s3Err = isReqAuthenticated(GlobalContext, r, region, serviceS3); s3Err != ErrNone {
@@ -636,8 +591,6 @@ func isPutActionAllowed(ctx context.Context, atype authType, bucketName, objectN
 	switch atype {
 	case authTypeUnknown:
 		return ErrSignatureVersionNotSupported
-	case authTypeSignedV2, authTypePresignedV2:
-		cred, owner, s3Err = getReqAccessKeyV2(r)
 	case authTypeStreamingSigned, authTypePresigned, authTypeSigned:
 		region := globalServerRegion
 		cred, owner, s3Err = getReqAccessKeyV4(r, region, serviceS3)

@@ -21,10 +21,10 @@ package madmin_test
 import (
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func TestOtterioAdminClient(t *testing.T) {
+func TestOpenStorAdminClient(t *testing.T) {
 	_, err := madmin.New("localhost:9000", "food", "food123", true)
 	if err != nil {
 		t.Fatal(err)

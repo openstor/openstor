@@ -20,7 +20,7 @@ import (
 	"fmt"
 	"sync"
 
-	dsync "github.com/soulteary/otterio/pkg/dsync"
+	dsync "github.com/openstor/openstor/pkg/dsync"
 )
 
 const WriteLock = -1

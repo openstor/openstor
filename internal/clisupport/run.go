@@ -42,7 +42,7 @@ type argumentLexer struct {
 
 func (lex *argumentLexer) invalid(command *cli.Command, message string) string {
 	for {
-		name := fmt.Sprintf("__otterio_lexical_%d", lex.next)
+		name := fmt.Sprintf("__openstor_lexical_%d", lex.next)
 		lex.next++
 		collision := lex.flag(command, name) != nil
 		for _, arg := range lex.original {

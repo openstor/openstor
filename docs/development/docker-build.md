@@ -1,14 +1,14 @@
 # Build the checked-out source with Docker
 
-`docker build -t otterio-local .` compiles the server from this directory, including local edits.
+`docker build -t openstor-local .` compiles the server from this directory, including local edits.
 The standalone OC Web Console is built and run separately. This build does not clone a repository or checkout remote
 `main`. Git metadata is excluded from the build context.
 
 For a clean, identified checkout:
 
 ```sh
-docker build --build-arg VCS_REF="$(git rev-parse HEAD)" -t otterio-local .
-docker run --rm otterio-local --version
+docker build --build-arg VCS_REF="$(git rev-parse HEAD)" -t openstor-local .
+docker run --rm openstor-local --version
 ```
 
 `VCS_REF` is metadata, not a source selector. Its default is `unknown`, which also

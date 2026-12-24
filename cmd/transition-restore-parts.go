@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 // Keep logical multipart boundaries separate from the physical parts of a raw

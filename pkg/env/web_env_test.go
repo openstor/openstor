@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,11 +37,11 @@ func GetenvHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "namespace not found", http.StatusNotFound)
 		return
 	}
-	if parts[1] != "otterio" {
+	if parts[1] != "openstor" {
 		http.Error(w, "tenant not found", http.StatusNotFound)
 		return
 	}
-	if r.URL.Query().Get("key") != "OTTERIO_ARGS" {
+	if r.URL.Query().Get("key") != "OPENSTOR_ARGS" {
 		http.Error(w, "key not found", http.StatusNotFound)
 		return
 	}
@@ -70,9 +70,9 @@ func TestWebEnv(t *testing.T) {
 	}
 
 	v, user, pwd, err := getEnvValueFromHTTP(
-		fmt.Sprintf("env://otterio:otterio123@%s/webhook/v1/getenv/default/otterio",
+		fmt.Sprintf("env://openstor:openstor123@%s/webhook/v1/getenv/default/openstor",
 			u.Host),
-		"OTTERIO_ARGS")
+		"OPENSTOR_ARGS")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,11 +81,11 @@ func TestWebEnv(t *testing.T) {
 		t.Fatalf("Unexpected value %s", v)
 	}
 
-	if user != "otterio" {
+	if user != "openstor" {
 		t.Fatalf("Unexpected value %s", v)
 	}
 
-	if pwd != "otterio123" {
+	if pwd != "openstor123" {
 		t.Fatalf("Unexpected value %s", v)
 	}
 }

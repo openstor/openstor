@@ -46,10 +46,10 @@ jobs:
               ReleaseTag = "DEVELOPMENT.1999-01-02T03-04-05Z"
           }
           GO
-          docker buildx build --load --build-arg "VCS_REF=$VCS_REF" -t otterio-source-test .
+          docker buildx build --load --build-arg "VCS_REF=$VCS_REF" -t openstor-source-test .
           # Keep stdout/stderr visible even when the assertion fails.
-          docker run --rm otterio-source-test --version 2>&1 | tee "$RUNNER_TEMP/otterio-version.txt"
-          grep -F -- 'DEVELOPMENT.1999-01-02T03-04-05Z' "$RUNNER_TEMP/otterio-version.txt"
-          revision="$(docker image inspect otterio-source-test --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
+          docker run --rm openstor-source-test --version 2>&1 | tee "$RUNNER_TEMP/openstor-version.txt"
+          grep -F -- 'DEVELOPMENT.1999-01-02T03-04-05Z' "$RUNNER_TEMP/openstor-version.txt"
+          revision="$(docker image inspect openstor-source-test --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
           printf 'Image revision: %s\n' "$revision"
           test "$revision" = "$VCS_REF"

@@ -25,11 +25,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor/cmd/logger"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/procfs"
-	"github.com/soulteary/otterio/cmd/logger"
 )
 
 // MetricNamespace is top level grouping of metrics to create the metric name.
@@ -39,13 +39,13 @@ type MetricNamespace string
 type MetricSubsystem string
 
 const (
-	bucketMetricNamespace    MetricNamespace = "otterio_bucket"
-	clusterMetricNamespace   MetricNamespace = "otterio_cluster"
-	healMetricNamespace      MetricNamespace = "otterio_heal"
-	interNodeMetricNamespace MetricNamespace = "otterio_inter_node"
-	nodeMetricNamespace      MetricNamespace = "otterio_node"
-	otterioMetricNamespace   MetricNamespace = "otterio"
-	s3MetricNamespace        MetricNamespace = "otterio_s3"
+	bucketMetricNamespace    MetricNamespace = "openstor_bucket"
+	clusterMetricNamespace   MetricNamespace = "openstor_cluster"
+	healMetricNamespace      MetricNamespace = "openstor_heal"
+	interNodeMetricNamespace MetricNamespace = "openstor_inter_node"
+	nodeMetricNamespace      MetricNamespace = "openstor_node"
+	openstorMetricNamespace  MetricNamespace = "openstor"
+	s3MetricNamespace        MetricNamespace = "openstor_s3"
 )
 
 const (
@@ -222,7 +222,7 @@ type MetricsGenerator func() MetricsGroup
 func GetGlobalGenerators() []MetricsGenerator {
 	g := []MetricsGenerator{
 		getBucketUsageMetrics,
-		getOtterioHealingMetrics,
+		getOpenStorHealingMetrics,
 		getNodeHealthMetrics,
 		getClusterStorageMetrics,
 	}
@@ -239,12 +239,11 @@ func GetAllGenerators() []MetricsGenerator {
 // GetGeneratorsForPeer - gets the generators to report to peer.
 func GetGeneratorsForPeer() []MetricsGenerator {
 	g := []MetricsGenerator{
-		getCacheMetrics,
 		getGoMetrics,
 		getHTTPMetrics,
 		getLocalStorageMetrics,
-		getOtterioProcMetrics,
-		getOtterioVersionMetrics,
+		getOpenStorProcMetrics,
+		getOpenStorVersionMetrics,
 		getNetworkMetrics,
 		getS3TTFBMetric,
 	}
@@ -255,10 +254,9 @@ func GetGeneratorsForPeer() []MetricsGenerator {
 func GetSingleNodeGenerators() []MetricsGenerator {
 	g := []MetricsGenerator{
 		getNodeHealthMetrics,
-		getCacheMetrics,
 		getHTTPMetrics,
 		getNetworkMetrics,
-		getOtterioVersionMetrics,
+		getOpenStorVersionMetrics,
 		getS3TTFBMetric,
 	}
 	return g
@@ -360,7 +358,7 @@ func getNodeDiskTotalBytesMD() MetricDescription {
 }
 func getUsageLastScanActivityMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioMetricNamespace,
+		Namespace: openstorMetricNamespace,
 		Subsystem: usageSubsystem,
 		Name:      lastActivityTime,
 		Help:      "Time elapsed (in nano seconds) since last scan activity. This is set to 0 until first scan cycle",
@@ -578,7 +576,7 @@ func getS3RejectedInvalidRequestsTotalMD() MetricDescription {
 }
 func getCacheHitsTotalMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioNamespace,
+		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      hitsTotal,
 		Help:      "Total number of disk cache hits",
@@ -587,7 +585,7 @@ func getCacheHitsTotalMD() MetricDescription {
 }
 func getCacheHitsMissedTotalMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioNamespace,
+		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      missedTotal,
 		Help:      "Total number of disk cache misses",
@@ -596,8 +594,8 @@ func getCacheHitsMissedTotalMD() MetricDescription {
 }
 func getCacheUsagePercentMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioNamespace,
-		Subsystem: otterioNamespace,
+		Namespace: openstorNamespace,
+		Subsystem: openstorNamespace,
 		Name:      usagePercent,
 		Help:      "Total percentage cache usage",
 		Type:      gaugeMetric,
@@ -605,7 +603,7 @@ func getCacheUsagePercentMD() MetricDescription {
 }
 func getCacheUsageInfoMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioNamespace,
+		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      usageInfo,
 		Help:      "Total percentage cache usage, value of 1 indicates high and 0 low, label level is set as well",
@@ -614,7 +612,7 @@ func getCacheUsageInfoMD() MetricDescription {
 }
 func getCacheUsedBytesMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioNamespace,
+		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      usedBytes,
 		Help:      "Current cache usage in bytes",
@@ -623,7 +621,7 @@ func getCacheUsedBytesMD() MetricDescription {
 }
 func getCacheTotalBytesMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioNamespace,
+		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      totalBytes,
 		Help:      "Total size of cache disk in bytes",
@@ -632,7 +630,7 @@ func getCacheTotalBytesMD() MetricDescription {
 }
 func getCacheSentBytesMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioNamespace,
+		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      sentBytes,
 		Help:      "Total number of bytes served from cache",
@@ -681,7 +679,7 @@ func getNodeOnlineTotalMD() MetricDescription {
 		Namespace: clusterMetricNamespace,
 		Subsystem: nodesSubsystem,
 		Name:      onlineTotal,
-		Help:      "Total number of OtterIO nodes online.",
+		Help:      "Total number of OpenStor nodes online.",
 		Type:      gaugeMetric,
 	}
 }
@@ -690,25 +688,25 @@ func getNodeOfflineTotalMD() MetricDescription {
 		Namespace: clusterMetricNamespace,
 		Subsystem: nodesSubsystem,
 		Name:      offlineTotal,
-		Help:      "Total number of OtterIO nodes offline.",
+		Help:      "Total number of OpenStor nodes offline.",
 		Type:      gaugeMetric,
 	}
 }
-func getOtterIOVersionMD() MetricDescription {
+func getOpenStorVersionMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioMetricNamespace,
+		Namespace: openstorMetricNamespace,
 		Subsystem: softwareSubsystem,
 		Name:      versionInfo,
-		Help:      "OtterIO Release tag for the server",
+		Help:      "OpenStor Release tag for the server",
 		Type:      gaugeMetric,
 	}
 }
-func getOtterIOCommitMD() MetricDescription {
+func getOpenStorCommitMD() MetricDescription {
 	return MetricDescription{
-		Namespace: otterioMetricNamespace,
+		Namespace: openstorMetricNamespace,
 		Subsystem: softwareSubsystem,
 		Name:      commitInfo,
-		Help:      "Git commit hash for the OtterIO release.",
+		Help:      "Git commit hash for the OpenStor release.",
 		Type:      gaugeMetric,
 	}
 }
@@ -721,25 +719,25 @@ func getS3TTFBDistributionMD() MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOtterioFDOpenMD() MetricDescription {
+func getOpenStorFDOpenMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: fileDescriptorSubsystem,
 		Name:      openTotal,
-		Help:      "Total number of open file descriptors by the OtterIO Server process.",
+		Help:      "Total number of open file descriptors by the OpenStor Server process.",
 		Type:      gaugeMetric,
 	}
 }
-func getOtterioFDLimitMD() MetricDescription {
+func getOpenStorFDLimitMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: fileDescriptorSubsystem,
 		Name:      limitTotal,
-		Help:      "Limit on total number of open file descriptors for the OtterIO Server process.",
+		Help:      "Limit on total number of open file descriptors for the OpenStor Server process.",
 		Type:      gaugeMetric,
 	}
 }
-func getOtterioProcessIOWriteBytesMD() MetricDescription {
+func getOpenStorProcessIOWriteBytesMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: ioSubsystem,
@@ -748,7 +746,7 @@ func getOtterioProcessIOWriteBytesMD() MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOtterioProcessIOReadBytesMD() MetricDescription {
+func getOpenStorProcessIOReadBytesMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: ioSubsystem,
@@ -757,7 +755,7 @@ func getOtterioProcessIOReadBytesMD() MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOtterioProcessIOWriteCachedBytesMD() MetricDescription {
+func getOpenStorProcessIOWriteCachedBytesMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: ioSubsystem,
@@ -766,7 +764,7 @@ func getOtterioProcessIOWriteCachedBytesMD() MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOtterioProcessIOReadCachedBytesMD() MetricDescription {
+func getOpenStorProcessIOReadCachedBytesMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: ioSubsystem,
@@ -775,7 +773,7 @@ func getOtterioProcessIOReadCachedBytesMD() MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOtterIOProcessSysCallRMD() MetricDescription {
+func getOpenStorProcessSysCallRMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: sysCallSubsystem,
@@ -784,7 +782,7 @@ func getOtterIOProcessSysCallRMD() MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOtterIOProcessSysCallWMD() MetricDescription {
+func getOpenStorProcessSysCallWMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: sysCallSubsystem,
@@ -793,7 +791,7 @@ func getOtterIOProcessSysCallWMD() MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOtterIOGORoutineCountMD() MetricDescription {
+func getOpenStorGORoutineCountMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: goRoutines,
@@ -802,27 +800,27 @@ func getOtterIOGORoutineCountMD() MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOtterIOProcessStartTimeMD() MetricDescription {
+func getOpenStorProcessStartTimeMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: processSubsystem,
 		Name:      startTime,
-		Help:      "Start time for OtterIO process per node, time in seconds since Unix epoc.",
+		Help:      "Start time for OpenStor process per node, time in seconds since Unix epoc.",
 		Type:      gaugeMetric,
 	}
 }
-func getOtterIOProcessUptimeMD() MetricDescription {
+func getOpenStorProcessUptimeMD() MetricDescription {
 	return MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: processSubsystem,
 		Name:      upTime,
-		Help:      "Uptime for OtterIO process per node in seconds.",
+		Help:      "Uptime for OpenStor process per node in seconds.",
 		Type:      gaugeMetric,
 	}
 }
-func getOtterioProcMetrics() MetricsGroup {
+func getOpenStorProcMetrics() MetricsGroup {
 	return MetricsGroup{
-		id:         "OtterioProcMetrics",
+		id:         "OpenStorProcMetrics",
 		cachedRead: cachedRead,
 		read: func(ctx context.Context) (metrics []Metric) {
 			if runtime.GOOS == "windows" {
@@ -837,12 +835,12 @@ func getOtterioProcMetrics() MetricsGroup {
 			var openFDs int
 			openFDs, err = p.FileDescriptorsLen()
 			if err != nil {
-				logger.LogOnceIf(ctx, err, getOtterioFDOpenMD())
+				logger.LogOnceIf(ctx, err, getOpenStorFDOpenMD())
 				return
 			}
 			l, err := p.Limits()
 			if err != nil {
-				logger.LogOnceIf(ctx, err, getOtterioFDLimitMD())
+				logger.LogOnceIf(ctx, err, getOpenStorFDLimitMD())
 				return
 			}
 			io, err := p.IO()
@@ -863,53 +861,53 @@ func getOtterioProcMetrics() MetricsGroup {
 
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterioFDOpenMD(),
+					Description: getOpenStorFDOpenMD(),
 					Value:       float64(openFDs),
 				},
 			)
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterioFDLimitMD(),
+					Description: getOpenStorFDLimitMD(),
 					Value:       float64(l.OpenFiles),
 				})
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterIOProcessSysCallRMD(),
+					Description: getOpenStorProcessSysCallRMD(),
 					Value:       float64(io.SyscR),
 				})
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterIOProcessSysCallWMD(),
+					Description: getOpenStorProcessSysCallWMD(),
 					Value:       float64(io.SyscW),
 				})
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterioProcessIOReadBytesMD(),
+					Description: getOpenStorProcessIOReadBytesMD(),
 					Value:       float64(io.ReadBytes),
 				})
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterioProcessIOWriteBytesMD(),
+					Description: getOpenStorProcessIOWriteBytesMD(),
 					Value:       float64(io.WriteBytes),
 				})
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterioProcessIOReadCachedBytesMD(),
+					Description: getOpenStorProcessIOReadCachedBytesMD(),
 					Value:       float64(io.RChar),
 				})
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterioProcessIOWriteCachedBytesMD(),
+					Description: getOpenStorProcessIOWriteCachedBytesMD(),
 					Value:       float64(io.WChar),
 				})
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterIOProcessStartTimeMD(),
+					Description: getOpenStorProcessStartTimeMD(),
 					Value:       startTime,
 				})
 			metrics = append(metrics,
 				Metric{
-					Description: getOtterIOProcessUptimeMD(),
+					Description: getOpenStorProcessUptimeMD(),
 					Value:       time.Since(globalBootTime).Seconds(),
 				})
 			return
@@ -922,7 +920,7 @@ func getGoMetrics() MetricsGroup {
 		cachedRead: cachedRead,
 		read: func(_ context.Context) (metrics []Metric) {
 			metrics = append(metrics, Metric{
-				Description: getOtterIOGORoutineCountMD(),
+				Description: getOpenStorGORoutineCountMD(),
 				Value:       float64(runtime.NumGoroutine()),
 			})
 			return
@@ -976,17 +974,17 @@ func getS3TTFBMetric() MetricsGroup {
 	}
 }
 
-func getOtterioVersionMetrics() MetricsGroup {
+func getOpenStorVersionMetrics() MetricsGroup {
 	return MetricsGroup{
-		id:         "OtterioVersionMetrics",
+		id:         "OpenStorVersionMetrics",
 		cachedRead: cachedRead,
 		read: func(_ context.Context) (metrics []Metric) {
 			metrics = append(metrics, Metric{
-				Description:    getOtterIOCommitMD(),
+				Description:    getOpenStorCommitMD(),
 				VariableLabels: map[string]string{"commit": CommitID},
 			})
 			metrics = append(metrics, Metric{
-				Description:    getOtterIOVersionMD(),
+				Description:    getOpenStorVersionMD(),
 				VariableLabels: map[string]string{"version": Version},
 			})
 			return
@@ -1013,9 +1011,9 @@ func getNodeHealthMetrics() MetricsGroup {
 	}
 }
 
-func getOtterioHealingMetrics() MetricsGroup {
+func getOpenStorHealingMetrics() MetricsGroup {
 	return MetricsGroup{
-		id:         "otterioHealingMetrics",
+		id:         "openstorHealingMetrics",
 		cachedRead: cachedRead,
 		read: func(_ context.Context) (metrics []Metric) {
 			metrics = make([]Metric, 0, 5)
@@ -1084,56 +1082,6 @@ func getObjectsScanned(seq *healSequence) (m []Metric) {
 	}
 	return
 }
-func getCacheMetrics() MetricsGroup {
-	return MetricsGroup{
-		id:         "CacheMetrics",
-		cachedRead: cachedRead,
-		read: func(_ context.Context) (metrics []Metric) {
-			metrics = make([]Metric, 0, 20)
-			cacheObjLayer := newCachedObjectLayerFn()
-			// Service not initialized yet
-			if cacheObjLayer == nil {
-				return
-			}
-			metrics = append(metrics, Metric{
-				Description: getCacheHitsTotalMD(),
-				Value:       float64(cacheObjLayer.CacheStats().getHits()),
-			})
-			metrics = append(metrics, Metric{
-				Description: getCacheHitsMissedTotalMD(),
-				Value:       float64(cacheObjLayer.CacheStats().getMisses()),
-			})
-			metrics = append(metrics, Metric{
-				Description: getCacheSentBytesMD(),
-				Value:       float64(cacheObjLayer.CacheStats().getBytesServed()),
-			})
-			for _, cdStats := range cacheObjLayer.CacheStats().GetDiskStats() {
-				metrics = append(metrics, Metric{
-					Description:    getCacheUsagePercentMD(),
-					Value:          float64(cdStats.UsagePercent),
-					VariableLabels: map[string]string{"disk": cdStats.Dir},
-				})
-				metrics = append(metrics, Metric{
-					Description:    getCacheUsageInfoMD(),
-					Value:          float64(cdStats.UsageState),
-					VariableLabels: map[string]string{"disk": cdStats.Dir, "level": cdStats.GetUsageLevelString()},
-				})
-				metrics = append(metrics, Metric{
-					Description:    getCacheUsedBytesMD(),
-					Value:          float64(cdStats.UsageSize),
-					VariableLabels: map[string]string{"disk": cdStats.Dir},
-				})
-				metrics = append(metrics, Metric{
-					Description:    getCacheTotalBytesMD(),
-					Value:          float64(cdStats.TotalCapacity),
-					VariableLabels: map[string]string{"disk": cdStats.Dir},
-				})
-			}
-			return
-		},
-	}
-}
-
 func getHTTPMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "httpMetrics",
@@ -1241,10 +1189,6 @@ func getBucketUsageMetrics() MetricsGroup {
 				return
 			}
 
-			if globalIsGateway {
-				return
-			}
-
 			dataUsageInfo, err := loadDataUsageFromBackend(ctx, objLayer)
 			if err != nil {
 				return
@@ -1331,10 +1275,6 @@ func getLocalStorageMetrics() MetricsGroup {
 				return
 			}
 
-			if globalIsGateway {
-				return
-			}
-
 			metrics = make([]Metric, 0, 50)
 			storageInfo, _ := objLayer.LocalStorageInfo(ctx)
 			for _, disk := range storageInfo.Disks {
@@ -1368,10 +1308,6 @@ func getClusterStorageMetrics() MetricsGroup {
 			objLayer := newObjectLayerFn()
 			// Service not initialized yet
 			if objLayer == nil {
-				return
-			}
-
-			if globalIsGateway {
 				return
 			}
 
@@ -1420,23 +1356,23 @@ func getClusterStorageMetrics() MetricsGroup {
 	}
 }
 
-type otterioClusterCollector struct {
+type openstorClusterCollector struct {
 	desc *prometheus.Desc
 }
 
-func newOtterioClusterCollector() *otterioClusterCollector {
-	return &otterioClusterCollector{
-		desc: prometheus.NewDesc("otterio_stats", "Statistics exposed by OtterIO server", nil, nil),
+func newOpenStorClusterCollector() *openstorClusterCollector {
+	return &openstorClusterCollector{
+		desc: prometheus.NewDesc("openstor_stats", "Statistics exposed by OpenStor server", nil, nil),
 	}
 }
 
 // Describe sends the super-set of all possible descriptors of metrics
-func (c *otterioClusterCollector) Describe(ch chan<- *prometheus.Desc) {
+func (c *openstorClusterCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.desc
 }
 
 // Collect is called by the Prometheus registry when collecting metrics.
-func (c *otterioClusterCollector) Collect(out chan<- prometheus.Metric) {
+func (c *openstorClusterCollector) Collect(out chan<- prometheus.Metric) {
 
 	var wg sync.WaitGroup
 	publish := func(in <-chan Metric) {
@@ -1518,14 +1454,14 @@ func ReportMetrics(ctx context.Context, generators func() []MetricsGenerator) <-
 	return ch
 }
 
-// otterioCollectorV2 is the Custom Collector
-type otterioCollectorV2 struct {
+// openstorCollectorV2 is the Custom Collector
+type openstorCollectorV2 struct {
 	generator func() []MetricsGenerator
 	desc      *prometheus.Desc
 }
 
 // Describe sends the super-set of all possible descriptors of metrics
-func (c *otterioCollectorV2) Describe(ch chan<- *prometheus.Desc) {
+func (c *openstorCollectorV2) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.desc
 }
 
@@ -1544,10 +1480,10 @@ func populateAndPublish(generatorFn func() []MetricsGenerator, publish func(m Me
 }
 
 // Collect is called by the Prometheus registry when collecting metrics.
-func (c *otterioCollectorV2) Collect(ch chan<- prometheus.Metric) {
+func (c *openstorCollectorV2) Collect(ch chan<- prometheus.Metric) {
 
-	// Expose OtterIO's version information
-	otterioVersionInfo.WithLabelValues(Version, CommitID).Set(1.0)
+	// Expose OpenStor's version information
+	openstorVersionInfo.WithLabelValues(Version, CommitID).Set(1.0)
 
 	populateAndPublish(c.generator, func(metric Metric) bool {
 		labels, values := getOrderedLabelValueArrays(metric.VariableLabels)
@@ -1608,14 +1544,14 @@ func getOrderedLabelValueArrays(labelsWithValue map[string]string) (labels, valu
 	return
 }
 
-// newOtterioCollectorV2 describes the collector
-// and returns reference of otterioCollector for version 2
+// newOpenStorCollectorV2 describes the collector
+// and returns reference of openstorCollector for version 2
 // It creates the Prometheus Description which is used
 // to define Metric and  help string
-func newOtterioCollectorV2(generator func() []MetricsGenerator) *otterioCollectorV2 {
-	return &otterioCollectorV2{
+func newOpenStorCollectorV2(generator func() []MetricsGenerator) *openstorCollectorV2 {
+	return &openstorCollectorV2{
 		generator: generator,
-		desc:      prometheus.NewDesc("otterio_stats", "Statistics exposed by OtterIO server", nil, nil),
+		desc:      prometheus.NewDesc("openstor_stats", "Statistics exposed by OpenStor server", nil, nil),
 	}
 }
 
@@ -1624,7 +1560,7 @@ func metricsServerHandler() http.Handler {
 	registry := prometheus.NewRegistry()
 
 	// Report all other metrics
-	err := registry.Register(newOtterioClusterCollector())
+	err := registry.Register(newOpenStorClusterCollector())
 	if err != nil {
 		logger.CriticalIf(GlobalContext, err)
 	}
@@ -1645,12 +1581,12 @@ func metricsServerHandler() http.Handler {
 func metricsNodeHandler() http.Handler {
 	registry := prometheus.NewRegistry()
 
-	err := registry.Register(newOtterioCollectorV2(GetSingleNodeGenerators))
+	err := registry.Register(newOpenStorCollectorV2(GetSingleNodeGenerators))
 	if err != nil {
 		logger.CriticalIf(GlobalContext, err)
 	}
 	err = registry.Register(prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{
-		Namespace:    otterioNamespace,
+		Namespace:    openstorNamespace,
 		ReportErrors: true,
 	}))
 	if err != nil {

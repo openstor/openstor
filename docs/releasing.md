@@ -1,4 +1,4 @@
-# Releasing OtterIO / 发布指南
+# Releasing OpenStor / 发布指南
 
 The supported release tag format is `RELEASE.YYYY-MM-DDTHH-MM-SSZ`, in UTC.
 The runtime uses an RFC3339 build version; this workflow deliberately does not
@@ -19,7 +19,7 @@ combines it with the **full** English migration announcement at
 `docs/releases/console-migration-announcement.en.md`, reading both directly from
 the selected tagged commit. `buildscripts/release-notes.py` requires that exact
 source checkout and rewrites each document's relative Markdown links to
-`soulteary/otterio/blob/<source SHA>/...`, while preserving external/anchor links
+`openstor/openstor/blob/<source SHA>/...`, while preserving external/anchor links
 and code examples. The source notice's preparation-status lead is rendered as a
 conditional release notice: publication of this approved Web-free release makes
 the policy revision effective; draft preparation alone does not. The source
@@ -52,7 +52,7 @@ first approved public Web-free release containing it makes the revision effectiv
 Keep reporter acknowledgements anonymous unless public attribution has been
 approved. Never copy private email addresses, mail headers or correspondence into
 release notes, PR descriptions, commit messages, or screenshots. A related CVE
-in another product is not an assigned OtterIO CVE. Older Git history is not
+in another product is not an assigned OpenStor CVE. Older Git history is not
 anonymized by changing current release notes.
 
 Merge the preparation PR, then require the **Go**, **Lint**, and **Release checks**
@@ -90,7 +90,7 @@ git fetch origin main --tags &&
 git pull --ff-only origin main &&
 TAG="RELEASE.$(date -u +%Y-%m-%dT%H-%M-%SZ)" &&
 python3 buildscripts/release-preflight.py "$TAG" &&
-git tag -s "$TAG" -m "OtterIO $TAG" &&
+git tag -s "$TAG" -m "OpenStor $TAG" &&
 git verify-tag "$TAG" &&
 git push origin "refs/tags/$TAG"
 ```
@@ -103,7 +103,7 @@ in an uncommitted worktree. A deleted GitHub Release does not establish that its
 Git tag or versioned images are available for reuse. Use a new UTC tag, never a
 previously published or partially used release identity.
 
-Without a signing key, use `git tag -a "$TAG" -m "OtterIO $TAG"` instead of the
+Without a signing key, use `git tag -a "$TAG" -m "OpenStor $TAG"` instead of the
 sign/verify pair. An annotated tag is not a cryptographically signed tag, and a
 verified commit does not automatically make its tag verified. Never force-push,
 move or delete a published release tag. Do not also create a release manually:
@@ -117,11 +117,11 @@ published GitHub Release. Every build checkout uses that fixed commit SHA.
 
 | Output | Platforms / behavior |
 | --- | --- |
-| Standalone binaries | Linux amd64/arm64/ppc64le; macOS amd64/arm64; Windows amd64 |
-| Checksums | `otterio-<TAG>-checksums.txt`, seven SHA-256 entries covering the six binaries and the final release manifest |
+| Standalone binaries | Linux amd64/arm64; macOS arm64; Windows amd64 |
+| Checksums | `openstor-<TAG>-checksums.txt`, five SHA-256 entries covering the four binaries and the final release manifest |
 | Release manifest | `release-manifest.json`, containing the release tag, source SHA and configured image repository/digest pairs |
-| GHCR image | `ghcr.io/soulteary/otterio:<TAG>`, Linux amd64/arm64/ppc64le |
-| Docker Hub image | `<DOCKERHUB_USERNAME>/otterio:<TAG>` when both Docker Hub secrets are configured; `soulteary/otterio:<TAG>` for the project's usual namespace |
+| GHCR image | `ghcr.io/openstor/openstor:<TAG>`, Linux amd64/arm64 |
+| Docker Hub image | `<DOCKERHUB_USERNAME>/openstor:<TAG>` when both Docker Hub secrets are configured; `openstor/openstor:<TAG>` for the project's usual namespace |
 | Release notes | Reviewed root `RELEASE_NOTES.md` from the same commit |
 
 The pipeline directly cross-compiles Go binaries; it does not invoke
@@ -154,25 +154,25 @@ GPG; optional Git tag signing is a separate mechanism.
 
 1. Validate source, notes and exact-commit main CI; reject an already published
    release or a prerelease draft.
-2. Build the six binaries and checksums and smoke-test the Linux amd64 binary.
+2. Build the four binaries and checksums and smoke-test the Linux amd64 binary.
 3. Refuse existing versioned image tags, then push fixed-version images without
    changing `latest`. Authentication/network errors are not evidence of absence.
    Run the real S3 startup/create/put/get/delete probe against the pushed GHCR
    digest on Linux amd64; this does not exercise every image architecture.
 4. Generate and validate `release-manifest.json` with the registry identities,
-   regenerate the checksum file to cover the six binaries and that manifest,
+   regenerate the checksum file to cover the four binaries and that manifest,
    then upload the eight expected files to a stable draft. Download them again
    and compare filenames and every file's bytes.
    Stop at that verified draft. No tag-push or manual build invokes publication
    or stable promotion.
 5. Prepare the compatible OC draft and run the official
-   [`soulteary/oc` packaged-pair acceptance](https://github.com/soulteary/oc/blob/main/docs/console-release-acceptance.md)
+   [`openstor/openstor-cli` packaged-pair acceptance](https://github.com/openstor/openstor-cli/blob/main/docs/console-release-acceptance.md)
    from `main` for the actual two tags. Review its successful run, exact assets,
    extracted programs, immutable images, runtime and upgrade scope, and the
    attestation SHA-256. Local candidate or packaged reports do not unlock publication.
 6. Review the release notes, selected migration policy and restore
    boundary. Manually publish OC first, then run `publish-release.yml` on `main`
-   for OtterIO with `tag`, `acceptance_run_id` and `attestation_sha256`. Publication
+   for OpenStor with `tag`, `acceptance_run_id` and `attestation_sha256`. Publication
    rechecks unchanged accepted bytes and fixed-image identities, and requires
    the accepted OC partner to be public. It never rebuilds or replaces assets
    and leaves GitHub latest unchanged.
@@ -181,7 +181,7 @@ GPG; optional Git tag signing is a separate mechanism.
    only the newest published stable timestamp release may move `latest`.
    Update and verify registry aliases first, then GitHub's latest marker.
 
-Draft asset mutation, publication and promotion share the repository-wide `otterio-stable-promotion`
+Draft asset mutation, publication and promotion share the repository-wide `openstor-stable-promotion`
 concurrency group. Promotion uses the recorded digest without rebuilding or
 changing version tags. The policy prevents older delayed jobs from rolling
 aliases back; it does not protect against out-of-band administrator changes.
@@ -204,22 +204,22 @@ Verify collection lookup and numeric release-ID reads for both actual drafts
 with this credential before dispatch. A successful public-release or `/user`
 request is insufficient. Inspect repository selection and draft access before
 changing scopes; do not publish drafts to make them readable. See the
-[OC access diagnostic and recovery procedure](https://github.com/soulteary/oc/blob/main/docs/console-release-acceptance.md#official-acceptance-and-access).
+[OC access diagnostic and recovery procedure](https://github.com/openstor/openstor-cli/blob/main/docs/console-release-acceptance.md#official-acceptance-and-access).
 This guide does not assert that those secrets
 or registry permissions have already been configured.
 
 After publication, confirm the manual publication completed; confirm separate
 promotion only if it was explicitly requested.
-Check the six binaries, checksum file and `release-manifest.json` (eight uploaded
+Check the four binaries, checksum file and `release-manifest.json` (six uploaded
 assets, excluding GitHub's automatically generated source archives), the release
 body and reporter-approved credit. Confirm the manifest's tag/source SHA match
 the intended Git tag and the image repositories/digests match registry output:
 
 ```sh
 # Use the exact TAG printed above, not a newly generated timestamp.
-docker buildx imagetools inspect "ghcr.io/soulteary/otterio:$TAG"
-docker pull "ghcr.io/soulteary/otterio:$TAG"
-docker run --rm "ghcr.io/soulteary/otterio:$TAG" --version
+docker buildx imagetools inspect "ghcr.io/openstor/openstor:$TAG"
+docker pull "ghcr.io/openstor/openstor:$TAG"
+docker run --rm "ghcr.io/openstor/openstor:$TAG" --version
 ```
 
 The image's `--version` command does not require server credentials. For startup
@@ -227,8 +227,8 @@ and S3 tests, use non-default credentials and follow the
 [container migration guide](../README_DOCKER_SECURITY.md).
 
 Download binaries, manifest and checksums from the matching GitHub Release into one clean
-directory. On Linux run `sha256sum --check "otterio-${TAG}-checksums.txt"`;
-on macOS run `shasum -a 256 --check "otterio-${TAG}-checksums.txt"`. Download all
+directory. On Linux run `sha256sum --check "openstor-${TAG}-checksums.txt"`;
+on macOS run `shasum -a 256 --check "openstor-${TAG}-checksums.txt"`. Download all
 listed files to verify the full seven-entry checksum file, or verify a selected
 file against its entry. The current staged build refreshes checksums after
 manifest generation, so the final registry-bound manifest is covered. The
@@ -253,7 +253,7 @@ are local; registries may require read authentication.
 (
   set -euo pipefail
   : "${TAG:?Set TAG to the actual published release}"
-  REPO=soulteary/otterio
+  REPO=openstor/openstor
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   python3 buildscripts/release-promotion.py "$TAG" --validate-tag
@@ -333,7 +333,7 @@ Manual draft builds do not publish or promote. Optional CLI for an existing
 unpublished tag:
 
 ```sh
-gh workflow run release.yml --repo soulteary/otterio --ref main \
+gh workflow run release.yml --repo openstor/openstor --ref main \
   -f tag="$TAG"
 ```
 
@@ -341,12 +341,12 @@ For a verified stable draft whose unchanged pair passed official OC acceptance,
 publish OC first, review the migration announcement and actual scope, then:
 
 ```sh
-gh workflow run publish-release.yml --repo soulteary/otterio --ref main \
+gh workflow run publish-release.yml --repo openstor/openstor --ref main \
   -f tag="$TAG" -f acceptance_run_id="$ACCEPTANCE_RUN_ID" \
   -f attestation_sha256="$ATTESTATION_SHA256"
 ```
 
-Use the actual successful `soulteary/oc` main `console-release-acceptance.yml` run
+Use the actual successful `openstor/openstor-cli` main `console-release-acceptance.yml` run
 and independently reviewed attestation SHA-256, not a local report hash. The
 publisher refuses changed accepted assets rather than repairing or replacing
 them. Its official run/evidence checks are not a new Cosign/Sigstore signature.
@@ -360,7 +360,7 @@ For an **already published** stable release with a verified manifest, use
 **Actions → Stable release promotion → Run workflow** on `main`, or:
 
 ```sh
-gh workflow run promote-release.yml --repo soulteary/otterio --ref main \
+gh workflow run promote-release.yml --repo openstor/openstor --ref main \
   -f tag="$TAG"
 ```
 

@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2017 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,26 +36,26 @@ func TestUserAgent(t *testing.T) {
 		{
 			envName:     "",
 			envValue:    "",
-			mode:        globalOtterioModeFS,
-			expectedStr: fmt.Sprintf("OtterIO (%s; %s; %s; source) OtterIO/DEVELOPMENT.GOGET OtterIO/DEVELOPMENT.GOGET OtterIO/DEVELOPMENT.GOGET", runtime.GOOS, runtime.GOARCH, globalOtterioModeFS),
+			mode:        globalOpenStorModeFS,
+			expectedStr: fmt.Sprintf("OpenStor (%s; %s; %s; source) OpenStor/DEVELOPMENT.GOGET OpenStor/DEVELOPMENT.GOGET OpenStor/DEVELOPMENT.GOGET", runtime.GOOS, runtime.GOARCH, globalOpenStorModeFS),
 		},
 		{
 			envName:     "MESOS_CONTAINER_NAME",
 			envValue:    "mesos-11111",
-			mode:        globalOtterioModeErasure,
-			expectedStr: fmt.Sprintf("OtterIO (%s; %s; %s; %s; source) OtterIO/DEVELOPMENT.GOGET OtterIO/DEVELOPMENT.GOGET OtterIO/DEVELOPMENT.GOGET OtterIO/universe-%s", runtime.GOOS, runtime.GOARCH, globalOtterioModeErasure, "dcos", "mesos-1111"),
+			mode:        globalOpenStorModeErasure,
+			expectedStr: fmt.Sprintf("OpenStor (%s; %s; %s; %s; source) OpenStor/DEVELOPMENT.GOGET OpenStor/DEVELOPMENT.GOGET OpenStor/DEVELOPMENT.GOGET OpenStor/universe-%s", runtime.GOOS, runtime.GOARCH, globalOpenStorModeErasure, "dcos", "mesos-1111"),
 		},
 		{
 			envName:     "KUBERNETES_SERVICE_HOST",
 			envValue:    "10.11.148.5",
-			mode:        globalOtterioModeErasure,
-			expectedStr: fmt.Sprintf("OtterIO (%s; %s; %s; %s; source) OtterIO/DEVELOPMENT.GOGET OtterIO/DEVELOPMENT.GOGET OtterIO/DEVELOPMENT.GOGET", runtime.GOOS, runtime.GOARCH, globalOtterioModeErasure, "kubernetes"),
+			mode:        globalOpenStorModeErasure,
+			expectedStr: fmt.Sprintf("OpenStor (%s; %s; %s; %s; source) OpenStor/DEVELOPMENT.GOGET OpenStor/DEVELOPMENT.GOGET OpenStor/DEVELOPMENT.GOGET", runtime.GOOS, runtime.GOARCH, globalOpenStorModeErasure, "kubernetes"),
 		},
 	}
 
 	for i, testCase := range testCases {
-		sci := os.Getenv("OTTERIO_CI_CD")
-		os.Setenv("OTTERIO_CI_CD", "")
+		sci := os.Getenv("OPENSTOR_CI_CD")
+		os.Setenv("OPENSTOR_CI_CD", "")
 
 		os.Setenv(testCase.envName, testCase.envValue)
 		if testCase.envName == "MESOS_CONTAINER_NAME" {
@@ -69,7 +69,7 @@ func TestUserAgent(t *testing.T) {
 		if str != expectedStr {
 			t.Errorf("Test %d: expected: %s, got: %s", i+1, expectedStr, str)
 		}
-		os.Setenv("OTTERIO_CI_CD", sci)
+		os.Setenv("OPENSTOR_CI_CD", sci)
 		os.Unsetenv("MARATHON_APP_LABEL_DCOS_PACKAGE_VERSION")
 		os.Unsetenv(testCase.envName)
 	}
@@ -77,9 +77,9 @@ func TestUserAgent(t *testing.T) {
 
 // Tests if the environment we are running is in DCOS.
 func TestIsDCOS(t *testing.T) {
-	sci := os.Getenv("OTTERIO_CI_CD")
-	os.Setenv("OTTERIO_CI_CD", "")
-	defer os.Setenv("OTTERIO_CI_CD", sci)
+	sci := os.Getenv("OPENSTOR_CI_CD")
+	os.Setenv("OPENSTOR_CI_CD", "")
+	defer os.Setenv("OPENSTOR_CI_CD", sci)
 
 	os.Setenv("MESOS_CONTAINER_NAME", "mesos-1111")
 	dcos := IsDCOS()
@@ -96,9 +96,9 @@ func TestIsDCOS(t *testing.T) {
 
 // Tests if the environment we are running is in kubernetes.
 func TestIsKubernetes(t *testing.T) {
-	sci := os.Getenv("OTTERIO_CI_CD")
-	os.Setenv("OTTERIO_CI_CD", "")
-	defer os.Setenv("OTTERIO_CI_CD", sci)
+	sci := os.Getenv("OPENSTOR_CI_CD")
+	os.Setenv("OPENSTOR_CI_CD", "")
+	defer os.Setenv("OPENSTOR_CI_CD", sci)
 
 	os.Setenv("KUBERNETES_SERVICE_HOST", "10.11.148.5")
 	kubernetes := IsKubernetes()
@@ -129,8 +129,8 @@ func TestGetHelmVersion(t *testing.T) {
 	}
 
 	filename := createTempFile(
-		`app="virtuous-rat-otterio"
-chart="otterio-0.1.3"
+		`app="virtuous-rat-openstor"
+chart="openstor-0.1.3"
 heritage="Tiller"
 pod-template-hash="818089471"`)
 
@@ -142,7 +142,7 @@ pod-template-hash="818089471"`)
 	}{
 		{"", ""},
 		{"/tmp/non-existing-file", ""},
-		{filename, "otterio-0.1.3"},
+		{filename, "openstor-0.1.3"},
 	}
 
 	for _, testCase := range testCases {

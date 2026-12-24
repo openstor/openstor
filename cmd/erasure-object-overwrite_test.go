@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 func TestErasurePutObjectOverwritesInconsistentLocalMetadata(t *testing.T) {

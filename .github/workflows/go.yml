@@ -92,11 +92,11 @@ jobs:
         shell: bash
         run: |
           mint_core="$RUNNER_TEMP/mint-sdk-core"
-          mkdir -p "$mint_core/minio-go"
-          cp mint/run/core/minio-go/go.mod mint/run/core/minio-go/go.sum "$mint_core/minio-go/"
-          MINT_RUN_CORE_DIR="$mint_core" bash mint/build/minio-go/install.sh
-          cmp mint/run/core/minio-go/go.mod "$mint_core/minio-go/go.mod"
-          cmp mint/run/core/minio-go/go.sum "$mint_core/minio-go/go.sum"
+          mkdir -p "$mint_core/openstor-sdk"
+          cp mint/run/core/openstor-sdk/go.mod mint/run/core/openstor-sdk/go.sum "$mint_core/openstor-sdk/"
+          MINT_RUN_CORE_DIR="$mint_core" bash mint/build/openstor-sdk/install.sh
+          cmp mint/run/core/openstor-sdk/go.mod "$mint_core/openstor-sdk/go.mod"
+          cmp mint/run/core/openstor-sdk/go.sum "$mint_core/openstor-sdk/go.sum"
 
       - name: Build (windows)
         if: matrix.os == 'windows-latest'
@@ -114,7 +114,7 @@ jobs:
           # binary reports a valid
           # RFC3339 version instead of the "DEVELOPMENT.GOGET" default,
           # matching the Makefile/Docker builds.
-          go build --ldflags="$(go run buildscripts/gen-ldflags.go)" -o otterio.exe
+          go build --ldflags="$(go run buildscripts/gen-ldflags.go)" -o openstor.exe
 
       - name: Directory regression tests (windows)
         if: matrix.os == 'windows-latest'
@@ -127,7 +127,7 @@ jobs:
       - name: Server startup and S3 smoke test (windows)
         if: matrix.os == 'windows-latest'
         shell: bash
-        run: go run buildscripts/verify-s3-startup.go ./otterio.exe
+        run: go run buildscripts/verify-s3-startup.go ./openstor.exe
 
       - name: SigV4 security regressions (linux)
         if: matrix.os == 'ubuntu-latest'
@@ -145,7 +145,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: >-
           go test -v -count=1 -timeout 15m ./cmd
-          -run '^(TestIfMatch.*|TestSelfCopy.*|TestConditional.*|TestAPIConditionalCopy.*|TestUnsupportedObjectWriteConditionRoutes|TestAPIUnsupportedObjectWriteConditions|TestSSEKMSRead.*)$'
+          -run '^(TestIfMatch.*|TestSelfCopy.*|TestConditional.*|TestAPIConditionalCopy.*|TestUnsupportedObjectWriteConditionRoutes|TestAPIUnsupportedObjectWriteConditions)$'
 
       - name: Lifecycle storage and restore regressions (linux)
         if: matrix.os == 'ubuntu-latest'
@@ -168,7 +168,7 @@ jobs:
       - name: Build & test (linux)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          go build --ldflags="$(go run buildscripts/gen-ldflags.go)" -o otterio
+          go build --ldflags="$(go run buildscripts/gen-ldflags.go)" -o openstor
           go test -timeout 50m ./...
 
   race-shards:
@@ -246,29 +246,29 @@ jobs:
           set -euo pipefail
           sudo sysctl net.ipv6.conf.all.disable_ipv6=0
           sudo sysctl net.ipv6.conf.default.disable_ipv6=0
-          mkdir -p "$RUNNER_TEMP/otterio-race"
+          mkdir -p "$RUNNER_TEMP/openstor-race"
           {
             go version
             go env GOOS GOARCH CGO_ENABLED GOTOOLCHAIN
             printf 'CPU count: '; nproc
-          } > "$RUNNER_TEMP/otterio-race/environment.txt"
+          } > "$RUNNER_TEMP/openstor-race/environment.txt"
           # Use the same launcher as make test-race; stdout stays pure JSON.
           # pipefail ensures tee cannot turn failed tests into a successful step.
-          /usr/bin/time -v -o "$RUNNER_TEMP/otterio-race/resources.txt" \
+          /usr/bin/time -v -o "$RUNNER_TEMP/openstor-race/resources.txt" \
             bash buildscripts/race.sh "--shard=$RACE_SHARD" -json \
-            | tee "$RUNNER_TEMP/otterio-race/race.jsonl"
+            | tee "$RUNNER_TEMP/openstor-race/race.jsonl"
 
       - name: Summarize race diagnostics
         if: always()
         shell: bash
-        run: python3 buildscripts/summarize_race.py "$RUNNER_TEMP/otterio-race/race.jsonl" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 buildscripts/summarize_race.py "$RUNNER_TEMP/openstor-race/race.jsonl" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload race diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: race-diagnostics-${{ matrix.shard }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/otterio-race/
+          path: ${{ runner.temp }}/openstor-race/
           if-no-files-found: warn
           retention-days: 7
 

@@ -85,7 +85,7 @@ class ReleaseDraftStateTests(unittest.TestCase):
             env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ.get("PATH", ""),
                        RUNNER_TEMP=str(root), TMPDIR=str(root), CALL_LOG=str(root / "calls"),
                        GITHUB_STEP_SUMMARY=str(root / "summary"),
-                       GITHUB_REPOSITORY="soulteary/otterio", GH_TOKEN="test-only",
+                       GITHUB_REPOSITORY="openstor/openstor", GH_TOKEN="test-only",
                        RELEASE_TAG=TAG, RELEASE_SHA="a" * 40,
                        RELEASE_PAGES=json.dumps(pages), **settings)
             result = subprocess.run(["bash", "-c", workflow_shell(name)], cwd=root,

@@ -19,7 +19,7 @@ package cmd
 const (
 	peerRESTVersion       = "v14" // Add GetBucketStats API
 	peerRESTVersionPrefix = SlashSeparator + peerRESTVersion
-	peerRESTPrefix        = otterioReservedBucketPath + "/peer"
+	peerRESTPrefix        = openstorReservedBucketPath + "/peer"
 	peerRESTPath          = peerRESTPrefix + peerRESTVersionPrefix
 )
 

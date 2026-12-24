@@ -29,11 +29,8 @@ func configurationTestReadTimeout(t *testing.T, app *fiber.App) {
 		limit int
 	}{
 		{adminPathPrefix + adminAPIVersionPrefix + "/iam-policy-bindings", 32 * 1024},
-		{adminPathPrefix + adminAPIVersionV2Prefix + "/iam-policy-bindings", 32 * 1024},
 		{adminPathPrefix + adminAPIVersionPrefix + "/iam-create", 32 * 1024},
-		{adminPathPrefix + adminAPIVersionV2Prefix + "/iam-create", 32 * 1024},
 		{adminPathPrefix + adminAPIVersionPrefix + "/iam-user-secret", 2048},
-		{adminPathPrefix + adminAPIVersionV2Prefix + "/iam-user-secret", 2048},
 		{adminPathPrefix + adminAPIVersionPrefix + "/self-credentials", 4096},
 		{adminPathPrefix + adminAPIVersionPrefix + "/iam-relationship-bindings", 32 * 1024},
 		{adminPathPrefix + adminAPIVersionPrefix + "/iam-relationship-users", 4096},
@@ -71,7 +68,6 @@ func TestBucketConfigTransportPreReadDeadline(t *testing.T) {
 		length           int
 	}{
 		{"policy-bindings-small", adminPathPrefix + adminAPIVersionPrefix + "/iam-policy-bindings", "", 1024},
-		{"create-small", adminPathPrefix + adminAPIVersionV2Prefix + "/iam-create", "", 1024},
 		{"user-secret-small", adminPathPrefix + adminAPIVersionPrefix + "/iam-user-secret", "", 1024},
 		{"self-small", adminPathPrefix + adminAPIVersionPrefix + "/self-credentials", "", 1024},
 		{"bindings-small", adminPathPrefix + adminAPIVersionPrefix + "/iam-relationship-bindings", "", 1024},
@@ -134,7 +130,7 @@ func TestBucketConfigTransportScopeAndReuse(t *testing.T) {
 	}
 	app := newFiberApp()
 	configurationTestReadTimeout(t, app)
-	app.Put("/bucket", toOtterioHandler(func(w http.ResponseWriter, r *http.Request) {
+	app.Put("/bucket", toOpenStorHandler(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := readConfigurationBody(context.Background(), r, 4096); err != nil {
 			w.WriteHeader(400)
 			return

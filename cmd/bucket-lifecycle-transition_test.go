@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/madmin"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // The destination serves signed SDK requests through native S3 object handlers
@@ -98,7 +98,7 @@ func (o *lifecycleObservedReadLayer) GetObjectInfo(ctx context.Context, bucket, 
 
 func lifecycleNativeDestination(_ TestErrHandler, dest ObjectLayer) *lifecycleDestinationFixture {
 	fixture := &lifecycleDestinationFixture{ObjectLayer: dest}
-	api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return fixture }, CacheAPI: func() CacheObjectLayer { return nil }}
+	api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return fixture }}
 	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/"), "/", 2)
 		bucket := parts[0]
@@ -504,7 +504,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 			t.Fatal("noncurrent destination removed after rule deletion")
 		}
 
-		api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return source }, CacheAPI: func() CacheObjectLayer { return nil }}
+		api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return source }}
 		goodBody := []byte(`<RestoreRequest><Days>1</Days></RestoreRequest>`)
 		badBody := []byte(`<RestoreRequest><Days>2</Days></RestoreRequest>`)
 		badRestore, err := newTestSignedRequestV4(http.MethodPost, "http://source.invalid/"+bucket+"/"+oi.Name+"?restore&versionId="+oi.VersionID, int64(len(goodBody)), bytes.NewReader(goodBody), globalActiveCred.AccessKey, globalActiveCred.SecretKey, nil)

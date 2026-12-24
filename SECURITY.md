@@ -4,10 +4,10 @@
 
 ## Baseline & threat model
 
-OtterIO is forked from the last Apache 2.0 release of upstream MinIO
+OpenStor is forked from the last Apache 2.0 release of upstream MinIO
 (approximately `RELEASE.2021-04-22T15-44-28Z`). Every CVE / GHSA published
 against `minio/minio` after that date is treated as **potentially applicable
-to OtterIO until proven otherwise**, and is tracked in
+to OpenStor until proven otherwise**, and is tracked in
 [`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md).
 
 The linked backlog records each advisory's applicability, source-level fix and
@@ -49,14 +49,14 @@ promise long-term maintenance for a particular tag.
 Please **do not** open public GitHub issues for suspected vulnerabilities.
 Instead, contact the maintainer privately:
 
-- Email: `soulteary@gmail.com`
-- Subject prefix: `[otterio-security]`
+- Use GitHub private vulnerability reporting for this repository.
+- Subject prefix: `[openstor-security]`
 - If you require encrypted communication, mention this in the first email and
   the maintainer will reply with a public key.
 
 When reporting, include:
 
-1. The OtterIO commit hash you tested against (`git rev-parse HEAD`).
+1. The OpenStor commit hash you tested against (`git rev-parse HEAD`).
 2. A minimal reproduction (curl / `mc` / Go program). For CVEs that map to a
    known upstream MinIO advisory, citing the GHSA / CVE identifier is
    sufficient.
@@ -78,7 +78,7 @@ disclosure.
 3. The fix is merged to `main`; the corresponding entry in
    [`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md)
    moves from `Pending` to `Done` and links the merge commit.
-4. A post-fix advisory is published on the OtterIO GitHub repository,
+4. A post-fix advisory is published on the OpenStor GitHub repository,
    crediting the reporter unless they prefer to remain anonymous, and the
    README security advisory is updated if the operator-facing risk profile
    has changed.
@@ -86,7 +86,7 @@ disclosure.
 ## Out of scope
 
 - CVEs against MinIO Console, `mc`, `kes`, or other MinIO satellite projects.
-  The standalone [OC Web Console](https://github.com/soulteary/oc) is maintained
+  The standalone [OC Web Console](https://github.com/openstor/openstor-cli) is maintained
   in a separate repository and needs its own security assessment.
 - Pure dependency CVEs already fixed by a `go.mod` upgrade — please open a
   regular pull request.
@@ -100,9 +100,9 @@ disclosure.
 
 ### 基线与威胁模型
 
-OtterIO 派生自 MinIO 最后一个 Apache 2.0 版本（约
+OpenStor 派生自 MinIO 最后一个 Apache 2.0 版本（约
 `RELEASE.2021-04-22T15-44-28Z`）。该版本之后上游 `minio/minio` 发布的所有
-CVE / GHSA，**在被明确排除之前**都视为可能影响 OtterIO，相关清单维护在
+CVE / GHSA，**在被明确排除之前**都视为可能影响 OpenStor，相关清单维护在
 [`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md)。
 
 公告清单逐项记录适用性、源码修复与回归覆盖。`Done` 或 `Done (source)`
@@ -131,13 +131,13 @@ vendored 副本不受维护者支持；这不构成特定标签的长期维护�
 请**不要**直接在 GitHub 公开 issue 中报告疑似漏洞，而应通过私下渠道联系
 维护者：
 
-- 邮箱：`soulteary@gmail.com`
-- 主题前缀：`[otterio-security]`
+- 请使用本仓库的 GitHub 私密漏洞报告。
+- 主题前缀：`[openstor-security]`
 - 如需加密通信，请在第一封邮件中说明，维护者会回复公钥。
 
 报告时请附上：
 
-1. 复现使用的 OtterIO commit（`git rev-parse HEAD`）。
+1. 复现使用的 OpenStor commit（`git rev-parse HEAD`）。
 2. 最小复现（curl / `mc` / Go 程序）。若是已知上游 MinIO advisory，引用
    对应的 GHSA / CVE 编号即可。
 3. 观察到的影响（信息泄露、权限提升、数据损坏、拒绝服务……）。
@@ -159,7 +159,7 @@ vendored 副本不受维护者支持；这不构成特定标签的长期维护�
 ### 不在范围内的项目
 
 - 针对 MinIO Console、`mc`、`kes` 等 MinIO 周边项目的 CVE。独立的
-  [OC Web Console](https://github.com/soulteary/oc)由单独的仓库维护，需要单独评估其安全性。
+  [OC Web Console](https://github.com/openstor/openstor-cli)由单独的仓库维护，需要单独评估其安全性。
 - 已经可以通过升级 `go.mod` 修复的纯依赖 CVE — 请直接提交 PR。
 - 需要攻击者控制 **服务端二进制** 或底层磁盘存储才能利用的问题；威胁模型
   假定这些是可信的。

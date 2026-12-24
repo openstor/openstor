@@ -21,7 +21,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/soulteary/otterio/cmd/config"
+	"github.com/openstor/openstor/cmd/config"
 )
 
 func TestServerConfig(t *testing.T) {
@@ -31,16 +31,16 @@ func TestServerConfig(t *testing.T) {
 	}
 	defer os.RemoveAll(fsDir)
 
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatalf("Init Test config failed")
 	}
 
-	if globalServerRegion != globalOtterioDefaultRegion {
+	if globalServerRegion != globalOpenStorDefaultRegion {
 		t.Errorf("Expecting region `us-east-1` found %s", globalServerRegion)
 	}
 
 	// Set new region and verify.
-	config.SetRegion(globalServerConfig, "us-west-1")
+	setTestConfigRegion(globalServerConfig, "us-west-1")
 	region, err := config.LookupRegion(globalServerConfig[config.RegionSubSys][config.Default])
 	if err != nil {
 		t.Fatal(err)

@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/rest"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 type p3PeerRoundTripper func(*http.Request) (*http.Response, error)
@@ -33,7 +33,7 @@ type p3LegacyDeleteFailure struct {
 }
 
 func (o p3LegacyDeleteFailure) DeleteObject(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error) {
-	if bucket == otterioMetaBucket && object == o.key {
+	if bucket == openstorMetaBucket && object == o.key {
 		return ObjectInfo{}, o.failure
 	}
 	return o.ObjectLayer.DeleteObject(ctx, bucket, object, opts)
@@ -45,17 +45,17 @@ func TestBucketConfigTransactions(t *testing.T) {
 
 func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHandler) {
 	savedObject, savedMetadata, savedNotify := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys
-	savedIAM, savedOPA := globalIAMSys, globalPolicyOPA
+	savedIAM := globalIAMSys
 	savedTargets := globalBucketTargetSys
 	defer func() {
 		setObjectLayer(savedObject)
 		globalBucketMetadataSys, globalNotificationSys = savedMetadata, savedNotify
-		globalIAMSys, globalPolicyOPA = savedIAM, savedOPA
+		globalIAMSys = savedIAM
 		globalBucketTargetSys = savedTargets
 	}()
 	setObjectLayer(obj)
 	globalBucketMetadataSys, globalNotificationSys = NewBucketMetadataSys(), &NotificationSys{}
-	globalIAMSys, globalPolicyOPA = NewIAMSys(), nil
+	globalIAMSys = NewIAMSys()
 	globalBucketTargetSys = NewBucketTargetSys()
 	globalIAMSys.store = newIAMObjectStore(obj)
 	close(globalIAMSys.configLoaded)
@@ -315,7 +315,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 		for _, headers := range []map[string]string{nil, {bucketConfigIfMatchHeader: revision}} {
 			rec := httptest.NewRecorder()
 			api.PutBucketLifecycleHandler(rec, request(http.MethodPut, "lifecycle", []byte(doc), headers))
-			if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "XOtterioAdminRemoteTargetNotFoundError") {
+			if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "XOpenStorAdminRemoteTargetNotFoundError") {
 				t.Fatalf("transition did not return its native missing-target error: %d %s", rec.Code, rec.Body.String())
 			}
 		}
@@ -432,7 +432,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 		globalBucketMetadataSys.Lock()
 		delete(globalBucketMetadataSys.metadataMap, bucket)
 		globalBucketMetadataSys.Unlock()
-		transaction := obj.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
+		transaction := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
 		if _, err := transaction.GetLock(ctx, newDynamicTimeout(time.Second, time.Second)); err != nil {
 			t.Fatal(err)
 		}
@@ -516,7 +516,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 	}
 	peerReloaded := make(chan struct{}, 1)
 	peerTransport := p3PeerRoundTripper(func(r *http.Request) (*http.Response, error) {
-		lock := obj.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
+		lock := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
 		if _, err := lock.GetLock(r.Context(), newDynamicTimeout(100*time.Millisecond, time.Millisecond)); err != nil {
 			return nil, err
 		}
@@ -542,7 +542,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 		t.Fatal("peer could not acquire shared transaction during reload")
 	}
 	// Cancellation interrupts waiting for the transaction lock without saving.
-	lock := obj.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
+	lock := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
 	if _, err := lock.GetLock(ctx, newDynamicTimeout(time.Second, time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -557,18 +557,12 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 }
 
 func TestBucketConfigCapabilityAndCondition(t *testing.T) {
-	savedObj, savedGateway := newObjectLayerFn(), globalIsGateway
-	t.Cleanup(func() { setObjectLayer(savedObj); globalIsGateway = savedGateway })
-	globalIsGateway = false
+	savedObj := newObjectLayerFn()
+	t.Cleanup(func() { setObjectLayer(savedObj) })
 	setObjectLayer(&FSObjects{})
 	if !bucketConfigSupported(bucketPolicyConfig) || bucketConfigSupported(bucketVersioningConfig) {
 		t.Fatal("incorrect FS capability")
 	}
-	globalIsGateway = true
-	if bucketConfigSupported(bucketPolicyConfig) {
-		t.Fatal("gateway advertised CAS")
-	}
-	globalIsGateway = false
 	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}, {}}})
 	if bucketConfigSupported(bucketPolicyConfig) {
 		t.Fatal("multi-pool advertised CAS")

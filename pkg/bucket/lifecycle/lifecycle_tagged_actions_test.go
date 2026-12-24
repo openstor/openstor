@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	sdktags "github.com/soulteary/otterio-sdk/v7/pkg/tags"
+	sdktags "github.com/openstor/openstor-sdk/v8/pkg/tags"
 )
 
 func TestTaggedLifecycleActions(t *testing.T) {

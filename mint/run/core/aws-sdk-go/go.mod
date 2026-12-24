@@ -1,4 +1,4 @@
-module mint.minio.io/aws-sdk-go
+module github.com/openstor/openstor/mint/run/core/aws-sdk-go
 
 go 1.27.5
 

@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016, 2017, 2018, 2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,10 +27,7 @@ import (
 func registerAdminRouterFiber(app *fiber.App, enableConfigOps, enableIAMOps bool) {
 	adminAPI := adminAPIHandlers{}
 
-	adminVersions := []string{
-		adminAPIVersionPrefix,
-		adminAPIVersionV2Prefix,
-	}
+	adminVersions := []string{adminAPIVersionPrefix}
 
 	for _, adminVersion := range adminVersions {
 		verPrefix := adminPathPrefix + adminVersion
@@ -136,29 +133,19 @@ func registerAdminRouterFiber(app *fiber.App, enableConfigOps, enableIAMOps bool
 
 		registerAdminRoute(app, verPrefix+"/trace", []routeRule{{
 			methods:   []string{http.MethodGet},
-			handler:   toOtterioStreamHandler(adminAPI.TraceHandler),
+			handler:   toOpenStorStreamHandler(adminAPI.TraceHandler),
 			skipTrace: true,
 		}})
 		registerAdminRoute(app, verPrefix+"/log", []routeRule{
 			adminStreamRule(http.MethodGet, adminAPI.ConsoleLogHandler, nil),
 		})
 
-		registerAdminRoute(app, verPrefix+"/kms/key/create", []routeRule{
-			adminRule(http.MethodPost, adminAPI.KMSCreateKeyHandler, false, map[string]string{"key-id": ".*"}),
-		})
-		registerAdminRoute(app, verPrefix+"/kms/key/status", []routeRule{
-			adminRule(http.MethodGet, adminAPI.KMSKeyStatusHandler, false, nil),
-		})
-
-		if !globalIsGateway {
+		{
 			// HealthInfo streams partial results with a 5s keepalive and a deadline
 			// of up to 1h; BandwidthMonitor is an unbounded event stream. Both must
 			// use the streaming bridge so output is delivered incrementally, the
 			// keepalive reaches the client, memory stays bounded, and (for
 			// BandwidthMonitor) the handler terminates on client disconnect.
-			registerAdminRoute(app, verPrefix+"/obdinfo", []routeRule{
-				adminStreamRule(http.MethodGet, adminAPI.HealthInfoHandler, nil),
-			})
 			registerAdminRoute(app, verPrefix+"/healthinfo", []routeRule{
 				adminStreamRule(http.MethodGet, adminAPI.HealthInfoHandler, nil),
 			})
@@ -172,7 +159,12 @@ func registerAdminRouterFiber(app *fiber.App, enableConfigOps, enableIAMOps bool
 		if !strings.HasPrefix(c.Path(), adminPathPrefix) {
 			return c.Next()
 		}
-		return errorResponseHandlerFiber(c)
+		writeErrorResponseJSONFiber(c.Context(), c, APIError{
+			Code:           "NoSuchKey",
+			Description:    "The specified admin resource does not exist.",
+			HTTPStatusCode: http.StatusNotFound,
+		})
+		return nil
 	})
 }
 
@@ -238,21 +230,12 @@ func registerAdminIAMRoutes(app *fiber.App, verPrefix, adminVersion string, admi
 		adminRule(http.MethodDelete, adminAPI.DeleteServiceAccount, true, map[string]string{"accessKey": ".*"}),
 	})
 
-	if adminVersion == adminAPIVersionV2Prefix {
-		registerAdminRoute(app, verPrefix+"/info-canned-policy", []routeRule{
-			adminRule(http.MethodGet, adminAPI.InfoCannedPolicyV2, true, map[string]string{"name": ".*"}),
-		})
-		registerAdminRoute(app, verPrefix+"/list-canned-policies", []routeRule{
-			adminRule(http.MethodGet, adminAPI.ListCannedPoliciesV2, true, nil),
-		})
-	} else {
-		registerAdminRoute(app, verPrefix+"/info-canned-policy", []routeRule{
-			adminRule(http.MethodGet, adminAPI.InfoCannedPolicy, true, map[string]string{"name": ".*"}),
-		})
-		registerAdminRoute(app, verPrefix+"/list-canned-policies", []routeRule{
-			adminRule(http.MethodGet, adminAPI.ListCannedPolicies, true, nil),
-		})
-	}
+	registerAdminRoute(app, verPrefix+"/info-canned-policy", []routeRule{
+		adminRule(http.MethodGet, adminAPI.InfoCannedPolicy, true, map[string]string{"name": ".*"}),
+	})
+	registerAdminRoute(app, verPrefix+"/list-canned-policies", []routeRule{
+		adminRule(http.MethodGet, adminAPI.ListCannedPolicies, true, nil),
+	})
 
 	registerAdminRoute(app, verPrefix+"/remove-canned-policy", []routeRule{
 		adminRule(http.MethodDelete, adminAPI.RemoveCannedPolicy, true, map[string]string{"name": ".*"}),
@@ -334,7 +317,7 @@ func adminRule(method string, h func(http.ResponseWriter, *http.Request), traceH
 	return routeRule{
 		methods:      []string{method},
 		queries:      queries,
-		handler:      toOtterioHandler(bridgeAdminQueryVars(h, queries)),
+		handler:      toOpenStorHandler(bridgeAdminQueryVars(h, queries)),
 		traceHeaders: traceHdrs,
 	}
 }
@@ -348,7 +331,7 @@ func adminStreamRule(method string, h func(http.ResponseWriter, *http.Request), 
 	return routeRule{
 		methods:   []string{method},
 		queries:   queries,
-		handler:   toOtterioStreamHandler(bridgeAdminQueryVars(h, queries)),
+		handler:   toOpenStorStreamHandler(bridgeAdminQueryVars(h, queries)),
 		skipTrace: true,
 	}
 }

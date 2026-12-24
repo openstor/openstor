@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 // DestinationARNPrefix - destination ARN prefix as per AWS S3 specification.
@@ -32,7 +32,7 @@ type Destination struct {
 	XMLName      xml.Name `xml:"Destination" json:"Destination"`
 	Bucket       string   `xml:"Bucket" json:"Bucket"`
 	StorageClass string   `xml:"StorageClass" json:"StorageClass"`
-	//EncryptionConfiguration TODO: not needed for OtterIO
+	//EncryptionConfiguration TODO: not needed for OpenStor
 }
 
 func (d Destination) isValidStorageClass() bool {

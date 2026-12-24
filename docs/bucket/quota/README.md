@@ -1,6 +1,6 @@
 # Bucket Quota Configuration Quickstart Guide
 
-![quota](https://raw.githubusercontent.com/soulteary/OtterIO/main/docs/bucket/quota/bucketquota.png)
+![quota](https://raw.githubusercontent.com/openstor/openstor/main/docs/bucket/quota/bucketquota.png)
 
 Buckets can be configured to have one of two types of quota configuration - FIFO and Hard quota.
 
@@ -10,31 +10,31 @@ Buckets can be configured to have one of two types of quota configuration - FIFO
 > NOTE: Bucket quotas are not supported under gateway or standalone single disk deployments.
 
 ## Prerequisites
-- Install OtterIO - [OtterIO Quickstart Guide](https://github.com/soulteary/otterio#quick-start).
-- [Use `oc` with OtterIO Server](https://github.com/soulteary/oc#readme)
+- Install OpenStor - [OpenStor Quickstart Guide](https://github.com/openstor/openstor#quick-start).
+- [Use `oc` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
 
 ## Set bucket quota configuration
 
-### Set a hard quota of 1GB for a bucket `mybucket` on OtterIO object storage:
+### Set a hard quota of 1GB for a bucket `mybucket` on OpenStor object storage:
 
 ```sh
-$ oc admin bucket quota myotterio/mybucket --hard 1gb
+$ openstor-cli admin bucket quota myopenstor/mybucket --hard 1gb
 ```
 
-### Set FIFO quota of 5GB for a bucket "mybucket" on OtterIO to allow automatic deletion of older content to ensure bucket usage remains within 5GB
+### Set FIFO quota of 5GB for a bucket "mybucket" on OpenStor to allow automatic deletion of older content to ensure bucket usage remains within 5GB
 
 ```sh
-$ oc admin bucket quota myotterio/mybucket --fifo 5gb
+$ openstor-cli admin bucket quota myopenstor/mybucket --fifo 5gb
 ```
 
-### Verify the quota configured on `mybucket` on OtterIO
+### Verify the quota configured on `mybucket` on OpenStor
 
 ```sh
-$ oc admin bucket quota myotterio/mybucket
+$ openstor-cli admin bucket quota myopenstor/mybucket
 ```
 
-### Clear bucket quota configuration for `mybucket` on OtterIO
+### Clear bucket quota configuration for `mybucket` on OpenStor
 
 ```sh
-$ oc admin bucket quota myotterio/mybucket --clear
+$ openstor-cli admin bucket quota myopenstor/mybucket --clear
 ```

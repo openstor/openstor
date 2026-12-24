@@ -1,8 +1,8 @@
 # Compression Guide
 
-OtterIO server allows streaming compression to ensure efficient disk space usage.
+OpenStor server allows streaming compression to ensure efficient disk space usage.
 Compression happens inflight, i.e objects are compressed before being written to disk(s).
-OtterIO uses [`klauspost/compress/s2`](https://github.com/klauspost/compress/tree/master/s2)
+OpenStor uses [`klauspost/compress/s2`](https://github.com/klauspost/compress/tree/master/s2)
 streaming compression due to its stability and performance.
 
 This algorithm is specifically optimized for machine generated content.
@@ -19,43 +19,43 @@ will increase speed when the content can be compressed.
 
 ### 1. Prerequisites
 
-Install OtterIO - [OtterIO Quickstart Guide](https://github.com/soulteary/otterio#quick-start).
+Install OpenStor - [OpenStor Quickstart Guide](https://github.com/openstor/openstor#quick-start).
 
-### 2. Run OtterIO with compression
+### 2. Run OpenStor with compression
 
-Compression can be enabled by updating the `compress` config settings for OtterIO server config.
+Compression can be enabled by updating the `compress` config settings for OpenStor server config.
 Config `compress` settings take extensions and mime-types to be compressed.
 
 ```bash
-~ oc admin config get myotterio compression
+~ openstor-cli admin config get myopenstor compression
 compression extensions=".txt,.log,.csv,.json,.tar,.xml,.bin" mime_types="text/*,application/json,application/xml"
 ```
 
 Default config includes most common highly compressible content extensions and mime-types.
 
 ```bash
-~ oc admin config set myotterio compression extensions=".pdf" mime_types="application/pdf"
+~ openstor-cli admin config set myopenstor compression extensions=".pdf" mime_types="application/pdf"
 ```
 
 To show help on setting compression config values.
 ```bash
-~ oc admin config set myotterio compression
+~ openstor-cli admin config set myopenstor compression
 ```
 
 To enable compression for all content, no matter the extension and content type
 (except for the default excluded types) set BOTH extensions and mime types to empty.
 
 ```bash
-~ oc admin config set myotterio compression enable="on" extensions="" mime_types=""
+~ openstor-cli admin config set myopenstor compression enable="on" extensions="" mime_types=""
 ```
 
 The compression settings may also be set through environment variables.
 When set, environment variables override the defined `compress` config settings in the server config.
 
 ```bash
-export OTTERIO_COMPRESS="on"
-export OTTERIO_COMPRESS_EXTENSIONS=".txt,.log,.csv,.json,.tar,.xml,.bin"
-export OTTERIO_COMPRESS_MIME_TYPES="text/*,application/json,application/xml"
+export OPENSTOR_COMPRESS="on"
+export OPENSTOR_COMPRESS_EXTENSIONS=".txt,.log,.csv,.json,.tar,.xml,.bin"
+export OPENSTOR_COMPRESS_MIME_TYPES="text/*,application/json,application/xml"
 ```
 
 ### 3. Compression + Encryption
@@ -71,10 +71,10 @@ Evaluate compression together with your encryption and threat model before enabl
 To enable compression+encryption use:
 
 ```bash
-~ oc admin config set myotterio compression allow_encryption=on
+~ openstor-cli admin config set myopenstor compression allow_encryption=on
 ```
 
-Or alternatively through the environment variable `OTTERIO_COMPRESS_ALLOW_ENCRYPTION=on`.
+Or alternatively through the environment variable `OPENSTOR_COMPRESS_ALLOW_ENCRYPTION=on`.
 
 ### 4. Excluded Types
 
@@ -116,7 +116,6 @@ even if compression is enabled for all types.
 
 ### 5. Notes
 
-- OtterIO does not support compression for Gateway (Azure/GCS/NAS) implementations.
 
 ## To test the setup
 
@@ -125,8 +124,8 @@ the data directory to view the size of the object.
 
 ## Explore Further
 
-- [Use `oc` with OtterIO Server](https://github.com/soulteary/oc#readme)
-- [Use `aws-cli` with OtterIO Server](https://github.com/soulteary/otterio/blob/main/docs/README.md)
-- [Use `s3cmd` with OtterIO Server](https://github.com/soulteary/otterio/blob/main/docs/README.md)
-- [Use OtterIO SDK with OtterIO Server](https://github.com/soulteary/otterio-sdk#readme)
-- [OtterIO documentation](https://github.com/soulteary/otterio/blob/main/docs/README.md)
+- [Use `oc` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
+- [Use `aws-cli` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [Use `s3cmd` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [Use OpenStor SDK with OpenStor Server](https://github.com/openstor/openstor-sdk#readme)
+- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)

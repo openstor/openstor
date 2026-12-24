@@ -26,8 +26,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // Test get request auth type.
@@ -126,140 +126,7 @@ func TestGetRequestAuthType(t *testing.T) {
 }
 
 // Test all s3 supported auth types.
-func TestS3SupportedAuthType(t *testing.T) {
-	type testCase struct {
-		authT authType
-		pass  bool
-	}
-	// List of all valid and invalid test cases.
-	testCases := []testCase{
-		// Test 1 - supported s3 type anonymous.
-		{
-			authT: authTypeAnonymous,
-			pass:  true,
-		},
-		// Test 2 - supported s3 type presigned.
-		{
-			authT: authTypePresigned,
-			pass:  true,
-		},
-		// Test 3 - supported s3 type signed.
-		{
-			authT: authTypeSigned,
-			pass:  true,
-		},
-		// Test 4 - supported s3 type with post policy.
-		{
-			authT: authTypePostPolicy,
-			pass:  true,
-		},
-		// Test 5 - supported s3 type with streaming signed.
-		{
-			authT: authTypeStreamingSigned,
-			pass:  true,
-		},
-		// Test 6 - supported s3 type with signature v2.
-		{
-			authT: authTypeSignedV2,
-			pass:  true,
-		},
-		// Test 7 - supported s3 type with presign v2.
-		{
-			authT: authTypePresignedV2,
-			pass:  true,
-		},
-		// Test 8 - JWT is not supported s3 type.
-		{
-			authT: authTypeJWT,
-			pass:  false,
-		},
-		// Test 9 - unknown auth header is not supported s3 type.
-		{
-			authT: authTypeUnknown,
-			pass:  false,
-		},
-		// Test 10 - some new auth type is not supported s3 type.
-		{
-			authT: authType(9),
-			pass:  false,
-		},
-	}
-	// Validate all the test cases.
-	for i, tt := range testCases {
-		ok := isSupportedS3AuthType(tt.authT)
-		if ok != tt.pass {
-			t.Errorf("Test %d:, Expected %t, got %t", i+1, tt.pass, ok)
-		}
-	}
-}
-
-func TestIsRequestPresignedSignatureV2(t *testing.T) {
-	testCases := []struct {
-		inputQueryKey   string
-		inputQueryValue string
-		expectedResult  bool
-	}{
-		// Test case - 1.
-		// Test case with query key "AWSAccessKeyId" set.
-		{"", "", false},
-		// Test case - 2.
-		{"AWSAccessKeyId", "", true},
-		// Test case - 3.
-		{"X-Amz-Content-Sha256", "", false},
-	}
-
-	for i, testCase := range testCases {
-		// creating an input HTTP request.
-		// Only the query parameters are relevant for this particular test.
-		inputReq, err := http.NewRequest(http.MethodGet, "http://example.com", nil)
-		if err != nil {
-			t.Fatalf("Error initializing input HTTP request: %v", err)
-		}
-		q := inputReq.URL.Query()
-		q.Add(testCase.inputQueryKey, testCase.inputQueryValue)
-		inputReq.URL.RawQuery = q.Encode()
-
-		actualResult := isRequestPresignedSignatureV2(inputReq)
-		if testCase.expectedResult != actualResult {
-			t.Errorf("Test %d: Expected the result to `%v`, but instead got `%v`", i+1, testCase.expectedResult, actualResult)
-		}
-	}
-}
-
 // TestIsRequestPresignedSignatureV4 - Test validates the logic for presign signature version v4 detection.
-func TestIsRequestPresignedSignatureV4(t *testing.T) {
-	testCases := []struct {
-		inputQueryKey   string
-		inputQueryValue string
-		expectedResult  bool
-	}{
-		// Test case - 1.
-		// Test case with query key ""X-Amz-Credential" set.
-		{"", "", false},
-		// Test case - 2.
-		{"X-Amz-Credential", "", true},
-		// Test case - 3.
-		{"X-Amz-Content-Sha256", "", false},
-	}
-
-	for i, testCase := range testCases {
-		// creating an input HTTP request.
-		// Only the query parameters are relevant for this particular test.
-		inputReq, err := http.NewRequest(http.MethodGet, "http://example.com", nil)
-		if err != nil {
-			t.Fatalf("Error initializing input HTTP request: %v", err)
-		}
-		q := inputReq.URL.Query()
-		q.Add(testCase.inputQueryKey, testCase.inputQueryValue)
-		inputReq.URL.RawQuery = q.Encode()
-
-		actualResult := isRequestPresignedSignatureV4(inputReq)
-		if testCase.expectedResult != actualResult {
-			t.Errorf("Test %d: Expected the result to `%v`, but instead got `%v`", i+1, testCase.expectedResult, actualResult)
-		}
-	}
-}
-
 // Provides a fully populated http request instance, fails otherwise.
 func mustNewRequest(method string, urlStr string, contentLength int64, body io.ReadSeeker, t *testing.T) *http.Request {
 	req, err := newTestRequest(method, urlStr, contentLength, body)
@@ -275,28 +142,6 @@ func mustNewSignedRequest(method string, urlStr string, contentLength int64, bod
 	req := mustNewRequest(method, urlStr, contentLength, body, t)
 	cred := globalActiveCred
 	if err := signRequestV4(req, cred.AccessKey, cred.SecretKey); err != nil {
-		t.Fatalf("Unable to initialized new signed http request %s", err)
-	}
-	return req
-}
-
-// This is similar to mustNewRequest but additionally the request
-// is signed with AWS Signature V2, fails if not able to do so.
-func mustNewSignedV2Request(method string, urlStr string, contentLength int64, body io.ReadSeeker, t *testing.T) *http.Request {
-	req := mustNewRequest(method, urlStr, contentLength, body, t)
-	cred := globalActiveCred
-	if err := signRequestV2(req, cred.AccessKey, cred.SecretKey); err != nil {
-		t.Fatalf("Unable to initialized new signed http request %s", err)
-	}
-	return req
-}
-
-// This is similar to mustNewRequest but additionally the request
-// is presigned with AWS Signature V2, fails if not able to do so.
-func mustNewPresignedV2Request(method string, urlStr string, contentLength int64, body io.ReadSeeker, t *testing.T) *http.Request {
-	req := mustNewRequest(method, urlStr, contentLength, body, t)
-	cred := globalActiveCred
-	if err := preSignV2(req, cred.AccessKey, cred.SecretKey, time.Now().Add(10*time.Minute).Unix()); err != nil {
 		t.Fatalf("Unable to initialized new signed http request %s", err)
 	}
 	return req
@@ -351,7 +196,7 @@ func TestIsReqAuthenticated(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatalf("unable initialize config file, %s", err)
 	}
 
@@ -398,7 +243,7 @@ func TestCheckAdminRequestAuthType(t *testing.T) {
 	}
 	defer os.RemoveAll(fsDir)
 
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatalf("unable initialize config file, %s", err)
 	}
 
@@ -414,8 +259,6 @@ func TestCheckAdminRequestAuthType(t *testing.T) {
 	}{
 		{Request: mustNewRequest(http.MethodGet, "http://127.0.0.1:9000", 0, nil, t), ErrCode: ErrAccessDenied},
 		{Request: mustNewSignedRequest(http.MethodGet, "http://127.0.0.1:9000", 0, nil, t), ErrCode: ErrNone},
-		{Request: mustNewSignedV2Request(http.MethodGet, "http://127.0.0.1:9000", 0, nil, t), ErrCode: ErrAccessDenied},
-		{Request: mustNewPresignedV2Request(http.MethodGet, "http://127.0.0.1:9000", 0, nil, t), ErrCode: ErrAccessDenied},
 		{Request: mustNewPresignedRequest(http.MethodGet, "http://127.0.0.1:9000", 0, nil, t), ErrCode: ErrAccessDenied},
 	}
 	ctx := context.Background()
@@ -436,7 +279,7 @@ func TestValidateAdminSignature(t *testing.T) {
 	}
 	defer os.RemoveAll(fsDir)
 
-	if err = newTestConfig(globalOtterioDefaultRegion, objLayer); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, objLayer); err != nil {
 		t.Fatalf("unable initialize config file, %s", err)
 	}
 
@@ -464,7 +307,7 @@ func TestValidateAdminSignature(t *testing.T) {
 		if err := signRequestV4(req, testCase.AccessKey, testCase.SecretKey); err != nil {
 			t.Fatalf("Unable to initialized new signed http request %s", err)
 		}
-		_, _, _, s3Error := validateAdminSignature(ctx, req, globalOtterioDefaultRegion)
+		_, _, _, s3Error := validateAdminSignature(ctx, req, globalOpenStorDefaultRegion)
 		if s3Error != testCase.ErrCode {
 			t.Errorf("Test %d: Unexpected s3error returned wanted %d, got %d", i+1, testCase.ErrCode, s3Error)
 		}

@@ -25,11 +25,11 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/openstor/openstor/pkg/disk"
+	"github.com/openstor/openstor/pkg/madmin"
 	cpuhw "github.com/shirou/gopsutil/v3/cpu"
 	memhw "github.com/shirou/gopsutil/v3/mem"
 	"github.com/shirou/gopsutil/v3/process"
-	"github.com/soulteary/otterio/pkg/disk"
-	"github.com/soulteary/otterio/pkg/madmin"
 )
 
 func getLocalCPUInfo(ctx context.Context, r *http.Request) madmin.ServerCPUInfo {
@@ -77,7 +77,7 @@ func getLocalDrives(ctx context.Context, parallel bool, endpointServerPools Endp
 					})
 					continue
 				}
-				measurePath := pathJoin(otterioMetaTmpBucket, mustGetUUID())
+				measurePath := pathJoin(openstorMetaTmpBucket, mustGetUUID())
 				measure := func(path string) {
 					defer wg.Done()
 					driveInfo := madmin.DrivePerfInfo{

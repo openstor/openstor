@@ -22,7 +22,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Tests if we generate storage info.
@@ -75,7 +75,7 @@ func TestPrintServerCommonMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatal(err)
 	}
 
@@ -90,12 +90,12 @@ func TestPrintCLIAccessMsg(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatal(err)
 	}
 
 	apiEndpoints := []string{"http://127.0.0.1:9000"}
-	printCLIAccessMsg(apiEndpoints[0], "myotterio")
+	printCLIAccessMsg(apiEndpoints[0], "myopenstor")
 }
 
 // Test print startup message.
@@ -105,7 +105,7 @@ func TestPrintStartupMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(fsDir)
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatal(err)
 	}
 

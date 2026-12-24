@@ -6,17 +6,16 @@ import (
 	"context"
 	"net/http"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // This capability is separate from conditional PUT and multipart completion.
 // It promises comparison and current-object deletion under the same write lock.
-const conditionalDeleteHeader = "X-Otterio-Conditional-Delete"
+const conditionalDeleteHeader = "X-OpenStor-Conditional-Delete"
 
 func conditionalDeleteSupported() bool {
-	return !globalIsDistErasure && !globalBucketFederation && globalDNSConfig == nil &&
-		newCachedObjectLayerFn() == nil && conditionalWritesSupported()
+	return !globalIsDistErasure && conditionalWritesSupported()
 }
 
 func authorizeObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, object string, current ObjectInfo) APIErrorCode {
@@ -61,10 +60,10 @@ func prepareObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, ob
 	// Do not turn a current-key deletion into a historical-version purge or
 	// replication/import operation. In particular, presence of versionId=null
 	// is an explicit version selection too.
-	if r.URL.Query().Has(xhttp.VersionID) || hasAnyOtterIOSourceHeader(r.Header) ||
+	if r.URL.Query().Has(xhttp.VersionID) || hasAnyOpenStorSourceHeader(r.Header) ||
 		len(r.Header.Values(xhttp.AmzBucketReplicationStatus)) != 0 ||
 		len(r.Header.Values(xhttp.AmzObjectLockBypassGovernance)) != 0 ||
-		len(r.Header.Values(xhttp.OtterIOForceDelete)) != 0 {
+		len(r.Header.Values(xhttp.OpenStorForceDelete)) != 0 {
 		return nil, ErrNotImplemented
 	}
 	if code = requireSignedObjectIfMatch(r); code != ErrNone {

@@ -11,7 +11,7 @@ class DependencyVersionTests(unittest.TestCase):
         self.version = re.search(r"^go (\S+)$", self.mod, re.M)[1]
 
     def test_go_build_images_match_module_minimum(self):
-        for name in ("Dockerfile", "Dockerfile.cicd", "Dockerfile.release"):
+        for name in ("Dockerfile",):
             with self.subTest(file=name):
                 self.assertIn(self.version, (ROOT / name).read_text(encoding="utf-8"))
 
@@ -32,9 +32,9 @@ class DependencyVersionTests(unittest.TestCase):
         self.assertIn("go install golang.org/x/tools/cmd/stringer@$(STRINGER_VERSION)", make)
 
     def test_mint_sdk_pin_matches_server(self):
-        sdk = "github.com/soulteary/otterio-sdk/v7"
+        sdk = "github.com/openstor/openstor-sdk/v8"
         server = re.search(re.escape(sdk) + r" (v\S+)", self.mod)[1]
-        mint = (ROOT / "mint/run/core/minio-go/go.mod").read_text(encoding="utf-8")
+        mint = (ROOT / "mint/run/core/openstor-sdk/go.mod").read_text(encoding="utf-8")
         self.assertEqual(re.search(re.escape(sdk) + r" (v\S+)", mint)[1], server)
 
 

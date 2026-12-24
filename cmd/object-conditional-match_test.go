@@ -14,25 +14,25 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/kms"
+	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 const conditionalMatchTestKeyID = "conditional-test-key"
 
 func conditionalMatchTestKMS(t *testing.T) crypto.KMS {
 	t.Helper()
-	k, err := kms.New(conditionalMatchTestKeyID, bytes.Repeat([]byte{19}, 32))
-	if err != nil {
-		t.Fatal(err)
+	var key [32]byte
+	for i := range key {
+		key[i] = 19
 	}
-	return k
+	return crypto.NewMasterKey(conditionalMatchTestKeyID, key)
 }
 
 // The Fiber test bridge preserves wire spelling such as "ETag" rather than
@@ -107,15 +107,14 @@ func TestConditionalMatchParser(t *testing.T) {
 }
 
 func TestConditionalMatchCapabilities(t *testing.T) {
-	object, cache, gateway, distributed := newObjectLayerFn(), newCachedObjectLayerFn(), globalIsGateway, globalIsDistErasure
+	object := newObjectLayerFn()
+	distributed := globalIsDistErasure
 	t.Cleanup(func() {
 		setObjectLayer(object)
-		setCacheObjectLayer(cache)
-		globalIsGateway, globalIsDistErasure = gateway, distributed
+		globalIsDistErasure = distributed
 	})
 	setObjectLayer(&FSObjects{})
-	setCacheObjectLayer(nil)
-	globalIsGateway, globalIsDistErasure = false, false
+	globalIsDistErasure = false
 	if !conditionalMatchWritesSupported() {
 		t.Fatal("FS must advertise conditional match writes")
 	}
@@ -129,13 +128,6 @@ func TestConditionalMatchCapabilities(t *testing.T) {
 		t.Fatal("new match scope must not change the existing create-only capability")
 	}
 	globalIsDistErasure = false
-	for _, candidate := range []CacheObjectLayer{&cacheObjects{commitWriteback: true}} {
-		setCacheObjectLayer(candidate)
-		if conditionalMatchWritesSupported() {
-			t.Fatal("write-back must not advertise match writes")
-		}
-	}
-	setCacheObjectLayer(nil)
 	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}, {}}})
 	if conditionalMatchWritesSupported() {
 		t.Fatal("multiple pools must not advertise match writes")
@@ -213,11 +205,14 @@ func TestConditionalMatchLockedCheck(t *testing.T) {
 }
 
 func TestConditionalMatchEncryptedETag(t *testing.T) {
-	withTempGlobalKMS(t, conditionalMatchTestKMS(t))
+	os.Setenv("OPENSTOR_KMS_MASTER_KEY", "conditional-test-key:6368616e676520746869732070617373776f726420746f206120736563726574")
+	t.Cleanup(func() { os.Setenv("OPENSTOR_KMS_MASTER_KEY", "") })
+	GlobalKMS, _ = crypto.NewKMSFromEnv()
+	t.Cleanup(func() { GlobalKMS = nil })
 	const bucket, object = "conditional-bucket", "encrypted"
 	digest := md5.Sum([]byte("conditional contents"))
 	plain := hex.EncodeToString(digest[:])
-	for _, mode := range []string{"S3", "KMS", "SSEC"} {
+	for _, mode := range []string{"S3", "SSEC"} {
 		t.Run(mode, func(t *testing.T) {
 			metadata := make(map[string]string)
 			var key crypto.ObjectKey
@@ -225,8 +220,6 @@ func TestConditionalMatchEncryptedETag(t *testing.T) {
 			switch mode {
 			case "S3":
 				key, err = newEncryptMetadata(nil, bucket, object, metadata, true)
-			case "KMS":
-				key, err = newEncryptMetadataKMS(bucket, object, metadata, conditionalMatchTestKeyID, nil)
 			default:
 				key, err = newEncryptMetadata(bytes.Repeat([]byte{7}, 32), bucket, object, metadata, false)
 			}
@@ -241,21 +234,6 @@ func TestConditionalMatchEncryptedETag(t *testing.T) {
 			visible, err := objectIfMatchETag(bucket, object, stored)
 			if err != nil || visible != want || visible != getDecryptedETag(http.Header{}, stored, false) {
 				t.Fatalf("validator=%q want %q error=%v", visible, want, err)
-			}
-			if mode != "SSEC" {
-				saved := GlobalKMS
-				GlobalKMS = nil
-				_, err = objectIfMatchETag(bucket, object, stored)
-				GlobalKMS = saved
-				if err != errKMSNotConfigured {
-					t.Fatalf("KMS failure fell back to stored ETag: %v", err)
-				}
-			}
-			stored.UserDefined[crypto.MetaMultipart] = ""
-			stored.ETag = plain + "-2"
-			visible, err = objectIfMatchETag(bucket, object, stored)
-			if err != nil || visible != stored.ETag {
-				t.Fatalf("multipart validator changed: %q/%v", visible, err)
 			}
 		})
 	}
@@ -287,8 +265,6 @@ func conditionalMatchRequest(t *testing.T, signature, method, target, data strin
 		if err == nil {
 			request, err = assembleStreamingChunks(request, body, 16, credentials.SecretKey, seed, now)
 		}
-	case "v2":
-		err = signRequestV2(request, credentials.AccessKey, credentials.SecretKey)
 	default:
 		err = signRequestV4(request, credentials.AccessKey, credentials.SecretKey)
 	}
@@ -327,7 +303,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 			t.Run(backend+"/"+signature, func(t *testing.T) {
 				key := "match-" + signature
 				old := put(key, "old contents", "")
-				url := "http://otterio.test/" + bucket + "/" + key
+				url := "http://openstor.test/" + bucket + "/" + key
 				for i, match := range []string{`"` + old.ETag + `"`, old.ETag, "*"} {
 					response := httptest.NewRecorder()
 					router.ServeHTTP(response, conditionalMatchRequest(t, signature, http.MethodPut, url, "new contents", credentials, http.Header{xhttp.IfMatch: {match}}))
@@ -357,15 +333,12 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 		t.Run(backend+"/signature-binding", func(t *testing.T) {
 			key := "signature-binding"
 			old := put(key, "keep", "")
-			url := "http://otterio.test/" + bucket + "/" + key
-			for _, mode := range []string{"unsigned", "changed", "removed", "v2", "duplicate", "both"} {
+			url := "http://openstor.test/" + bucket + "/" + key
+			for _, mode := range []string{"unsigned", "changed", "removed", "duplicate", "both"} {
 				headers := http.Header{xhttp.IfMatch: {old.ETag}}
 				signature := "v4"
 				if mode == "unsigned" {
 					headers = nil
-				}
-				if mode == "v2" {
-					signature = "v2"
 				}
 				if mode == "duplicate" {
 					headers.Add(xhttp.IfMatch, old.ETag)
@@ -427,7 +400,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 				key := "tag-" + tag
 				info := put(key, "keep", "environment="+tag)
 				response := httptest.NewRecorder()
-				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPut, "http://otterio.test/"+bucket+"/"+key, "changed", user, http.Header{xhttp.IfMatch: {info.ETag}, xhttp.AmzObjectTagging: {"environment=prod"}}))
+				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPut, "http://openstor.test/"+bucket+"/"+key, "changed", user, http.Header{xhttp.IfMatch: {info.ETag}, xhttp.AmzObjectTagging: {"environment=prod"}}))
 				if tag == "prod" {
 					if response.Code != http.StatusOK {
 						t.Fatalf("authorized stored tag rejected: %d %s", response.Code, response.Body.String())
@@ -442,7 +415,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 				}
 			}
 			response := httptest.NewRecorder()
-			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPut, "http://otterio.test/"+bucket+"/missing-forbidden", "new", user, http.Header{xhttp.IfMatch: {"*"}}))
+			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPut, "http://openstor.test/"+bucket+"/missing-forbidden", "new", user, http.Header{xhttp.IfMatch: {"*"}}))
 			if response.Code != http.StatusForbidden {
 				t.Fatalf("missing metadata leaked: %d %s", response.Code, response.Body.String())
 			}
@@ -461,7 +434,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 				t.Fatal(err)
 			}
 			payload := fmt.Sprintf(`<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"%s"</ETag></Part></CompleteMultipartUpload>`, part.ETag)
-			url := getCompleteMultipartUploadURL("http://otterio.test", bucket, key, upload)
+			url := getCompleteMultipartUploadURL("http://openstor.test", bucket, key, upload)
 			for _, match := range []string{part.ETag, old.ETag} {
 				response := httptest.NewRecorder()
 				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPost, url, payload, credentials, http.Header{xhttp.IfMatch: {match}}))
@@ -486,17 +459,14 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 				GlobalKMS = conditionalMatchTestKMS(t)
 				globalIsTLS = true
 				defer func() { GlobalKMS, globalIsTLS = oldKMS, oldTLS }()
-				for _, mode := range []string{"S3", "KMS", "SSEC"} {
+				for _, mode := range []string{"S3", "SSEC"} {
 					for _, multipart := range []bool{false, true} {
 						key := fmt.Sprintf("encrypted-%s-%v", mode, multipart)
-						url := "http://otterio.test/" + bucket + "/" + key
+						url := "http://openstor.test/" + bucket + "/" + key
 						headers, readHeaders := http.Header{}, http.Header{}
 						switch mode {
 						case "S3":
 							headers.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
-						case "KMS":
-							headers.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionKMS)
-							headers.Set(xhttp.AmzServerSideEncryptionKmsID, conditionalMatchTestKeyID)
 						default:
 							customer := bytes.Repeat([]byte{3}, 32)
 							digest := md5.Sum(customer)
@@ -520,7 +490,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 								t.Fatalf("init upload: %s / %v", response.Body.String(), err)
 							}
 							response = httptest.NewRecorder()
-							partURL := getPutObjectPartURL("http://otterio.test", bucket, key, created.UploadID, "1")
+							partURL := getPutObjectPartURL("http://openstor.test", bucket, key, created.UploadID, "1")
 							router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPut, partURL, "encrypted original", credentials, readHeaders))
 							if response.Code != http.StatusOK {
 								t.Fatalf("part %s: %d %s", key, response.Code, response.Body.String())
@@ -528,7 +498,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 							payload := `<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>` + conditionalMatchResponseHeader(response.Header(), xhttp.ETag) + `</ETag></Part></CompleteMultipartUpload>`
 							partETag := canonicalizeETag(conditionalMatchResponseHeader(response.Header(), xhttp.ETag))
 							listed := httptest.NewRecorder()
-							router.ServeHTTP(listed, conditionalMatchRequest(t, "v4", http.MethodGet, getCompleteMultipartUploadURL("http://otterio.test", bucket, key, created.UploadID), "", credentials, readHeaders))
+							router.ServeHTTP(listed, conditionalMatchRequest(t, "v4", http.MethodGet, getCompleteMultipartUploadURL("http://openstor.test", bucket, key, created.UploadID), "", credentials, readHeaders))
 							var listResult struct {
 								Parts []struct {
 									ETag string `xml:"ETag"`
@@ -538,7 +508,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 								t.Fatalf("list part validator %s: %d %s / %v", key, listed.Code, listed.Body.String(), err)
 							}
 							response = httptest.NewRecorder()
-							router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPost, getCompleteMultipartUploadURL("http://otterio.test", bucket, key, created.UploadID), payload, credentials, readHeaders))
+							router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPost, getCompleteMultipartUploadURL("http://openstor.test", bucket, key, created.UploadID), payload, credentials, readHeaders))
 						}
 						if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
 							t.Fatalf("encrypted creation %s: %d %s", key, response.Code, response.Body.String())

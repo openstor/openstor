@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -58,7 +58,7 @@ func TestFiberS3RejectsDotSegmentsBeforeDispatch(t *testing.T) {
 // buildFiberSecurityChain mirrors the production middleware order from
 // fiber_router.go (globalFiberHandlers) restricted to the handlers that are
 // relevant for the regression cases below: filterReservedMetadataFiber
-// rejects X-Otterio-Internal-* header smuggling, addCustomHeadersFiber stamps
+// rejects X-OpenStor-Internal-* header smuggling, addCustomHeadersFiber stamps
 // x-amz-request-id, and the catch-all ok handler stands in for the real S3 /
 // admin handler so each test can assert on outcome independently.
 func buildFiberSecurityChain(t *testing.T) *fiber.App {
@@ -84,10 +84,10 @@ func TestFiberRejectsWrappedReservedMetadata(t *testing.T) {
 		denied bool
 	}{
 		{"plain-amz-meta-allowed", "X-Amz-Meta-Appid", http.StatusOK, false},
-		{"bare-reserved-rejected", "X-Otterio-Internal-Server-Side-Encryption-Iv", http.StatusBadRequest, true},
-		{"bare-reserved-rejected-lowercase", "x-otterio-internal-server-side-encryption-iv", http.StatusBadRequest, true},
-		{"wrapped-reserved-rejected", "X-Amz-Meta-X-Otterio-Internal-Server-Side-Encryption-Iv", http.StatusBadRequest, true},
-		{"wrapped-reserved-rejected-lowercase", "x-amz-meta-x-otterio-internal-server-side-encryption-iv", http.StatusBadRequest, true},
+		{"bare-reserved-rejected", "X-OpenStor-Internal-Server-Side-Encryption-Iv", http.StatusBadRequest, true},
+		{"bare-reserved-rejected-lowercase", "x-openstor-internal-server-side-encryption-iv", http.StatusBadRequest, true},
+		{"wrapped-reserved-rejected", "X-Amz-Meta-X-OpenStor-Internal-Server-Side-Encryption-Iv", http.StatusBadRequest, true},
+		{"wrapped-reserved-rejected-lowercase", "x-amz-meta-x-openstor-internal-server-side-encryption-iv", http.StatusBadRequest, true},
 		{"legacy-minio-internal-rejected", "X-Minio-Internal-Server-Side-Encryption-Iv", http.StatusBadRequest, true},
 		{"legacy-wrapped-minio-internal-rejected", "X-Amz-Meta-X-Minio-Internal-Server-Side-Encryption-Iv", http.StatusBadRequest, true},
 	}
@@ -192,7 +192,7 @@ func TestFiberHostHeaderCasePreserved(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/bucket/key", nil)
 	// Mixed-case host with explicit port - SigV4 hashes the literal value.
-	req.Host = "MyBucket.s3.OTTERIO.local:9000"
+	req.Host = "MyBucket.s3.OPENSTOR.local:9000"
 	req.Header.Set("X-Amz-Date", "20251006T120000Z")
 	req.Header.Set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD")
 	rec := httptest.NewRecorder()
@@ -201,7 +201,7 @@ func TestFiberHostHeaderCasePreserved(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d", rec.Code)
 	}
-	if got.host != "MyBucket.s3.OTTERIO.local:9000" {
+	if got.host != "MyBucket.s3.OPENSTOR.local:9000" {
 		t.Fatalf("Host header value mutated: got %q", got.host)
 	}
 	if got.date != "20251006T120000Z" {
@@ -269,7 +269,7 @@ func TestFiberStreamingSignedPayloadHeadersPreserved(t *testing.T) {
 // forbids more than one Host header but nothing prevents a malicious client
 // from sending several on the wire. We pin the observed engine behavior so
 // any future engine swap (or a fasthttp upgrade that flips the policy) fails
-// loudly here: the SigV4 canonicaliser in OtterIO has to agree with the
+// loudly here: the SigV4 canonicaliser in OpenStor has to agree with the
 // engine on *which* Host value is hashed, otherwise a smuggled second Host
 // header would let an attacker forge a signature against one virtual host
 // while the request executes against another.
@@ -314,7 +314,7 @@ func TestFiberMultiValueHostHeaderSafe(t *testing.T) {
 // TestFiberAdminPathDoesNotMatchRandomPrefix nails down that the admin
 // router does not accept extraneous path segments before the API prefix.
 // A naive Fiber app that mounts admin handlers under a wildcard prefix would
-// allow `/anything/otterio/admin/v3/...` to reach the handler, defeating
+// allow `/anything/openstor/admin/v3/...` to reach the handler, defeating
 // per-prefix authentication assumptions. We assert the negative case via the
 // production registerAdminRouterFiber and ensure such requests are 404'd
 // (or otherwise non-2xx) before any admin-handler code runs.
@@ -324,10 +324,10 @@ func TestFiberAdminPathDoesNotMatchRandomPrefix(t *testing.T) {
 	h := fiberHTTPTestHandler(app)
 
 	cases := []string{
-		"/decoy/otterio/admin/v3/list-users",
-		"//otterio//admin//v3//list-users",
-		"/otterio/admin/v3/../../etc/passwd",
-		"/otterio/admin/v3/list-users/../../bypass",
+		"/decoy/openstor/admin/v3/list-users",
+		"//openstor//admin//v3//list-users",
+		"/openstor/admin/v3/../../etc/passwd",
+		"/openstor/admin/v3/list-users/../../bypass",
 	}
 	for _, p := range cases {
 		t.Run(p, func(t *testing.T) {

@@ -25,11 +25,11 @@ import (
 type Type int
 
 const (
-	// HTTP tracing (OtterIO S3 & Internode)
+	// HTTP tracing (OpenStor S3 & Internode)
 	HTTP Type = iota
 	// OS tracing (Golang os package calls)
 	OS
-	// Storage tracing (OtterIO Storage Layer)
+	// Storage tracing (OpenStor Storage Layer)
 	Storage
 )
 
@@ -50,7 +50,7 @@ type Info struct {
 	OSStats      OSStats      `json:"osStats"`
 }
 
-// StorageStats statistics on OtterIO Storage layer calls
+// StorageStats statistics on OpenStor Storage layer calls
 type StorageStats struct {
 	Path     string        `json:"path"`
 	Duration time.Duration `json:"duration"`

@@ -16,7 +16,7 @@
 
 package api
 
-import "github.com/soulteary/otterio/cmd/config"
+import "github.com/openstor/openstor/cmd/config"
 
 // Help template for storageclass feature.
 var (

@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/certs"
+	"github.com/openstor/openstor/pkg/certs"
 )
 
 func updateCerts(crt, key string) {

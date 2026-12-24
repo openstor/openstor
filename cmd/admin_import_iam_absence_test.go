@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,7 +21,7 @@ import (
 // ImportIAM / ImportIAMV2 family of admin endpoints. Upstream
 // GHSA-cwq8-g58r-32hg (minio/minio#20756) traced a privilege-escalation to a
 // race in the import handler that wrote IAM mappings before the admin auth
-// check completed; OtterIO has never carried that handler. We assert the
+// check completed; OpenStor has never carried that handler. We assert the
 // "never" property here so that any future cherry-pick from upstream that
 // inadvertently re-introduces an import-iam route trips this test instead of
 // silently widening the attack surface.
@@ -49,7 +49,7 @@ func TestNoImportIAMHandlerRegistered(t *testing.T) {
 
 // TestImportIAMEndpointReturnsNon2xx complements the route-table assertion
 // above by going through the actual HTTP path. Even if a future contributor
-// bypasses registerAdminRoute and sticks `app.Post("/otterio/admin/v3/import-iam", ...)`
+// bypasses registerAdminRoute and sticks `app.Post("/openstor/admin/v3/import-iam", ...)`
 // directly on the Fiber app, this test catches it: the request must reach the
 // catch-all not-found / method-not-allowed branch and not a 2xx success.
 func TestImportIAMEndpointReturnsNon2xx(t *testing.T) {
@@ -60,9 +60,9 @@ func TestImportIAMEndpointReturnsNon2xx(t *testing.T) {
 	h := fiberHTTPTestHandler(app)
 
 	for _, target := range []string{
-		"/otterio/admin/v3/import-iam",
-		"/otterio/admin/v3/import-iam-v2",
-		"/otterio/admin/v3/import-bucket-metadata",
+		"/openstor/admin/v3/import-iam",
+		"/openstor/admin/v3/import-iam-v2",
+		"/openstor/admin/v3/import-bucket-metadata",
 	} {
 		req := httptest.NewRequest(http.MethodPost, target, nil)
 		rec := httptest.NewRecorder()

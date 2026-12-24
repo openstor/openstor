@@ -28,20 +28,20 @@ import (
 	"path"
 	"time"
 
-	"github.com/soulteary/otterio-kits/sio"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	"github.com/soulteary/otterio/cmd/crypto"
-	"github.com/soulteary/otterio/cmd/logger"
-	bucketsse "github.com/soulteary/otterio/pkg/bucket/encryption"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	objectlock "github.com/soulteary/otterio/pkg/bucket/object/lock"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
-	"github.com/soulteary/otterio/pkg/bucket/versioning"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/fips"
-	"github.com/soulteary/otterio/pkg/kms"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/cmd/logger"
+	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/bucket/versioning"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/fips"
+	"github.com/openstor/openstor/pkg/kms"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -148,10 +148,10 @@ func (b *BucketMetadata) Load(ctx context.Context, api ObjectLayer, name string)
 func loadBucketMetadata(ctx context.Context, objectAPI ObjectLayer, bucket string) (BucketMetadata, error) {
 	// Loading can migrate legacy files and encrypt targets, both of which
 	// persist the complete metadata object. Serialize those writes with CAS.
-	if !globalIsGateway && bucketMetadataTransactionSupported(objectAPI) {
+	if bucketMetadataTransactionSupported(objectAPI) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		lock := objectAPI.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
+		lock := objectAPI.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
 		ctx, err := lock.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
 		if err != nil {
 			return newBucketMetadata(bucket), err
@@ -302,7 +302,7 @@ func (b *BucketMetadata) convertLegacyConfigs(ctx context.Context, objectAPI Obj
 			switch err.(type) {
 			case ObjectExistsAsDirectory:
 				// in FS mode it possible that we have actual
-				// files in this folder with `.otterio.sys/buckets/bucket/configFile`
+				// files in this folder with `.openstor.sys/buckets/bucket/configFile`
 				continue
 			}
 			if errors.Is(err, errConfigNotFound) {

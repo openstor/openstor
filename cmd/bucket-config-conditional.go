@@ -21,10 +21,10 @@ type bucketConfigCommit struct {
 var errBucketConfigInvalidState = errors.New("versioning cannot be suspended while object lock or replication is configured")
 
 const (
-	bucketConfigCapabilityHeader = "X-Otterio-Bucket-Config"
-	bucketConfigRevisionHeader   = "X-Otterio-Config-Revision"
-	bucketConfigIfMatchHeader    = "X-Otterio-Config-If-Match"
-	bucketConfigExistsHeader     = "X-Otterio-Config-Exists"
+	bucketConfigCapabilityHeader = "X-OpenStor-Bucket-Config"
+	bucketConfigRevisionHeader   = "X-OpenStor-Config-Revision"
+	bucketConfigIfMatchHeader    = "X-OpenStor-Config-If-Match"
+	bucketConfigExistsHeader     = "X-OpenStor-Config-Exists"
 )
 
 func bucketMetadataTransactionKey(bucket string) string {
@@ -46,9 +46,6 @@ func bucketMetadataErasureBackend(object ObjectLayer) bool {
 }
 
 func bucketConfigSupported(file string) bool {
-	if globalIsGateway {
-		return false
-	}
 	switch obj := newObjectLayerFn().(type) {
 	case *FSObjects:
 		return file == bucketPolicyConfig || file == bucketLifecycleConfig
@@ -128,7 +125,7 @@ func (sys *BucketMetadataSys) ReadConfigWithRevision(ctx context.Context, bucket
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	obj := newObjectLayerFn()
-	lock := obj.NewNSLock(otterioMetaBucket, bucketMetadataTransactionKey(bucket))
+	lock := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
 	ctx, err := lock.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		return nil, "", err
@@ -157,7 +154,7 @@ func bucketConfigResponse(w http.ResponseWriter, revision string, exists bool) {
 }
 
 // Authentication and bucket existence have already been checked by the S3
-// handler. Returning false preserves reads on legacy or gateway backends.
+// handler. Returning false preserves reads on legacy backends.
 func writeFreshBucketConfiguration(ctx context.Context, w http.ResponseWriter, r *http.Request, bucket, file string) bool {
 	if !bucketConfigSupported(file) {
 		return false

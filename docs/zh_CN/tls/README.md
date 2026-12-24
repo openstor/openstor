@@ -1,16 +1,16 @@
-# 使用 TLS 安全访问 OtterIO 服务
+# 使用 TLS 安全访问 OpenStor 服务
 
 [English](../../tls/README.md) · [文档目录](../README.md)
 
-本文介绍如何在 Linux 和 Windows 上为 OtterIO 服务配置 TLS。
+本文介绍如何在 Linux 和 Windows 上为 OpenStor 服务配置 TLS。
 
 ## 1. 前提条件
 
-* 按照[本仓库的安装说明](../../../README_zh_CN.md#安装方式)安装 OtterIO Server。
+* 按照[本仓库的安装说明](../../../README_zh_CN.md#安装方式)安装 OpenStor Server。
 
 ## 2. 配置已存在的证书
 
-如果你已经有私钥和公钥证书，你需要将它们拷贝到Otterio的config/`certs`文件夹,分别取名为`private.key` 和 `public.crt`。
+如果你已经有私钥和公钥证书，你需要将它们拷贝到OpenStor的config/`certs`文件夹,分别取名为`private.key` 和 `public.crt`。
 
 如果这个证书是被证书机构签发的，`public.crt`应该是服务器的证书，任何中间体的证书以及CA的根证书的级联。
 
@@ -18,7 +18,7 @@
 
 ### Linux
 
-Otterio在Linux只支持使用PEM格式的key/certificate。
+OpenStor在Linux只支持使用PEM格式的key/certificate。
 
 #### 使用 Let's Encrypt
 
@@ -50,7 +50,7 @@ openssl req -new -x509 -days 3650 -key private.key -out public.crt -subj "/C=US/
 
 ### Windows
 
-Otterio在Windows上只支持PEM格式的key/certificate，目前不支持PFX证书。
+OpenStor在Windows上只支持PEM格式的key/certificate，目前不支持PFX证书。
 
 #### 安装 GnuTLS
 
@@ -124,10 +124,10 @@ certtool.exe --generate-self-signed --load-privkey private.key --template cert.c
 
 ## 4. 安装第三方CAs
 
-Otterio可以配置成连接其它服务，不管是Otterio节点还是像NATs、Redis这些。如果这些服务用的不是在已知证书机构注册的证书，你可以让Otterio服务信任这些CA，怎么做呢，将这些证书放到Otterio配置路径下
-* **Linux:** `~/.otterio/certs/CAs/`
-* **Windows**: `C:\Users\<Username>\.otterio\certs\CAs`
+OpenStor可以配置成连接其它服务，不管是OpenStor节点还是像NATs、Redis这些。如果这些服务用的不是在已知证书机构注册的证书，你可以让OpenStor服务信任这些CA，怎么做呢，将这些证书放到OpenStor配置路径下
+* **Linux:** `~/.openstor/certs/CAs/`
+* **Windows**: `C:\Users\<Username>\.openstor\certs\CAs`
 
 # 了解更多
-* [Otterio快速入门](https://github.com/soulteary/otterio/blob/main/docs/zh_CN/README.md)
-* [Otterio客户端权威指南](https://github.com/soulteary/otterio/blob/main/docs/zh_CN/README.md)
+* [OpenStor快速入门](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
+* [OpenStor客户端权威指南](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)

@@ -17,7 +17,7 @@
 package logger
 
 import (
-	"github.com/soulteary/otterio/cmd/config"
+	"github.com/openstor/openstor/cmd/config"
 )
 
 // Help template for logger http and audit
@@ -25,7 +25,7 @@ var (
 	Help = config.HelpKVS{
 		config.HelpKV{
 			Key:         Endpoint,
-			Description: `HTTP(s) endpoint e.g. "http://localhost:8080/otterio/logs/server"`,
+			Description: `HTTP(s) endpoint e.g. "http://localhost:8080/openstor/logs/server"`,
 			Type:        "url",
 		},
 		config.HelpKV{
@@ -45,7 +45,7 @@ var (
 	HelpAudit = config.HelpKVS{
 		config.HelpKV{
 			Key:         Endpoint,
-			Description: `HTTP(s) endpoint e.g. "http://localhost:8080/otterio/logs/audit"`,
+			Description: `HTTP(s) endpoint e.g. "http://localhost:8080/openstor/logs/audit"`,
 			Type:        "url",
 		},
 		config.HelpKV{

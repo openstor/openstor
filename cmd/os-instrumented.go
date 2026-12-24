@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/disk"
-	trace "github.com/soulteary/otterio/pkg/trace"
+	"github.com/openstor/openstor/pkg/disk"
+	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 //go:generate stringer -type=osMetric -trimprefix=osMetric $GOFILE

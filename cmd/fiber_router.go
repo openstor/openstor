@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,9 +22,9 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/cors"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/wildcard"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 func criticalErrorHandlerFiber(c fiber.Ctx) error {
@@ -140,7 +140,6 @@ var globalFiberHandlers = []fiber.Handler{
 	// setRequestSizeLimitHandler is covered by fiber's BodyLimit (newFiberApp).
 	setHTTPStatsHandlerFiber,
 	setRequestValidityHandlerFiber,
-	setBucketForwardingHandlerFiber,
 	addSecurityHeadersFiber,
 	addCustomHeadersFiber,
 	setRedirectHandlerFiber,
@@ -150,7 +149,7 @@ func newFiberApp() *fiber.App {
 	app := fiber.New(fiber.Config{
 		BodyLimit:    int(requestMaxBodySize),
 		UnescapePath: false, // preserve encoded path segments (mux UseEncodedPath equivalent)
-		ServerHeader: "OtterIO",
+		ServerHeader: "OpenStor",
 		// Stream request bodies instead of buffering them fully in memory. This
 		// keeps large uploads from being held entirely in RAM once the request
 		// reaches a native (non-adaptor) handler; the bridge in fiberRequest
@@ -191,7 +190,7 @@ func configureServerHandler(endpointServerPools EndpointServerPools) (*fiber.App
 // into a dedicated management listener via --console-address. consoleApp is nil
 // in single-port mode and the caller should fall back to configureServerHandler.
 func configureServerHandlers(endpointServerPools EndpointServerPools) (s3App, consoleApp *fiber.App, err error) {
-	if globalOtterioConsoleAddr == "" {
+	if globalOpenStorConsoleAddr == "" {
 		s3App, err = configureServerHandler(endpointServerPools)
 		return s3App, nil, err
 	}
@@ -220,66 +219,6 @@ func configureServerHandlers(endpointServerPools EndpointServerPools) (s3App, co
 	}
 
 	registerAdminRouterFiber(consoleApp, true, true)
-	registerHealthCheckRouterFiber(consoleApp)
-
-	return s3App, consoleApp, nil
-}
-
-// configureGatewayHandler registers gateway-specific routers on a Fiber app.
-func configureGatewayHandler(enableConfigOps, enableIAMOps, enableSTS bool) (*fiber.App, error) {
-	app := newFiberApp()
-
-	app.Use(criticalErrorHandlerFiber)
-	app.Use(corsMiddlewareFiber())
-
-	for _, h := range globalFiberHandlers {
-		app.Use(h)
-	}
-
-	if enableSTS {
-		registerSTSRouterFiber(app)
-	}
-
-	registerAdminRouterFiber(app, enableConfigOps, enableIAMOps)
-	registerHealthCheckRouterFiber(app)
-	registerMetricsRouterFiber(app)
-
-	registerAPIRouterFiber(app)
-	return app, nil
-}
-
-// configureGatewayHandlers builds two Fiber apps for gateway mode mirroring
-// configureServerHandlers. consoleApp is nil when the operator did not set
-// --console-address.
-func configureGatewayHandlers(enableConfigOps, enableIAMOps, enableSTS bool) (s3App, consoleApp *fiber.App, err error) {
-	if globalOtterioConsoleAddr == "" {
-		s3App, err = configureGatewayHandler(enableConfigOps, enableIAMOps, enableSTS)
-		return s3App, nil, err
-	}
-
-	s3App = newFiberApp()
-	s3App.Use(criticalErrorHandlerFiber)
-	s3App.Use(corsMiddlewareFiber())
-	for _, h := range globalFiberHandlers {
-		s3App.Use(h)
-	}
-
-	if enableSTS {
-		registerSTSRouterFiber(s3App)
-	}
-
-	registerHealthCheckRouterFiber(s3App)
-	registerMetricsRouterFiber(s3App)
-	registerAPIRouterFiber(s3App)
-
-	consoleApp = newFiberApp()
-	consoleApp.Use(criticalErrorHandlerFiber)
-	consoleApp.Use(corsMiddlewareFiber())
-	for _, h := range globalFiberHandlers {
-		consoleApp.Use(h)
-	}
-
-	registerAdminRouterFiber(consoleApp, enableConfigOps, enableIAMOps)
 	registerHealthCheckRouterFiber(consoleApp)
 
 	return s3App, consoleApp, nil

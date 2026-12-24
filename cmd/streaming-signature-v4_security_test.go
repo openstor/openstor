@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"testing"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 // newStreamingSeedRequest hand-rolls a request shaped like the one
@@ -26,7 +26,7 @@ import (
 // needs to drive the function as far as the new guard.
 func newStreamingSeedRequest(t *testing.T, signedHeaders string) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+	req, err := http.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}

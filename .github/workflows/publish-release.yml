@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       acceptance_run_id:
-        description: 'Successful soulteary/oc console-release-acceptance.yml main run'
+        description: 'Successful openstor/openstor-cli console-release-acceptance.yml main run'
         required: true
         type: string
       attestation_sha256:
@@ -23,7 +23,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: otterio-stable-promotion
+  group: openstor-stable-promotion
   cancel-in-progress: false
   queue: max
 

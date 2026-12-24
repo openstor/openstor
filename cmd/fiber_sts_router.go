@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,7 @@ import (
 	"regexp"
 
 	"github.com/gofiber/fiber/v3"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 func registerSTSRouterFiber(app *fiber.App) {
@@ -32,16 +32,7 @@ func registerSTSRouterFiber(app *fiber.App) {
 	signV4Auth := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(signV4Algorithm) + `.*`)
 
 	stsRules := []routeRule{
-		{
-			methods: []string{http.MethodPost},
-			queries: map[string]string{
-				stsAction:       ldapIdentity,
-				stsVersion:      stsAPIVersion,
-				stsLDAPUsername: ".*",
-				stsLDAPPassword: ".*",
-			},
-			handler: toOtterioHandler(sts.AssumeRoleWithLDAPIdentity),
-		},
+
 		{
 			methods: []string{http.MethodPost},
 			queries: map[string]string{
@@ -49,7 +40,7 @@ func registerSTSRouterFiber(app *fiber.App) {
 				stsVersion:          stsAPIVersion,
 				stsWebIdentityToken: ".*",
 			},
-			handler: toOtterioHandler(sts.AssumeRoleWithWebIdentity),
+			handler: toOpenStorHandler(sts.AssumeRoleWithWebIdentity),
 		},
 		{
 			methods: []string{http.MethodPost},
@@ -58,7 +49,7 @@ func registerSTSRouterFiber(app *fiber.App) {
 				stsVersion: stsAPIVersion,
 				stsToken:   ".*",
 			},
-			handler: toOtterioHandler(sts.AssumeRoleWithClientGrants),
+			handler: toOpenStorHandler(sts.AssumeRoleWithClientGrants),
 		},
 		{
 			methods:           []string{http.MethodPost},
@@ -67,7 +58,7 @@ func registerSTSRouterFiber(app *fiber.App) {
 				xhttp.ContentType:   formContentType,
 				xhttp.Authorization: signV4Auth,
 			},
-			handler: toOtterioHandler(sts.AssumeRole),
+			handler: toOpenStorHandler(sts.AssumeRole),
 		},
 		{
 			methods:           []string{http.MethodPost},
@@ -75,7 +66,7 @@ func registerSTSRouterFiber(app *fiber.App) {
 			headerRegex: map[string]*regexp.Regexp{
 				xhttp.ContentType: formContentType,
 			},
-			handler: toOtterioHandler(sts.AssumeRoleWithSSO),
+			handler: toOpenStorHandler(sts.AssumeRoleWithSSO),
 		},
 	}
 

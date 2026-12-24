@@ -26,8 +26,8 @@ import (
 	"strings"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
 )
 
 // Target implements logger.Target and sends the json
@@ -71,7 +71,7 @@ func (h *Target) Validate() error {
 
 	req.Header.Set(xhttp.ContentType, "application/json")
 
-	// Set user-agent to indicate OtterIO release
+	// Set user-agent to indicate OpenStor release
 	// version to the configured log endpoint
 	req.Header.Set("User-Agent", h.userAgent)
 
@@ -119,7 +119,7 @@ func (h *Target) startHTTPLogger() {
 			}
 			req.Header.Set(xhttp.ContentType, "application/json")
 
-			// Set user-agent to indicate OtterIO release
+			// Set user-agent to indicate OpenStor release
 			// version to the configured log endpoint
 			req.Header.Set("User-Agent", h.userAgent)
 

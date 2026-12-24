@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,16 +27,16 @@ func registerHealthCheckRouterFiber(app *fiber.App) {
 	prefix := healthCheckPathPrefix
 
 	registerHealthRoute(app, prefix+healthCheckClusterPath, []routeRule{
-		{methods: []string{http.MethodGet}, handler: toOtterioHandler(ClusterCheckHandler)},
+		{methods: []string{http.MethodGet}, handler: toOpenStorHandler(ClusterCheckHandler)},
 	})
 	registerHealthRoute(app, prefix+healthCheckClusterReadPath, []routeRule{
-		{methods: []string{http.MethodGet}, handler: toOtterioHandler(ClusterReadCheckHandler)},
+		{methods: []string{http.MethodGet}, handler: toOpenStorHandler(ClusterReadCheckHandler)},
 	})
 	registerHealthRoute(app, prefix+healthCheckLivenessPath, []routeRule{
-		{methods: []string{http.MethodGet, http.MethodHead}, handler: toOtterioHandler(LivenessCheckHandler)},
+		{methods: []string{http.MethodGet, http.MethodHead}, handler: toOpenStorHandler(LivenessCheckHandler)},
 	})
 	registerHealthRoute(app, prefix+healthCheckReadinessPath, []routeRule{
-		{methods: []string{http.MethodGet, http.MethodHead}, handler: toOtterioHandler(ReadinessCheckHandler)},
+		{methods: []string{http.MethodGet, http.MethodHead}, handler: toOpenStorHandler(ReadinessCheckHandler)},
 	})
 }
 

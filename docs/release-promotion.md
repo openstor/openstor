@@ -15,7 +15,7 @@ and stable promotion are separate operations:
    assets to a stable draft and download/compare every asset. Stop at the draft.
    Fixed-version images may already be public; this is not an RC or a guarantee
    of private distribution.
-5. Run official `soulteary/oc` main `console-release-acceptance.yml` for the actual
+5. Run official `openstor/openstor-cli` main `console-release-acceptance.yml` for the actual
    packaged pair. Review the successful run, unchanged asset/program/image
    identities, accepted runtime/upgrade scope and attestation SHA-256. Approve
    the explicit [selected migration policy](releases/console-migration-announcement.en.md)
@@ -35,7 +35,7 @@ and stable promotion are separate operations:
 
 The draft workflow's **release job**, manual publication and the entire
 `Stable release promotion` workflow use the literal concurrency group
-`otterio-stable-promotion`. Promotion holds it before
+`openstor-stable-promotion`. Promotion holds it before
 reading the published-release list and keeps it through version-digest checks,
 registry alias writes, and the GitHub latest update. A mere extra read immediately
 before writing would still leave a check-to-use race; the shared lock prevents
@@ -92,6 +92,6 @@ The manifest is an identity record, not a signature. The official acceptance
 JSON and its independently reviewed hash bind the runtime evidence to the
 accepted bytes; they are not a new Cosign/Sigstore signature or a guarantee for
 every cross-compiled platform. Review the
-[packaged-pair gate](https://github.com/soulteary/oc/blob/main/docs/console-release-acceptance.md)
+[packaged-pair gate](https://github.com/openstor/openstor-cli/blob/main/docs/console-release-acceptance.md)
 and the [release guide](releasing.md) for access requirements and manual inputs.
 No registry or release mutations are performed by the PR regression tests.

@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2017-2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -33,20 +33,20 @@ import (
 
 	"github.com/fatih/color"
 	dns2 "github.com/miekg/dns"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/config"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/certs"
-	"github.com/soulteary/otterio/pkg/console"
-	"github.com/soulteary/otterio/pkg/env"
-	"github.com/soulteary/otterio/pkg/handlers"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/config"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/certs"
+	"github.com/openstor/openstor/pkg/console"
+	"github.com/openstor/openstor/pkg/env"
+	"github.com/openstor/openstor/pkg/handlers"
 	"github.com/urfave/cli/v3"
 )
 
 // serverDebugLog will enable debug printing
-var serverDebugLog = env.Get("_OTTERIO_SERVER_DEBUG", config.EnableOff) == config.EnableOn
+var serverDebugLog = env.Get("_OPENSTOR_SERVER_DEBUG", config.EnableOff) == config.EnableOn
 
 func init() {
 	rand.Seed(time.Now().UTC().UnixNano())
@@ -72,7 +72,7 @@ func init() {
 
 	globalForwarder = handlers.NewForwarder(&handlers.Forwarder{
 		PassHost:     true,
-		RoundTripper: newGatewayHTTPTransport(1 * time.Hour),
+		RoundTripper: newHTTPTransport(1 * time.Hour),
 		Logger: func(err error) {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				logger.LogIf(GlobalContext, err)
@@ -91,13 +91,6 @@ func verifyObjectLayerFeatures(name string, objAPI ObjectLayer) {
 	if (GlobalKMS != nil) && !objAPI.IsEncryptionSupported() {
 		logger.Fatal(errInvalidArgument,
 			"Encryption support is requested but '%s' does not support encryption", name)
-	}
-
-	if strings.HasPrefix(name, "gateway") {
-		if GlobalGatewaySSE.IsSet() && GlobalKMS == nil {
-			uiErr := config.ErrInvalidGWSSEEnvValue(nil).Msg("OTTERIO_GATEWAY_SSE set but KMS is not configured")
-			logger.Fatal(uiErr, "Unable to start gateway with SSE")
-		}
 	}
 
 	globalCompressConfigMu.Lock()
@@ -119,7 +112,7 @@ func newConfigDirFromCtx(ctx *cli.Command, option string, getDefaultDir func() s
 	case cliParentIsSet(ctx, option):
 		dir = cliParentString(ctx, option)
 		dirSet = true
-		// Preserve the legacy directory fallback across the gateway parent.
+		// Preserve explicit ancestor option precedence.
 		if dir == "" || dir == getDefaultDir() {
 			dirSet = false // An intermediate default must not hide an explicit root option.
 			if cliAncestorIsSet(ctx, option, 2) {
@@ -172,7 +165,7 @@ func handleCommonCmdArgs(ctx *cli.Command) {
 
 	// Fetch address option
 	globalCLIContext.Addr = cliParentString(ctx, "address")
-	if globalCLIContext.Addr == "" || globalCLIContext.Addr == ":"+GlobalOtterioDefaultPort {
+	if globalCLIContext.Addr == "" || globalCLIContext.Addr == ":"+GlobalOpenStorDefaultPort {
 		globalCLIContext.Addr = ctx.String("address")
 	}
 
@@ -221,21 +214,10 @@ func handleCommonCmdArgs(ctx *cli.Command) {
 }
 
 func handleCommonEnvVars() {
-	wormEnabled, err := config.LookupWorm()
-	if err != nil {
-		logger.Fatal(config.ErrInvalidWormValue(err), "Invalid worm configuration")
-	}
-	if wormEnabled {
-		logger.Fatal(errors.New("WORM is deprecated"), "global OTTERIO_WORM support is removed, please downgrade your server or migrate to https://github.com/soulteary/otterio/tree/master/docs/retention")
-	}
-
-	if err = validateEmbeddedBrowserSetting(env.Get(config.EnvBrowser, config.EnableOff)); err != nil {
-		logger.Fatal(err, "Unable to configure Web Console")
-	}
-
+	var err error
 	globalFSOSync, err = config.ParseBool(env.Get(config.EnvFSOSync, config.EnableOff))
 	if err != nil {
-		logger.Fatal(config.ErrInvalidFSOSyncValue(err), "Invalid OTTERIO_FS_OSYNC value in environment variable")
+		logger.Fatal(config.ErrInvalidFSOSyncValue(err), "Invalid OPENSTOR_FS_OSYNC value in environment variable")
 	}
 
 	domains := env.Get(config.EnvDomain, "")
@@ -243,7 +225,7 @@ func handleCommonEnvVars() {
 		for _, domainName := range strings.Split(domains, config.ValueSeparator) {
 			if _, ok := dns2.IsDomainName(domainName); !ok {
 				logger.Fatal(config.ErrInvalidDomainValue(nil).Msg("Unknown value `%s`", domainName),
-					"Invalid OTTERIO_DOMAIN value in environment variable")
+					"Invalid OPENSTOR_DOMAIN value in environment variable")
 			}
 			globalDomainNames = append(globalDomainNames, domainName)
 		}
@@ -252,21 +234,21 @@ func handleCommonEnvVars() {
 		for _, domainName := range globalDomainNames {
 			if domainName == lcpSuf && len(globalDomainNames) > 1 {
 				logger.Fatal(config.ErrOverlappingDomainValue(nil).Msg("Overlapping domains `%s` not allowed", globalDomainNames),
-					"Invalid OTTERIO_DOMAIN value in environment variable")
+					"Invalid OPENSTOR_DOMAIN value in environment variable")
 			}
 		}
 	}
 
 	publicIPs := env.Get(config.EnvPublicIPs, "")
 	if len(publicIPs) != 0 {
-		otterioEndpoints := strings.Split(publicIPs, config.ValueSeparator)
+		openstorEndpoints := strings.Split(publicIPs, config.ValueSeparator)
 		var domainIPs = set.NewStringSet()
-		for _, endpoint := range otterioEndpoints {
+		for _, endpoint := range openstorEndpoints {
 			if net.ParseIP(endpoint) == nil {
 				// Checking if the IP is a DNS entry.
 				addrs, err := net.LookupHost(endpoint)
 				if err != nil {
-					logger.FatalIf(err, "Unable to initialize OtterIO server with [%s] invalid entry found in OTTERIO_PUBLIC_IPS", endpoint)
+					logger.FatalIf(err, "Unable to initialize OpenStor server with [%s] invalid entry found in OPENSTOR_PUBLIC_IPS", endpoint)
 				}
 				for _, addr := range addrs {
 					domainIPs.Add(addr)
@@ -305,27 +287,6 @@ func handleCommonEnvVars() {
 		globalConfigEncrypted = true
 	}
 
-	if env.IsSet(config.EnvAccessKeyOld) && env.IsSet(config.EnvSecretKeyOld) {
-		oldCred, err := auth.CreateCredentials(env.Get(config.EnvAccessKeyOld, ""), env.Get(config.EnvSecretKeyOld, ""))
-		if err != nil {
-			logger.Fatal(config.ErrInvalidCredentials(err),
-				"Unable to validate the old credentials inherited from the shell environment")
-		}
-		globalOldCred = oldCred
-		os.Unsetenv(config.EnvAccessKeyOld)
-		os.Unsetenv(config.EnvSecretKeyOld)
-	}
-
-	if env.IsSet(config.EnvRootUserOld) && env.IsSet(config.EnvRootPasswordOld) {
-		oldCred, err := auth.CreateCredentials(env.Get(config.EnvRootUserOld, ""), env.Get(config.EnvRootPasswordOld, ""))
-		if err != nil {
-			logger.Fatal(config.ErrInvalidCredentials(err),
-				"Unable to validate the old credentials inherited from the shell environment")
-		}
-		globalOldCred = oldCred
-		os.Unsetenv(config.EnvRootUserOld)
-		os.Unsetenv(config.EnvRootPasswordOld)
-	}
 }
 
 func logStartupMessage(msg string) {
@@ -349,7 +310,7 @@ func getTLSConfig() (x509Certs []*x509.Certificate, manager *certs.Manager, secu
 		return nil, nil, false, err
 	}
 
-	// OtterIO has support for multiple certificates. It expects the following structure:
+	// OpenStor has support for multiple certificates. It expects the following structure:
 	//  certs/
 	//   │
 	//   ├─ public.crt
@@ -406,7 +367,7 @@ func getTLSConfig() (x509Certs []*x509.Certificate, manager *certs.Manager, secu
 		}
 		if err = manager.AddCertificate(certFile, keyFile); err != nil {
 			err = fmt.Errorf("Unable to load TLS certificate '%s,%s': %w", certFile, keyFile, err)
-			logger.LogIf(GlobalContext, err, logger.Otterio)
+			logger.LogIf(GlobalContext, err, logger.OpenStor)
 		}
 	}
 	secureConn = true
@@ -479,17 +440,4 @@ func contextCanceled(ctx context.Context) bool {
 	default:
 		return false
 	}
-}
-
-// validateEmbeddedBrowserSetting accepts the legacy off setting and rejects
-// explicit enablement because the embedded UI is no longer part of OtterIO.
-func validateEmbeddedBrowserSetting(value string) error {
-	enabled, err := config.ParseBool(value)
-	if err != nil {
-		return config.ErrInvalidBrowserValue(err)
-	}
-	if enabled {
-		return errors.New("OTTERIO_BROWSER=on is no longer supported: the embedded Web Console has been removed; use the independent OC Console (oc-console)")
-	}
-	return nil
 }

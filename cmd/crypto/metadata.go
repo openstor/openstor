@@ -15,44 +15,33 @@
 package crypto
 
 import (
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 const (
 	// MetaMultipart indicates that the object has been uploaded
 	// in multiple parts - via the S3 multipart API.
-	MetaMultipart = "X-Otterio-Internal-Encrypted-Multipart"
+	MetaMultipart = "X-OpenStor-Internal-Encrypted-Multipart"
 
 	// MetaIV is the random initialization vector (IV) used for
-	// the OtterIO-internal key derivation.
-	MetaIV = "X-Otterio-Internal-Server-Side-Encryption-Iv"
+	// the OpenStor-internal key derivation.
+	MetaIV = "X-OpenStor-Internal-Server-Side-Encryption-Iv"
 
 	// MetaAlgorithm is the algorithm used to derive internal keys
 	// and encrypt the objects.
-	MetaAlgorithm = "X-Otterio-Internal-Server-Side-Encryption-Seal-Algorithm"
+	MetaAlgorithm = "X-OpenStor-Internal-Server-Side-Encryption-Seal-Algorithm"
 
 	// MetaSealedKeySSEC is the sealed object encryption key in case of SSE-C.
-	MetaSealedKeySSEC = "X-Otterio-Internal-Server-Side-Encryption-Sealed-Key"
+	MetaSealedKeySSEC = "X-OpenStor-Internal-Server-Side-Encryption-Sealed-Key"
 	// MetaSealedKeyS3 is the sealed object encryption key in case of SSE-S3
-	MetaSealedKeyS3 = "X-Otterio-Internal-Server-Side-Encryption-S3-Sealed-Key"
-	// MetaSealedKeyKMS is the sealed object encryption key in case of SSE-KMS
-	MetaSealedKeyKMS = "X-Otterio-Internal-Server-Side-Encryption-Kms-Sealed-Key"
+	MetaSealedKeyS3 = "X-OpenStor-Internal-Server-Side-Encryption-S3-Sealed-Key"
 
 	// MetaKeyID is the KMS master key ID used to generate/encrypt the data
 	// encryption key (DEK).
-	MetaKeyID = "X-Otterio-Internal-Server-Side-Encryption-S3-Kms-Key-Id"
+	MetaKeyID = "X-OpenStor-Internal-Server-Side-Encryption-S3-Kms-Key-Id"
 	// MetaDataEncryptionKey is the sealed data encryption key (DEK) received from
 	// the KMS.
-	MetaDataEncryptionKey = "X-Otterio-Internal-Server-Side-Encryption-S3-Kms-Sealed-Key"
-
-	// MetaContext is the KMS context provided by a client when encrypting an
-	// object with SSE-KMS. A client may not send a context in which case the
-	// MetaContext will not be present.
-	// MetaContext only contains the bucket/object name if the client explicitly
-	// added it. However, when decrypting an object the bucket/object name must
-	// be part of the object. Therefore, the bucket/object name must be added
-	// to the context, if not present, whenever a decryption is performed.
-	MetaContext = "X-Otterio-Internal-Server-Side-Encryption-Context"
+	MetaDataEncryptionKey = "X-OpenStor-Internal-Server-Side-Encryption-S3-Kms-Sealed-Key"
 )
 
 // IsMultiPart returns true if the object metadata indicates
@@ -79,8 +68,6 @@ func RemoveSensitiveEntries(metadata map[string]string) { // The functions is te
 // header entries from the metadata map.
 func RemoveSSEHeaders(metadata map[string]string) {
 	delete(metadata, xhttp.AmzServerSideEncryption)
-	delete(metadata, xhttp.AmzServerSideEncryptionKmsID)
-	delete(metadata, xhttp.AmzServerSideEncryptionKmsContext)
 	delete(metadata, xhttp.AmzServerSideEncryptionCustomerAlgorithm)
 	delete(metadata, xhttp.AmzServerSideEncryptionCustomerKey)
 	delete(metadata, xhttp.AmzServerSideEncryptionCustomerKeyMD5)
@@ -97,7 +84,6 @@ func RemoveInternalEntries(metadata map[string]string) {
 	delete(metadata, MetaIV)
 	delete(metadata, MetaSealedKeySSEC)
 	delete(metadata, MetaSealedKeyS3)
-	delete(metadata, MetaSealedKeyKMS)
 	delete(metadata, MetaKeyID)
 	delete(metadata, MetaDataEncryptionKey)
 }
@@ -119,9 +105,6 @@ func IsSourceEncrypted(metadata map[string]string) bool {
 // IsEncrypted only checks whether the metadata contains at least
 // one entry indicating SSE-C or SSE-S3.
 func IsEncrypted(metadata map[string]string) (Type, bool) {
-	if S3KMS.IsEncrypted(metadata) {
-		return S3KMS, true
-	}
 	if S3.IsEncrypted(metadata) {
 		return S3, true
 	}
@@ -141,9 +124,6 @@ func IsEncrypted(metadata map[string]string) (Type, bool) {
 		return nil, true
 	}
 	if _, ok := metadata[MetaDataEncryptionKey]; ok {
-		return nil, true
-	}
-	if _, ok := metadata[MetaContext]; ok {
 		return nil, true
 	}
 	return nil, false

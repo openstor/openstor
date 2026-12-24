@@ -23,9 +23,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger/message/log"
-	"github.com/soulteary/otterio/pkg/color"
-	c "github.com/soulteary/otterio/pkg/console"
+	"github.com/openstor/openstor/cmd/logger/message/log"
+	"github.com/openstor/openstor/pkg/color"
+	c "github.com/openstor/openstor/pkg/console"
 )
 
 // Logger interface describes the methods that need to be implemented to satisfy the interface requirements.

@@ -22,7 +22,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/dsync"
+	"github.com/openstor/openstor/pkg/dsync"
 )
 
 // Helper function to create a lock server for testing
@@ -31,7 +31,7 @@ func createLockTestServer(t *testing.T) (string, *lockRESTServer, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err = newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatalf("unable initialize config file, %s", err)
 	}
 

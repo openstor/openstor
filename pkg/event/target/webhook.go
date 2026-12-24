@@ -30,9 +30,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/certs"
-	"github.com/soulteary/otterio/pkg/event"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor/pkg/certs"
+	"github.com/openstor/openstor/pkg/event"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 // Webhook constants
@@ -44,13 +44,13 @@ const (
 	WebhookClientCert = "client_cert"
 	WebhookClientKey  = "client_key"
 
-	EnvWebhookEnable     = "OTTERIO_NOTIFY_WEBHOOK_ENABLE"
-	EnvWebhookEndpoint   = "OTTERIO_NOTIFY_WEBHOOK_ENDPOINT"
-	EnvWebhookAuthToken  = "OTTERIO_NOTIFY_WEBHOOK_AUTH_TOKEN"
-	EnvWebhookQueueDir   = "OTTERIO_NOTIFY_WEBHOOK_QUEUE_DIR"
-	EnvWebhookQueueLimit = "OTTERIO_NOTIFY_WEBHOOK_QUEUE_LIMIT"
-	EnvWebhookClientCert = "OTTERIO_NOTIFY_WEBHOOK_CLIENT_CERT"
-	EnvWebhookClientKey  = "OTTERIO_NOTIFY_WEBHOOK_CLIENT_KEY"
+	EnvWebhookEnable     = "OPENSTOR_NOTIFY_WEBHOOK_ENABLE"
+	EnvWebhookEndpoint   = "OPENSTOR_NOTIFY_WEBHOOK_ENDPOINT"
+	EnvWebhookAuthToken  = "OPENSTOR_NOTIFY_WEBHOOK_AUTH_TOKEN"
+	EnvWebhookQueueDir   = "OPENSTOR_NOTIFY_WEBHOOK_QUEUE_DIR"
+	EnvWebhookQueueLimit = "OPENSTOR_NOTIFY_WEBHOOK_QUEUE_LIMIT"
+	EnvWebhookClientCert = "OPENSTOR_NOTIFY_WEBHOOK_CLIENT_CERT"
+	EnvWebhookClientKey  = "OPENSTOR_NOTIFY_WEBHOOK_CLIENT_KEY"
 )
 
 // WebhookArgs - Webhook target arguments.

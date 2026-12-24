@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/env"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/env"
 )
 
 // Compression environment variables
@@ -30,11 +30,11 @@ const (
 	MaxWait = "max_wait"
 	Cycle   = "cycle"
 
-	EnvDelay         = "OTTERIO_SCANNER_DELAY"
-	EnvCycle         = "OTTERIO_SCANNER_CYCLE"
-	EnvDelayLegacy   = "OTTERIO_CRAWLER_DELAY"
-	EnvMaxWait       = "OTTERIO_SCANNER_MAX_WAIT"
-	EnvMaxWaitLegacy = "OTTERIO_CRAWLER_MAX_WAIT"
+	EnvDelay         = "OPENSTOR_SCANNER_DELAY"
+	EnvCycle         = "OPENSTOR_SCANNER_CYCLE"
+	EnvDelayLegacy   = "OPENSTOR_CRAWLER_DELAY"
+	EnvMaxWait       = "OPENSTOR_SCANNER_MAX_WAIT"
+	EnvMaxWaitLegacy = "OPENSTOR_CRAWLER_MAX_WAIT"
 )
 
 // Config represents the heal settings.

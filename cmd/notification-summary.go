@@ -18,7 +18,7 @@
 package cmd
 
 import (
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // GetTotalCapacity gets the total capacity in the cluster.

@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,7 +19,6 @@ package cmd
 
 import (
 	"context"
-	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -34,20 +33,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/cmd/logger/message/log"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bandwidth"
-	"github.com/soulteary/otterio/pkg/dsync"
-	"github.com/soulteary/otterio/pkg/handlers"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/kms"
-	"github.com/soulteary/otterio/pkg/madmin"
-	xnet "github.com/soulteary/otterio/pkg/net"
-	trace "github.com/soulteary/otterio/pkg/trace"
+	"github.com/openstor/openstor/cmd/config"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/cmd/logger/message/log"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bandwidth"
+	"github.com/openstor/openstor/pkg/dsync"
+	"github.com/openstor/openstor/pkg/handlers"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
+	xnet "github.com/openstor/openstor/pkg/net"
+	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 const (
@@ -63,9 +60,9 @@ const (
 	mgmtForceStop   = "forceStop"
 )
 
-// ServiceHandler - POST /otterio/admin/v3/service?action={action}
+// ServiceHandler - POST /openstor/admin/v3/service?action={action}
 // ----------
-// restarts/stops otterio server gracefully. In a distributed setup,
+// restarts/stops openstor server gracefully. In a distributed setup,
 func (a adminAPIHandlers) ServiceHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "Service")
 
@@ -99,7 +96,7 @@ func (a adminAPIHandlers) ServiceHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Notify all other OtterIO peers signal service.
+	// Notify all other OpenStor peers signal service.
 	for _, nerr := range globalNotificationSys.SignalService(serviceSig) {
 		if nerr.Err != nil {
 			logger.GetReqInfo(ctx).SetTags("peerAddress", nerr.Host.String())
@@ -107,7 +104,7 @@ func (a adminAPIHandlers) ServiceHandler(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	// Reply to the client before restarting, stopping OtterIO server.
+	// Reply to the client before restarting, stopping OpenStor server.
 	writeSuccessResponseHeadersOnly(w)
 
 	globalServiceSignalCh <- serviceSig
@@ -153,7 +150,7 @@ type ServerHTTPStats struct {
 	TotalS3RejectedInvalid uint64             `json:"totalS3RejectedInvalid"`
 }
 
-// StorageInfoHandler - GET /otterio/admin/v3/storageinfo
+// StorageInfoHandler - GET /openstor/admin/v3/storageinfo
 // ----------
 // Get server information
 func (a adminAPIHandlers) StorageInfoHandler(w http.ResponseWriter, r *http.Request) {
@@ -196,7 +193,7 @@ func (a adminAPIHandlers) StorageInfoHandler(w http.ResponseWriter, r *http.Requ
 
 }
 
-// DataUsageInfoHandler - GET /otterio/admin/v3/datausage
+// DataUsageInfoHandler - GET /openstor/admin/v3/datausage
 // ----------
 // Get server/cluster data usage info
 func (a adminAPIHandlers) DataUsageInfoHandler(w http.ResponseWriter, r *http.Request) {
@@ -365,7 +362,7 @@ type StartProfilingResult struct {
 	Error    string `json:"error"`
 }
 
-// StartProfilingHandler - POST /otterio/admin/v3/profiling/start?profilerType={profilerType}
+// StartProfilingHandler - POST /openstor/admin/v3/profiling/start?profilerType={profilerType}
 // ----------
 // Enable server profiling
 func (a adminAPIHandlers) StartProfilingHandler(w http.ResponseWriter, r *http.Request) {
@@ -396,7 +393,7 @@ func (a adminAPIHandlers) StartProfilingHandler(w http.ResponseWriter, r *http.R
 	defer globalProfilerMu.Unlock()
 
 	if globalProfiler == nil {
-		globalProfiler = make(map[string]otterioProfiler, 10)
+		globalProfiler = make(map[string]openstorProfiler, 10)
 	}
 
 	// Stop profiler of all types if already running
@@ -469,7 +466,7 @@ func (f dummyFileInfo) ModTime() time.Time { return f.modTime }
 func (f dummyFileInfo) IsDir() bool        { return f.isDir }
 func (f dummyFileInfo) Sys() interface{}   { return f.sys }
 
-// DownloadProfilingHandler - POST /otterio/admin/v3/profiling/download
+// DownloadProfilingHandler - POST /openstor/admin/v3/profiling/download
 // ----------
 // Download profiling information of all nodes in a zip format
 func (a adminAPIHandlers) DownloadProfilingHandler(w http.ResponseWriter, r *http.Request) {
@@ -564,7 +561,7 @@ func extractHealInitParams(vars map[string]string, qParams url.Values, r io.Read
 	return
 }
 
-// HealHandler - POST /otterio/admin/v3/heal/
+// HealHandler - POST /openstor/admin/v3/heal/
 // -----------
 // Start heal processing and return heal status items.
 //
@@ -846,13 +843,13 @@ func toAdminAPIErr(ctx context.Context, err error) APIError {
 	switch e := err.(type) {
 	case iampolicy.Error:
 		apiErr = APIError{
-			Code:           "XOtterioMalformedIAMPolicy",
+			Code:           "XOpenStorMalformedIAMPolicy",
 			Description:    e.Error(),
 			HTTPStatusCode: http.StatusBadRequest,
 		}
 	case config.Error:
 		apiErr = APIError{
-			Code:           "XOtterioConfigError",
+			Code:           "XOpenStorConfigError",
 			Description:    e.Error(),
 			HTTPStatusCode: http.StatusBadRequest,
 		}
@@ -866,27 +863,21 @@ func toAdminAPIErr(ctx context.Context, err error) APIError {
 		switch {
 		case errors.Is(err, errConfigNotFound):
 			apiErr = APIError{
-				Code:           "XOtterioConfigError",
+				Code:           "XOpenStorConfigError",
 				Description:    err.Error(),
 				HTTPStatusCode: http.StatusNotFound,
 			}
 		case errors.Is(err, errIAMActionNotAllowed):
 			apiErr = APIError{
-				Code:           "XOtterioIAMActionNotAllowed",
+				Code:           "XOpenStorIAMActionNotAllowed",
 				Description:    err.Error(),
 				HTTPStatusCode: http.StatusForbidden,
 			}
 		case errors.Is(err, errIAMNotInitialized):
 			apiErr = APIError{
-				Code:           "XOtterioIAMNotInitialized",
+				Code:           "XOpenStorIAMNotInitialized",
 				Description:    err.Error(),
 				HTTPStatusCode: http.StatusServiceUnavailable,
-			}
-		case errors.Is(err, crypto.ErrKESKeyExists):
-			apiErr = APIError{
-				Code:           "XOtterioKMSKeyExists",
-				Description:    err.Error(),
-				HTTPStatusCode: http.StatusConflict,
 			}
 		default:
 			apiErr = errorCodes.ToAPIErrWithErr(toAdminAPIErrCode(ctx, err), err)
@@ -928,11 +919,11 @@ func mustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (shouldTrace boo
 		}
 	}
 
-	if opts.Internal && trcInfo.TraceType == trace.HTTP && HasPrefix(trcInfo.ReqInfo.Path, otterioReservedBucketPath+SlashSeparator) {
+	if opts.Internal && trcInfo.TraceType == trace.HTTP && HasPrefix(trcInfo.ReqInfo.Path, openstorReservedBucketPath+SlashSeparator) {
 		return true
 	}
 
-	if opts.S3 && trcInfo.TraceType == trace.HTTP && !HasPrefix(trcInfo.ReqInfo.Path, otterioReservedBucketPath+SlashSeparator) {
+	if opts.S3 && trcInfo.TraceType == trace.HTTP && !HasPrefix(trcInfo.ReqInfo.Path, openstorReservedBucketPath+SlashSeparator) {
 		return true
 	}
 
@@ -970,7 +961,7 @@ func extractTraceOptions(r *http.Request) (opts madmin.ServiceTraceOpts, err err
 	return
 }
 
-// TraceHandler - POST /otterio/admin/v3/trace
+// TraceHandler - POST /openstor/admin/v3/trace
 // ----------
 // The handler sends http trace to the connected HTTP client.
 func (a adminAPIHandlers) TraceHandler(w http.ResponseWriter, r *http.Request) {
@@ -1102,105 +1093,7 @@ func (a adminAPIHandlers) ConsoleLogHandler(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// KMSCreateKeyHandler - POST /otterio/admin/v3/kms/key/create?key-id=<master-key-id>
-func (a adminAPIHandlers) KMSCreateKeyHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := newContext(r, w, "KMSCreateKey")
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
-
-	objectAPI, _ := validateAdminReq(ctx, w, r, iampolicy.KMSCreateKeyAdminAction)
-	if objectAPI == nil {
-		return
-	}
-
-	if GlobalKMS == nil {
-		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrKMSNotConfigured), r.URL)
-		return
-	}
-
-	if err := GlobalKMS.CreateKey(r.URL.Query().Get("key-id")); err != nil {
-		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
-		return
-	}
-	writeSuccessResponseHeadersOnly(w)
-}
-
-// KMSKeyStatusHandler - GET /otterio/admin/v3/kms/key/status?key-id=<master-key-id>
-func (a adminAPIHandlers) KMSKeyStatusHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := newContext(r, w, "KMSKeyStatus")
-
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
-
-	objectAPI, _ := validateAdminReq(ctx, w, r, iampolicy.KMSKeyStatusAdminAction)
-	if objectAPI == nil {
-		return
-	}
-
-	if GlobalKMS == nil {
-		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrKMSNotConfigured), r.URL)
-		return
-	}
-	stat, err := GlobalKMS.Stat()
-	if err != nil {
-		writeCustomErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInternalError), err.Error(), r.URL)
-		return
-	}
-
-	keyID := r.URL.Query().Get("key-id")
-	if keyID == "" {
-		keyID = stat.DefaultKey
-	}
-	var response = madmin.KMSKeyStatus{
-		KeyID: keyID,
-	}
-
-	kmsContext := kms.Context{"OtterIO admin API": "KMSKeyStatusHandler"} // Context for a test key operation
-	// 1. Generate a new key using the KMS.
-	key, err := GlobalKMS.GenerateKey(keyID, kmsContext)
-	if err != nil {
-		response.EncryptionErr = err.Error()
-		resp, err := json.Marshal(response)
-		if err != nil {
-			writeCustomErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInternalError), err.Error(), r.URL)
-			return
-		}
-		writeSuccessResponseJSON(w, resp)
-		return
-	}
-
-	// 2. Verify that we can indeed decrypt the (encrypted) key
-	decryptedKey, err := GlobalKMS.DecryptKey(key.KeyID, key.Plaintext, kmsContext)
-	if err != nil {
-		response.DecryptionErr = err.Error()
-		resp, err := json.Marshal(response)
-		if err != nil {
-			writeCustomErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInternalError), err.Error(), r.URL)
-			return
-		}
-		writeSuccessResponseJSON(w, resp)
-		return
-	}
-
-	// 3. Compare generated key with decrypted key
-	if subtle.ConstantTimeCompare(key.Plaintext, decryptedKey) != 1 {
-		response.DecryptionErr = "The generated and the decrypted data key do not match"
-		resp, err := json.Marshal(response)
-		if err != nil {
-			writeCustomErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInternalError), err.Error(), r.URL)
-			return
-		}
-		writeSuccessResponseJSON(w, resp)
-		return
-	}
-
-	resp, err := json.Marshal(response)
-	if err != nil {
-		writeCustomErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInternalError), err.Error(), r.URL)
-		return
-	}
-	writeSuccessResponseJSON(w, resp)
-}
-
-// HealthInfoHandler - GET /otterio/admin/v3/healthinfo
+// HealthInfoHandler - GET /openstor/admin/v3/healthinfo
 // ----------
 // Get server health info
 func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
@@ -1252,7 +1145,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	var err error
-	nsLock := objectAPI.NewNSLock(otterioMetaBucket, "health-check-in-progress")
+	nsLock := objectAPI.NewNSLock(openstorMetaBucket, "health-check-in-progress")
 	ctx, err = nsLock.GetLock(ctx, newDynamicTimeout(deadline, deadline))
 	if err != nil { // returns a locked lock
 		errResp(err)
@@ -1303,10 +1196,10 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 			partialWrite(healthInfo)
 		}
 
-		if config := query.Get("otterioconfig"); config == "true" {
+		if config := query.Get("openstorconfig"); config == "true" {
 			cfg, err := readServerConfig(ctx, objectAPI)
 			logger.LogIf(ctx, err)
-			healthInfo.Otterio.Config = cfg
+			healthInfo.OpenStor.Config = cfg
 			partialWrite(healthInfo)
 		}
 
@@ -1332,7 +1225,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 			healthInfo.Perf.DriveInfo = append(healthInfo.Perf.DriveInfo, driveInfo)
 			partialWrite(healthInfo)
 
-			// Notify all other OtterIO peers to report drive perf numbers
+			// Notify all other OpenStor peers to report drive perf numbers
 			driveInfos := globalNotificationSys.DrivePerfInfoChan(deadlinedCtx)
 			for obd := range driveInfos {
 				healthInfo.Perf.DriveInfo = append(healthInfo.Perf.DriveInfo, obd)
@@ -1385,7 +1278,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 
 }
 
-// BandwidthMonitorHandler - GET /otterio/admin/v3/bandwidth
+// BandwidthMonitorHandler - GET /openstor/admin/v3/bandwidth
 // ----------
 // Get bandwidth consumption information
 func (a adminAPIHandlers) BandwidthMonitorHandler(w http.ResponseWriter, r *http.Request) {
@@ -1441,7 +1334,7 @@ func (a adminAPIHandlers) BandwidthMonitorHandler(w http.ResponseWriter, r *http
 	}
 }
 
-// ServerInfoHandler - GET /otterio/admin/v3/info
+// ServerInfoHandler - GET /openstor/admin/v3/info
 // ----------
 // Get server information
 func (a adminAPIHandlers) ServerInfoHandler(w http.ResponseWriter, r *http.Request) {
@@ -1454,22 +1347,6 @@ func (a adminAPIHandlers) ServerInfoHandler(w http.ResponseWriter, r *http.Reque
 	if adminAPIErr != ErrNone {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(adminAPIErr), r.URL)
 		return
-	}
-
-	kmsStat := fetchKMSStatus()
-
-	ldap := madmin.LDAP{}
-	if globalLDAPConfig.Enabled {
-		ldapConn, err := globalLDAPConfig.Connect()
-		if err != nil {
-			ldap.Status = string(madmin.ItemOffline)
-		} else if ldapConn == nil {
-			ldap.Status = "Not Configured"
-		} else {
-			// Close ldap connection to avoid leaks.
-			ldapConn.Close()
-			ldap.Status = string(madmin.ItemOnline)
-		}
 	}
 
 	log, audit := fetchLoggerInfo()
@@ -1532,8 +1409,6 @@ func (a adminAPIHandlers) ServerInfoHandler(w http.ResponseWriter, r *http.Reque
 
 	domain := globalDomainNames
 	services := madmin.Services{
-		KMS:           kmsStat,
-		LDAP:          ldap,
 		Logger:        log,
 		Audit:         audit,
 		Notifications: notifyTarget,
@@ -1622,51 +1497,6 @@ func fetchLambdaInfo() []map[string][]madmin.TargetIDStatus {
 		counter++
 	}
 	return notify
-}
-
-// fetchKMSStatus fetches KMS-related status information.
-func fetchKMSStatus() madmin.KMS {
-	kmsStat := madmin.KMS{}
-	if GlobalKMS == nil {
-		kmsStat.Status = "disabled"
-		return kmsStat
-	}
-
-	stat, err := GlobalKMS.Stat()
-	if err != nil {
-		kmsStat.Status = string(madmin.ItemOffline)
-		return kmsStat
-	}
-	if len(stat.Endpoints) == 0 {
-		kmsStat.Status = stat.Name
-	} else {
-		if err := checkConnection(stat.Endpoints[0], 15*time.Second); err != nil {
-			kmsStat.Status = string(madmin.ItemOffline)
-		} else {
-			kmsStat.Status = string(madmin.ItemOnline)
-
-			kmsContext := kms.Context{"OtterIO admin API": "ServerInfoHandler"} // Context for a test key operation
-			// 1. Generate a new key using the KMS.
-			key, err := GlobalKMS.GenerateKey("", kmsContext)
-			if err != nil {
-				kmsStat.Encrypt = fmt.Sprintf("Encryption failed: %v", err)
-			} else {
-				kmsStat.Encrypt = "success"
-			}
-
-			// 2. Verify that we can indeed decrypt the (encrypted) key
-			decryptedKey, err := GlobalKMS.DecryptKey(key.KeyID, key.Ciphertext, kmsContext)
-			switch {
-			case err != nil:
-				kmsStat.Decrypt = fmt.Sprintf("Decryption failed: %v", err)
-			case subtle.ConstantTimeCompare(key.Plaintext, decryptedKey) != 1:
-				kmsStat.Decrypt = "Decryption failed: decrypted key does not match generated key"
-			default:
-				kmsStat.Decrypt = "success"
-			}
-		}
-	}
-	return kmsStat
 }
 
 // fetchLoggerDetails return log info

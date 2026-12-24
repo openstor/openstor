@@ -23,10 +23,10 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/soulteary/otterio/internal/clisupport"
-	"github.com/soulteary/otterio/pkg/console"
-	"github.com/soulteary/otterio/pkg/trie"
-	"github.com/soulteary/otterio/pkg/words"
+	"github.com/openstor/openstor/internal/clisupport"
+	"github.com/openstor/openstor/pkg/console"
+	"github.com/openstor/openstor/pkg/trie"
+	"github.com/openstor/openstor/pkg/words"
 	"github.com/urfave/cli/v3"
 )
 
@@ -81,8 +81,8 @@ func GlobalFlags() []cli.Flag {
 	}
 }
 
-// Help template for otterio.
-var otterioHelpTemplate = `NAME:
+// Help template for openstor.
+var openstorHelpTemplate = `NAME:
   {{.Name}} - {{.Usage}}
 
 DESCRIPTION:
@@ -102,10 +102,10 @@ VERSION:
 `
 
 func newApp(name string) *cli.Command {
-	// Collection of otterio commands currently supported are.
+	// Collection of openstor commands currently supported are.
 	commands := []*cli.Command{}
 
-	// Collection of otterio commands currently supported in a trie tree.
+	// Collection of openstor commands currently supported in a trie tree.
 	commandsTree := trie.NewTrie()
 
 	// registerCommand registers a cli command.
@@ -137,7 +137,6 @@ func newApp(name string) *cli.Command {
 
 	// Register all commands.
 	registerCommand(newServerCommand())
-	registerCommand(newGatewayCommand())
 
 	// Set up an isolated command tree for every invocation.
 	clisupport.Install()
@@ -148,13 +147,13 @@ func newApp(name string) *cli.Command {
 	app.Authors = []any{"MinIO, Inc."}
 	app.Version = ReleaseTag
 	app.Usage = "High Performance Object Storage"
-	app.Description = `Build high performance data infrastructure for machine learning, analytics and application data workloads with OtterIO`
+	app.Description = `Build high performance data infrastructure for machine learning, analytics and application data workloads with OpenStor`
 	app.Flags = GlobalFlags()
-	app.HideHelpCommand = true // Hide `help, h` command, we already have `otterio --help`.
+	app.HideHelpCommand = true // Hide `help, h` command, we already have `openstor --help`.
 	app.Commands = commands
-	app.CustomRootCommandHelpTemplate = otterioHelpTemplate
+	app.CustomRootCommandHelpTemplate = openstorHelpTemplate
 	app.CommandNotFound = func(_ context.Context, _ *cli.Command, command string) {
-		console.Printf("‘%s’ is not a otterio sub-command. See ‘otterio --help’.\n", command)
+		console.Printf("‘%s’ is not a openstor sub-command. See ‘openstor --help’.\n", command)
 		closestCommands := findClosestCommands(command)
 		if len(closestCommands) > 0 {
 			console.Println()
@@ -171,9 +170,9 @@ func newApp(name string) *cli.Command {
 	return app
 }
 
-// Main main for otterio server.
+// Main main for openstor server.
 func Main(args []string) {
-	// Set the otterio app name.
+	// Set the openstor app name.
 	appName := filepath.Base(args[0])
 
 	// Run the app - exit on error.

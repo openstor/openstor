@@ -12,7 +12,7 @@ function _init() {
     ## Only the platforms that actually ship binaries / images are smoke-tested.
     ## 32-bit targets (arm, 386, mips) and rarely-used niches
     ## (mips64, freebsd, netbsd, s390x) are intentionally excluded.
-    SUPPORTED_OSARCH="linux/amd64 linux/arm64 linux/ppc64le darwin/amd64 darwin/arm64 windows/amd64"
+    SUPPORTED_OSARCH="linux/amd64 linux/arm64 darwin/arm64 windows/amd64"
 }
 
 function _build() {

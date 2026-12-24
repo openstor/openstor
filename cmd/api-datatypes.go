@@ -28,7 +28,7 @@ type DeletedObject struct {
 	ObjectName            string `xml:"Key,omitempty"`
 	VersionID             string `xml:"VersionId,omitempty"`
 
-	// OtterIO extensions to support delete marker replication
+	// OpenStor extensions to support delete marker replication
 	// Replication status of DeleteMarker
 	DeleteMarkerReplicationStatus string `xml:"DeleteMarkerReplicationStatus,omitempty"`
 	// MTime of DeleteMarker on source that needs to be propagated to replica

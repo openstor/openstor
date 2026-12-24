@@ -23,8 +23,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 // Tests request guess function for net/rpc requests.
@@ -33,7 +33,7 @@ func TestGuessIsRPC(t *testing.T) {
 		t.Fatal("Unexpected return for nil request")
 	}
 
-	u, err := url.Parse("http://localhost:9000/otterio/lock/v6/health")
+	u, err := url.Parse("http://localhost:9000/openstor/lock/v6/health")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ var containsReservedMetadataTests = []struct {
 	shouldFail bool
 }{
 	{
-		header: http.Header{"X-Otterio-Key": []string{"value"}},
+		header: http.Header{"X-OpenStor-Key": []string{"value"}},
 	},
 	{
 		header:     http.Header{crypto.MetaIV: []string{"iv"}},
@@ -115,11 +115,11 @@ var containsReservedMetadataTests = []struct {
 	// GHSA-3rh2-v3gr-35p9: an authenticated client must not be allowed to
 	// smuggle internal SSE metadata in via the "X-Amz-Meta-" wrapper.
 	{
-		header:     http.Header{"X-Amz-Meta-X-Otterio-Internal-Server-Side-Encryption-Iv": []string{"junk"}},
+		header:     http.Header{"X-Amz-Meta-X-OpenStor-Internal-Server-Side-Encryption-Iv": []string{"junk"}},
 		shouldFail: true,
 	},
 	{
-		header:     http.Header{"x-amz-meta-x-otterio-internal-server-side-encryption-iv": []string{"junk"}},
+		header:     http.Header{"x-amz-meta-x-openstor-internal-server-side-encryption-iv": []string{"junk"}},
 		shouldFail: true,
 	},
 	// Legacy MinIO-prefixed internal metadata must also be rejected from

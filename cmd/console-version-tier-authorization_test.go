@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 // A remote-only object's selected metadata is still authoritative for tag
@@ -32,7 +32,7 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 		allowPolicy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::` + bucket + `/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`
 		denyPolicy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::` + bucket + `/*"]},{"Effect":"Deny","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::` + bucket + `/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`
 		user := consoleReviewUser(t, obj, "review-tier-allow", allowPolicy)
-		consoleVersionCachePolicy(t, user, "review-tier-deny", denyPolicy)
+		setConsoleVersionPolicy(t, user, "review-tier-deny", denyPolicy)
 		for _, corruptReference := range []bool{false, true} {
 			object := "missing-tier-client"
 			if corruptReference {
@@ -49,7 +49,7 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 			transitionFixture, err := json.Marshal(struct {
 				TransitionExpected ObjectInfo
 				TransitionedObject json.RawMessage
-			}{source, json.RawMessage(`{"arn":"arn:otterio:ilm::storage-test:archive","key":"unique/object","versionId":"remote-version","storageClass":"ARCHIVE"}`)})
+			}{source, json.RawMessage(`{"arn":"arn:openstor:ilm::storage-test:archive","key":"unique/object","versionId":"remote-version","storageClass":"ARCHIVE"}`)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,8 +70,8 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 					}
 					// ReadVersion exposes status separately; AddVersion persists it
 					// from the metadata map when writing the damaged fixture.
-					fi.Metadata["x-otterio-internal-transition-status"] = fi.TransitionStatus
-					fi.Metadata["x-otterio-internal-transition-reference"] = "{broken"
+					fi.Metadata["x-openstor-internal-transition-status"] = fi.TransitionStatus
+					fi.Metadata["x-openstor-internal-transition-reference"] = "{broken"
 					if err = disk.WriteMetadata(ctx, bucket, object, fi); err != nil {
 						t.Fatal(err)
 					}
@@ -99,7 +99,7 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 				}
 			}
 			wantError := toAPIError(ctx, backendErr)
-			for _, signature := range []string{"v4", "v2", "presigned"} {
+			for _, signature := range []string{"v4", "presigned"} {
 				for _, denied := range []bool{false, true} {
 					policy, role := "review-tier-allow", "authorized"
 					if denied {
@@ -110,9 +110,9 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 							t.Fatal(err)
 						}
 						response := httptest.NewRecorder()
-						router.ServeHTTP(response, consoleReviewSignedRequest(t, signature, http.MethodGet, "http://otterio.test/"+bucket+"/"+object, user, nil))
+						router.ServeHTTP(response, consoleReviewSignedRequest(t, signature, http.MethodGet, "http://openstor.test/"+bucket+"/"+object, user, nil))
 						if denied {
-							assertConsoleVersionCacheDenied(t, http.MethodGet, response)
+							assertConsoleVersionDenied(t, http.MethodGet, response)
 							if strings.Contains(response.Body.String(), "transition") || strings.Contains(response.Body.String(), "archive") {
 								t.Fatalf("denied read disclosed tier failure: %s", response.Body.String())
 							}

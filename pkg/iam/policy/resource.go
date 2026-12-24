@@ -21,8 +21,8 @@ import (
 	"path"
 	"strings"
 
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 // ResourceARNPrefix - resource ARN prefix as per AWS S3 specification.

@@ -13,14 +13,14 @@ import (
 	"sort"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
-const iamRelationshipsCapability = "X-Otterio-IAM-Relationships"
-const iamRelationshipsRevision = "X-Otterio-IAM-Impact-Revision"
+const iamRelationshipsCapability = "X-OpenStor-IAM-Relationships"
+const iamRelationshipsRevision = "X-OpenStor-IAM-Impact-Revision"
 
 // Bound parallel graph serialization even for clients with list permissions.
 var iamRelationshipSlots = make(chan struct{}, 4)
@@ -75,7 +75,7 @@ func (sys *IAMSys) nativeRelationshipsRevisionLocked() (string, error) {
 // leaves this function. Empty group impact is authoritative, absent is an error.
 func (sys *IAMSys) nativeRelationshipsLocked(kind, target string, now time.Time) (iamRelationshipsSnapshot, error) {
 	result := iamRelationshipsSnapshot{Kind: kind, Target: target, State: "known", CoupledServiceCreation: true, CoupledUsers: true, CoupledBindings: true, CoupledGroups: true, CoupledServiceAccounts: true, CoupledUserSecret: true, ExpiresAt: now.Add(30 * time.Second), AffectedAccessKeys: []string{}}
-	if sys.usersSysType != OtterIOUsersSysType || !validIAMBindingName(target) {
+	if !validIAMBindingName(target) {
 		return result, errIAMActionNotAllowed
 	}
 	if len(sys.iamUsersMap)+len(sys.iamGroupsMap)+len(sys.iamPolicyDocsMap)+len(sys.iamUserGroupMemberships) > 4096 {

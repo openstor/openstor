@@ -15,7 +15,7 @@ SPEC = importlib.util.spec_from_file_location('release_notes', Path(__file__).wi
 NOTES = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NOTES)
 SOURCE = 'a' * 40
-BASE = 'https://github.com/soulteary/otterio/blob/' + SOURCE + '/'
+BASE = 'https://github.com/openstor/openstor/blob/' + SOURCE + '/'
 
 
 class LinkTests(unittest.TestCase):
@@ -93,7 +93,7 @@ class CommittedBodyTests(unittest.TestCase):
 
     def test_full_notice_and_original_notes_are_both_in_actual_body(self):
         body = NOTES.build_notes(self.source, self.root)
-        base = 'https://github.com/soulteary/otterio/blob/' + self.source + '/'
+        base = 'https://github.com/openstor/openstor/blob/' + self.source + '/'
         self.assertEqual(body, '# Release notes\n\n[guide](' + base + 'docs/releasing.md)\n\n原有中文记录。\n\n---\n\n'
                          '# Full English announcement\n\n' + NOTES.RELEASE_STATUS +
                          ' The selected policy is conditional on publication.\n\n'

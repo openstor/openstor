@@ -19,7 +19,7 @@ package event
 import (
 	"strings"
 
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 // NewPattern - create new pattern for prefix/suffix.

@@ -19,17 +19,17 @@ package cmd
 import (
 	"runtime/debug"
 
-	"github.com/soulteary/otterio/pkg/sys"
+	"github.com/openstor/openstor/pkg/sys"
 )
 
 func setMaxResources() (err error) {
 	// Set the Go runtime max threads threshold to 90% of kernel setting.
 	sysMaxThreads, mErr := sys.GetMaxThreads()
 	if mErr == nil {
-		otterioMaxThreads := (sysMaxThreads * 90) / 100
+		openstorMaxThreads := (sysMaxThreads * 90) / 100
 		// Only set max threads if it is greater than the default one
-		if otterioMaxThreads > 10000 {
-			debug.SetMaxThreads(otterioMaxThreads)
+		if openstorMaxThreads > 10000 {
+			debug.SetMaxThreads(openstorMaxThreads)
 		}
 	}
 

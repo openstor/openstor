@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,7 +16,7 @@ import (
 	"net/http"
 	"testing"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 // withAnonymousPolicySys arms globalPolicySys / globalBucketMetadataSys for
@@ -25,7 +25,7 @@ import (
 // is left as nil, BucketMetadataSys.GetConfig short-circuits with
 // errServerNotInitialized, PolicySys.IsAllowed falls back to args.IsOwner
 // (false), and the caller is denied - which is exactly the situation an
-// unauthenticated client carrying X-Otterio-Source-* would see in a freshly
+// unauthenticated client carrying X-OpenStor-Source-* would see in a freshly
 // booted server. We restore the previous globals on cleanup so other tests
 // in the package are unaffected.
 func withAnonymousPolicySys(t *testing.T) {
@@ -40,13 +40,13 @@ func withAnonymousPolicySys(t *testing.T) {
 	})
 }
 
-// TestHasAnyOtterIOSourceHeader pins the cheap pre-check used to short-circuit
+// TestHasAnyOpenStorSourceHeader pins the cheap pre-check used to short-circuit
 // the IAM evaluation for ordinary S3 traffic. Every header in
-// otterioSourceHeaderKeys must trip the helper, an unrelated header must not,
+// openstorSourceHeaderKeys must trip the helper, an unrelated header must not,
 // and a nil http.Header must be safe (the helper is called from getOpts /
 // putOpts / delOpts which can in principle be invoked with a request that
 // has no headers populated, e.g. inside copy paths).
-func TestHasAnyOtterIOSourceHeader(t *testing.T) {
+func TestHasAnyOpenStorSourceHeader(t *testing.T) {
 	cases := []struct {
 		name string
 		hdr  http.Header
@@ -61,40 +61,40 @@ func TestHasAnyOtterIOSourceHeader(t *testing.T) {
 		},
 		{
 			name: "MTime tripping",
-			hdr:  http.Header{xhttp.OtterIOSourceMTime: []string{"2025-01-02T03:04:05Z"}},
+			hdr:  http.Header{xhttp.OpenStorSourceMTime: []string{"2025-01-02T03:04:05Z"}},
 			want: true,
 		},
 		{
 			name: "ETag tripping",
-			hdr:  http.Header{xhttp.OtterIOSourceETag: []string{"deadbeef"}},
+			hdr:  http.Header{xhttp.OpenStorSourceETag: []string{"deadbeef"}},
 			want: true,
 		},
 		{
 			name: "DeleteMarker tripping",
-			hdr:  http.Header{xhttp.OtterIOSourceDeleteMarker: []string{"true"}},
+			hdr:  http.Header{xhttp.OpenStorSourceDeleteMarker: []string{"true"}},
 			want: true,
 		},
 		{
 			name: "DeleteMarkerDelete tripping",
-			hdr:  http.Header{xhttp.OtterIOSourceDeleteMarkerDelete: []string{"true"}},
+			hdr:  http.Header{xhttp.OpenStorSourceDeleteMarkerDelete: []string{"true"}},
 			want: true,
 		},
 		{
 			name: "ReplicationRequest tripping",
-			hdr:  http.Header{xhttp.OtterIOSourceReplicationRequest: []string{""}},
+			hdr:  http.Header{xhttp.OpenStorSourceReplicationRequest: []string{""}},
 			want: true,
 		},
 		{
 			name: "MTime present but empty value still trips (defense against suppression of audit signal via empty value)",
-			hdr:  http.Header{xhttp.OtterIOSourceMTime: []string{""}},
+			hdr:  http.Header{xhttp.OpenStorSourceMTime: []string{""}},
 			want: true,
 		},
 	}
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			if got := hasAnyOtterIOSourceHeader(tc.hdr); got != tc.want {
-				t.Fatalf("hasAnyOtterIOSourceHeader(%v) = %v want %v", tc.hdr, got, tc.want)
+			if got := hasAnyOpenStorSourceHeader(tc.hdr); got != tc.want {
+				t.Fatalf("hasAnyOpenStorSourceHeader(%v) = %v want %v", tc.hdr, got, tc.want)
 			}
 		})
 	}
@@ -107,7 +107,7 @@ func TestHasAnyOtterIOSourceHeader(t *testing.T) {
 // and globalIAMSys are completely unset. This is what guarantees that the
 // new gate cannot regress the latency of normal S3 traffic.
 func TestEnforceSourceHeaderIAMNoHeaderSkips(t *testing.T) {
-	r, err := http.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+	r, err := http.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestEnforceSourceHeaderIAMNoHeaderSkips(t *testing.T) {
 }
 
 // TestEnforceSourceHeaderIAMAnonymousRejected pins the core security invariant
-// for backlog row 4.1: an anonymous caller carrying any X-Otterio-Source-*
+// for backlog row 4.1: an anonymous caller carrying any X-OpenStor-Source-*
 // header must be rejected with errAccessDeniedReplicationHeader. Because the
 // test does not arm a bucket policy, isPutActionAllowed's anonymous branch
 // falls through to the deny path, which is exactly the situation a low-trust
@@ -126,11 +126,11 @@ func TestEnforceSourceHeaderIAMNoHeaderSkips(t *testing.T) {
 func TestEnforceSourceHeaderIAMAnonymousRejected(t *testing.T) {
 	withAnonymousPolicySys(t)
 
-	r, err := http.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+	r, err := http.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	r.Header.Set(xhttp.OtterIOSourceMTime, "2024-01-02T03:04:05Z")
+	r.Header.Set(xhttp.OpenStorSourceMTime, "2024-01-02T03:04:05Z")
 
 	gotErr := enforceSourceHeaderIAM(context.Background(), r, "bucket", "key")
 	if !errors.Is(gotErr, errAccessDeniedReplicationHeader) {
@@ -168,15 +168,15 @@ func TestErrAccessDeniedReplicationHeaderTranslatesTo403(t *testing.T) {
 func TestPutOptsRejectsAnonymousSourceHeader(t *testing.T) {
 	withAnonymousPolicySys(t)
 
-	r, err := http.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+	r, err := http.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	r.Header.Set(xhttp.OtterIOSourceETag, "deadbeefcafebabe")
+	r.Header.Set(xhttp.OpenStorSourceETag, "deadbeefcafebabe")
 
 	_, gotErr := putOpts(context.Background(), r, "bucket", "key", nil)
 	if !errors.Is(gotErr, errAccessDeniedReplicationHeader) {
-		t.Fatalf("putOpts must reject anonymous X-Otterio-Source-* with errAccessDeniedReplicationHeader, got %v", gotErr)
+		t.Fatalf("putOpts must reject anonymous X-OpenStor-Source-* with errAccessDeniedReplicationHeader, got %v", gotErr)
 	}
 	if got := toAPIErrorCode(context.Background(), gotErr); got != ErrAccessDeniedReplicationHeader {
 		t.Fatalf("putOpts rejection must translate to ErrAccessDeniedReplicationHeader at the handler boundary, got %v", got)

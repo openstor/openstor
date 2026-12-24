@@ -22,10 +22,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/encrypt"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // CheckPreconditionFn returns true if precondition check failed.
@@ -90,7 +89,6 @@ const (
 type BackendMetrics struct {
 	bytesReceived uint64
 	bytesSent     uint64
-	requestStats  RequestStats
 }
 
 // ObjectLayer implements primitives for object API layer.
@@ -144,9 +142,6 @@ type ObjectLayer interface {
 	CompleteMultipartUpload(ctx context.Context, bucket, object, uploadID string, uploadedParts []CompletePart, opts ObjectOptions) (objInfo ObjectInfo, err error)
 
 	// Policy operations
-	SetBucketPolicy(context.Context, string, *policy.Policy) error
-	GetBucketPolicy(context.Context, string) (*policy.Policy, error)
-	DeleteBucketPolicy(context.Context, string) error
 
 	// Supported operations check
 	IsNotificationSupported() bool

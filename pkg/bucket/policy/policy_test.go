@@ -22,7 +22,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 func TestPolicyIsAllowed(t *testing.T) {

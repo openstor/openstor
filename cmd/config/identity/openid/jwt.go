@@ -29,11 +29,11 @@ import (
 	"time"
 
 	jwtgo "github.com/dgrijalva/jwt-go"
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/env"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/env"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 // Config - OpenID Config
@@ -227,12 +227,12 @@ const (
 	ClientID    = "client_id"
 	Scopes      = "scopes"
 
-	EnvIdentityOpenIDClientID    = "OTTERIO_IDENTITY_OPENID_CLIENT_ID"
-	EnvIdentityOpenIDJWKSURL     = "OTTERIO_IDENTITY_OPENID_JWKS_URL"
-	EnvIdentityOpenIDURL         = "OTTERIO_IDENTITY_OPENID_CONFIG_URL"
-	EnvIdentityOpenIDClaimName   = "OTTERIO_IDENTITY_OPENID_CLAIM_NAME"
-	EnvIdentityOpenIDClaimPrefix = "OTTERIO_IDENTITY_OPENID_CLAIM_PREFIX"
-	EnvIdentityOpenIDScopes      = "OTTERIO_IDENTITY_OPENID_SCOPES"
+	EnvIdentityOpenIDClientID    = "OPENSTOR_IDENTITY_OPENID_CLIENT_ID"
+	EnvIdentityOpenIDJWKSURL     = "OPENSTOR_IDENTITY_OPENID_JWKS_URL"
+	EnvIdentityOpenIDURL         = "OPENSTOR_IDENTITY_OPENID_CONFIG_URL"
+	EnvIdentityOpenIDClaimName   = "OPENSTOR_IDENTITY_OPENID_CLAIM_NAME"
+	EnvIdentityOpenIDClaimPrefix = "OPENSTOR_IDENTITY_OPENID_CLAIM_PREFIX"
+	EnvIdentityOpenIDScopes      = "OPENSTOR_IDENTITY_OPENID_SCOPES"
 )
 
 // DiscoveryDoc - parses the output from openid-configuration
@@ -319,10 +319,7 @@ func LookupConfig(kvs config.KVS, transport *http.Transport, closeRespFn func(io
 		return c, err
 	}
 
-	jwksURL := env.Get(EnvIamJwksURL, "") // Legacy
-	if jwksURL == "" {
-		jwksURL = env.Get(EnvIdentityOpenIDJWKSURL, kvs.Get(JwksURL))
-	}
+	jwksURL := env.Get(EnvIdentityOpenIDJWKSURL, kvs.Get(JwksURL))
 
 	c = Config{
 		ClaimName:   env.Get(EnvIdentityOpenIDClaimName, kvs.Get(ClaimName)),

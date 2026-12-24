@@ -1,10 +1,10 @@
-# How to monitor OtterIO server with Prometheus
+# How to monitor OpenStor server with Prometheus
 
 [Prometheus](https://prometheus.io) is a cloud-native monitoring platform.
 
 Prometheus offers a multi-dimensional data model with time series data identified by metric name and key/value pairs. The data collection happens via a pull model over HTTP/HTTPS.
 
-OtterIO exports Prometheus compatible data by default as an authorized endpoint at `/otterio/v2/metrics/cluster`. Users looking to monitor their OtterIO instances can point Prometheus configuration to scrape data from this endpoint. This document explains how to setup Prometheus and configure it to scrape data from OtterIO servers.
+OpenStor exports Prometheus compatible data by default as an authorized endpoint at `/openstor/v2/metrics/cluster`. Users looking to monitor their OpenStor instances can point Prometheus configuration to scrape data from this endpoint. This document explains how to setup Prometheus and configure it to scrape data from OpenStor servers.
 
 **Table of Contents**
 
@@ -17,11 +17,11 @@ OtterIO exports Prometheus compatible data by default as an authorized endpoint 
     - [4. Update `scrape_configs` section in prometheus.yml](#4-update-scrape_configs-section-in-prometheusyml)
     - [5. Start Prometheus](#5-start-prometheus)
     - [6. Configure Grafana](#6-configure-grafana)
-- [List of metrics exposed by OtterIO](#list-of-metrics-exposed-by-otterio)
+- [List of metrics exposed by OpenStor](#list-of-metrics-exposed-by-openstor)
 
 ## Prerequisites
-To get started with OtterIO, refer [OtterIO QuickStart Document](https://github.com/soulteary/otterio#quick-start).
-Follow below steps to get started with OtterIO monitoring using Prometheus.
+To get started with OpenStor, refer [OpenStor QuickStart Document](https://github.com/openstor/openstor#quick-start).
+Follow below steps to get started with OpenStor monitoring using Prometheus.
 
 ### 1. Download Prometheus
 
@@ -47,28 +47,28 @@ Refer [Prometheus documentation](https://prometheus.io/docs/introduction/first_s
 
 ### 2. Configure authentication type for Prometheus metrics
 
-OtterIO supports two authentication modes for Prometheus either `jwt` or `public`, by default OtterIO runs in `jwt` mode. To allow public access without authentication for prometheus metrics set environment as follows.
+OpenStor supports two authentication modes for Prometheus either `jwt` or `public`, by default OpenStor runs in `jwt` mode. To allow public access without authentication for prometheus metrics set environment as follows.
 
 ```
-export OTTERIO_PROMETHEUS_AUTH_TYPE="public"
-otterio server ~/test
+export OPENSTOR_PROMETHEUS_AUTH_TYPE="public"
+openstor server ~/test
 ```
 
 ### 3. Configuring Prometheus
 
 #### 3.1 Authenticated Prometheus config
 
-> If OtterIO is configured to expose metrics without authentication, you don't need to use `oc` to generate prometheus config. You can skip reading further and move to 3.2 section.
+> If OpenStor is configured to expose metrics without authentication, you don't need to use `oc` to generate prometheus config. You can skip reading further and move to 3.2 section.
 
-The Prometheus endpoint in OtterIO requires authentication by default. Prometheus supports a bearer token approach to authenticate prometheus scrape requests, override the default Prometheus config with the one generated using mc. To generate a Prometheus config for an alias, use [mc](https://github.com/soulteary/oc#readme) as follows `mc admin prometheus generate <alias>`.
+The Prometheus endpoint in OpenStor requires authentication by default. Prometheus supports a bearer token approach to authenticate prometheus scrape requests, override the default Prometheus config with the one generated using mc. To generate a Prometheus config for an alias, use [mc](https://github.com/openstor/openstor-cli#readme) as follows `mc admin prometheus generate <alias>`.
 
 The command will generate the `scrape_configs` section of the prometheus.yml as follows:
 
 ```yaml
 scrape_configs:
-- job_name: otterio-job
+- job_name: openstor-job
   bearer_token: <secret>
-  metrics_path: /otterio/v2/metrics/cluster
+  metrics_path: /openstor/v2/metrics/cluster
   scheme: http
   static_configs:
   - targets: ['localhost:9000']
@@ -76,14 +76,14 @@ scrape_configs:
 
 #### 3.2 Public Prometheus config
 
-If Prometheus endpoint authentication type is set to `public`. Following prometheus config is sufficient to start scraping metrics data from OtterIO.
+If Prometheus endpoint authentication type is set to `public`. Following prometheus config is sufficient to start scraping metrics data from OpenStor.
 This can be collected from any server once per collection.
 
 ##### Cluster
 ```yaml
 scrape_configs:
-- job_name: otterio-job
-  metrics_path: /otterio/v2/metrics/cluster
+- job_name: openstor-job
+  metrics_path: /openstor/v2/metrics/cluster
   scheme: http
   static_configs:
   - targets: ['localhost:9000']
@@ -93,8 +93,8 @@ scrape_configs:
 Optionally you can also collect per node metrics. This needs to be done on a per server instance.
 ```yaml
 scrape_configs:
-- job_name: otterio-job
-  metrics_path: /otterio/v2/metrics/node
+- job_name: openstor-job
+  metrics_path: /openstor/v2/metrics/node
   scheme: http
   static_configs:
   - targets: ['localhost:9000']
@@ -112,22 +112,22 @@ Start (or) Restart Prometheus service by running
 ./prometheus --config.file=prometheus.yml
 ```
 
-Here `prometheus.yml` is the name of configuration file. You can now see OtterIO metrics in Prometheus dashboard. By default Prometheus dashboard is accessible at `http://localhost:9090`.
+Here `prometheus.yml` is the name of configuration file. You can now see OpenStor metrics in Prometheus dashboard. By default Prometheus dashboard is accessible at `http://localhost:9090`.
 
 ### 6. Configure Grafana
 
-After Prometheus is configured, you can use Grafana to visualize OtterIO metrics.
-Refer the [document here to setup Grafana with OtterIO prometheus metrics](https://github.com/soulteary/otterio/blob/main/docs/metrics/prometheus/grafana/README.md).
+After Prometheus is configured, you can use Grafana to visualize OpenStor metrics.
+Refer the [document here to setup Grafana with OpenStor prometheus metrics](https://github.com/openstor/openstor/blob/main/docs/metrics/prometheus/grafana/README.md).
 
-## List of metrics exposed by OtterIO
+## List of metrics exposed by OpenStor
 
-OtterIO server exposes the following metrics on `/otterio/v2/metrics/cluster` endpoint. All of these can be accessed via Prometheus dashboard. A sample list of exposed metrics along with their definition is available from your own configured server:
+OpenStor server exposes the following metrics on `/openstor/v2/metrics/cluster` endpoint. All of these can be accessed via Prometheus dashboard. A sample list of exposed metrics along with their definition is available from your own configured server:
 
 ```sh
-: "${OTTERIO_ENDPOINT:?Set your OtterIO base URL}"
-curl "${OTTERIO_ENDPOINT%/}/otterio/v2/metrics/cluster"
+: "${OPENSTOR_ENDPOINT:?Set your OpenStor base URL}"
+curl "${OPENSTOR_ENDPOINT%/}/openstor/v2/metrics/cluster"
 ```
 
 ### List of metrics reported
 
-[The list of metrics reported can be here](https://github.com/soulteary/otterio/blob/main/docs/metrics/prometheus/list.md)
+[The list of metrics reported can be here](https://github.com/openstor/openstor/blob/main/docs/metrics/prometheus/list.md)

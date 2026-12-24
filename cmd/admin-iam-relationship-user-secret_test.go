@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {

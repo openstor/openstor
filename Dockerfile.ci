@@ -10,36 +10,34 @@ RUN microdnf update --nodocs && \
 
 # Built by the release GitHub Action: copies a pre-compiled binary for the
 # target architecture instead of compiling under QEMU. Expects the binaries to
-# live in ./dist/otterio-linux-<arch> (produced by the "binaries" job).
+# live in ./dist/openstor-linux-<arch> (produced by the "binaries" job).
 ARG TARGETARCH
 ARG RELEASE
 
 # community fork of Apache-licensed MinIO codebase. Not affiliated with, endorsed by, or sponsored by MinIO, Inc.
 # "MinIO" is a trademark of MinIO, Inc.; used here solely to identify the upstream project.
-LABEL name="otterio (community fork)" \
-      vendor="soulteary" \
-      maintainer="soulteary (community fork of OtterIO, https://github.com/soulteary/otterio)" \
-      org.opencontainers.image.source="https://github.com/soulteary/otterio" \
+LABEL org.opencontainers.image.source="https://github.com/openstor/openstor" \
+      org.opencontainers.image.title="OpenStor" \
       org.opencontainers.image.licenses="Apache-2.0" \
       version="${RELEASE}" \
       release="${RELEASE}" \
-      summary="High Performance Object Storage, API compatible with Amazon S3. Community-maintained fork of OtterIO." \
-      description="A community-maintained fork of MinIO, based on the last Apache 2.0 release. High performance, S3 API compatible object storage. Not affiliated with MinIO, Inc."
+      summary="High performance S3-compatible object storage" \
+      description="OpenStor is an independently maintained S3-compatible object storage server."
 
-ENV OTTERIO_ACCESS_KEY_FILE=access_key \
-    OTTERIO_SECRET_KEY_FILE=secret_key \
-    OTTERIO_ROOT_USER_FILE=access_key \
-    OTTERIO_ROOT_PASSWORD_FILE=secret_key \
-    OTTERIO_KMS_MASTER_KEY_FILE=kms_master_key \
-    OTTERIO_SSE_MASTER_KEY_FILE=sse_master_key
+ENV OPENSTOR_ACCESS_KEY_FILE=access_key \
+    OPENSTOR_SECRET_KEY_FILE=secret_key \
+    OPENSTOR_ROOT_USER_FILE=access_key \
+    OPENSTOR_ROOT_PASSWORD_FILE=secret_key \
+    OPENSTOR_KMS_MASTER_KEY_FILE=kms_master_key \
+    OPENSTOR_SSE_MASTER_KEY_FILE=sse_master_key
 
 COPY dockerscripts/docker-entrypoint.sh /usr/bin/docker-entrypoint.sh
 COPY CREDITS /licenses/CREDITS
 COPY LICENSE /licenses/LICENSE
 COPY NOTICE /licenses/NOTICE
-COPY dist/otterio-linux-${TARGETARCH} /usr/bin/otterio
+COPY dist/openstor-linux-${TARGETARCH} /usr/bin/openstor
 
-RUN chmod +x /usr/bin/otterio /usr/bin/docker-entrypoint.sh
+RUN chmod +x /usr/bin/openstor /usr/bin/docker-entrypoint.sh
 
 EXPOSE 9000
 
@@ -47,4 +45,4 @@ ENTRYPOINT ["/usr/bin/docker-entrypoint.sh"]
 
 VOLUME ["/data"]
 
-CMD ["otterio"]
+CMD ["openstor"]

@@ -80,11 +80,11 @@ jobs:
         env:
           CGO_ENABLED: '0'
           GO111MODULE: 'on'
-          OTTERIO_RELEASE: RELEASE
+          OPENSTOR_RELEASE: RELEASE
           TAG: ${{ needs.prepare.outputs.tag }}
         run: python3 buildscripts/build-release.py "$TAG" --output "$RUNNER_TEMP/release-binaries"
       - name: Smoke test the release binary
-        run: go run buildscripts/verify-s3-startup.go "$RUNNER_TEMP/release-binaries/otterio-linux-amd64"
+        run: go run buildscripts/verify-s3-startup.go "$RUNNER_TEMP/release-binaries/openstor-linux-amd64"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries
@@ -119,8 +119,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          (cd dist && sha256sum -c "otterio-${RELEASE_TAG}-checksums.txt")
-          chmod +x dist/otterio-linux-*
+          (cd dist && sha256sum -c "openstor-${RELEASE_TAG}-checksums.txt")
+          chmod +x dist/openstor-linux-*
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -154,7 +154,7 @@ jobs:
           echo "ghcr_repository=$GHCR_REPO" >> "$GITHUB_OUTPUT"
           dockerhub_published=false
           if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            DH_REPO="${DOCKERHUB_USERNAME}/otterio"
+            DH_REPO="${DOCKERHUB_USERNAME}/openstor"
             TAGS="${TAGS},${DH_REPO}:${RELEASE_TAG}"
             dockerhub_published=true
           fi
@@ -167,7 +167,7 @@ jobs:
         with:
           context: .
           file: Dockerfile.ci
-          platforms: linux/amd64,linux/arm64,linux/ppc64le
+          platforms: linux/amd64,linux/arm64
           push: true
           # Stable releases always fetch current runtime packages, even on rerun.
           build-args: |
@@ -178,8 +178,8 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
           provenance: false
-          cache-from: type=gha,scope=otterio-release
-          cache-to: type=gha,scope=otterio-release,mode=max
+          cache-from: type=gha,scope=openstor-release
+          cache-to: type=gha,scope=openstor-release,mode=max
       - name: S3 round trip against the pushed image digest
         env:
           IMAGE_REF: ${{ steps.tags.outputs.ghcr_repository }}@${{ steps.image.outputs.digest }}
@@ -192,7 +192,7 @@ jobs:
     # Serialize draft mutations with manual publication and promotion, so neither
     # can consume assets while a candidate build replaces them.
     concurrency:
-      group: otterio-stable-promotion
+      group: openstor-stable-promotion
       cancel-in-progress: false
       queue: max
     permissions:
@@ -221,7 +221,7 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           set -euo pipefail
-          (cd dist && sha256sum -c "otterio-${RELEASE_TAG}-checksums.txt")
+          (cd dist && sha256sum -c "openstor-${RELEASE_TAG}-checksums.txt")
           python3 buildscripts/release-promotion.py "$RELEASE_TAG" \
             --write-manifest dist/release-manifest.json \
             --source-sha "$RELEASE_SHA" --repository "$GITHUB_REPOSITORY" \
@@ -229,9 +229,9 @@ jobs:
             --dockerhub-user "$DOCKERHUB_USERNAME"
           # The new candidate checksum binds the actual manifest, not its local placeholder.
           (cd dist && sha256sum \
-            otterio-linux-amd64 otterio-linux-arm64 otterio-linux-ppc64le \
-            otterio-darwin-amd64 otterio-darwin-arm64 otterio-windows-amd64.exe \
-            release-manifest.json > "otterio-${RELEASE_TAG}-checksums.txt")
+            openstor-linux-amd64 openstor-linux-arm64 \
+            openstor-darwin-arm64 openstor-windows-amd64.exe \
+            release-manifest.json > "openstor-${RELEASE_TAG}-checksums.txt")
       - name: Prepare the full tagged migration announcement and commit-bound notes
         run: |
           python3 buildscripts/release-notes.py --source-sha "$RELEASE_SHA" \

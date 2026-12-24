@@ -15,16 +15,13 @@ import tarfile
 import tempfile
 import zipfile
 
-REPOSITORIES = ('soulteary/oc', 'soulteary/otterio')
-ACCEPTANCE_REPOSITORY = 'soulteary/oc'
+REPOSITORIES = ('openstor/openstor-cli', 'openstor/openstor')
+ACCEPTANCE_REPOSITORY = 'openstor/openstor-cli'
 ACCEPTANCE_WORKFLOW = '.github/workflows/console-release-acceptance.yml'
 PROFILES = ['storage', 'settings', 'features-version-copy', 'native',
             'relationship-iam', 'real-protocol', 'oidc-browser-single', 'oidc-browser-dual']
-OC_TARGETS = ['linux-amd64', 'linux-ppc64le', 'linux-arm64', 'linux-s390x',
-              'darwin-amd64', 'darwin-arm64', 'freebsd-amd64', 'linux-arm',
-              'linux-386', 'windows-amd64', 'windows-arm64']
-OT_TARGETS = ['linux-amd64', 'linux-arm64', 'linux-ppc64le',
-              'darwin-amd64', 'darwin-arm64', 'windows-amd64']
+OC_TARGETS = ['linux-amd64', 'linux-arm64', 'darwin-arm64', 'windows-amd64']
+OT_TARGETS = ['linux-amd64', 'linux-arm64', 'darwin-arm64', 'windows-amd64']
 PRESERVED_STATE = ': objects versions tags bucket configuration IAM group policy denies and CLI config preserved'
 UPGRADE_CHECKS = [
     'previous-baseline' + PRESERVED_STATE,
@@ -69,8 +66,8 @@ def asset_names(repository, tag):
     if repository.endswith('/oc'):
         return {f'oc-{tag}-{target}.' + ('zip' if target.startswith('windows') else 'tar.gz')
                 for target in OC_TARGETS} | {'checksums.txt', 'release-manifest.json'}
-    return {'otterio-' + target + ('.exe' if target.startswith('windows') else '')
-            for target in OT_TARGETS} | {f'otterio-{tag}-checksums.txt', 'release-manifest.json'}
+    return {'openstor-' + target + ('.exe' if target.startswith('windows') else '')
+            for target in OT_TARGETS} | {f'openstor-{tag}-checksums.txt', 'release-manifest.json'}
 
 
 def inventory(directory, repository, tag, require_images=True):
@@ -80,7 +77,7 @@ def inventory(directory, repository, tag, require_images=True):
     files = list(directory.iterdir())
     require({p.name for p in files} == expected and
             all(p.is_file() and not p.is_symlink() for p in files), 'incomplete or unexpected candidate assets')
-    checksum = 'checksums.txt' if repository.endswith('/oc') else f'otterio-{tag}-checksums.txt'
+    checksum = 'checksums.txt' if repository.endswith('/oc') else f'openstor-{tag}-checksums.txt'
     values = {}
     for line in (directory / checksum).read_text().splitlines():
         parts = line.split(maxsplit=1)
@@ -210,8 +207,8 @@ def verify_images(release):
 def packaged_hashes(directory, repository, tag):
     """Publication checks actual archived program bytes, not report labels."""
     directory = Path(directory)
-    if repository == 'soulteary/otterio':
-        return {'server': sha256(directory / 'otterio-linux-amd64')}
+    if repository == 'openstor/openstor':
+        return {'server': sha256(directory / 'openstor-linux-amd64')}
     result = {}
     stem = f'oc-{tag}-linux-amd64'
     with tarfile.open(directory / (stem + '.tar.gz'), 'r:gz') as data:
@@ -314,7 +311,7 @@ def validate_evidence(document, directory, validator=None):
         images = release.get('images', [])
         require(images and all(row.get('digest') == images[0].get('digest') for row in images),
                 'registry mirror differs from the exercised primary image')
-    for key, repository in [('oc', 'soulteary/oc'), ('console', 'soulteary/oc'), ('server', 'soulteary/otterio')]:
+    for key, repository in [('oc', 'openstor/openstor-cli'), ('console', 'openstor/openstor-cli'), ('server', 'openstor/openstor')]:
         row = programs.get(key, {})
         require(row.get('source') == releases[repository].get('sourceSHA') and row.get('binaryVCSModified') is False and
                 row.get('binaryVCSRevision') == row.get('source') and row.get('platform') == 'linux/amd64' and
@@ -384,9 +381,9 @@ def publish(repository, tag, run_id, expected):
         current = snapshot(repository, tag, root / 'current')
         require(current == candidate, 'draft bytes or release notes changed after acceptance')
         verify_images(current)
-        partner_repo = 'soulteary/oc' if repository == 'soulteary/otterio' else 'soulteary/otterio'
+        partner_repo = 'openstor/openstor-cli' if repository == 'openstor/openstor' else 'openstor/openstor'
         partner = evidence['releases'][partner_repo]
-        partner_current = snapshot(partner_repo, partner['tag'], root / 'partner', draft=repository != 'soulteary/otterio')
+        partner_current = snapshot(partner_repo, partner['tag'], root / 'partner', draft=repository != 'openstor/openstor')
         require(partner_current == partner, 'accepted partner changed or OC replacement is not published first')
         verify_images(partner_current)
         bytes_hashes = packaged_hashes(root / 'current', repository, tag)
@@ -395,7 +392,7 @@ def publish(repository, tag, run_id, expected):
         # Fail closed if the tag/body/assets changed while image checks ran.
         final = snapshot(repository, tag, root / 'rechecked')
         require(final == current, 'draft changed during publication verification')
-        partner_final = snapshot(partner_repo, partner['tag'], root / 'partner-rechecked', draft=repository != 'soulteary/otterio')
+        partner_final = snapshot(partner_repo, partner['tag'], root / 'partner-rechecked', draft=repository != 'openstor/openstor')
         require(partner_final == partner_current, 'partner changed during publication verification')
         command(['gh', 'release', 'edit', tag, '--repo', repository, '--draft=false', '--latest=false'], write=True)
 

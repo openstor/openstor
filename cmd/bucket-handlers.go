@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,27 +30,22 @@ import (
 	"net/textproto"
 	"net/url"
 	"path"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/google/uuid"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	"github.com/soulteary/otterio/cmd/config/dns"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	objectlock "github.com/soulteary/otterio/pkg/bucket/object/lock"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/handlers"
-	"github.com/soulteary/otterio/pkg/hash"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/handlers"
+	"github.com/openstor/openstor/pkg/hash"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 const (
@@ -58,126 +53,6 @@ const (
 	bucketTaggingConfig     = "tagging.xml"
 	bucketReplicationConfig = "replication.xml"
 )
-
-// Check if there are buckets on server without corresponding entry in etcd backend and
-// make entries. Here is the general flow
-// - Range over all the available buckets
-// - Check if a bucket has an entry in etcd backend
-// -- If no, make an entry
-// -- If yes, check if the entry matches local IP check if we
-//
-//	need to update the entry then proceed to update
-//
-// -- If yes, check if the IP of entry matches local IP.
-//
-//	This means entry is for this instance.
-//
-// -- If IP of the entry doesn't match, this means entry is
-//
-//	for another instance. Log an error to console.
-func initFederatorBackend(buckets []BucketInfo, _ ObjectLayer) {
-	if len(buckets) == 0 {
-		return
-	}
-
-	// Get buckets in the DNS
-	dnsBuckets, err := globalDNSConfig.List()
-	if err != nil && !IsErrIgnored(err, dns.ErrNoEntriesFound, dns.ErrNotImplemented, dns.ErrDomainMissing) {
-		logger.LogIf(GlobalContext, err)
-		return
-	}
-
-	bucketsSet := set.NewStringSet()
-	bucketsToBeUpdated := set.NewStringSet()
-	bucketsInConflict := set.NewStringSet()
-
-	// This means that domain is updated, we should update
-	// all bucket entries with new domain name.
-	domainMissing := err == dns.ErrDomainMissing
-	if dnsBuckets != nil {
-		for _, bucket := range buckets {
-			bucketsSet.Add(bucket.Name)
-			r, ok := dnsBuckets[bucket.Name]
-			if !ok {
-				bucketsToBeUpdated.Add(bucket.Name)
-				continue
-			}
-			if !globalDomainIPs.Intersection(set.CreateStringSet(getHostsSlice(r)...)).IsEmpty() {
-				if globalDomainIPs.Difference(set.CreateStringSet(getHostsSlice(r)...)).IsEmpty() && !domainMissing {
-					// No difference in terms of domainIPs and nothing
-					// has changed so we don't change anything on the etcd.
-					//
-					// Additionally also check if domain is updated/missing with more
-					// entries, if that is the case we should update the
-					// new domain entries as well.
-					continue
-				}
-
-				// if domain IPs intersect then it won't be an empty set.
-				// such an intersection means that bucket exists on etcd.
-				// but if we do see a difference with local domain IPs with
-				// hostSlice from etcd then we should update with newer
-				// domainIPs, we proceed to do that here.
-				bucketsToBeUpdated.Add(bucket.Name)
-				continue
-			}
-
-			// No IPs seem to intersect, this means that bucket exists but has
-			// different IP addresses perhaps from a different deployment.
-			// bucket names are globally unique in federation at a given
-			// path prefix, name collision is not allowed. We simply log
-			// an error and continue.
-			bucketsInConflict.Add(bucket.Name)
-		}
-	}
-
-	// Add/update buckets that are not registered with the DNS
-	bucketsToBeUpdatedSlice := bucketsToBeUpdated.ToSlice()
-	g := errgroup.WithNErrs(len(bucketsToBeUpdatedSlice)).WithConcurrency(50)
-	ctx, cancel := g.WithCancelOnError(GlobalContext)
-	defer cancel()
-
-	for index := range bucketsToBeUpdatedSlice {
-		index := index
-		g.Go(func() error {
-			return globalDNSConfig.Put(bucketsToBeUpdatedSlice[index])
-		}, index)
-	}
-
-	if err := g.WaitErr(); err != nil {
-		logger.LogIf(ctx, err)
-		return
-	}
-
-	for _, bucket := range bucketsInConflict.ToSlice() {
-		logger.LogIf(ctx, fmt.Errorf("Unable to add bucket DNS entry for bucket %s, an entry exists for the same bucket by a different tenant. This local bucket will be ignored. Bucket names are globally unique in federated deployments. Use path style requests on following addresses '%v' to access this bucket", bucket, globalDomainIPs.ToSlice()))
-	}
-
-	var wg sync.WaitGroup
-	// Remove buckets that are in DNS for this server, but aren't local
-	for bucket, records := range dnsBuckets {
-		if bucketsSet.Contains(bucket) {
-			continue
-		}
-
-		if globalDomainIPs.Intersection(set.CreateStringSet(getHostsSlice(records)...)).IsEmpty() {
-			// This is not for our server, so we can continue
-			continue
-		}
-
-		wg.Add(1)
-		go func(bucket string) {
-			defer wg.Done()
-			// We go to here, so we know the bucket no longer exists,
-			// but is registered in DNS to this server
-			if err := globalDNSConfig.Delete(bucket); err != nil {
-				logger.LogIf(GlobalContext, fmt.Errorf("Failed to remove DNS entry for %s due to %w",
-					bucket, err))
-			}
-		}(bucket)
-	}
-	wg.Wait()
-}
 
 // GetBucketLocationHandler - GET Bucket location.
 // -------------------------
@@ -211,7 +86,7 @@ func (api objectAPIHandlers) GetBucketLocationHandler(w http.ResponseWriter, r *
 	encodedSuccessResponse := encodeResponse(LocationResponse{})
 	// Get current region.
 	region := globalServerRegion
-	if region != globalOtterioDefaultRegion {
+	if region != globalOpenStorDefaultRegion {
 		encodedSuccessResponse = encodeResponse(LocationResponse{
 			Location: region,
 		})
@@ -301,35 +176,10 @@ func (api objectAPIHandlers) ListBucketsHandler(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// If etcd, dns federation configured list buckets from etcd.
-	var bucketsInfo []BucketInfo
-	if globalDNSConfig != nil && globalBucketFederation {
-		dnsBuckets, err := globalDNSConfig.List()
-		if err != nil && !IsErrIgnored(err,
-			dns.ErrNoEntriesFound,
-			dns.ErrDomainMissing) {
-			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
-			return
-		}
-		for _, dnsRecords := range dnsBuckets {
-			bucketsInfo = append(bucketsInfo, BucketInfo{
-				Name:    dnsRecords[0].Key,
-				Created: dnsRecords[0].CreationDate,
-			})
-		}
-
-		sort.Slice(bucketsInfo, func(i, j int) bool {
-			return bucketsInfo[i].Name < bucketsInfo[j].Name
-		})
-
-	} else {
-		// Invoke the list buckets.
-		var err error
-		bucketsInfo, err = listBuckets(ctx)
-		if err != nil {
-			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
-			return
-		}
+	bucketsInfo, err := listBuckets(ctx)
+	if err != nil {
+		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
+		return
 	}
 
 	if s3Error == ErrAccessDenied {
@@ -432,9 +282,6 @@ func (api objectAPIHandlers) DeleteMultipleObjectsHandler(w http.ResponseWriter,
 	}
 
 	deleteObjectsFn := objectAPI.DeleteObjects
-	if api.CacheAPI() != nil {
-		deleteObjectsFn = api.CacheAPI().DeleteObjects
-	}
 
 	// Return Malformed XML as S3 spec if the list of objects is empty
 	if len(deleteObjects.Objects) == 0 {
@@ -444,9 +291,6 @@ func (api objectAPIHandlers) DeleteMultipleObjectsHandler(w http.ResponseWriter,
 
 	var objectsToDelete = map[ObjectToDelete]int{}
 	getObjectInfoFn := objectAPI.GetObjectInfo
-	if api.CacheAPI() != nil {
-		getObjectInfoFn = api.CacheAPI().GetObjectInfo
-	}
 	var (
 		hasLockEnabled, hasLifecycleConfig, replicateSync bool
 		goi                                               ObjectInfo
@@ -687,60 +531,6 @@ func (api objectAPIHandlers) PutBucketHandler(w http.ResponseWriter, r *http.Req
 		LockEnabled: objectLockEnabled,
 	}
 
-	if globalDNSConfig != nil {
-		sr, err := globalDNSConfig.Get(bucket)
-		if err != nil {
-			// ErrNotImplemented indicates a DNS backend that doesn't need to check if bucket already
-			// exists elsewhere
-			if err == dns.ErrNoEntriesFound || err == dns.ErrNotImplemented {
-				// Proceed to creating a bucket.
-				if err = objectAPI.MakeBucketWithLocation(ctx, bucket, opts); err != nil {
-					writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
-					return
-				}
-
-				if err = globalDNSConfig.Put(bucket); err != nil {
-					objectAPI.DeleteBucket(ctx, bucket, false)
-					writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
-					return
-				}
-
-				// Load updated bucket metadata into memory.
-				globalNotificationSys.LoadBucketMetadata(GlobalContext, bucket)
-
-				// Make sure to add Location information here only for bucket
-				w.Header().Set(xhttp.Location,
-					getObjectLocation(r, globalDomainNames, bucket, ""))
-
-				writeSuccessResponseHeadersOnly(w)
-
-				sendEvent(eventArgs{
-					EventName:    event.BucketCreated,
-					BucketName:   bucket,
-					ReqParams:    extractReqParams(r),
-					RespElements: extractRespElements(w),
-					UserAgent:    r.UserAgent(),
-					Host:         handlers.GetSourceIP(r),
-				})
-
-				return
-			}
-			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
-			return
-
-		}
-		apiErr := ErrBucketAlreadyExists
-		if !globalDomainIPs.Intersection(set.CreateStringSet(getHostsSlice(sr)...)).IsEmpty() {
-			apiErr = ErrBucketAlreadyOwnedByYou
-		}
-		// No IPs seem to intersect, this means that bucket exists but has
-		// different IP addresses perhaps from a different deployment.
-		// bucket names are globally unique in federation at a given
-		// path prefix, name collision is not allowed. Return appropriate error.
-		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(apiErr), r.URL)
-		return
-	}
-
 	// Proceed to creating a bucket.
 	err := objectAPI.MakeBucketWithLocation(ctx, bucket, opts)
 	if err != nil {
@@ -774,6 +564,10 @@ func (api objectAPIHandlers) PutBucketHandler(w http.ResponseWriter, r *http.Req
 // signature policy in multipart/form-data
 func (api objectAPIHandlers) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "PostPolicyBucket")
+	if sseErr := rejectUnsupportedSSERequest(r); sseErr != ErrNone {
+		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(sseErr), r.URL)
+		return
+	}
 
 	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
@@ -834,6 +628,11 @@ func (api objectAPIHandlers) PostPolicyBucketHandler(w http.ResponseWriter, r *h
 	if err != nil {
 		logger.LogIf(ctx, err, logger.Application)
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrMalformedPOSTRequest), r.URL)
+		return
+	}
+
+	if sseErr := rejectUnsupportedSSEForm(http.Header(formValues)); sseErr != ErrNone {
+		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(sseErr), r.URL)
 		return
 	}
 
@@ -968,14 +767,13 @@ func (api objectAPIHandlers) PostPolicyBucketHandler(w http.ResponseWriter, r *h
 	var objectEncryptionKey crypto.ObjectKey
 
 	// Check if bucket encryption is enabled
-	if _, err = globalBucketSSEConfigSys.Get(bucket); err == nil || globalAutoEncryption {
+	if _, err = globalBucketSSEConfigSys.Get(bucket); err == nil {
 		// This request header needs to be set prior to setting ObjectOptions
 		if !crypto.SSEC.IsRequested(r.Header) {
 			r.Header.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
 		}
 	}
 
-	// get gateway encryption options
 	var opts ObjectOptions
 	opts, err = putOpts(ctx, r, bucket, object, metadata)
 	if err != nil {
@@ -997,23 +795,7 @@ func (api objectAPIHandlers) PostPolicyBucketHandler(w http.ResponseWriter, r *h
 					return
 				}
 			}
-			if crypto.S3KMS.IsRequested(formValues) {
-				// SECURITY: validate SSE-KMS form fields BEFORE any
-				// KMS or object-layer side effect. We synthesize an
-				// http.Request whose Header is the form fields (the
-				// only place SSE-KMS knobs can arrive in a POST
-				// policy upload) so enforceSSEKMSRequest can reuse
-				// the same code path as the header-driven handlers.
-				kmsReq := &http.Request{Header: http.Header(formValues)}
-				kmsKeyID, kmsCtx, kmsErr := enforceSSEKMSRequest(kmsReq, bucket, object)
-				if kmsErr != ErrNone {
-					writeErrorResponse(ctx, w, errorCodes.ToAPIErr(kmsErr), r.URL)
-					return
-				}
-				reader, objectEncryptionKey, err = newEncryptReaderKMS(hashReader, bucket, object, metadata, kmsKeyID, kmsCtx)
-			} else {
-				reader, objectEncryptionKey, err = newEncryptReader(hashReader, key, bucket, object, metadata, crypto.S3.IsRequested(formValues))
-			}
+			reader, objectEncryptionKey, err = newEncryptReader(hashReader, key, bucket, object, metadata, crypto.S3.IsRequested(formValues))
 			if err != nil {
 				writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 				return
@@ -1087,7 +869,7 @@ func (api objectAPIHandlers) PostPolicyBucketHandler(w http.ResponseWriter, r *h
 }
 
 // GetBucketPolicyStatusHandler -  Retrieves the policy status
-// for an OtterIO bucket, indicating whether the bucket is public.
+// for an OpenStor bucket, indicating whether the bucket is public.
 func (api objectAPIHandlers) GetBucketPolicyStatusHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "GetBucketPolicyStatus")
 
@@ -1198,7 +980,7 @@ func (api objectAPIHandlers) DeleteBucketHandler(w http.ResponseWriter, r *http.
 	}
 
 	forceDelete := false
-	if value := r.Header.Get(xhttp.OtterIOForceDelete); value != "" {
+	if value := r.Header.Get(xhttp.OpenStorForceDelete); value != "" {
 		var err error
 		forceDelete, err = strconv.ParseBool(value)
 		if err != nil {
@@ -1238,14 +1020,6 @@ func (api objectAPIHandlers) DeleteBucketHandler(w http.ResponseWriter, r *http.
 	}
 
 	globalNotificationSys.DeleteBucketMetadata(ctx, bucket)
-
-	if globalDNSConfig != nil {
-		if err := globalDNSConfig.Delete(bucket); err != nil {
-			logger.LogIf(ctx, fmt.Errorf("Unable to delete bucket DNS entry %w, please delete it manually", err))
-			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
-			return
-		}
-	}
 
 	// Write success response.
 	writeSuccessNoContent(w)

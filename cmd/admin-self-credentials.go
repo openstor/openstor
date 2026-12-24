@@ -15,13 +15,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
-const selfCredentialsHeader = "X-Otterio-Self-Credentials"
+const selfCredentialsHeader = "X-OpenStor-Self-Credentials"
 
 type selfCredentialsInfo struct {
 	Kind            string `json:"kind"`
@@ -31,7 +31,7 @@ type selfCredentialsInfo struct {
 
 var errSelfSecretConflict = errors.New("the signed credential has changed")
 
-func selfCredentialsKind(cred auth.Credentials, owner bool, usersType UsersSysType) string {
+func selfCredentialsKind(cred auth.Credentials, owner bool) string {
 	switch {
 	case owner:
 		return "root"
@@ -39,8 +39,6 @@ func selfCredentialsKind(cred auth.Credentials, owner bool, usersType UsersSysTy
 		return "service"
 	case cred.IsTemp():
 		return "sts"
-	case usersType != OtterIOUsersSysType:
-		return "directory"
 	default:
 		return "iam"
 	}
@@ -56,7 +54,7 @@ func selfSecretArgs(r *http.Request, cred auth.Credentials, claims map[string]in
 // IAM's in-memory lock cannot serialize another node's cache or an external
 // authorization service. Rotation remains disabled in those deployments.
 func selfCredentialsRotationSupported() bool {
-	if globalIsDistErasure || globalEtcdClient != nil || globalPolicyOPA != nil || globalIAMSys == nil {
+	if globalIsDistErasure || globalIAMSys == nil {
 		return false
 	}
 	_, ok := globalIAMSys.store.(*IAMObjectStore)
@@ -78,7 +76,7 @@ func (a adminAPIHandlers) SelfCredentials(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set(selfCredentialsHeader, "v1")
-	kind := selfCredentialsKind(cred, owner, globalIAMSys.usersSysType)
+	kind := selfCredentialsKind(cred, owner)
 	status := "enabled"
 	if cred.Status == auth.AccountOff {
 		status = "disabled"
@@ -189,7 +187,7 @@ func (sys *IAMSys) RotateSelfSecret(ctx context.Context, accessKey, expected, se
 	if !sys.Initialized() {
 		return errServerNotInitialized
 	}
-	if sys.usersSysType != OtterIOUsersSysType || !selfCredentialsRotationSupported() || accessKey == globalActiveCred.AccessKey || !validSelfSecret(secret) {
+	if !selfCredentialsRotationSupported() || accessKey == globalActiveCred.AccessKey || !validSelfSecret(secret) {
 		return errIAMActionNotAllowed
 	}
 	store, ok := sys.store.(*IAMObjectStore)

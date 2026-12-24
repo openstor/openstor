@@ -74,7 +74,7 @@ class PublishWorkflowTests(unittest.TestCase):
                             "sys.exit(int(os.environ['EXIT']))\n")
             fake.chmod(0o755)
             env = dict(os.environ, PATH=str(directory) + os.pathsep + os.environ["PATH"],
-                       CALLS=str(directory / "calls"), GITHUB_REPOSITORY="soulteary/otterio",
+                       CALLS=str(directory / "calls"), GITHUB_REPOSITORY="openstor/openstor",
                        RELEASE_TAG="tag with spaces;$(false)", ACCEPTANCE_RUN_ID="12345",
                        ATTESTATION_SHA256="a" * 64)
             for code in (0, 9):
@@ -82,7 +82,7 @@ class PublishWorkflowTests(unittest.TestCase):
                                         capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, code)
                 self.assertEqual(json.loads((directory / "calls").read_text()),
-                                 ["buildscripts/release-stage.py", "publish", "--repository", "soulteary/otterio",
+                                 ["buildscripts/release-stage.py", "publish", "--repository", "openstor/openstor",
                                   "--tag", env["RELEASE_TAG"], "--acceptance-run-id", "12345",
                                   "--attestation-sha256", "a" * 64])
 

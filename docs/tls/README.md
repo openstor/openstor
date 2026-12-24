@@ -1,32 +1,32 @@
-# How to secure access to OtterIO server with TLS
+# How to secure access to OpenStor server with TLS
 
-This guide explains how to configure OtterIO Server with TLS certificates on Linux and Windows platforms.
+This guide explains how to configure OpenStor Server with TLS certificates on Linux and Windows platforms.
 
 [简体中文](../zh_CN/tls/README.md) · [Documentation index](../README.md)
 
-1. [Install OtterIO Server](#install-otterio-server)
-2. [Use an Existing Key and Certificate with OtterIO](#use-an-existing-key-and-certificate-with-otterio)
-3. [Generate and use Self-signed Keys and Certificates with OtterIO](#generate-use-self-signed-keys-certificates)
+1. [Install OpenStor Server](#install-openstor-server)
+2. [Use an Existing Key and Certificate with OpenStor](#use-an-existing-key-and-certificate-with-openstor)
+3. [Generate and use Self-signed Keys and Certificates with OpenStor](#generate-use-self-signed-keys-certificates)
 4. [Install Certificates from Third-party CAs](#install-certificates-from-third-party-cas)
 
-## <a name="install-otterio-server"></a>1. Install OtterIO Server
+## <a name="install-openstor-server"></a>1. Install OpenStor Server
 
-Install OtterIO Server using the [installation instructions in this repository](../../README.md#installation).
+Install OpenStor Server using the [installation instructions in this repository](../../README.md#installation).
 
-## <a name="use-an-existing-key-and-certificate-with-otterio"></a>2. Use an Existing Key and Certificate with OtterIO
+## <a name="use-an-existing-key-and-certificate-with-openstor"></a>2. Use an Existing Key and Certificate with OpenStor
 
-This section describes how to use a private key and public certificate that have been obtained from a certificate authority (CA). If these files have not been obtained, skip to [3. Generate Self-signed Certificates](#generate-use-self-signed-keys-certificates) or generate them with [Let's Encrypt](https://letsencrypt.org) using these instructions: [Generate Let's Encrypt certificate using Certbot for OtterIO](https://certbot.eff.org/).
+This section describes how to use a private key and public certificate that have been obtained from a certificate authority (CA). If these files have not been obtained, skip to [3. Generate Self-signed Certificates](#generate-use-self-signed-keys-certificates) or generate them with [Let's Encrypt](https://letsencrypt.org) using these instructions: [Generate Let's Encrypt certificate using Certbot for OpenStor](https://certbot.eff.org/).
 
 Copy the existing private key and public certificate to the `certs` directory. The default certs directory is:
-* **Linux:** `${HOME}/.otterio/certs`
-* **Windows:** `%%USERPROFILE%%\.otterio\certs`
+* **Linux:** `${HOME}/.openstor/certs`
+* **Windows:** `%%USERPROFILE%%\.openstor\certs`
 
 **Note:**
 * Location of custom certs directory can be specified using `--certs-dir` command line option.
 * Inside the `certs` directory, the private key must by named `private.key` and the public key must be named `public.crt`.
 * A certificate signed by a CA contains information about the issued identity (e.g. name, expiry, public key) and any intermediate certificates. The root CA is not included.
 
-## <a name="generate-use-self-signed-keys-certificates"></a>3. Generate and use Self-signed Keys and Certificates with OtterIO
+## <a name="generate-use-self-signed-keys-certificates"></a>3. Generate and use Self-signed Keys and Certificates with OpenStor
 
 This section describes how to generate a self-signed certificate using various tools:
 
@@ -35,8 +35,8 @@ This section describes how to generate a self-signed certificate using various t
 * 3.3 [Use GnuTLS (for Windows) to Generate a Certificate](#using-gnu-tls)
 
 **Note:**
-* OtterIO only supports keys and certificates in PEM format on Linux and Windows.
-* OtterIO doesn't currently support PFX certificates.
+* OpenStor only supports keys and certificates in PEM format on Linux and Windows.
+* OpenStor doesn't currently support PFX certificates.
 
 ### <a name="using-go"></a>3.1 Use generate_cert.go to Generate a Certificate
 
@@ -110,13 +110,13 @@ Alternatively, use the following command to generate a private RSA key protected
 openssl genrsa -aes256 -passout pass:PASSWORD -out private.key 2048
 ```
 
-**Note:** When using a password-protected private key, the password must be provided through the environment variable `OTTERIO_CERT_PASSWD` using the following command:
+**Note:** When using a password-protected private key, the password must be provided through the environment variable `OPENSTOR_CERT_PASSWD` using the following command:
 
 ```sh
-export OTTERIO_CERT_PASSWD=<PASSWORD>
+export OPENSTOR_CERT_PASSWD=<PASSWORD>
 ```
 
-The default OpenSSL format for private encrypted keys is PKCS-8, but OtterIO only supports PKCS-1. An RSA key that has been formatted with PKCS-8 can be converted to PKCS-1 using the following command:
+The default OpenSSL format for private encrypted keys is PKCS-8, but OpenStor only supports PKCS-1. An RSA key that has been formatted with PKCS-8 can be converted to PKCS-1 using the following command:
 
 ```sh
 openssl rsa -in private-pkcs8-key.key -aes256 -passout pass:PASSWORD -out private.key
@@ -229,12 +229,12 @@ certtool.exe --generate-self-signed --load-privkey private.key --template cert.c
 
 ## <a name="install-certificates-from-third-party-cas"></a>4. Install Certificates from Third-party CAs
 
-OtterIO can connect to other servers, including OtterIO nodes or other server types such as Redis and PostgreSQL. If these servers use certificates that were not registered with a known CA, add trust for these certificates to OtterIO Server by placing these certificates under one of the following OtterIO configuration paths:
-* **Linux:** `~/.otterio/certs/CAs/`
-* **Windows**: `C:\Users\<Username>\.otterio\certs\CAs`
+OpenStor can connect to other servers, including OpenStor nodes or other server types such as deployed administration or replication services. If these servers use certificates that were not registered with a known CA, add trust for these certificates to OpenStor Server by placing these certificates under one of the following OpenStor configuration paths:
+* **Linux:** `~/.openstor/certs/CAs/`
+* **Windows**: `C:\Users\<Username>\.openstor\certs\CAs`
 
 # Explore Further
-* [TLS Configuration for OtterIO server on Kubernetes](https://github.com/soulteary/otterio/tree/main/docs/tls/kubernetes)
-* [OtterIO Client Complete Guide](https://github.com/soulteary/oc/blob/main/docs/commands.md)
+* [TLS Configuration for OpenStor server on Kubernetes](https://github.com/openstor/openstor/tree/main/docs/tls/kubernetes)
+* [OpenStor Client Complete Guide](https://github.com/openstor/openstor-cli/blob/main/docs/commands.md)
 * [Generate Let's Encrypt Certificate](https://certbot.eff.org/)
-* [Setup nginx Proxy with OtterIO Server](https://github.com/soulteary/otterio/blob/main/docs/orchestration/docker-compose/README.md)
+* [Setup nginx Proxy with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/orchestration/docker-compose/README.md)

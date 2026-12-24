@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015-2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,44 +25,41 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
-	"net"
 	"net/http"
 	"path"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/s2"
 	"github.com/klauspost/readahead"
-	"github.com/soulteary/otterio-sdk/v7/pkg/s3utils"
-	"github.com/soulteary/otterio/cmd/config/compress"
-	"github.com/soulteary/otterio/cmd/config/dns"
-	"github.com/soulteary/otterio/cmd/config/storageclass"
-	"github.com/soulteary/otterio/cmd/crypto"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/hash"
-	"github.com/soulteary/otterio/pkg/ioutil"
-	"github.com/soulteary/otterio/pkg/trie"
-	"github.com/soulteary/otterio/pkg/wildcard"
+	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
+	"github.com/openstor/openstor/cmd/config/compress"
+	"github.com/openstor/openstor/cmd/config/storageclass"
+	"github.com/openstor/openstor/cmd/crypto"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/ioutil"
+	"github.com/openstor/openstor/pkg/trie"
+	"github.com/openstor/openstor/pkg/wildcard"
 )
 
 const (
-	// OtterIO meta bucket.
-	otterioMetaBucket = ".otterio.sys"
+	// OpenStor meta bucket.
+	openstorMetaBucket = ".openstor.sys"
 	// Multipart meta prefix.
 	mpartMetaPrefix = "multipart"
-	// OtterIO Multipart meta prefix.
-	otterioMetaMultipartBucket = otterioMetaBucket + SlashSeparator + mpartMetaPrefix
-	// OtterIO tmp meta prefix.
-	otterioMetaTmpBucket = otterioMetaBucket + "/tmp"
-	// OtterIO tmp meta prefix for deleted objects.
-	otterioMetaTmpDeletedBucket = otterioMetaTmpBucket + "/.trash"
+	// OpenStor Multipart meta prefix.
+	openstorMetaMultipartBucket = openstorMetaBucket + SlashSeparator + mpartMetaPrefix
+	// OpenStor tmp meta prefix.
+	openstorMetaTmpBucket = openstorMetaBucket + "/tmp"
+	// OpenStor tmp meta prefix for deleted objects.
+	openstorMetaTmpDeletedBucket = openstorMetaTmpBucket + "/.trash"
 
 	// DNS separator (period), used for bucket name validation.
 	dnsDelimiter = "."
@@ -74,12 +71,12 @@ const (
 	compReadAheadBufSize = 1 << 20
 )
 
-// isOtterioBucket returns true if given bucket is a OtterIO internal
+// isOpenStorBucket returns true if given bucket is a OpenStor internal
 // bucket and false otherwise.
-func isOtterioMetaBucketName(bucket string) bool {
-	return bucket == otterioMetaBucket ||
-		bucket == otterioMetaMultipartBucket ||
-		bucket == otterioMetaTmpBucket ||
+func isOpenStorMetaBucketName(bucket string) bool {
+	return bucket == openstorMetaBucket ||
+		bucket == openstorMetaMultipartBucket ||
+		bucket == openstorMetaTmpBucket ||
 		bucket == dataUsageBucket
 }
 
@@ -92,7 +89,7 @@ func isOtterioMetaBucketName(bucket string) bool {
 // http://docs.aws.amazon.com/AmazonS3/latest/dev/BucketRestrictions.html
 func IsValidBucketName(bucket string) bool {
 	// Special case when bucket is equal to one of the meta buckets.
-	if isOtterioMetaBucketName(bucket) {
+	if isOpenStorMetaBucketName(bucket) {
 		return true
 	}
 	if len(bucket) < 3 || len(bucket) > 63 {
@@ -148,7 +145,7 @@ func IsValidBucketName(bucket string) bool {
 //
 // - Backslash ("\")
 //
-// additionally otterio does not support object names with trailing SlashSeparator.
+// additionally openstor does not support object names with trailing SlashSeparator.
 func IsValidObjectName(object string) bool {
 	if len(object) == 0 {
 		return false
@@ -345,49 +342,17 @@ func isReservedOrInvalidBucket(bucketEntry string, strict bool) bool {
 			return true
 		}
 	}
-	return isOtterioMetaBucket(bucketEntry) || isOtterioReservedBucket(bucketEntry)
+	return isOpenStorMetaBucket(bucketEntry) || isOpenStorReservedBucket(bucketEntry)
 }
 
-// Returns true if input bucket is a reserved otterio meta bucket '.otterio.sys'.
-func isOtterioMetaBucket(bucketName string) bool {
-	return bucketName == otterioMetaBucket
+// Returns true if input bucket is a reserved openstor meta bucket '.openstor.sys'.
+func isOpenStorMetaBucket(bucketName string) bool {
+	return bucketName == openstorMetaBucket
 }
 
-// Returns true if input bucket is a reserved otterio bucket 'otterio'.
-func isOtterioReservedBucket(bucketName string) bool {
-	return bucketName == otterioReservedBucket
-}
-
-// returns a slice of hosts by reading a slice of DNS records
-func getHostsSlice(records []dns.SrvRecord) []string {
-	hosts := make([]string, len(records))
-	for i, r := range records {
-		hosts[i] = net.JoinHostPort(r.Host, string(r.Port))
-	}
-	return hosts
-}
-
-// returns an online host (and corresponding port) from a slice of DNS records
-func getHostFromSrv(records []dns.SrvRecord) (host string) {
-	hosts := getHostsSlice(records)
-	rng := rand.New(rand.NewSource(time.Now().UTC().UnixNano()))
-	var d net.Dialer
-	var retry int
-	for retry < len(hosts) {
-		ctx, cancel := context.WithTimeout(GlobalContext, 300*time.Millisecond)
-
-		host = hosts[rng.Intn(len(hosts))]
-		conn, err := d.DialContext(ctx, "tcp", host)
-		cancel()
-		if err != nil {
-			retry++
-			continue
-		}
-		conn.Close()
-		break
-	}
-
-	return host
+// Returns true if input bucket is a reserved openstor bucket 'openstor'.
+func isOpenStorReservedBucket(bucketName string) bool {
+	return bucketName == openstorReservedBucket
 }
 
 // IsCompressed returns true if the object is marked as compressed.
@@ -906,20 +871,20 @@ func sealETagFn(key crypto.ObjectKey) SealMD5CurrFn {
 	return fn
 }
 
-// CleanOtterioInternalMetadataKeys strips the "X-Amz-Meta-" wrapper from
-// otterio internal encryption metadata that legitimate peers (e.g. the s3
-// gateway) may have stored in user-metadata form when persisting an upstream
+// CleanOpenStorInternalMetadataKeys strips the "X-Amz-Meta-" wrapper from
+// openstor internal encryption metadata that legitimate peers (e.g. the s3
+// backend) may have stored in user-metadata form when persisting an upstream
 // object. It is intended ONLY for outbound paths that read already-trusted
-// metadata back from the object layer (ListObjectsV2 user-metadata, gateway
+// metadata back from the object layer (ListObjectsV2 user-metadata, upstream
 // metadata replay) - never as an input filter.
 //
 // Untrusted client headers must be rejected by filterReservedMetadata /
 // containsReservedMetadata at the router edge and by extractMetadataFromMime
 // before they reach the object layer; see GHSA-3rh2-v3gr-35p9.
-func CleanOtterioInternalMetadataKeys(metadata map[string]string) map[string]string {
+func CleanOpenStorInternalMetadataKeys(metadata map[string]string) map[string]string {
 	var newMeta = make(map[string]string, len(metadata))
 	for k, v := range metadata {
-		if strings.HasPrefix(k, "X-Amz-Meta-X-Otterio-Internal-") {
+		if strings.HasPrefix(k, "X-Amz-Meta-X-OpenStor-Internal-") {
 			newMeta[strings.TrimPrefix(k, "X-Amz-Meta-")] = v
 		} else {
 			newMeta[k] = v

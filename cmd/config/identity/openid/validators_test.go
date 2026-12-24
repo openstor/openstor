@@ -21,7 +21,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	xnet "github.com/soulteary/otterio/pkg/net"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 type errorValidator struct{}

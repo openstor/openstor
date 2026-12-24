@@ -23,8 +23,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/soulteary/otterio/cmd/crypto"
-	"github.com/soulteary/otterio/pkg/hash"
+	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/pkg/hash"
 )
 
 var toAPIErrorTests = []struct {
@@ -66,7 +66,7 @@ var toAPIErrorTests = []struct {
 }
 
 func TestAPIErrCode(t *testing.T) {
-	disk := filepath.Join(globalTestTmpDir, "otterio-"+nextSuffix())
+	disk := filepath.Join(globalTestTmpDir, "openstor-"+nextSuffix())
 	defer os.RemoveAll(disk)
 
 	initFSObjects(disk, t)

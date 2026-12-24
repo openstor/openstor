@@ -1,5 +1,5 @@
 /*
- * OtterIO Cloud Storage, (C) 2026 soulteary, https://github.com/soulteary/otterio
+ * OpenStor Cloud Storage, (C) 2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,8 +18,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	xhttp "github.com/soulteary/otterio/cmd/http"
+	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	xhttp "github.com/openstor/openstor/cmd/http"
 )
 
 func TestSignedHeaderCoverage(t *testing.T) {
@@ -28,11 +28,11 @@ func TestSignedHeaderCoverage(t *testing.T) {
 		"x-amz-metadata-directive", "x-amz-meta-user", "x-amz-tagging",
 		"x-amz-server-side-encryption", "x-amz-security-token",
 		"x-amz-snowball-extract", "x-amz-object-lock-mode",
-		"x-amz-future-extension", "x-otterio-source-etag",
+		"x-amz-future-extension", "x-openstor-source-etag",
 	} {
 		t.Run(header, func(t *testing.T) {
 			for _, values := range [][]string{{"/private/secret"}, {""}, nil, {"first", "second"}} {
-				r := httptest.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+				r := httptest.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 				// Use raw map keys to check case-insensitive coverage as well as
 				// the canonical keys produced by both HTTP servers.
 				r.Header[header] = values
@@ -44,14 +44,14 @@ func TestSignedHeaderCoverage(t *testing.T) {
 	}
 
 	for _, header := range []string{"User-Agent", "Content-Type", "Accept-Encoding", xhttp.AmzContentSha256} {
-		r := httptest.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+		r := httptest.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 		r.Header.Set(header, unsignedPayload)
 		if _, code := extractSignedHeaders([]string{"host"}, r); code != ErrNone {
 			t.Fatalf("compatible unsigned header %s: %v", header, code)
 		}
 	}
 
-	r := httptest.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+	r := httptest.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 	r.Header.Add("X-Amz-Meta-User", "first")
 	r.Header.Add("X-Amz-Meta-User", "second")
 	h, code := extractSignedHeaders([]string{"host", "x-amz-meta-user"}, r)
@@ -78,7 +78,7 @@ func TestPresignedHeaderQueryCoverage(t *testing.T) {
 		{"conflicting payload marker", url.Values{xhttp.AmzContentSha256: {emptySHA256}}, http.Header{xhttp.AmzContentSha256: {unsignedPayload}}, ErrInvalidRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+			r := httptest.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 			tc.query.Set(xhttp.AmzCredential, "key/20261004/us-east-1/s3/aws4_request")
 			r.URL.RawQuery = tc.query.Encode()
 			r.Header = tc.header
@@ -97,10 +97,10 @@ func TestSignatureV4RejectsInjectedHeaders(t *testing.T) {
 			var r *http.Request
 			var err error
 			if mode == "streaming" {
-				r, err = newTestStreamingSignedRequest(http.MethodPut, "http://otterio.test/bucket/key", 4, 4,
+				r, err = newTestStreamingSignedRequest(http.MethodPut, "http://openstor.test/bucket/key", 4, 4,
 					bytes.NewReader([]byte("data")), globalActiveCred.AccessKey, globalActiveCred.SecretKey)
 			} else {
-				r, err = http.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+				r, err = http.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 				if err == nil {
 					r.Header.Set(xhttp.AmzContentSha256, unsignedPayload)
 					if mode == "presigned" {
@@ -123,7 +123,7 @@ func TestSignatureV4RejectsInjectedHeaders(t *testing.T) {
 			if code := verify(r); code != ErrNone {
 				t.Fatalf("valid control: %v", code)
 			}
-			for _, header := range []string{xhttp.AmzCopySource, xhttp.AmzSnowballExtract, "X-Amz-Meta-User", xhttp.OtterIOSourceETag} {
+			for _, header := range []string{xhttp.AmzCopySource, xhttp.AmzSnowballExtract, "X-Amz-Meta-User", xhttp.OpenStorSourceETag} {
 				tampered := r.Clone(r.Context())
 				tampered.Header.Set(header, "/private/secret")
 				if code := verify(tampered); code != ErrUnsignedHeaders {
@@ -135,7 +135,7 @@ func TestSignatureV4RejectsInjectedHeaders(t *testing.T) {
 }
 
 func TestPresignedHoistedHeaderSignature(t *testing.T) {
-	r := httptest.NewRequest(http.MethodPut, "http://otterio.test/dst/key?x-amz-copy-source=%2Fsrc%2Fkey", nil)
+	r := httptest.NewRequest(http.MethodPut, "http://openstor.test/dst/key?x-amz-copy-source=%2Fsrc%2Fkey", nil)
 	if err := preSignV4(r, globalActiveCred.AccessKey, globalActiveCred.SecretKey, 900); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestPresignedHoistedHeaderSignature(t *testing.T) {
 }
 
 func TestObjectTagsDoNotMutateSignedHeaders(t *testing.T) {
-	r := httptest.NewRequest(http.MethodGet, "http://otterio.test/bucket/key", nil)
+	r := httptest.NewRequest(http.MethodGet, "http://openstor.test/bucket/key", nil)
 	r.Header.Set(xhttp.AmzObjectTagging, "dept=client")
 	r.Header.Set(xhttp.AmzContentSha256, unsignedPayload)
 	if err := signRequestV4(r, globalActiveCred.AccessKey, globalActiveCred.SecretKey); err != nil {
@@ -179,7 +179,7 @@ func TestObjectTagsDoNotMutateSignedHeaders(t *testing.T) {
 
 func TestSignatureV4PayloadHeaderCompatibility(t *testing.T) {
 	for _, mode := range []string{"presigned", "authorization"} {
-		r := httptest.NewRequest(http.MethodPut, "http://otterio.test/bucket/key", nil)
+		r := httptest.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 		// The SDK binds UNSIGNED-PAYLOAD into the canonical request even
 		// without a separate content-sha256 entry in SignedHeaders.
 		if mode == "presigned" {

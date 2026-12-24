@@ -45,7 +45,7 @@ func TestRunArgumentGrammar(t *testing.T) {
 		{name: "empty string is valid", args: []string{"leaf", "--address="}, want: []string{}},
 		{name: "final flag consumes earlier positional", args: []string{"leaf", "earlier", "remaining", "--address"}, want: []string{"remaining"}, address: "earlier"},
 		{name: "alias error precedes lexical error", args: []string{"leaf", "--help", "-h", "-1"}, usage: "Cannot use two forms of the same flag: h help"},
-		{name: "generated token collision", args: []string{"leaf", "--__otterio_lexical_0"}, usage: "flag provided but not defined: -__otterio_lexical_0"},
+		{name: "generated token collision", args: []string{"leaf", "--__openstor_lexical_0"}, usage: "flag provided but not defined: -__openstor_lexical_0"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

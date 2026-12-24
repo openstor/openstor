@@ -26,11 +26,11 @@ import (
 	"sort"
 	"time"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 const erasureAlgorithm = "rs-vandermonde"
@@ -176,7 +176,7 @@ func (fi FileInfo) ToObjectInfo(bucket, object string) ObjectInfo {
 
 	// etag/md5Sum has already been extracted. We need to
 	// remove to avoid it from appearing as part of
-	// response headers. e.g, X-Otterio-* or X-Amz-*.
+	// response headers. e.g, X-OpenStor-* or X-Amz-*.
 	// Tags have also been extracted, we remove that as well.
 	objInfo.UserDefined = cleanMetadata(fi.Metadata)
 
@@ -192,7 +192,7 @@ func (fi FileInfo) ToObjectInfo(bucket, object string) ObjectInfo {
 	if sc, ok := fi.Metadata[xhttp.AmzStorageClass]; ok {
 		objInfo.StorageClass = sc
 	} else {
-		objInfo.StorageClass = globalOtterioDefaultStorageClass
+		objInfo.StorageClass = globalOpenStorDefaultStorageClass
 	}
 	// GET readers and metadata-only callers must both use the class bound to
 	// this completed transition, even after its lifecycle rule is removed.

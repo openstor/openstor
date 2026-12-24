@@ -33,13 +33,13 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
-	"github.com/soulteary/otterio/cmd/config"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/env"
-	"github.com/soulteary/otterio/pkg/mountinfo"
-	xnet "github.com/soulteary/otterio/pkg/net"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/cmd/config"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/env"
+	"github.com/openstor/openstor/pkg/mountinfo"
+	xnet "github.com/openstor/openstor/pkg/net"
 )
 
 // EndpointType - enum for endpoint type.
@@ -91,7 +91,7 @@ func (endpoint Endpoint) HTTPS() bool {
 // UpdateIsLocal - resolves the host and updates if it is local or not.
 func (endpoint *Endpoint) UpdateIsLocal() (err error) {
 	if !endpoint.IsLocal {
-		endpoint.IsLocal, err = isLocalHost(endpoint.Hostname(), endpoint.Port(), globalOtterioPort)
+		endpoint.IsLocal, err = isLocalHost(endpoint.Hostname(), endpoint.Port(), globalOpenStorPort)
 		if err != nil {
 			return err
 		}
@@ -158,7 +158,7 @@ func NewEndpoint(arg string) (ep Endpoint, e error) {
 		// On windows having a preceding SlashSeparator will cause problems, if the
 		// command line already has C:/<export-folder/ in it. Final resulting
 		// path on windows might become C:/C:/ this will cause problems
-		// of starting otterio server properly in distributed mode on windows.
+		// of starting openstor server properly in distributed mode on windows.
 		// As a special case make sure to trim the separator.
 
 		// NOTE: It is also perfectly fine for windows users to have a path
@@ -178,7 +178,7 @@ func NewEndpoint(arg string) (ep Endpoint, e error) {
 	} else {
 		// Only check if the arg is an ip address and ask for scheme since its absent.
 		// localhost, example.com, any FQDN cannot be disambiguated from a regular file path such as
-		// /mnt/export1. So we go ahead and start the otterio server in FS modes in these cases.
+		// /mnt/export1. So we go ahead and start the openstor server in FS modes in these cases.
 		if isHostIP(arg) {
 			return ep, fmt.Errorf("invalid URL endpoint format: missing scheme http or https")
 		}
@@ -322,7 +322,7 @@ func (l EndpointServerPools) peers() (peers []string, local string) {
 
 			peer := endpoint.Host
 			if endpoint.IsLocal {
-				if _, port := mustSplitHostPort(peer); port == globalOtterioPort {
+				if _, port := mustSplitHostPort(peer); port == globalOpenStorPort {
 					local = peer
 				}
 			}
@@ -448,7 +448,7 @@ func (endpoints Endpoints) UpdateIsLocal(foundPrevLocal bool) error {
 				// We use IsKubernetes() to check for Kubernetes environment
 				isLocal, err := isLocalHost(endpoints[i].Hostname(),
 					endpoints[i].Port(),
-					globalOtterioPort,
+					globalOpenStorPort,
 				)
 				if err != nil && !orchestrated {
 					return err
@@ -756,7 +756,7 @@ func CreateEndpoints(serverAddr string, foundLocal bool, args ...[]string) (Endp
 	return endpoints, setupType, nil
 }
 
-// GetLocalPeer - returns local peer value, returns globalOtterioAddr
+// GetLocalPeer - returns local peer value, returns globalOpenStorAddr
 // for FS and Erasure mode. In case of distributed server return
 // the first element from the set of peers which indicate that
 // they are local. There is always one entry that is local
@@ -775,7 +775,7 @@ func GetLocalPeer(endpointServerPools EndpointServerPools, host, port string) (l
 	}
 	if peerSet.IsEmpty() {
 		// Local peer can be empty in FS or Erasure coded mode.
-		// If so, return globalOtterioHost + globalOtterioPort value.
+		// If so, return globalOpenStorHost + globalOpenStorPort value.
 		if host != "" {
 			return net.JoinHostPort(host, port)
 		}
@@ -849,7 +849,7 @@ func getOnlineProxyEndpointIdx() int {
 			if resp.StatusCode != http.StatusOK {
 				return errors.New(resp.Status)
 			}
-			if v := resp.Header.Get(xhttp.OtterIOServerStatus); v == unavailable {
+			if v := resp.Header.Get(xhttp.OpenStorServerStatus); v == unavailable {
 				return errors.New(v)
 			}
 			return nil
@@ -895,7 +895,7 @@ func updateDomainIPs(endPoints set.StringSet) {
 		if err != nil {
 			if strings.Contains(err.Error(), "missing port in address") {
 				host = e
-				port = globalOtterioPort
+				port = globalOpenStorPort
 			} else {
 				continue
 			}

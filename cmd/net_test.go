@@ -24,7 +24,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/set"
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
 )
 
 func TestMustSplitHostPort(t *testing.T) {
@@ -165,9 +165,9 @@ func TestGetHostIP(t *testing.T) {
 
 // Tests finalize api endpoints.
 func TestGetAPIEndpoints(t *testing.T) {
-	host, port := globalOtterioHost, globalOtterioAddr
+	host, port := globalOpenStorHost, globalOpenStorAddr
 	defer func() {
-		globalOtterioHost, globalOtterioAddr = host, port
+		globalOpenStorHost, globalOpenStorAddr = host, port
 	}()
 	testCases := []struct {
 		host, port     string
@@ -179,7 +179,7 @@ func TestGetAPIEndpoints(t *testing.T) {
 	}
 
 	for i, testCase := range testCases {
-		globalOtterioHost, globalOtterioPort = testCase.host, testCase.port
+		globalOpenStorHost, globalOpenStorPort = testCase.host, testCase.port
 		apiEndpoints := getAPIEndpoints()
 		apiEndpointSet := set.CreateStringSet(apiEndpoints...)
 		if !apiEndpointSet.Contains(testCase.expectedResult) {

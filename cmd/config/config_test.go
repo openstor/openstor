@@ -20,7 +20,7 @@ package config
 import (
 	"testing"
 
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestKVFields(t *testing.T) {

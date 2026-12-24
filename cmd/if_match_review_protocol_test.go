@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
 // Both permissions can depend on the current destination's stored tags. An
@@ -34,7 +34,7 @@ func TestIfMatchReviewAuthorizesStoredTagsForBothActions(t *testing.T) {
 						t.Fatal(err)
 					}
 					method, body := http.MethodPut, "replacement content"
-					target := "http://otterio.test/" + bucket + "/" + key
+					target := "http://openstor.test/" + bucket + "/" + key
 					if operation == "complete" {
 						id, err := obj.NewMultipartUpload(ctx, bucket, key, ObjectOptions{})
 						if err != nil {
@@ -45,7 +45,7 @@ func TestIfMatchReviewAuthorizesStoredTagsForBothActions(t *testing.T) {
 							t.Fatal(err)
 						}
 						method = http.MethodPost
-						target = getCompleteMultipartUploadURL("http://otterio.test", bucket, key, id)
+						target = getCompleteMultipartUploadURL("http://openstor.test", bucket, key, id)
 						body = fmt.Sprintf(`<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"%s"</ETag></Part></CompleteMultipartUpload>`, part.ETag)
 					}
 					response := httptest.NewRecorder()
@@ -75,7 +75,7 @@ func (o *ifMatchReviewLookupLayer) GetObjectInfo(ctx context.Context, bucket, ob
 func TestIfMatchReviewAuthenticatesBeforeMetadataLookup(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, _ http.Handler, credentials auth.Credentials, t *testing.T) {
 		for _, operation := range []string{"put", "complete"} {
-			for _, mode := range []string{"signature", "unknown-user", "invalid-token", "unsigned-condition", "anonymous", "v2", "unsupported-backend"} {
+			for _, mode := range []string{"signature", "unknown-user", "invalid-token", "unsigned-condition", "anonymous", "unsupported-backend"} {
 				t.Run(backend+"/"+operation+"/"+mode, func(t *testing.T) {
 					wantStatus := http.StatusForbidden
 					if mode == "unsupported-backend" {
@@ -87,10 +87,9 @@ func TestIfMatchReviewAuthenticatesBeforeMetadataLookup(t *testing.T) {
 					layer := &ifMatchReviewLookupLayer{ObjectLayer: obj}
 					api := objectAPIHandlers{
 						ObjectAPI: func() ObjectLayer { return layer },
-						CacheAPI:  func() CacheObjectLayer { return nil },
 					}
 					method, body, signature := http.MethodPut, "replacement", "v4"
-					target := "http://otterio.test/" + bucket + "/object"
+					target := "http://openstor.test/" + bucket + "/object"
 					if operation == "complete" {
 						method = http.MethodPost
 						target += "?uploadId=not-an-upload"
@@ -105,8 +104,6 @@ func TestIfMatchReviewAuthenticatesBeforeMetadataLookup(t *testing.T) {
 						headers.Set(xhttp.AmzSecurityToken, "invalid-session-token")
 					case "unsigned-condition":
 						headers.Del(xhttp.IfMatch)
-					case "v2":
-						signature = "v2"
 					}
 					request := conditionalMatchRequest(t, signature, method, target, body, user, headers)
 					switch mode {

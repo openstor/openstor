@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015, 2016, 2017, 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,20 +25,19 @@ import (
 	"net/url"
 	"strings"
 
-	otterio "github.com/soulteary/otterio-sdk/v7"
-	"github.com/soulteary/otterio-sdk/v7/pkg/tags"
-	"github.com/soulteary/otterio/cmd/config/dns"
-	"github.com/soulteary/otterio/cmd/crypto"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/lifecycle"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
+	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/bucket/replication"
 
-	objectlock "github.com/soulteary/otterio/pkg/bucket/object/lock"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	"github.com/soulteary/otterio/pkg/bucket/versioning"
-	"github.com/soulteary/otterio/pkg/event"
-	"github.com/soulteary/otterio/pkg/hash"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/versioning"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/hash"
 )
 
 // APIError structure
@@ -224,7 +223,7 @@ const (
 
 	// Add new extended error codes here.
 
-	// OtterIO extended errors.
+	// OpenStor extended errors.
 	ErrReadQuorum
 	ErrWriteQuorum
 	ErrParentIsObject
@@ -239,11 +238,11 @@ const (
 	ErrClientDisconnected
 	ErrOperationMaxedOut
 	ErrInvalidRequest
-	// OtterIO storage class error codes
+	// OpenStor storage class error codes
 	ErrInvalidStorageClass
 	ErrBackendDown
 	// Add new extended error codes here.
-	// Please open a https://github.com/soulteary/otterio/issues before adding
+	// Please open a https://github.com/openstor/openstor/issues before adding
 	// new error codes here.
 
 	ErrMalformedJSON
@@ -369,7 +368,7 @@ const (
 	ErrAdminServiceAccountNotFound
 	ErrPostPolicyConditionInvalidFormat
 	// ErrAccessDeniedReplicationHeader is returned when a caller (anonymous
-	// or signed) sends one of the fork-private X-Otterio-Source-* replication
+	// or signed) sends one of the fork-private X-OpenStor-Source-* replication
 	// headers without holding the s3:ReplicateObject IAM action. The S3 wire
 	// code is intentionally the generic "AccessDenied" so callers cannot
 	// fingerprint replication-specific permission state, while the internal
@@ -864,42 +863,42 @@ var errorCodes = errorCodeMap{
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrRemoteTargetNotFoundError: {
-		Code:           "XOtterioAdminRemoteTargetNotFoundError",
+		Code:           "XOpenStorAdminRemoteTargetNotFoundError",
 		Description:    "The remote target does not exist",
 		HTTPStatusCode: http.StatusNotFound,
 	},
 	ErrReplicationRemoteConnectionError: {
-		Code:           "XOtterioAdminReplicationRemoteConnectionError",
+		Code:           "XOpenStorAdminReplicationRemoteConnectionError",
 		Description:    "Remote service connection error - please check remote service credentials and target bucket",
 		HTTPStatusCode: http.StatusNotFound,
 	},
 	ErrBucketRemoteIdenticalToSource: {
-		Code:           "XOtterioAdminRemoteIdenticalToSource",
+		Code:           "XOpenStorAdminRemoteIdenticalToSource",
 		Description:    "The remote target cannot be identical to source",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrBucketRemoteAlreadyExists: {
-		Code:           "XOtterioAdminBucketRemoteAlreadyExists",
+		Code:           "XOpenStorAdminBucketRemoteAlreadyExists",
 		Description:    "The remote target already exists",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrBucketRemoteLabelInUse: {
-		Code:           "XOtterioAdminBucketRemoteLabelInUse",
+		Code:           "XOpenStorAdminBucketRemoteLabelInUse",
 		Description:    "The remote target with this label already exists",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrBucketRemoteRemoveDisallowed: {
-		Code:           "XOtterioAdminRemoteRemoveDisallowed",
+		Code:           "XOpenStorAdminRemoteRemoveDisallowed",
 		Description:    "This ARN is in use by an existing configuration",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrBucketRemoteArnTypeInvalid: {
-		Code:           "XOtterioAdminRemoteARNTypeInvalid",
+		Code:           "XOpenStorAdminRemoteARNTypeInvalid",
 		Description:    "The bucket remote ARN type is not valid",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrBucketRemoteArnInvalid: {
-		Code:           "XOtterioAdminRemoteArnInvalid",
+		Code:           "XOpenStorAdminRemoteArnInvalid",
 		Description:    "The bucket remote ARN does not have correct format",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
@@ -1006,7 +1005,7 @@ var errorCodes = errorCodeMap{
 	},
 	ErrUnsupportedNotification: {
 		Code:           "UnsupportedNotification",
-		Description:    "OtterIO server does not support Topic or Cloud Function based notifications.",
+		Description:    "OpenStor server does not support Topic or Cloud Function based notifications.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrInvalidCopyPartRange: {
@@ -1122,140 +1121,140 @@ var errorCodes = errorCodeMap{
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 
-	/// OtterIO extensions.
+	/// OpenStor extensions.
 	ErrStorageFull: {
-		Code:           "XOtterioStorageFull",
+		Code:           "XOpenStorStorageFull",
 		Description:    "Storage backend has reached its minimum free disk threshold. Please delete a few objects to proceed.",
 		HTTPStatusCode: http.StatusInsufficientStorage,
 	},
 	ErrParentIsObject: {
-		Code:           "XOtterioParentIsObject",
+		Code:           "XOpenStorParentIsObject",
 		Description:    "Object-prefix is already an object, please choose a different object-prefix name.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrRequestBodyParse: {
-		Code:           "XOtterioRequestBodyParse",
+		Code:           "XOpenStorRequestBodyParse",
 		Description:    "The request body failed to parse.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrObjectExistsAsDirectory: {
-		Code:           "XOtterioObjectExistsAsDirectory",
+		Code:           "XOpenStorObjectExistsAsDirectory",
 		Description:    "Object name already exists as a directory.",
 		HTTPStatusCode: http.StatusConflict,
 	},
 	ErrInvalidObjectName: {
-		Code:           "XOtterioInvalidObjectName",
+		Code:           "XOpenStorInvalidObjectName",
 		Description:    "Object name contains unsupported characters.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrInvalidObjectNamePrefixSlash: {
-		Code:           "XOtterioInvalidObjectName",
+		Code:           "XOpenStorInvalidObjectName",
 		Description:    "Object name contains a leading slash.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrInvalidResourceName: {
-		Code:           "XOtterioInvalidResourceName",
+		Code:           "XOpenStorInvalidResourceName",
 		Description:    "Resource name contains bad components such as \"..\" or \".\".",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrServerNotInitialized: {
-		Code:           "XOtterioServerNotInitialized",
+		Code:           "XOpenStorServerNotInitialized",
 		Description:    "Server not initialized, please try again.",
 		HTTPStatusCode: http.StatusServiceUnavailable,
 	},
 	ErrMalformedJSON: {
-		Code:           "XOtterioMalformedJSON",
+		Code:           "XOpenStorMalformedJSON",
 		Description:    "The JSON you provided was not well-formed or did not validate against our published format.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminNoSuchUser: {
-		Code:           "XOtterioAdminNoSuchUser",
+		Code:           "XOpenStorAdminNoSuchUser",
 		Description:    "The specified user does not exist.",
 		HTTPStatusCode: http.StatusNotFound,
 	},
 	ErrAdminNoSuchGroup: {
-		Code:           "XOtterioAdminNoSuchGroup",
+		Code:           "XOpenStorAdminNoSuchGroup",
 		Description:    "The specified group does not exist.",
 		HTTPStatusCode: http.StatusNotFound,
 	},
 	ErrAdminGroupNotEmpty: {
-		Code:           "XOtterioAdminGroupNotEmpty",
+		Code:           "XOpenStorAdminGroupNotEmpty",
 		Description:    "The specified group is not empty - cannot remove it.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminNoSuchPolicy: {
-		Code:           "XOtterioAdminNoSuchPolicy",
+		Code:           "XOpenStorAdminNoSuchPolicy",
 		Description:    "The canned policy does not exist.",
 		HTTPStatusCode: http.StatusNotFound,
 	},
 	ErrAdminInvalidArgument: {
-		Code:           "XOtterioAdminInvalidArgument",
+		Code:           "XOpenStorAdminInvalidArgument",
 		Description:    "Invalid arguments specified.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminInvalidAccessKey: {
-		Code:           "XOtterioAdminInvalidAccessKey",
+		Code:           "XOpenStorAdminInvalidAccessKey",
 		Description:    "The access key is invalid.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminInvalidSecretKey: {
-		Code:           "XOtterioAdminInvalidSecretKey",
+		Code:           "XOpenStorAdminInvalidSecretKey",
 		Description:    "The secret key is invalid.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminConfigNoQuorum: {
-		Code:           "XOtterioAdminConfigNoQuorum",
+		Code:           "XOpenStorAdminConfigNoQuorum",
 		Description:    "Configuration update failed because server quorum was not met",
 		HTTPStatusCode: http.StatusServiceUnavailable,
 	},
 	ErrAdminConfigTooLarge: {
-		Code: "XOtterioAdminConfigTooLarge",
+		Code: "XOpenStorAdminConfigTooLarge",
 		Description: fmt.Sprintf("Configuration data provided exceeds the allowed maximum of %d bytes",
 			maxEConfigJSONSize),
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminConfigBadJSON: {
-		Code:           "XOtterioAdminConfigBadJSON",
+		Code:           "XOpenStorAdminConfigBadJSON",
 		Description:    "JSON configuration provided is of incorrect format",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminConfigDuplicateKeys: {
-		Code:           "XOtterioAdminConfigDuplicateKeys",
+		Code:           "XOpenStorAdminConfigDuplicateKeys",
 		Description:    "JSON configuration provided has objects with duplicate keys",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminConfigNotificationTargetsFailed: {
-		Code:           "XOtterioAdminNotificationTargetsTestFailed",
+		Code:           "XOpenStorAdminNotificationTargetsTestFailed",
 		Description:    "Configuration update failed due an unsuccessful attempt to connect to one or more notification servers",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminProfilerNotEnabled: {
-		Code:           "XOtterioAdminProfilerNotEnabled",
+		Code:           "XOpenStorAdminProfilerNotEnabled",
 		Description:    "Unable to perform the requested operation because profiling is not enabled",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminCredentialsMismatch: {
-		Code:           "XOtterioAdminCredentialsMismatch",
+		Code:           "XOpenStorAdminCredentialsMismatch",
 		Description:    "Credentials in config mismatch with server environment variables",
 		HTTPStatusCode: http.StatusServiceUnavailable,
 	},
 	ErrAdminUserInfoPolicyNameNotAllowed: {
-		Code:           "XOtterioAdminUserInfoPolicyNameNotAllowed",
+		Code:           "XOpenStorAdminUserInfoPolicyNameNotAllowed",
 		Description:    "PolicyName field on AddUser is not accepted; attach policies via SetPolicyForUserOrGroup (CVE-2021-43858).",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminBucketQuotaExceeded: {
-		Code:           "XOtterioAdminBucketQuotaExceeded",
+		Code:           "XOpenStorAdminBucketQuotaExceeded",
 		Description:    "Bucket quota exceeded",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAdminNoSuchQuotaConfiguration: {
-		Code:           "XOtterioAdminNoSuchQuotaConfiguration",
+		Code:           "XOpenStorAdminNoSuchQuotaConfiguration",
 		Description:    "The quota configuration does not exist",
 		HTTPStatusCode: http.StatusNotFound,
 	},
 	ErrInsecureClientRequest: {
-		Code:           "XOtterioInsecureClientRequest",
+		Code:           "XOpenStorInsecureClientRequest",
 		Description:    "Cannot respond to plain-text request from TLS-encrypted server",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
@@ -1280,7 +1279,7 @@ var errorCodes = errorCodeMap{
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrObjectTampered: {
-		Code:           "XOtterioObjectTampered",
+		Code:           "XOpenStorObjectTampered",
 		Description:    errObjectTampered.Error(),
 		HTTPStatusCode: http.StatusPartialContent,
 	},
@@ -1299,37 +1298,37 @@ var errorCodes = errorCodeMap{
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrHealNotImplemented: {
-		Code:           "XOtterioHealNotImplemented",
+		Code:           "XOpenStorHealNotImplemented",
 		Description:    "This server does not implement heal functionality.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrHealNoSuchProcess: {
-		Code:           "XOtterioHealNoSuchProcess",
+		Code:           "XOpenStorHealNoSuchProcess",
 		Description:    "No such heal process is running on the server",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrHealInvalidClientToken: {
-		Code:           "XOtterioHealInvalidClientToken",
+		Code:           "XOpenStorHealInvalidClientToken",
 		Description:    "Client token mismatch",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrHealMissingBucket: {
-		Code:           "XOtterioHealMissingBucket",
+		Code:           "XOpenStorHealMissingBucket",
 		Description:    "A heal start request with a non-empty object-prefix parameter requires a bucket to be specified.",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrHealAlreadyRunning: {
-		Code:           "XOtterioHealAlreadyRunning",
+		Code:           "XOpenStorHealAlreadyRunning",
 		Description:    "",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrHealOverlappingPaths: {
-		Code:           "XOtterioHealOverlappingPaths",
+		Code:           "XOpenStorHealOverlappingPaths",
 		Description:    "",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrBackendDown: {
-		Code:           "XOtterioBackendDown",
+		Code:           "XOpenStorBackendDown",
 		Description:    "Object storage backend is unreachable",
 		HTTPStatusCode: http.StatusServiceUnavailable,
 	},
@@ -1760,27 +1759,27 @@ var errorCodes = errorCodeMap{
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrInvalidDecompressedSize: {
-		Code:           "XOtterioInvalidDecompressedSize",
+		Code:           "XOpenStorInvalidDecompressedSize",
 		Description:    "The data provided is unfit for decompression",
 		HTTPStatusCode: http.StatusBadRequest,
 	},
 	ErrAddUserInvalidArgument: {
-		Code:           "XOtterioInvalidIAMCredentials",
+		Code:           "XOpenStorInvalidIAMCredentials",
 		Description:    "User is not allowed to be same as admin access key",
 		HTTPStatusCode: http.StatusForbidden,
 	},
 	ErrAdminAccountNotEligible: {
-		Code:           "XOtterioInvalidIAMCredentials",
+		Code:           "XOpenStorInvalidIAMCredentials",
 		Description:    "The administrator key is not eligible for this operation",
 		HTTPStatusCode: http.StatusForbidden,
 	},
 	ErrAccountNotEligible: {
-		Code:           "XOtterioInvalidIAMCredentials",
+		Code:           "XOpenStorInvalidIAMCredentials",
 		Description:    "The account key is not eligible for this operation",
 		HTTPStatusCode: http.StatusForbidden,
 	},
 	ErrAdminServiceAccountNotFound: {
-		Code:           "XOtterioInvalidIAMCredentials",
+		Code:           "XOpenStorInvalidIAMCredentials",
 		Description:    "The specified service account is not found",
 		HTTPStatusCode: http.StatusNotFound,
 	},
@@ -1791,7 +1790,7 @@ var errorCodes = errorCodeMap{
 	},
 	ErrAccessDeniedReplicationHeader: {
 		Code:           "AccessDenied",
-		Description:    "Caller is not authorized to send X-Otterio-Source-* replication headers (s3:ReplicateObject required).",
+		Description:    "Caller is not authorized to send X-OpenStor-Source-* replication headers (s3:ReplicateObject required).",
 		HTTPStatusCode: http.StatusForbidden,
 	},
 	// Add your error structure here.
@@ -1869,10 +1868,6 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 		apiErr = ErrIncompatibleEncryptionMethod
 	case errKMSNotConfigured:
 		apiErr = ErrKMSNotConfigured
-	case crypto.ErrKMSAuthLogin:
-		apiErr = ErrKMSAuthFailure
-	case crypto.ErrKMSContextBindingConflict:
-		apiErr = ErrKMSContextBindingConflict
 	case context.Canceled, context.DeadlineExceeded:
 		apiErr = ErrOperationTimedOut
 	case errDiskNotFound:
@@ -1898,12 +1893,6 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 	if apiErr != ErrNone {
 		// If there was a match in the above switch case.
 		return apiErr
-	}
-
-	// etcd specific errors, a key is always a bucket for us return
-	// ErrNoSuchBucket in such a case.
-	if err == dns.ErrNoEntriesFound {
-		return ErrNoSuchBucket
 	}
 
 	switch err.(type) {
@@ -2045,10 +2034,6 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 		apiErr = ErrBackendDown
 	case ObjectNameTooLong:
 		apiErr = ErrKeyTooLongError
-	case dns.ErrInvalidBucketName:
-		apiErr = ErrInvalidBucketName
-	case dns.ErrBucketConflict:
-		apiErr = ErrBucketAlreadyExists
 	default:
 		var ie, iw int
 		// This work-around is to handle the issue golang/go#30648
@@ -2085,12 +2070,6 @@ func toAPIError(ctx context.Context, err error) APIError {
 	}
 
 	var apiErr = errorCodes.ToAPIErr(toAPIErrorCode(ctx, err))
-	e, ok := err.(dns.ErrInvalidBucketName)
-	if ok {
-		code := toAPIErrorCode(ctx, e)
-		apiErr = errorCodes.ToAPIErrWithErr(code, e)
-	}
-
 	if apiErr.Code == "NotImplemented" {
 		switch e := err.(type) {
 		case NotImplemented:
@@ -2111,7 +2090,6 @@ func toAPIError(ctx context.Context, err error) APIError {
 		// If we see an internal error try to interpret
 		// any underlying errors if possible depending on
 		// their internal error types. This code is only
-		// useful with gateway implementations.
 		switch e := err.(type) {
 		case InvalidArgument:
 			apiErr = APIError{
@@ -2128,7 +2106,7 @@ func toAPIError(ctx context.Context, err error) APIError {
 			}
 		case url.EscapeError:
 			apiErr = APIError{
-				Code: "XOtterioInvalidObjectName",
+				Code: "XOpenStorInvalidObjectName",
 				Description: fmt.Sprintf("%s (%s)", errorCodes[ErrInvalidObjectName].Description,
 					e.Error()),
 				HTTPStatusCode: http.StatusBadRequest,
@@ -2165,24 +2143,16 @@ func toAPIError(ctx context.Context, err error) APIError {
 			}
 		case crypto.Error:
 			apiErr = APIError{
-				Code:           "XOtterIOEncryptionError",
+				Code:           "XOpenStorEncryptionError",
 				Description:    e.Error(),
 				HTTPStatusCode: http.StatusBadRequest,
 			}
-		case otterio.ErrorResponse:
+		case openstor.ErrorResponse:
 			apiErr = APIError{
 				Code:           e.Code,
 				Description:    e.Message,
 				HTTPStatusCode: e.StatusCode,
 			}
-			if globalIsGateway && strings.Contains(e.Message, "KMS is not configured") {
-				apiErr = APIError{
-					Code:           "NotImplemented",
-					Description:    e.Message,
-					HTTPStatusCode: http.StatusNotImplemented,
-				}
-			}
-			// Add more Gateway SDKs here if any in future.
 		default:
 			apiErr = APIError{
 				Code:           apiErr.Code,

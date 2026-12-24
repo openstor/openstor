@@ -11,25 +11,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/config/dns"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/replication"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/replication"
 )
 
-type conditionalDeleteDNS struct{ dns.Store }
-
 func TestConditionalDeleteCapabilities(t *testing.T) {
-	object, cache := newObjectLayerFn(), newCachedObjectLayerFn()
-	gateway, distributed, federation, federationEnabled := globalIsGateway, globalIsDistErasure, globalDNSConfig, globalBucketFederation
+	object := newObjectLayerFn()
+	distributed := globalIsDistErasure
 	t.Cleanup(func() {
 		setObjectLayer(object)
-		setCacheObjectLayer(cache)
-		globalIsGateway, globalIsDistErasure, globalDNSConfig, globalBucketFederation = gateway, distributed, federation, federationEnabled
+		globalIsDistErasure = distributed
 	})
 	setObjectLayer(&FSObjects{})
-	setCacheObjectLayer(nil)
-	globalIsGateway, globalIsDistErasure, globalDNSConfig, globalBucketFederation = false, false, nil, false
+	globalIsDistErasure = false
 	if !conditionalDeleteSupported() {
 		t.Fatal("filesystem conditional deletion is missing")
 	}
@@ -38,33 +33,11 @@ func TestConditionalDeleteCapabilities(t *testing.T) {
 	if response.Header().Get(conditionalDeleteHeader) != "v1" || response.Header().Get(conditionalWritesHeader) != "v1" {
 		t.Fatal("conditional delete must have its own advertised capability")
 	}
-	for _, cache := range []CacheObjectLayer{&cacheObjects{}, &cacheObjects{commitWriteback: true}} {
-		setCacheObjectLayer(cache)
-		if conditionalDeleteSupported() {
-			t.Fatal("cached deletion must fail closed")
-		}
-	}
-	setCacheObjectLayer(nil)
-	globalDNSConfig = &conditionalDeleteDNS{}
-	if conditionalDeleteSupported() {
-		t.Fatal("federated deletion must fail closed")
-	}
-	globalDNSConfig = nil
-	globalBucketFederation = true
-	if conditionalDeleteSupported() {
-		t.Fatal("enabled federation must fail closed before DNS initialization")
-	}
-	globalBucketFederation = false
 	globalIsDistErasure = true
 	if conditionalDeleteSupported() {
 		t.Fatal("distributed deletion must fail closed")
 	}
 	globalIsDistErasure = false
-	globalIsGateway = true
-	if conditionalDeleteSupported() {
-		t.Fatal("gateway deletion must fail closed")
-	}
-	globalIsGateway = false
 	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}}})
 	if !conditionalDeleteSupported() {
 		t.Fatal("local single-pool conditional deletion is missing")
@@ -94,7 +67,7 @@ func TestConditionalDeleteHTTP(t *testing.T) {
 			t.Run(backend+"/"+signature, func(t *testing.T) {
 				key := "conditional-delete-" + signature
 				info := put(key, "keep until a matching delete", "")
-				target := "http://otterio.test/" + bucket + "/" + key
+				target := "http://openstor.test/" + bucket + "/" + key
 				for _, tc := range []struct {
 					match string
 					want  int
@@ -136,14 +109,14 @@ func TestConditionalDeleteHTTP(t *testing.T) {
 				{"if-none-match", "", http.Header{xhttp.IfNoneMatch: {"*"}}, http.StatusNotImplemented},
 				{"explicit-null", "?versionId=null", http.Header{xhttp.IfMatch: {info.ETag}}, http.StatusNotImplemented},
 				{"explicit-empty", "?versionId=", http.Header{xhttp.IfMatch: {info.ETag}}, http.StatusNotImplemented},
-				{"import", "", http.Header{xhttp.IfMatch: {info.ETag}, http.CanonicalHeaderKey(xhttp.OtterIOSourceDeleteMarker): {"true"}}, http.StatusNotImplemented},
+				{"import", "", http.Header{xhttp.IfMatch: {info.ETag}, http.CanonicalHeaderKey(xhttp.OpenStorSourceDeleteMarker): {"true"}}, http.StatusNotImplemented},
 				{"replica", "", http.Header{xhttp.IfMatch: {info.ETag}, xhttp.AmzBucketReplicationStatus: {"REPLICA"}}, http.StatusNotImplemented},
 				{"bypass-retention", "", http.Header{xhttp.IfMatch: {info.ETag}, xhttp.AmzObjectLockBypassGovernance: {"true"}}, http.StatusNotImplemented},
-				{"force-delete", "", http.Header{xhttp.IfMatch: {info.ETag}, http.CanonicalHeaderKey(xhttp.OtterIOForceDelete): {"true"}}, http.StatusNotImplemented},
+				{"force-delete", "", http.Header{xhttp.IfMatch: {info.ETag}, http.CanonicalHeaderKey(xhttp.OpenStorForceDelete): {"true"}}, http.StatusNotImplemented},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					response := httptest.NewRecorder()
-					router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://otterio.test/"+bucket+"/delete-rejections"+tc.query, "", credentials, tc.headers))
+					router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://openstor.test/"+bucket+"/delete-rejections"+tc.query, "", credentials, tc.headers))
 					if response.Code != tc.want {
 						t.Fatalf("got %d, want %d: %s", response.Code, tc.want, response.Body.String())
 					}
@@ -159,7 +132,7 @@ func TestConditionalDeleteHTTP(t *testing.T) {
 				key := "delete-tag-" + tag
 				info := put(key, "source", "environment="+tag)
 				response := httptest.NewRecorder()
-				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://otterio.test/"+bucket+"/"+key, "", user, http.Header{xhttp.IfMatch: {info.ETag}, xhttp.AmzObjectTagging: {"environment=prod"}}))
+				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://openstor.test/"+bucket+"/"+key, "", user, http.Header{xhttp.IfMatch: {info.ETag}, xhttp.AmzObjectTagging: {"environment=prod"}}))
 				want := http.StatusForbidden
 				if tag == "prod" {
 					want = http.StatusNoContent
@@ -176,14 +149,14 @@ func TestConditionalDeleteHTTP(t *testing.T) {
 				user := consoleReviewUser(t, obj, "delete-one-action-"+strings.ToLower(strings.TrimPrefix(action, "s3:")), `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["`+action+`"],"Resource":["arn:aws:s3:::`+bucket+`/*"]}]}`)
 				info := put("requires-both-permissions", "keep", "")
 				response := httptest.NewRecorder()
-				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://otterio.test/"+bucket+"/requires-both-permissions", "", user, http.Header{xhttp.IfMatch: {info.ETag}}))
+				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://openstor.test/"+bucket+"/requires-both-permissions", "", user, http.Header{xhttp.IfMatch: {info.ETag}}))
 				if response.Code != http.StatusForbidden {
 					t.Fatalf("only %s authorized deletion: %d", action, response.Code)
 				}
 				conditionalMatchStored(t, obj, bucket, "requires-both-permissions", "keep")
 			}
 			response := httptest.NewRecorder()
-			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://otterio.test/"+bucket+"/missing-forbidden", "", user, http.Header{xhttp.IfMatch: {"old"}}))
+			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://openstor.test/"+bucket+"/missing-forbidden", "", user, http.Header{xhttp.IfMatch: {"old"}}))
 			if response.Code != http.StatusForbidden {
 				t.Fatalf("missing source metadata leaked to tag-denied caller: %d", response.Code)
 			}
@@ -193,7 +166,7 @@ func TestConditionalDeleteHTTP(t *testing.T) {
 
 func TestConditionalDeleteAuthenticatesBeforeLookup(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, _ http.Handler, credentials auth.Credentials, t *testing.T) {
-		for _, mode := range []string{"signature", "unsigned-condition", "unknown-user", "invalid-token", "anonymous", "v2", "unsupported-backend"} {
+		for _, mode := range []string{"signature", "unsigned-condition", "unknown-user", "invalid-token", "anonymous", "unsupported-backend"} {
 			t.Run(backend+"/"+mode, func(t *testing.T) {
 				want := http.StatusForbidden
 				if mode == "unsupported-backend" {
@@ -203,7 +176,7 @@ func TestConditionalDeleteAuthenticatesBeforeLookup(t *testing.T) {
 					want = http.StatusNotImplemented
 				}
 				layer := &ifMatchReviewLookupLayer{ObjectLayer: obj}
-				api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return layer }, CacheAPI: func() CacheObjectLayer { return nil }}
+				api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return layer }}
 				headers := http.Header{xhttp.IfMatch: {`"old"`}}
 				user, signature := credentials, "v4"
 				switch mode {
@@ -213,10 +186,8 @@ func TestConditionalDeleteAuthenticatesBeforeLookup(t *testing.T) {
 					user = auth.Credentials{AccessKey: "unknown-user", SecretKey: "unknown-secret-key"}
 				case "invalid-token":
 					headers.Set(xhttp.AmzSecurityToken, "invalid-session-token")
-				case "v2":
-					signature = "v2"
 				}
-				request := conditionalMatchRequest(t, signature, http.MethodDelete, "http://otterio.test/"+bucket+"/object", "", user, headers)
+				request := conditionalMatchRequest(t, signature, http.MethodDelete, "http://openstor.test/"+bucket+"/object", "", user, headers)
 				switch mode {
 				case "signature":
 					request.Header.Set(xhttp.IfMatch, `"changed-after-signing"`)
@@ -397,7 +368,7 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 			configured.replicationConfig = &replication.Config{}
 			globalBucketMetadataSys.Set(bucket, configured)
 			response := httptest.NewRecorder()
-			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://otterio.test/"+bucket+"/replicated", "", credentials, http.Header{xhttp.IfMatch: {info.ETag}}))
+			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://openstor.test/"+bucket+"/replicated", "", credentials, http.Header{xhttp.IfMatch: {info.ETag}}))
 			if response.Code != http.StatusNotImplemented {
 				t.Fatalf("replication configured deletion accepted: %d %s", response.Code, response.Body.String())
 			}
@@ -408,13 +379,9 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 				oldKMS := GlobalKMS
 				GlobalKMS = conditionalMatchTestKMS(t)
 				defer func() { GlobalKMS = oldKMS }()
-				for _, mode := range []string{"S3", "KMS"} {
-					target := "http://otterio.test/" + bucket + "/delete-encrypted-" + mode
+				for _, mode := range []string{"S3"} {
+					target := "http://openstor.test/" + bucket + "/delete-encrypted-" + mode
 					headers := http.Header{xhttp.AmzServerSideEncryption: {xhttp.AmzEncryptionAES}}
-					if mode == "KMS" {
-						headers.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionKMS)
-						headers.Set(xhttp.AmzServerSideEncryptionKmsID, conditionalMatchTestKeyID)
-					}
 					response := httptest.NewRecorder()
 					router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPut, target, "encrypted original", credentials, headers))
 					if response.Code != http.StatusOK {
@@ -452,7 +419,7 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				target := "http://otterio.test/" + locked + "/source"
+				target := "http://openstor.test/" + locked + "/source"
 				response := httptest.NewRecorder()
 				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, target, "", credentials, http.Header{xhttp.IfMatch: {info.ETag}}))
 				if response.Code != http.StatusNoContent || conditionalMatchResponseHeader(response.Header(), xhttp.AmzDeleteMarker) != "true" {

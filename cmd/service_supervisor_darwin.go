@@ -11,7 +11,7 @@ import (
 	"syscall"
 )
 
-const supervisorParentEnv = "_OTTERIO_SUPERVISOR_PARENT"
+const supervisorParentEnv = "_OPENSTOR_SUPERVISOR_PARENT"
 const restartWorkerExitCode = 75
 
 func supervisedWorker() bool {
@@ -108,7 +108,7 @@ func restartSupervisedProcess() (bool, error) {
 // The parent retains the write end of fd 3's pipe. EOF also handles SIGKILL,
 // which cannot be forwarded, so a forcibly killed supervisor leaves no server.
 func watchSupervisor() {
-	pipe := os.NewFile(3, "otterio-supervisor-liveness")
+	pipe := os.NewFile(3, "openstor-supervisor-liveness")
 	if pipe != nil {
 		_, _ = io.Copy(io.Discard, pipe)
 		_ = pipe.Close()

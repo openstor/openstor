@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -106,10 +106,10 @@ const (
 	// AWSPrincipalType - user principal type currently supported values are "User" and "Anonymous".
 	AWSPrincipalType Key = "aws:principaltype"
 
-	// AWSUserID - user unique ID, in OtterIO this value is same as your user Access Key.
+	// AWSUserID - user unique ID, in OpenStor this value is same as your user Access Key.
 	AWSUserID Key = "aws:userid"
 
-	// AWSUsername - user friendly name, in OtterIO this value is same as your user Access Key.
+	// AWSUsername - user friendly name, in OpenStor this value is same as your user Access Key.
 	AWSUsername Key = "aws:username"
 
 	// S3SignatureVersion - identifies the version of AWS Signature that you want to support for authenticated requests.
@@ -173,7 +173,6 @@ var AllSupportedKeys = append([]Key{
 	AWSPrincipalType,
 	AWSUserID,
 	AWSUsername,
-	LDAPUser,
 	// Add new supported condition keys.
 }, JWTKeys...)
 
@@ -192,7 +191,6 @@ var CommonKeys = append([]Key{
 	AWSPrincipalType,
 	AWSUserID,
 	AWSUsername,
-	LDAPUser,
 }, JWTKeys...)
 
 func substFuncFromValues(values map[string][]string) func(string) string {
@@ -266,8 +264,6 @@ func (key Key) Name() string {
 		return strings.TrimPrefix(keyString, "aws:")
 	} else if strings.HasPrefix(keyString, "jwt:") {
 		return strings.TrimPrefix(keyString, "jwt:")
-	} else if strings.HasPrefix(keyString, "ldap:") {
-		return strings.TrimPrefix(keyString, "ldap:")
 	}
 	return strings.TrimPrefix(keyString, "s3:")
 }

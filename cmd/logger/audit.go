@@ -25,7 +25,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger/message/audit"
+	"github.com/openstor/openstor/cmd/logger/message/audit"
 )
 
 // ResponseWriter - is a wrapper to trap the http response status code.

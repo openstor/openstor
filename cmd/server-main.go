@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2015-2019 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,18 +31,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/config"
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/cmd/rest"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/bandwidth"
-	"github.com/soulteary/otterio/pkg/certs"
-	"github.com/soulteary/otterio/pkg/color"
-	"github.com/soulteary/otterio/pkg/env"
-	"github.com/soulteary/otterio/pkg/fips"
-	"github.com/soulteary/otterio/pkg/madmin"
-	"github.com/soulteary/otterio/pkg/sync/errgroup"
+	"github.com/openstor/openstor/cmd/config"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/bandwidth"
+	"github.com/openstor/openstor/pkg/certs"
+	"github.com/openstor/openstor/pkg/color"
+	"github.com/openstor/openstor/pkg/env"
+	"github.com/openstor/openstor/pkg/fips"
+	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/sync/errgroup"
 	"github.com/urfave/cli/v3"
 )
 
@@ -52,22 +52,20 @@ func ServerFlags() []cli.Flag {
 		&cli.StringFlag{
 			Local: true,
 			Name:  "address",
-			Value: ":" + GlobalOtterioDefaultPort,
+			Value: ":" + GlobalOpenStorDefaultPort,
 			Usage: "bind to a specific ADDRESS:PORT, ADDRESS can be an IP or hostname",
 		},
 		&cli.StringFlag{
-			Local:   true,
-			Name:    "console-address",
-			Value:   "",
-			Usage:   "bind the admin API to a separate ADDRESS:PORT (default: same as --address)",
-			Sources: cli.EnvVars("OTTERIO_BROWSER_ADDRESS"),
+			Local: true,
+			Name:  "console-address",
+			Value: "",
+			Usage: "bind the admin API to a separate ADDRESS:PORT (default: same as --address)",
 		},
 		&cli.StringFlag{
-			Local:   true,
-			Name:    "console-certs-dir",
-			Value:   "",
-			Usage:   "path to a separate certs directory for the management listener (requires --console-address)",
-			Sources: cli.EnvVars("OTTERIO_BROWSER_CERTS_DIR"),
+			Local: true,
+			Name:  "console-certs-dir",
+			Value: "",
+			Usage: "path to a separate certs directory for the management listener (requires --console-address)",
 		},
 	}
 }
@@ -97,40 +95,36 @@ FLAGS:
   {{range .VisibleFlags}}{{.}}
   {{end}}{{end}}
 EXAMPLES:
-  1. Start otterio server on "/home/shared" directory.
+  1. Start openstor server on "/home/shared" directory.
      {{.Prompt}} {{.HelpName}} /home/shared
 
   2. Start single node server with 64 local drives "/mnt/data1" to "/mnt/data64".
      {{.Prompt}} {{.HelpName}} /mnt/data{1...64}
 
-  3. Start distributed otterio server on an 32 node setup with 32 drives each, run following command on all the nodes
-     {{.Prompt}} {{.EnvVarSetCommand}} OTTERIO_ROOT_USER{{.AssignmentOperator}}otterio
-     {{.Prompt}} {{.EnvVarSetCommand}} OTTERIO_ROOT_PASSWORD{{.AssignmentOperator}}otteriostorage
+  3. Start distributed openstor server on an 32 node setup with 32 drives each, run following command on all the nodes
+     {{.Prompt}} {{.EnvVarSetCommand}} OPENSTOR_ROOT_USER{{.AssignmentOperator}}openstor
+     {{.Prompt}} {{.EnvVarSetCommand}} OPENSTOR_ROOT_PASSWORD{{.AssignmentOperator}}openstorstorage
      {{.Prompt}} {{.HelpName}} http://node{1...32}.example.com/mnt/export{1...32}
 
-  4. Start distributed otterio server in an expanded setup, run the following command on all the nodes
-     {{.Prompt}} {{.EnvVarSetCommand}} OTTERIO_ROOT_USER{{.AssignmentOperator}}otterio
-     {{.Prompt}} {{.EnvVarSetCommand}} OTTERIO_ROOT_PASSWORD{{.AssignmentOperator}}otteriostorage
+  4. Start distributed openstor server in an expanded setup, run the following command on all the nodes
+     {{.Prompt}} {{.EnvVarSetCommand}} OPENSTOR_ROOT_USER{{.AssignmentOperator}}openstor
+     {{.Prompt}} {{.EnvVarSetCommand}} OPENSTOR_ROOT_PASSWORD{{.AssignmentOperator}}openstorstorage
      {{.Prompt}} {{.HelpName}} http://node{1...16}.example.com/mnt/export{1...32} \
             http://node{17...64}.example.com/mnt/export{1...64}
 
-  5. Start otterio server with the admin API listening on a separate port.
+  5. Start openstor server with the admin API listening on a separate port.
      {{.Prompt}} {{.HelpName}} --address ":9000" --console-address ":9001" /home/shared
 
   6. Same as above, with a dedicated TLS keypair for the management listener.
      {{.Prompt}} {{.HelpName}} --address ":9000" --console-address ":9001" \
-            --certs-dir /etc/otterio/certs/s3 \
-            --console-certs-dir /etc/otterio/certs/console /home/shared
+            --certs-dir /etc/openstor/certs/s3 \
+            --console-certs-dir /etc/openstor/certs/console /home/shared
 `,
 	}
 }
 
 func serverCmdArgs(ctx *cli.Command) []string {
 	v := env.Get(config.EnvArgs, "")
-	if v == "" {
-		// Fall back to older ENV OTTERIO_ENDPOINTS
-		v = env.Get(config.EnvEndpoints, "")
-	}
 	if v == "" {
 		if ctx.Args().Len() == 0 || ctx.Args().First() == "help" {
 			cli.ShowCommandHelpAndExit(context.Background(), ctx.Root(), ctx.Name, 1)
@@ -168,13 +162,13 @@ func serverHandleCmdArgs(ctx *cli.Command) {
 	// Register root CAs for remote ENVs
 	env.RegisterGlobalCAs(globalRootCAs)
 
-	globalOtterioAddr = globalCLIContext.Addr
+	globalOpenStorAddr = globalCLIContext.Addr
 
-	globalOtterioHost, globalOtterioPort = mustSplitHostPort(globalOtterioAddr)
+	globalOpenStorHost, globalOpenStorPort = mustSplitHostPort(globalOpenStorAddr)
 	globalEndpoints, setupType, err = createServerEndpoints(globalCLIContext.Addr, serverCmdArgs(ctx)...)
 	logger.FatalIf(err, "Invalid command line arguments")
 
-	globalLocalNodeName = GetLocalPeer(globalEndpoints, globalOtterioHost, globalOtterioPort)
+	globalLocalNodeName = GetLocalPeer(globalEndpoints, globalOpenStorHost, globalOpenStorPort)
 
 	globalRemoteEndpoints = make(map[string]Endpoint)
 	for _, z := range globalEndpoints {
@@ -201,23 +195,23 @@ func serverHandleCmdArgs(ctx *cli.Command) {
 	}, rest.DefaultTimeout)()
 
 	// On macOS, if a process already listens on LOCALIPADDR:PORT, net.Listen() falls back
-	// to IPv6 address ie otterio will start listening on IPv6 address whereas another
-	// (non-)otterio process is listening on IPv4 of given port.
+	// to IPv6 address ie openstor will start listening on IPv6 address whereas another
+	// (non-)openstor process is listening on IPv4 of given port.
 	// To avoid this error situation we check for port availability.
-	logger.FatalIf(checkPortAvailability(globalOtterioHost, globalOtterioPort), "Unable to start the server")
+	logger.FatalIf(checkPortAvailability(globalOpenStorHost, globalOpenStorPort), "Unable to start the server")
 
 	if consoleAddr := strings.TrimSpace(globalCLIContext.ConsoleAddr); consoleAddr != "" {
 		logger.FatalIf(CheckLocalServerAddr(consoleAddr), "Unable to validate --console-address")
 
-		globalOtterioConsoleAddr = consoleAddr
-		globalOtterioConsoleHost, globalOtterioConsolePort = mustSplitHostPort(globalOtterioConsoleAddr)
+		globalOpenStorConsoleAddr = consoleAddr
+		globalOpenStorConsoleHost, globalOpenStorConsolePort = mustSplitHostPort(globalOpenStorConsoleAddr)
 
-		if globalOtterioConsolePort == globalOtterioPort {
+		if globalOpenStorConsolePort == globalOpenStorPort {
 			logger.Fatal(errors.New("--console-address must use a port different from --address"),
 				"Unable to start the server with the same port for S3 and console")
 		}
 
-		logger.FatalIf(checkPortAvailability(globalOtterioConsoleHost, globalOtterioConsolePort),
+		logger.FatalIf(checkPortAvailability(globalOpenStorConsoleHost, globalOpenStorConsolePort),
 			"Unable to start the console listener")
 	}
 
@@ -333,7 +327,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 	// at a given time, this big transaction lock ensures this
 	// appropriately. This is also true for rotation of encrypted
 	// content.
-	txnLk := newObject.NewNSLock(otterioMetaBucket, otterioConfigPrefix+"/transaction.lock")
+	txnLk := newObject.NewNSLock(openstorMetaBucket, openstorConfigPrefix+"/transaction.lock")
 
 	// ****  WARNING ****
 	// Migrating to encrypted backend should happen before initialization of any
@@ -355,7 +349,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 		// let one of the server acquire the lock, if not let them timeout.
 		// which shall be retried again by this loop.
 		if _, err = txnLk.GetLock(ctx, lockTimeout); err != nil {
-			logger.Info("Waiting for all OtterIO sub-systems to be initialized.. trying to acquire lock")
+			logger.Info("Waiting for all OpenStor sub-systems to be initialized.. trying to acquire lock")
 
 			time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 			continue
@@ -363,7 +357,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 
 		// These messages only meant primarily for distributed setup, so only log during distributed setup.
 		if globalIsDistErasure {
-			logger.Info("Waiting for all OtterIO sub-systems to be initialized.. lock acquired")
+			logger.Info("Waiting for all OpenStor sub-systems to be initialized.. lock acquired")
 		}
 
 		// Migrate all backend configs to encrypted backend configs, optionally
@@ -377,7 +371,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 				// All successful return.
 				if globalIsDistErasure {
 					// These messages only meant primarily for distributed setup, so only log during distributed setup.
-					logger.Info("All OtterIO sub-systems initialized successfully")
+					logger.Info("All OpenStor sub-systems initialized successfully")
 				}
 				return nil
 			}
@@ -386,7 +380,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 		txnLk.Unlock() // Unlock the transaction lock and allow other nodes to acquire the lock if possible.
 
 		if configRetriableErrors(err) {
-			logger.Info("Waiting for all OtterIO sub-systems to be initialized.. possible cause (%v)", err)
+			logger.Info("Waiting for all OpenStor sub-systems to be initialized.. possible cause (%v)", err)
 			time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 			continue
 		}
@@ -443,12 +437,6 @@ func initAllSubsystems(ctx context.Context, newObject ObjectLayer) (err error) {
 		logger.LogIf(ctx, fmt.Errorf("Unable to initialize config, some features may be missing %w", err))
 	}
 
-	// Populate existing buckets to the etcd backend
-	if globalDNSConfig != nil {
-		// Background this operation.
-		go initFederatorBackend(buckets, newObject)
-	}
-
 	// Initialize bucket metadata sub-system.
 	globalBucketMetadataSys.Init(ctx, buckets, newObject)
 
@@ -461,7 +449,7 @@ func initAllSubsystems(ctx context.Context, newObject ObjectLayer) (err error) {
 	return nil
 }
 
-// serverMain handler called for 'otterio server' command.
+// serverMain handler called for 'openstor server' command.
 func serverMain(_ context.Context, ctx *cli.Command) error {
 	runServerSupervisor()
 	defer globalDNSCache.Stop()
@@ -496,12 +484,12 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	// Initialize all sub-systems
 	newAllSubsystems()
 
-	globalOtterioEndpoint = func() string {
-		host := globalOtterioHost
+	globalOpenStorEndpoint = func() string {
+		host := globalOpenStorHost
 		if host == "" {
 			host = sortIPs(localIP4.ToSlice())[0]
 		}
-		return fmt.Sprintf("%s://%s", getURLScheme(globalIsTLS), net.JoinHostPort(host, globalOtterioPort))
+		return fmt.Sprintf("%s://%s", getURLScheme(globalIsTLS), net.JoinHostPort(host, globalOpenStorPort))
 	}()
 
 	// Is distributed setup, error out if no certificates are found for HTTPS endpoints.
@@ -533,7 +521,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 		getCert = globalTLSCerts.GetCertificate
 	}
 
-	httpServer := xhttp.NewServer([]string{globalOtterioAddr}, s3App, getCert)
+	httpServer := xhttp.NewServer([]string{globalOpenStorAddr}, s3App, getCert)
 	httpServer.BaseContext = func(_ net.Listener) context.Context {
 		return GlobalContext
 	}
@@ -550,17 +538,17 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 			consoleGetCert = globalConsoleTLSCerts.GetCertificate
 			consoleScheme = getURLScheme(true)
 		}
-		globalOtterioConsoleEndpoint = fmt.Sprintf("%s://%s",
+		globalOpenStorConsoleEndpoint = fmt.Sprintf("%s://%s",
 			consoleScheme,
 			net.JoinHostPort(func() string {
-				if globalOtterioConsoleHost == "" {
+				if globalOpenStorConsoleHost == "" {
 					return sortIPs(localIP4.ToSlice())[0]
 				}
-				return globalOtterioConsoleHost
-			}(), globalOtterioConsolePort),
+				return globalOpenStorConsoleHost
+			}(), globalOpenStorConsolePort),
 		)
 
-		consoleServer := xhttp.NewServer([]string{globalOtterioConsoleAddr}, consoleApp, consoleGetCert)
+		consoleServer := xhttp.NewServer([]string{globalOpenStorConsoleAddr}, consoleApp, consoleGetCert)
 		consoleServer.BaseContext = func(_ net.Listener) context.Context {
 			return GlobalContext
 		}
@@ -620,14 +608,6 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	if globalIsErasure { // to be done after config init
 		initBackgroundReplication(GlobalContext, newObject)
 	}
-	if globalCacheConfig.Enabled {
-		// initialize the new disk cache objects.
-		var cacheAPI CacheObjectLayer
-		cacheAPI, err = newServerCacheObjects(GlobalContext, globalCacheConfig)
-		logger.FatalIf(err, "Unable to initialize disk caching")
-
-		setCacheObjectLayer(cacheAPI)
-	}
 
 	// Initialize users credentials and policies in background right after config has initialized.
 	go globalIAMSys.Init(GlobalContext, newObject)
@@ -636,7 +616,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	printStartupMessage(getAPIEndpoints(), err)
 
 	if globalActiveCred.Equal(auth.DefaultCredentials) {
-		msg := fmt.Sprintf("Detected default credentials '%s', please change the credentials immediately using 'OTTERIO_ROOT_USER' and 'OTTERIO_ROOT_PASSWORD'", globalActiveCred)
+		msg := fmt.Sprintf("Detected default credentials '%s', please change the credentials immediately using 'OPENSTOR_ROOT_USER' and 'OPENSTOR_ROOT_PASSWORD'", globalActiveCred)
 		logger.StartupMessage(color.RedBold(msg))
 	}
 

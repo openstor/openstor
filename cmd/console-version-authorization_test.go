@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/bucket/policy"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
+	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/policy"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 func versionAuthorizationRequest(t *testing.T, method, rawQuery, signature string, user auth.Credentials, headers map[string]string) *http.Request {
@@ -26,8 +26,6 @@ func versionAuthorizationRequest(t *testing.T, method, rawQuery, signature strin
 	var req *http.Request
 	var err error
 	switch signature {
-	case "v2":
-		req, err = newTestSignedRequestV2(method, target, 0, bytes.NewReader(nil), user.AccessKey, user.SecretKey, headers)
 	case "presigned":
 		req, err = newTestRequest(method, target, 0, bytes.NewReader(nil))
 		if err == nil {
@@ -61,7 +59,7 @@ func TestConsoleVersionAuthorizationPolicyMatrix(t *testing.T) {
 		}
 		globalIAMSys.iamPolicyDocsMap[name] = *parsed
 	}
-	for _, signature := range []string{"v4", "v2", "presigned"} {
+	for _, signature := range []string{"v4", "presigned"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			for _, test := range []struct {
 				policy, version string
@@ -171,7 +169,7 @@ func TestConsoleVersionAuthorizationMatchesNormalizedLookup(t *testing.T) {
 		}
 		globalIAMSys.iamPolicyDocsMap[name] = *parsed
 	}
-	for _, signature := range []string{"v4", "v2", "presigned"} {
+	for _, signature := range []string{"v4", "presigned"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			for _, test := range []struct {
 				policy, raw, lookup string

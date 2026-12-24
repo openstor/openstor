@@ -30,11 +30,11 @@ import (
 	"regexp"
 	"strings"
 
-	xhttp "github.com/soulteary/otterio/cmd/http"
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/auth"
-	"github.com/soulteary/otterio/pkg/handlers"
-	"github.com/soulteary/otterio/pkg/madmin"
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/handlers"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -62,7 +62,7 @@ func parseLocationConstraint(r *http.Request) (location string, s3Error APIError
 }
 
 // Validates input location is same as configured region
-// of OtterIO server.
+// of OpenStor server.
 func isValidLocation(location string) bool {
 	return globalServerRegion == "" || globalServerRegion == location
 }
@@ -105,7 +105,7 @@ func isDirectiveReplace(value string) bool {
 // must be extracted from the header.
 var userMetadataKeyPrefixes = []string{
 	"x-amz-meta-",
-	"x-otterio-meta-",
+	"x-openstor-meta-",
 }
 
 // extractMetadata extracts metadata from HTTP header and HTTP queryString.
@@ -220,9 +220,6 @@ func getRedirectPostRawQuery(objInfo ObjectInfo) string {
 func getReqAccessCred(r *http.Request, region string) (cred auth.Credentials) {
 	cred, _, _ = getReqAccessKeyV4(r, region, serviceS3)
 	if cred.AccessKey == "" {
-		cred, _, _ = getReqAccessKeyV2(r)
-	}
-	if cred.AccessKey == "" {
 		claims, owner, _ := authenticateBearerRequest(r)
 		if owner {
 			return globalActiveCred
@@ -255,8 +252,8 @@ func extractReqParams(r *http.Request) map[string]string {
 		"sourceIPAddress": handlers.GetSourceIP(r),
 		// Add more fields here.
 	}
-	if _, ok := r.Header[xhttp.OtterIOSourceReplicationRequest]; ok {
-		m[xhttp.OtterIOSourceReplicationRequest] = ""
+	if _, ok := r.Header[xhttp.OpenStorSourceReplicationRequest]; ok {
+		m[xhttp.OpenStorSourceReplicationRequest] = ""
 	}
 	return m
 }
@@ -431,7 +428,7 @@ func getResource(path string, host string, domains []string) (string, error) {
 		}
 	}
 	for _, domain := range domains {
-		if host == otterioReservedBucket+"."+domain {
+		if host == openstorReservedBucket+"."+domain {
 			continue
 		}
 		if !strings.HasSuffix(host, "."+domain) {
@@ -443,7 +440,7 @@ func getResource(path string, host string, domains []string) (string, error) {
 	return path, nil
 }
 
-var regexVersion = regexp.MustCompile(`^` + otterioReservedBucketPath + `.*/(v\d+)/.*`)
+var regexVersion = regexp.MustCompile(`^` + openstorReservedBucketPath + `.*/(v\d+)/.*`)
 
 //nolint:unused
 func extractAPIVersion(r *http.Request) string {
@@ -462,39 +459,31 @@ func methodNotAllowedHandler(_ string) func(w http.ResponseWriter, r *http.Reque
 		version := extractAPIVersion(r)
 		switch {
 		case strings.HasPrefix(r.URL.Path, peerRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", peerRESTVersion, version, ReleaseTag)
+			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", peerRESTVersion, version, ReleaseTag)
 			writeErrorResponseString(r.Context(), w, APIError{
-				Code:           "XOtterioPeerVersionMismatch",
+				Code:           "XOpenStorPeerVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: http.StatusUpgradeRequired,
 			}, r.URL)
 		case strings.HasPrefix(r.URL.Path, storageRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", storageRESTVersion, version, ReleaseTag)
+			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", storageRESTVersion, version, ReleaseTag)
 			writeErrorResponseString(r.Context(), w, APIError{
-				Code:           "XOtterioStorageVersionMismatch",
+				Code:           "XOpenStorStorageVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: http.StatusUpgradeRequired,
 			}, r.URL)
 		case strings.HasPrefix(r.URL.Path, lockRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", lockRESTVersion, version, ReleaseTag)
+			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", lockRESTVersion, version, ReleaseTag)
 			writeErrorResponseString(r.Context(), w, APIError{
-				Code:           "XOtterioLockVersionMismatch",
+				Code:           "XOpenStorLockVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: http.StatusUpgradeRequired,
 			}, r.URL)
 		case strings.HasPrefix(r.URL.Path, adminPathPrefix):
-			var desc string
-			if version == "v1" {
-				desc = fmt.Sprintf("Server expects client requests with 'admin' API version '%s', found '%s', please upgrade the client to latest releases", madmin.AdminAPIVersion, version)
-			} else if version == madmin.AdminAPIVersion {
-				desc = fmt.Sprintf("This 'admin' API is not supported by server in '%s'", getOtterioMode())
-			} else {
-				desc = fmt.Sprintf("Unexpected client 'admin' API version found '%s', expected '%s', please downgrade the client to older releases", version, madmin.AdminAPIVersion)
-			}
 			writeErrorResponseJSON(r.Context(), w, APIError{
-				Code:           "XOtterioAdminVersionMismatch",
-				Description:    desc,
-				HTTPStatusCode: http.StatusUpgradeRequired,
+				Code:           "NoSuchKey",
+				Description:    "The specified admin resource does not exist.",
+				HTTPStatusCode: http.StatusNotFound,
 			}, r.URL)
 		default:
 			writeErrorResponse(r.Context(), w, APIError{
@@ -517,23 +506,23 @@ func errorResponseHandler(w http.ResponseWriter, r *http.Request) {
 	version := extractAPIVersion(r)
 	switch {
 	case strings.HasPrefix(r.URL.Path, peerRESTPrefix):
-		desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", peerRESTVersion, version, ReleaseTag)
+		desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", peerRESTVersion, version, ReleaseTag)
 		writeErrorResponseString(r.Context(), w, APIError{
-			Code:           "XOtterioPeerVersionMismatch",
+			Code:           "XOpenStorPeerVersionMismatch",
 			Description:    desc,
 			HTTPStatusCode: http.StatusUpgradeRequired,
 		}, r.URL)
 	case strings.HasPrefix(r.URL.Path, storageRESTPrefix):
-		desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", storageRESTVersion, version, ReleaseTag)
+		desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", storageRESTVersion, version, ReleaseTag)
 		writeErrorResponseString(r.Context(), w, APIError{
-			Code:           "XOtterioStorageVersionMismatch",
+			Code:           "XOpenStorStorageVersionMismatch",
 			Description:    desc,
 			HTTPStatusCode: http.StatusUpgradeRequired,
 		}, r.URL)
 	case strings.HasPrefix(r.URL.Path, lockRESTPrefix):
-		desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OtterIO version (%s)", lockRESTVersion, version, ReleaseTag)
+		desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", lockRESTVersion, version, ReleaseTag)
 		writeErrorResponseString(r.Context(), w, APIError{
-			Code:           "XOtterioLockVersionMismatch",
+			Code:           "XOpenStorLockVersionMismatch",
 			Description:    desc,
 			HTTPStatusCode: http.StatusUpgradeRequired,
 		}, r.URL)
@@ -542,12 +531,12 @@ func errorResponseHandler(w http.ResponseWriter, r *http.Request) {
 		if version == "v1" {
 			desc = fmt.Sprintf("Server expects client requests with 'admin' API version '%s', found '%s', please upgrade the client to latest releases", madmin.AdminAPIVersion, version)
 		} else if version == madmin.AdminAPIVersion {
-			desc = fmt.Sprintf("This 'admin' API is not supported by server in '%s'", getOtterioMode())
+			desc = fmt.Sprintf("This 'admin' API is not supported by server in '%s'", getOpenStorMode())
 		} else {
 			desc = fmt.Sprintf("Unexpected client 'admin' API version found '%s', expected '%s', please downgrade the client to older releases", version, madmin.AdminAPIVersion)
 		}
 		writeErrorResponseJSON(r.Context(), w, APIError{
-			Code:           "XOtterioAdminVersionMismatch",
+			Code:           "XOpenStorAdminVersionMismatch",
 			Description:    desc,
 			HTTPStatusCode: http.StatusUpgradeRequired,
 		}, r.URL)

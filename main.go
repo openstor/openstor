@@ -20,17 +20,14 @@
  * more information refer https://golang.org/doc/go1.4#canonicalimports
  */
 
-package main // import "github.com/soulteary/otterio"
+package main // import "github.com/openstor/openstor"
 
 import (
 	"os"
 
-	otterio "github.com/soulteary/otterio/cmd"
-
-	// Import gateway
-	_ "github.com/soulteary/otterio/cmd/gateway"
+	openstor "github.com/openstor/openstor/cmd"
 )
 
 func main() {
-	otterio.Main(os.Args)
+	openstor.Main(os.Args)
 }

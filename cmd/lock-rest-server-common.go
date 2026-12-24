@@ -23,7 +23,7 @@ import (
 const (
 	lockRESTVersion       = "v6" // Add Refresh API
 	lockRESTVersionPrefix = SlashSeparator + lockRESTVersion
-	lockRESTPrefix        = otterioReservedBucketPath + "/lock"
+	lockRESTPrefix        = openstorReservedBucketPath + "/lock"
 )
 
 const (

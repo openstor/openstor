@@ -31,21 +31,16 @@ const (
 
 	// DistErasureSetupType - Distributed Erasure setup type enum.
 	DistErasureSetupType
-
-	// GatewaySetupType - gateway setup type enum.
-	GatewaySetupType
 )
 
 func (setupType SetupType) String() string {
 	switch setupType {
 	case FSSetupType:
-		return globalOtterioModeFS
+		return globalOpenStorModeFS
 	case ErasureSetupType:
-		return globalOtterioModeErasure
+		return globalOpenStorModeErasure
 	case DistErasureSetupType:
-		return globalOtterioModeDistErasure
-	case GatewaySetupType:
-		return globalOtterioModeGatewayPrefix
+		return globalOpenStorModeDistErasure
 	}
 
 	return "unknown"

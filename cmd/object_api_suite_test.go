@@ -26,7 +26,7 @@ import (
 	"testing"
 
 	"github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio/cmd/crypto"
+	"github.com/openstor/openstor/cmd/crypto"
 )
 
 // Return pointer to testOneByteReadEOF{}
@@ -517,11 +517,10 @@ func enableCompression(t *testing.T, encrypt bool) {
 	globalCompressConfig.AllowEncrypted = encrypt
 	globalCompressConfigMu.Unlock()
 	if encrypt {
-		globalAutoEncryption = encrypt
-		os.Setenv("OTTERIO_KMS_MASTER_KEY", "my-otterio-key:6368616e676520746869732070617373776f726420746f206120736563726574")
-		defer os.Setenv("OTTERIO_KMS_MASTER_KEY", "")
+		os.Setenv("OPENSTOR_KMS_MASTER_KEY", "my-openstor-key:6368616e676520746869732070617373776f726420746f206120736563726574")
+		defer os.Setenv("OPENSTOR_KMS_MASTER_KEY", "")
 		var err error
-		GlobalKMS, err = crypto.NewKMS(crypto.KMSConfig{})
+		GlobalKMS, err = crypto.NewKMSFromEnv()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -534,11 +533,10 @@ func enableEncryption(t *testing.T) {
 	globalCompressConfig.Enabled = false
 	globalCompressConfigMu.Unlock()
 
-	globalAutoEncryption = true
-	os.Setenv("OTTERIO_KMS_MASTER_KEY", "my-otterio-key:6368616e676520746869732070617373776f726420746f206120736563726574")
-	defer os.Setenv("OTTERIO_KMS_MASTER_KEY", "")
+	os.Setenv("OPENSTOR_KMS_MASTER_KEY", "my-openstor-key:6368616e676520746869732070617373776f726420746f206120736563726574")
+	defer os.Setenv("OPENSTOR_KMS_MASTER_KEY", "")
 	var err error
-	GlobalKMS, err = crypto.NewKMS(crypto.KMSConfig{})
+	GlobalKMS, err = crypto.NewKMSFromEnv()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +548,6 @@ func resetCompressEncryption() {
 	globalCompressConfig.Enabled = false
 	globalCompressConfig.AllowEncrypted = false
 	globalCompressConfigMu.Unlock()
-	globalAutoEncryption = false
 	GlobalKMS = nil
 }
 
@@ -867,11 +864,11 @@ func testContentType(obj ObjectLayer, instanceType string, t TestErrHandler) {
 	var opts ObjectOptions
 	uploadContent := "The specified multipart upload does not exist. The upload ID might be invalid, or the multipart upload might have been aborted or completed."
 	// Test empty.
-	_, err = obj.PutObject(context.Background(), "bucket", "otterio.png", mustGetPutObjReader(t, bytes.NewBufferString(uploadContent), int64(len(uploadContent)), "", ""), opts)
+	_, err = obj.PutObject(context.Background(), "bucket", "openstor.png", mustGetPutObjReader(t, bytes.NewBufferString(uploadContent), int64(len(uploadContent)), "", ""), opts)
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
-	objInfo, err := obj.GetObjectInfo(context.Background(), "bucket", "otterio.png", opts)
+	objInfo, err := obj.GetObjectInfo(context.Background(), "bucket", "openstor.png", opts)
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}

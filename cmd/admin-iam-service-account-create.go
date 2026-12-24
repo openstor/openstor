@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/soulteary/otterio/pkg/auth"
-	iampolicy "github.com/soulteary/otterio/pkg/iam/policy"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/pkg/auth"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // The epoch is process-local: in-flight requests cannot survive a restart.
@@ -99,7 +99,7 @@ func (sys *IAMSys) createNativeServiceAccount(ctx context.Context, proof nativeS
 	return sys.newServiceAccountLocked(proof.parent, groups, opts, policyBuf)
 }
 
-const iamServiceCreationCapability = "X-Otterio-IAM-Service-Creation"
+const iamServiceCreationCapability = "X-OpenStor-IAM-Service-Creation"
 
 func signedNativeServiceCreation(r *http.Request) error {
 	values := r.Header.Values(iamServiceCreationCapability)

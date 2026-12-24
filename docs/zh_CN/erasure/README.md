@@ -1,6 +1,6 @@
-# OtterIO 纠删码快速入门
+# OpenStor 纠删码快速入门
 
-OtterIO 纠删码后端使用里德-所罗门编码和校验和恢复缺失或损坏的对象分片。能否恢复取决于对象所在**纠删码集合**中的健康分片数量，不能只看整个部署还有多少块盘在线。
+OpenStor 纠删码后端使用里德-所罗门编码和校验和恢复缺失或损坏的对象分片。能否恢复取决于对象所在**纠删码集合**中的健康分片数量，不能只看整个部署还有多少块盘在线。
 
 ## 数据、奇偶校验和法定数量
 
@@ -28,26 +28,26 @@ OtterIO 纠删码后端使用里德-所罗门编码和校验和恢复缺失或�
 
 ## 硬盘如何分组
 
-OtterIO 将硬盘端点划分成每组 **4 到 16 块盘**的纠删码集合，每个对象写入一个集合。本地部署自动分组时，会选择能整除硬盘总数的最大支持集合大小：18 块盘划分为两个 9 盘集合，24 块盘划分为两个 12 盘集合。分布式端点模式还会影响分组，使生成的布局保持对称，详见[分布式部署指南](../distributed/README.md)。
+OpenStor 将硬盘端点划分成每组 **4 到 16 块盘**的纠删码集合，每个对象写入一个集合。本地部署自动分组时，会选择能整除硬盘总数的最大支持集合大小：18 块盘划分为两个 9 盘集合，24 块盘划分为两个 12 盘集合。分布式端点模式还会影响分组，使生成的布局保持对称，详见[分布式部署指南](../distributed/README.md)。
 
 使用容量接近的硬盘，并将每个端点对应到计划中的物理盘。同一硬盘上的多个目录共享故障域，不能提供独立硬盘保护。可用容量还取决于奇偶校验数及每个集合中容量最小的盘。
 
 ## 启动本地纠删码部署
 
-按照[快速入门](../../../README.md#quick-start)安装和配置 OtterIO。已配置非默认根凭据后，启动 12 盘部署：
+按照[快速入门](../../../README.md#quick-start)安装和配置 OpenStor。已配置非默认根凭据后，启动 12 盘部署：
 
 ```sh
-otterio server '/data{1...12}'
+openstor server '/data{1...12}'
 ```
 
 使用 Docker 启动 8 盘部署前，按[快速入门](../../../README.md#quick-start)设置并妥善保存非默认用户名和密码。重启时复用相同凭据，以下示例会在任一凭据未设置时退出。[Docker 安全指南](../../../README_DOCKER_SECURITY.md)说明了 `_FILE` 密钥文件与非 root 容器的卷权限。生产部署应固定审核过的版本标签或镜像摘要，而不是使用 `latest`。
 
 ```sh
-: "${OTTERIO_ROOT_USER:?Set your saved username first}"
-: "${OTTERIO_ROOT_PASSWORD:?Set your saved password first}"
-export OTTERIO_ROOT_USER OTTERIO_ROOT_PASSWORD
-docker run -p 127.0.0.1:9000:9000 --name otterio \
-  -e OTTERIO_ROOT_USER -e OTTERIO_ROOT_PASSWORD \
+: "${OPENSTOR_ROOT_USER:?Set your saved username first}"
+: "${OPENSTOR_ROOT_PASSWORD:?Set your saved password first}"
+export OPENSTOR_ROOT_USER OPENSTOR_ROOT_PASSWORD
+docker run -p 127.0.0.1:9000:9000 --name openstor \
+  -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   -v /mnt/data1:/data1 \
   -v /mnt/data2:/data2 \
   -v /mnt/data3:/data3 \
@@ -56,7 +56,7 @@ docker run -p 127.0.0.1:9000:9000 --name otterio \
   -v /mnt/data6:/data6 \
   -v /mnt/data7:/data7 \
   -v /mnt/data8:/data8 \
-  soulteary/otterio:latest server '/data{1...8}'
+  openstor/openstor:latest server '/data{1...8}'
 ```
 
 发布的端口仅允许 Docker 宿主机访问。远端访问可使用带认证和 TLS 的反向代理或受控网络。将每个 `/mnt/dataN` 挂载到计划中的物理盘；同一硬盘上的八个目录不等于八个独立故障域。

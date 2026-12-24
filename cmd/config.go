@@ -26,20 +26,20 @@ import (
 	"unicode/utf8"
 
 	jsoniter "github.com/json-iterator/go"
-	"github.com/soulteary/otterio/cmd/config"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
-	otterioConfigPrefix = "config"
+	openstorConfigPrefix = "config"
 
 	kvPrefix = ".kv"
 
 	// Captures all the previous SetKV operations and allows rollback.
-	otterioConfigHistoryPrefix = otterioConfigPrefix + "/history"
+	openstorConfigHistoryPrefix = openstorConfigPrefix + "/history"
 
-	// OtterIO configuration file.
-	otterioConfigFile = "config.json"
+	// OpenStor configuration file.
+	openstorConfigFile = "config.json"
 )
 
 func listServerConfigHistory(ctx context.Context, objAPI ObjectLayer, withData bool, count int) (
@@ -50,7 +50,7 @@ func listServerConfigHistory(ctx context.Context, objAPI ObjectLayer, withData b
 	// List all kvs
 	marker := ""
 	for {
-		res, err := objAPI.ListObjects(ctx, otterioMetaBucket, otterioConfigHistoryPrefix, marker, "", maxObjectList)
+		res, err := objAPI.ListObjects(ctx, openstorMetaBucket, openstorConfigHistoryPrefix, marker, "", maxObjectList)
 		if err != nil {
 			return nil, err
 		}
@@ -91,13 +91,13 @@ func listServerConfigHistory(ctx context.Context, objAPI ObjectLayer, withData b
 }
 
 func delServerConfigHistory(ctx context.Context, objAPI ObjectLayer, uuidKV string) error {
-	historyFile := pathJoin(otterioConfigHistoryPrefix, uuidKV+kvPrefix)
-	_, err := objAPI.DeleteObject(ctx, otterioMetaBucket, historyFile, ObjectOptions{})
+	historyFile := pathJoin(openstorConfigHistoryPrefix, uuidKV+kvPrefix)
+	_, err := objAPI.DeleteObject(ctx, openstorMetaBucket, historyFile, ObjectOptions{})
 	return err
 }
 
 func readServerConfigHistory(ctx context.Context, objAPI ObjectLayer, uuidKV string) ([]byte, error) {
-	historyFile := pathJoin(otterioConfigHistoryPrefix, uuidKV+kvPrefix)
+	historyFile := pathJoin(openstorConfigHistoryPrefix, uuidKV+kvPrefix)
 	data, err := readConfig(ctx, objAPI, historyFile)
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func readServerConfigHistory(ctx context.Context, objAPI ObjectLayer, uuidKV str
 
 func saveServerConfigHistory(ctx context.Context, objAPI ObjectLayer, kv []byte) error {
 	uuidKV := mustGetUUID() + kvPrefix
-	historyFile := pathJoin(otterioConfigHistoryPrefix, uuidKV)
+	historyFile := pathJoin(openstorConfigHistoryPrefix, uuidKV)
 
 	var err error
 	if globalConfigEncrypted {
@@ -139,13 +139,13 @@ func saveServerConfig(ctx context.Context, objAPI ObjectLayer, config interface{
 		}
 	}
 
-	configFile := path.Join(otterioConfigPrefix, otterioConfigFile)
+	configFile := path.Join(openstorConfigPrefix, openstorConfigFile)
 	// Save the new config in the std config path
 	return saveConfig(ctx, objAPI, configFile, data)
 }
 
 func readServerConfig(ctx context.Context, objAPI ObjectLayer) (config.Config, error) {
-	configFile := path.Join(otterioConfigPrefix, otterioConfigFile)
+	configFile := path.Join(openstorConfigPrefix, openstorConfigFile)
 	configData, err := readConfig(ctx, objAPI, configFile)
 	if err != nil {
 		// Config not found for some reason, allow things to continue
@@ -172,8 +172,8 @@ func readServerConfig(ctx context.Context, objAPI ObjectLayer) (config.Config, e
 		return nil, err
 	}
 
-	// Add any missing entries
-	return srvCfg.Merge(), nil
+	// Add any missing entries and reject unknown configuration.
+	return srvCfg.Merge()
 }
 
 // ConfigSys - config system.
@@ -198,37 +198,10 @@ func NewConfigSys() *ConfigSys {
 	return &ConfigSys{}
 }
 
-// Initialize and load config from remote etcd or local config directory
+// Initialize and load config from the local config directory.
 func initConfig(objAPI ObjectLayer) error {
 	if objAPI == nil {
 		return errServerNotInitialized
 	}
-
-	if isFile(getConfigFile()) {
-		if err := migrateConfig(); err != nil {
-			return err
-		}
-	}
-
-	// Migrates ${HOME}/.otterio/config.json or config.json.deprecated
-	// to '<export_path>/.otterio.sys/config/config.json'
-	// ignore if the file doesn't exist.
-	// If etcd is set then migrates /config/config.json
-	// to '<export_path>/.otterio.sys/config/config.json'
-	if err := migrateConfigToOtterioSys(objAPI); err != nil {
-		return err
-	}
-
-	// Migrates backend '<export_path>/.otterio.sys/config/config.json' to latest version.
-	if err := migrateOtterioSysConfig(objAPI); err != nil {
-		return err
-	}
-
-	// Migrates backend '<export_path>/.otterio.sys/config/config.json' to
-	// latest config format.
-	if err := migrateOtterioSysConfigToKV(objAPI); err != nil {
-		return err
-	}
-
 	return loadConfig(objAPI)
 }

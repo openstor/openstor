@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soulteary/otterio/cmd/logger"
-	"github.com/soulteary/otterio/pkg/madmin"
+	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // healStatusSummary - overall short summary of a healing sequence
@@ -838,7 +838,7 @@ func (h *healSequence) healFromSourceCh() {
 func (h *healSequence) healDiskMeta(objAPI ObjectLayer) error {
 	// Try to pro-actively heal backend-encrypted file.
 	if err := h.queueHealTask(healSource{
-		bucket: otterioMetaBucket,
+		bucket: openstorMetaBucket,
 		object: backendEncryptedFile,
 	}, madmin.HealItemBucketMetadata); err != nil {
 		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
@@ -847,7 +847,7 @@ func (h *healSequence) healDiskMeta(objAPI ObjectLayer) error {
 	}
 
 	// Start healing the config prefix.
-	return h.healOtterioSysMeta(objAPI, otterioConfigPrefix)()
+	return h.healOpenStorSysMeta(objAPI, openstorConfigPrefix)()
 }
 
 func (h *healSequence) healItems(objAPI ObjectLayer, bucketsOnly bool) error {
@@ -872,14 +872,14 @@ func (h *healSequence) traverseAndHeal(objAPI ObjectLayer) {
 	close(h.traverseAndHealDoneCh)
 }
 
-// healOtterioSysMeta - heals all files under a given meta prefix, returns a function
+// healOpenStorSysMeta - heals all files under a given meta prefix, returns a function
 // which in-turn heals the respective meta directory path and any files in int.
-func (h *healSequence) healOtterioSysMeta(objAPI ObjectLayer, metaPrefix string) func() error {
+func (h *healSequence) healOpenStorSysMeta(objAPI ObjectLayer, metaPrefix string) func() error {
 	return func() error {
 		// NOTE: Healing on meta is run regardless
 		// of any bucket being selected, this is to ensure that
 		// meta are always upto date and correct.
-		return objAPI.HealObjects(h.ctx, otterioMetaBucket, metaPrefix, h.settings, func(bucket, object, versionID string) error {
+		return objAPI.HealObjects(h.ctx, openstorMetaBucket, metaPrefix, h.settings, func(bucket, object, versionID string) error {
 			if h.isQuitting() {
 				return errHealStopSignalled
 			}

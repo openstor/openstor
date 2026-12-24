@@ -95,23 +95,6 @@ func newPostPolicyBytesV4(credential, bucketName, objectKey string, expiration t
 }
 
 // newPostPolicyBytesV2 - creates a bare bones postpolicy string with key and bucket matches.
-func newPostPolicyBytesV2(bucketName, objectKey string, expiration time.Time) []byte {
-	// Add the expiration date.
-	expirationStr := fmt.Sprintf(`"expiration": "%s"`, expiration.Format(iso8601TimeFormat))
-	// Add the bucket condition, only accept buckets equal to the one passed.
-	bucketConditionStr := fmt.Sprintf(`["eq", "$bucket", "%s"]`, bucketName)
-	// Add the key condition, only accept keys equal to the one passed.
-	keyConditionStr := fmt.Sprintf(`["starts-with", "$key", "%s/upload.txt"]`, objectKey)
-
-	// Combine all conditions into one string.
-	conditionStr := fmt.Sprintf(`"conditions":[%s, %s]`, bucketConditionStr, keyConditionStr)
-	retStr := "{"
-	retStr = retStr + expirationStr + ","
-	retStr = retStr + conditionStr
-	retStr = retStr + "}"
-
-	return []byte(retStr)
-}
 
 // Wrapper for calling TestPostPolicyBucketHandler tests for both Erasure multiple disks and single node setup.
 func TestPostPolicyBucketHandler(t *testing.T) {
@@ -120,7 +103,7 @@ func TestPostPolicyBucketHandler(t *testing.T) {
 
 // testPostPolicyBucketHandler - Tests validate post policy handler uploading objects.
 func testPostPolicyBucketHandler(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	if err := newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err := newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatalf("Initializing config.json failed")
 	}
 
@@ -144,32 +127,6 @@ func testPostPolicyBucketHandler(obj ObjectLayer, instanceType string, t TestErr
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
-	}
-
-	// Test cases for signature-V2.
-	testCasesV2 := []struct {
-		expectedStatus int
-		accessKey      string
-		secretKey      string
-	}{
-		{http.StatusForbidden, "invalidaccesskey", credentials.SecretKey},
-		{http.StatusForbidden, credentials.AccessKey, "invalidsecretkey"},
-		{http.StatusNoContent, credentials.AccessKey, credentials.SecretKey},
-	}
-
-	for i, test := range testCasesV2 {
-		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
-		rec := httptest.NewRecorder()
-		req, perr := newPostRequestV2("", bucketName, "testobject", test.accessKey, test.secretKey)
-		if perr != nil {
-			t.Fatalf("Test %d: %s: Failed to create HTTP request for PostPolicyHandler: <ERROR> %v", i+1, instanceType, perr)
-		}
-		// Since `apiRouter` satisfies `http.Handler` it has a ServeHTTP to execute the logic ofthe handler.
-		// Call the ServeHTTP to execute the handler.
-		apiRouter.ServeHTTP(rec, req)
-		if rec.Code != test.expectedStatus {
-			t.Fatalf("Test %d: %s: Expected the response status to be `%d`, but instead found `%d`", i+1, instanceType, test.expectedStatus, rec.Code)
-		}
 	}
 
 	// Test cases for signature-V4.
@@ -421,7 +378,7 @@ func TestPostPolicyBucketHandlerRedirect(t *testing.T) {
 
 // testPostPolicyBucketHandlerRedirect tests POST Object when success_action_redirect is specified
 func testPostPolicyBucketHandlerRedirect(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	if err := newTestConfig(globalOtterioDefaultRegion, obj); err != nil {
+	if err := newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatalf("Initializing config.json failed")
 	}
 
@@ -506,56 +463,6 @@ func postPresignSignatureV4(policyBase64 string, t time.Time, secretAccessKey, l
 	// Calculate signature.
 	signature := getSignature(signingkey, policyBase64)
 	return signature
-}
-
-func newPostRequestV2(endPoint, bucketName, objectName string, accessKey, secretKey string) (*http.Request, error) {
-	// Expire the request five minutes from now.
-	expirationTime := UTCNow().Add(time.Minute * 5)
-	// Create a new post policy.
-	policy := newPostPolicyBytesV2(bucketName, objectName, expirationTime)
-	// Only need the encoding.
-	encodedPolicy := base64.StdEncoding.EncodeToString(policy)
-
-	// Presign with V4 signature based on the policy.
-	signature := calculateSignatureV2(encodedPolicy, secretKey)
-
-	formData := map[string]string{
-		"AWSAccessKeyId": accessKey,
-		"bucket":         bucketName,
-		"key":            objectName + "/${filename}",
-		"policy":         encodedPolicy,
-		"signature":      signature,
-	}
-
-	// Create the multipart form.
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-
-	// Set the normal formData
-	for k, v := range formData {
-		w.WriteField(k, v)
-	}
-	// Set the File formData
-	writer, err := w.CreateFormFile("file", "upload.txt")
-	if err != nil {
-		// return nil, err
-		return nil, err
-	}
-	writer.Write([]byte("hello world"))
-	// Close before creating the new request.
-	w.Close()
-
-	// Set the body equal to the created policy.
-	reader := bytes.NewReader(buf.Bytes())
-
-	req, err := http.NewRequest(http.MethodPost, makeTestTargetURL(endPoint, bucketName, "", nil), reader)
-	if err != nil {
-		return nil, err
-	}
-
-	// Set form content-type.
-	req.Header.Set("Content-Type", w.FormDataContentType())
-	return req, nil
 }
 
 func buildGenericPolicy(t time.Time, accessKey, region, bucketName, objectName string, contentLengthRange bool) []byte {

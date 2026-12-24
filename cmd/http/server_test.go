@@ -22,7 +22,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
-	"github.com/soulteary/otterio/pkg/certs"
+	"github.com/openstor/openstor/pkg/certs"
 )
 
 func TestNewServer(t *testing.T) {

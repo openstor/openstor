@@ -23,7 +23,7 @@ import (
 	"net/http"
 	"strings"
 
-	color "github.com/soulteary/otterio/pkg/color"
+	color "github.com/openstor/openstor/pkg/color"
 )
 
 // Extra ASN1 OIDs that we may need to handle

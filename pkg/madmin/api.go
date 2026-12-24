@@ -1,6 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
- * Modifications and additions (C) 2025-2026 soulteary, https://github.com/soulteary/otterio
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,9 +37,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/soulteary/otterio-sdk/v7/pkg/credentials"
-	"github.com/soulteary/otterio-sdk/v7/pkg/s3utils"
-	"github.com/soulteary/otterio-sdk/v7/pkg/signer"
+	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
+	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
+	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -77,15 +77,15 @@ const (
 	libraryName    = "madmin-go"
 	libraryVersion = "0.0.1"
 
-	libraryAdminURLPrefix = "/otterio/admin"
+	libraryAdminURLPrefix = "/openstor/admin"
 )
 
 // User Agent should always following the below style.
 // Please open an issue to discuss any new changes here.
 //
-//	OtterIO (OS; ARCH) LIB/VER APP/VER
+//	OpenStor (OS; ARCH) LIB/VER APP/VER
 const (
-	libraryUserAgentPrefix = "OtterIO (" + runtime.GOOS + "; " + runtime.GOARCH + ") "
+	libraryUserAgentPrefix = "OpenStor (" + runtime.GOOS + "; " + runtime.GOARCH + ") "
 	libraryUserAgent       = libraryUserAgentPrefix + libraryName + "/" + libraryVersion
 )
 
@@ -96,7 +96,7 @@ type Options struct {
 	// Add future fields here
 }
 
-// New - instantiate otterio admin client
+// New - instantiate openstor admin client
 func New(endpoint string, accessKeyID, secretAccessKey string, secure bool) (*AdminClient, error) {
 	creds := credentials.NewStaticV4(accessKeyID, secretAccessKey, "")
 
@@ -107,7 +107,7 @@ func New(endpoint string, accessKeyID, secretAccessKey string, secure bool) (*Ad
 	return clnt, nil
 }
 
-// NewWithOptions - instantiate otterio admin client with options.
+// NewWithOptions - instantiate openstor admin client with options.
 func NewWithOptions(endpoint string, opts *Options) (*AdminClient, error) {
 	clnt, err := privateNew(endpoint, opts.Creds, opts.Secure)
 	if err != nil {

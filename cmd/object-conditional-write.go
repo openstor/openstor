@@ -7,22 +7,11 @@ import (
 	"net/http"
 )
 
-const conditionalWritesHeader = "X-Otterio-Conditional-Writes"
+const conditionalWritesHeader = "X-OpenStor-Conditional-Writes"
 
 // V1 promises only atomic If-None-Match: * for PUT and multipart completion.
-// Multi-pool placement and gateway implementations need a separate lock design.
+// Multi-pool placement needs a separate lock design.
 func conditionalWritesSupported() bool {
-	if globalIsGateway {
-		return false
-	}
-	// An acknowledged write-back entry may not exist in origin storage yet;
-	// its later unconditional flush could replace a conditional create.
-	if cache := newCachedObjectLayerFn(); cache != nil {
-		objects, ok := cache.(*cacheObjects)
-		if !ok || objects.commitWriteback {
-			return false
-		}
-	}
 	switch obj := newObjectLayerFn().(type) {
 	case *FSObjects:
 		return true

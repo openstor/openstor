@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soulteary/otterio/pkg/bandwidth"
+	"github.com/openstor/openstor/pkg/bandwidth"
 )
 
 const (

@@ -14,7 +14,7 @@ permissions:
   contents: write
   packages: write
 concurrency:
-  group: otterio-stable-promotion
+  group: openstor-stable-promotion
   cancel-in-progress: false
   queue: max
 jobs:

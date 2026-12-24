@@ -1,6 +1,6 @@
-# Kernel Tuning for OtterIO Production Deployment on Linux Servers
+# Kernel Tuning for OpenStor Production Deployment on Linux Servers
 
-List of kernel tuning recommendations for OtterIO server deployments, a copy of this [script](https://github.com/soulteary/otterio/blob/main/docs/deployment/kernel-tuning/sysctl.sh) is available here that can be applied on the servers.
+List of kernel tuning recommendations for OpenStor server deployments, a copy of this [script](https://github.com/openstor/openstor/blob/main/docs/deployment/kernel-tuning/sysctl.sh) is available here that can be applied on the servers.
 
 > NOTE: These are common recommendations on any Linux servers, users must be careful on any premature optimization.
 > These settings are not mandatory, these settings do not fix any hardware issues and should not be considered as an

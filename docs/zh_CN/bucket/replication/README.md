@@ -3,33 +3,33 @@
 Bucket replication is designed to replicate selected objects in a bucket to a destination bucket.
 存储桶复制功能可以把存储桶中选中的对象复制到目标存储桶。
 
-要想复制一个存储桶上的对象,到同一集群或者不同集群的目标站点上的目标存储桶中，首先要为源存储桶和目标存储桶启用[版本控制功能](https://github.com/soulteary/otterio/blob/main/docs/bucket/versioning/README.md)。最后，需要在源OtterIO服务器上配置目标站点和目标存储桶。
+要想复制一个存储桶上的对象,到同一集群或者不同集群的目标站点上的目标存储桶中，首先要为源存储桶和目标存储桶启用[版本控制功能](https://github.com/openstor/openstor/blob/main/docs/bucket/versioning/README.md)。最后，需要在源OpenStor服务器上配置目标站点和目标存储桶。
 
 ##  强调
-- 和AWS S3不同，OtterIO的源存储桶和目标存储桶名字可以一样，可处理各种情况，例如*Splunk*，*Veeam*站点到站点*DR*。
-- 与AWS S3不同，OtterIO纯天然支持跨源桶和目标桶的对象锁定保留。
-- 比[AWS S3 Bucket Replication Config](https://docs.aws.amazon.com/AmazonS3/latest/dev/replication-add-config.html)实现更简单，像IAM Role, AccessControlTranslation, Metrics and SourceSelectionCriteria这些功能在OtterIO中不需要.
+- 和AWS S3不同，OpenStor的源存储桶和目标存储桶名字可以一样，可处理各种情况，例如*Splunk*，*Veeam*站点到站点*DR*。
+- 与AWS S3不同，OpenStor纯天然支持跨源桶和目标桶的对象锁定保留。
+- 比[AWS S3 Bucket Replication Config](https://docs.aws.amazon.com/AmazonS3/latest/dev/replication-add-config.html)实现更简单，像IAM Role, AccessControlTranslation, Metrics and SourceSelectionCriteria这些功能在OpenStor中不需要.
 
 ## 如何使用?
 如下所示在源群集上创建复制目标：
 
 ```
-mc admin bucket remote add myotterio/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1
-Role ARN = 'arn:otterio:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
+mc admin bucket remote add myopenstor/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1
+Role ARN = 'arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
 ```
 
 请注意，admin需要具有源集群上的*s3:GetReplicationConfigurationAction*权限。在目标上使用的凭据需要具有*s3:ReplicateObject*权限. 成功创建并授权后，将生成复制目标ARN。下面的命令列出了所有当前授权的复制目标：:
 
 ```
-mc admin bucket remote ls myotterio/srcbucket --service "replication"
-Role ARN = 'arn:otterio:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
+mc admin bucket remote ls myopenstor/srcbucket --service "replication"
+Role ARN = 'arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
 ```
 
 现在可以使用带有复制配置JSON文件，把复制配置添加到源存储桶。上面的角色ARN作为配置中的json元素传入。
 
 ```json
 {
-  "Role" :"arn:otterio:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket",
+  "Role" :"arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket",
   "Rules": [
     {
       "Status": "Enabled",
@@ -60,25 +60,25 @@ Role ARN = 'arn:otterio:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f35
 ```
 
 ```
-mc replicate add myotterio/srcbucket/Tax --priority 1 --arn "arn:otterio:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket" --tags "Year=2019&Company=AcmeCorp" --storage-class "STANDARD"
-Replication configuration applied successfully to myotterio/srcbucket.
+mc replicate add myopenstor/srcbucket/Tax --priority 1 --arn "arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket" --tags "Year=2019&Company=AcmeCorp" --storage-class "STANDARD"
+Replication configuration applied successfully to myopenstor/srcbucket.
 ```
 
-复制配置遵循[AWS S3规范](https://docs.aws.amazon.com/AmazonS3/latest/dev/replication-add-config.html). 现在，上传到源存储桶中符合复制条件的任何对象都将被OtterIO服务器自动复制到远程目标存储桶中。通过禁用配置中的特定规则或者删除复制配置，都可以随时禁用复制。
+复制配置遵循[AWS S3规范](https://docs.aws.amazon.com/AmazonS3/latest/dev/replication-add-config.html). 现在，上传到源存储桶中符合复制条件的任何对象都将被OpenStor服务器自动复制到远程目标存储桶中。通过禁用配置中的特定规则或者删除复制配置，都可以随时禁用复制。
 
 
 按照S3规范，当从源存储桶中删除一个对象后，副本不会被删除。
 
-![delete](https://raw.githubusercontent.com/soulteary/OtterIO/main/docs/zh_CN/bucket/replication/DELETE_bucket_replication.png)
+![delete](https://raw.githubusercontent.com/openstor/openstor/main/docs/zh_CN/bucket/replication/DELETE_bucket_replication.png)
 
 当对象锁定与复制结合使用时，源桶和目标桶都需要启用对象锁定。同理，如果目标也支持加密，则服务器端将复制加密的对象。
 
 复制状态可以在源和目标对象的元数据中看到。在源端，根据复制的结果是成功还是失败，`X-Amz-Replication-Status`会从`PENDING`变更为`COMPLETED`或者 `FAILED`状态。 在目标端，对象成功复制，`X-Amz-Replication-Status`会被设置为`REPLICA`状态。在定期的磁盘扫描周期中，任何复制失败都将自动重新尝试。
 
-![put](https://raw.githubusercontent.com/soulteary/OtterIO/main/docs/zh_CN/bucket/replication/PUT_bucket_replication.png)
+![put](https://raw.githubusercontent.com/openstor/openstor/main/docs/zh_CN/bucket/replication/PUT_bucket_replication.png)
 
-![head](https://raw.githubusercontent.com/soulteary/OtterIO/main/docs/zh_CN/bucket/replication/HEAD_bucket_replication.png)
+![head](https://raw.githubusercontent.com/openstor/openstor/main/docs/zh_CN/bucket/replication/HEAD_bucket_replication.png)
 
 ## 进一步探索
-- [OtterIO存储桶版本控制实现](https://github.com/soulteary/otterio/blob/main/docs/bucket/versioning/README.md)
-- [OtterIO客户端快速入门指南](https://github.com/soulteary/oc#readme)
+- [OpenStor存储桶版本控制实现](https://github.com/openstor/openstor/blob/main/docs/bucket/versioning/README.md)
+- [OpenStor客户端快速入门指南](https://github.com/openstor/openstor-cli#readme)
