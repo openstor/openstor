@@ -94,6 +94,7 @@ func registerStorageRESTHandlersFiber(app *fiber.App, endpointServerPools Endpoi
 			registerInternalPOST(app, base+storageRESTMethodAppendFile, internalHdr(server.AppendFileHandler), queryRules(storageRESTVolume, storageRESTFilePath))
 			registerInternalPOST(app, base+storageRESTMethodWriteAll, internalHdr(server.WriteAllHandler), queryRules(storageRESTVolume, storageRESTFilePath))
 			registerInternalPOST(app, base+storageRESTMethodWriteMetadata, internalHdr(server.WriteMetadataHandler), queryRules(storageRESTVolume, storageRESTFilePath))
+			registerInternalPOST(app, base+storageRESTMethodRepairMetadata, internalHdr(server.RepairMetadataHandler), queryRules(storageRESTVolume, storageRESTFilePath))
 			registerInternalPOST(app, base+storageRESTMethodUpdateMetadata, internalHdr(server.UpdateMetadataHandler), queryRules(storageRESTVolume, storageRESTFilePath))
 			registerInternalPOST(app, base+storageRESTMethodDeleteVersion, internalHdr(server.DeleteVersionHandler), queryRules(storageRESTVolume, storageRESTFilePath, storageRESTForceDelMarker))
 			registerInternalPOST(app, base+storageRESTMethodReadVersion, internalHdr(server.ReadVersionHandler), queryRules(storageRESTVolume, storageRESTFilePath, storageRESTVersionID, storageRESTReadData))

@@ -156,8 +156,6 @@ type ObjectInfo struct {
 	// Date and time when the object was last accessed.
 	AccTime time.Time
 
-	Legacy bool // indicates object on disk is in legacy data format
-
 	// backendType indicates which backend filled this structure
 	backendType BackendType
 
@@ -200,7 +198,6 @@ func (o ObjectInfo) Clone() (cinfo ObjectInfo) {
 		keyRotation:        o.keyRotation,
 		backendType:        o.backendType,
 		AccTime:            o.AccTime,
-		Legacy:             o.Legacy,
 		VersionPurgeStatus: o.VersionPurgeStatus,
 		NumVersions:        o.NumVersions,
 		SuccessorModTime:   o.SuccessorModTime,

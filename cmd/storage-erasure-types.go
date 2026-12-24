@@ -6,12 +6,6 @@
  * You may obtain a copy of the License at
  *
  *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
  */
 
 package cmd
@@ -26,62 +20,10 @@ import (
 	"github.com/openstor/openstor/cmd/logger"
 )
 
-// XL constants.
-const (
-	// XL metadata file carries per object metadata.
-	xlStorageFormatFileV1 = "xl.json"
-)
-
-// Valid - tells us if the format is sane by validating
-// format version and erasure coding information.
-func (m *xlMetaV1Object) valid() bool {
-	if m.Stat.Size < 0 || !validStoragePath(m.DataDir) || !validStorageErasureInfo(m.Erasure) {
-		return false
-	}
-	for _, part := range m.Parts {
-		if part.Number <= 0 || part.Number > globalMaxPartID || part.Size < 0 {
-			return false
-		}
-	}
-	return isXLMetaFormatValid(m.Version, m.Format) &&
-		isXLMetaErasureInfoValid(m.Erasure.DataBlocks, m.Erasure.ParityBlocks)
-}
-
-// Verifies if the backend format metadata is sane by validating
-// the version string and format style.
-func isXLMetaFormatValid(version, format string) bool {
-	return ((version == xlMetaVersion101 ||
-		version == xlMetaVersion100) &&
-		format == xlMetaFormat)
-}
-
 // Verifies if the backend format metadata is sane by validating
 // the ErasureInfo, i.e. data and parity blocks.
 func isXLMetaErasureInfoValid(data, parity int) bool {
 	return data > 0 && parity > 0 && data >= parity && data <= 256 && parity <= 256-data
-}
-
-//go:generate msgp -file=$GOFILE -unexported
-
-// A xlMetaV1Object represents `xl.meta` metadata header.
-type xlMetaV1Object struct {
-	Version string   `json:"version"` // Version of the current `xl.meta`.
-	Format  string   `json:"format"`  // Format of the current `xl.meta`.
-	Stat    StatInfo `json:"stat"`    // Stat of the current object `xl.meta`.
-	// Erasure coded info for the current object `xl.meta`.
-	Erasure ErasureInfo `json:"erasure"`
-	// OpenStor release tag for current object `xl.meta`.
-	OpenStor struct {
-		Release string `json:"release"`
-	} `json:"openstor"`
-	// Metadata map for current object `xl.meta`.
-	Meta map[string]string `json:"meta,omitempty"`
-	// Captures all the individual object `xl.meta`.
-	Parts []ObjectPartInfo `json:"parts,omitempty"`
-
-	// Dummy values used for legacy use cases.
-	VersionID string `json:"versionId,omitempty"`
-	DataDir   string `json:"dataDir,omitempty"` // always points to "legacy"
 }
 
 // StatInfo - carries stat information of the object.
@@ -182,39 +124,3 @@ func (c *ChecksumInfo) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
-
-// constant and shouldn't be changed.
-const legacyDataDir = "legacy"
-
-func (m *xlMetaV1Object) ToFileInfo(volume, path string) (FileInfo, error) {
-	if !m.valid() {
-		return FileInfo{}, errFileCorrupt
-	}
-	fi := FileInfo{
-		Volume:    volume,
-		Name:      path,
-		ModTime:   m.Stat.ModTime,
-		Size:      m.Stat.Size,
-		Metadata:  m.Meta,
-		Parts:     m.Parts,
-		Erasure:   m.Erasure,
-		VersionID: m.VersionID,
-		DataDir:   m.DataDir,
-	}
-	if st, ok := m.Meta[ReservedMetadataPrefixLower+"transition-status"]; ok {
-		fi.TransitionStatus = st
-	}
-	return fi, nil
-}
-
-// XL metadata constants.
-const (
-	// XL meta version.
-	xlMetaVersion101 = "1.0.1"
-
-	// XL meta version.
-	xlMetaVersion100 = "1.0.0"
-
-	// XL meta format string.
-	xlMetaFormat = "xl"
-)

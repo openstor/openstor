@@ -47,6 +47,7 @@ import (
 	"github.com/openstor/openstor/pkg/disk"
 	"github.com/openstor/openstor/pkg/env"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
+	"github.com/openstor/openstor/pkg/osxl"
 )
 
 const (
@@ -110,7 +111,6 @@ type xlStorage struct {
 	poolIndex, setIndex, diskIndex int
 
 	formatFileInfo  os.FileInfo
-	formatLegacy    bool
 	formatLastCheck time.Time
 
 	diskInfoCache timedValue
@@ -401,10 +401,8 @@ func (s *xlStorage) NSScanner(ctx context.Context, cache dataUsageCache) (dataUs
 	globalHealConfigMu.Unlock()
 
 	dataUsageInfo, err := scanDataFolder(ctx, s.diskPath, cache, func(item scannerItem) (sizeSummary, error) {
-		// Look for `xl.meta/xl.json' at the leaf.
-		if !strings.HasSuffix(item.Path, SlashSeparator+xlStorageFormatFile) &&
-			!strings.HasSuffix(item.Path, SlashSeparator+xlStorageFormatFileV1) {
-			// if no xl.meta/xl.json found, skip the file.
+		// Look for `xl.meta` at the leaf.
+		if !strings.HasSuffix(item.Path, SlashSeparator+xlStorageFormatFile) {
 			return sizeSummary{}, errSkipFile
 		}
 
@@ -594,7 +592,6 @@ func (s *xlStorage) GetDiskID() (string, error) {
 	s.Lock()
 	defer s.Unlock()
 	s.diskID = format.Erasure.This
-	s.formatLegacy = format.Erasure.DistributionAlgo == formatErasureVersionV2DistributionAlgoV1
 	s.formatFileInfo = fi
 	s.formatLastCheck = time.Now()
 	return s.diskID, nil
@@ -755,13 +752,6 @@ func (s *xlStorage) isLeaf(volume string, leafPath string) bool {
 	if err = Access(pathJoin(volumeDir, leafPath, xlStorageFormatFile)); err == nil {
 		return true
 	}
-	if osIsNotExist(err) {
-		// We need a fallback code where directory might contain
-		// legacy `xl.json`, in such situation we just rename
-		// and proceed if rename is successful we know that it
-		// is the leaf since `xl.json` was present.
-		return s.renameLegacyMetadata(volumeDir, leafPath) == nil
-	}
 	return false
 }
 
@@ -854,10 +844,7 @@ func (s *xlStorage) DeleteVersion(ctx context.Context, volume, path string, fi F
 	}
 
 	if len(buf) == 0 {
-		if fi.VersionID != "" {
-			return errFileVersionNotFound
-		}
-		return errFileNotFound
+		return errFileCorrupt
 	}
 
 	volumeDir, err := s.getVolDir(volume)
@@ -865,20 +852,13 @@ func (s *xlStorage) DeleteVersion(ctx context.Context, volume, path string, fi F
 		return err
 	}
 
-	if !isXL2V1Format(buf) {
-		if fi.TransitionStatus != "" {
-			// A legacy directory cannot be removed to mark a transition. Its
-			// metadata must first be migrated by the normal object read path.
-			return errMethodNotAllowed
-		}
-		// Delete the meta file, if there are no more versions the
-		// top level parent is automatically removed.
-		return s.deleteFile(volumeDir, pathJoin(volumeDir, path), true)
+	if !osxl.IsFormat(buf) {
+		return errFileCorrupt
 	}
 
 	var xlMeta xlMetaV2
 	if err = xlMeta.Load(buf); err != nil {
-		return err
+		return errFileCorrupt
 	}
 
 	dataDir, lastVersion, err := xlMeta.DeleteVersion(fi)
@@ -894,16 +874,6 @@ func (s *xlStorage) DeleteVersion(ctx context.Context, volume, path string, fi F
 		// api call to mark object as deleted. When object is pending transition,
 		// just update the metadata and avoid deleting data dir.
 		if dataDir != "" && fi.TransitionStatus != lifecycle.TransitionPending {
-			versionID := fi.VersionID
-			if versionID == "" {
-				versionID = nullVersionID
-			}
-			xlMeta.data.remove(versionID)
-			// PR #11758 used DataDir, preserve it
-			// for users who might have used master
-			// branch
-			xlMeta.data.remove(dataDir)
-
 			dataPath = pathJoin(volumeDir, path, dataDir)
 			if err = checkPathLength(dataPath); err != nil {
 				return err
@@ -989,14 +959,14 @@ func (s *xlStorage) UpdateMetadata(ctx context.Context, volume, path string, fi 
 		return err
 	}
 
-	if !isXL2V1Format(buf) {
-		return errFileVersionNotFound
+	if len(buf) == 0 || !osxl.IsFormat(buf) {
+		return errFileCorrupt
 	}
 
 	var xlMeta xlMetaV2
 	if err = xlMeta.Load(buf); err != nil {
 		logger.LogIf(ctx, err)
-		return err
+		return errFileCorrupt
 	}
 
 	if err = xlMeta.UpdateObjectVersion(fi); err != nil {
@@ -1022,99 +992,63 @@ func (s *xlStorage) WriteMetadata(ctx context.Context, volume, path string, fi F
 	if !validStoragePath(path) {
 		return errFileAccessDenied
 	}
-	buf, err := s.ReadAll(ctx, volume, pathJoin(path, xlStorageFormatFile))
-	if err != nil && err != errFileNotFound {
+	return s.writeMetadata(ctx, volume, path, fi, false)
+}
+
+// RepairMetadata is the explicit quorum-validated healing path. Ordinary
+// writes must never use it to overwrite corrupt metadata.
+func (s *xlStorage) RepairMetadata(ctx context.Context, volume, path string, fi FileInfo) error {
+	return s.writeMetadata(ctx, volume, path, fi, true)
+}
+
+func (s *xlStorage) writeMetadata(ctx context.Context, volume, path string, fi FileInfo, repair bool) error {
+	if err := validateStorageFileInfo(fi, true); err != nil {
 		return err
+	}
+	if !validStoragePath(path) {
+		return errFileAccessDenied
+	}
+	buf, readErr := s.ReadAll(ctx, volume, pathJoin(path, xlStorageFormatFile))
+	exists := readErr == nil
+	if readErr != nil && readErr != errFileNotFound {
+		return readErr
 	}
 
 	var xlMeta xlMetaV2
-	if !isXL2V1Format(buf) {
+	if exists {
+		if len(buf) == 0 || !osxl.IsFormat(buf) {
+			if !repair {
+				return errFileCorrupt
+			}
+			exists = false
+		} else if err := xlMeta.Load(buf); err != nil {
+			logger.LogIf(ctx, err)
+			if !repair {
+				return errFileCorrupt
+			}
+			exists = false
+		}
+	}
+	var err error
+	if !exists {
 		xlMeta, err = newXLMetaV2(fi)
 		if err != nil {
 			logger.LogIf(ctx, err)
 			return err
 		}
-
-		buf, err = xlMeta.AppendTo(nil)
-		if err != nil {
-			logger.LogIf(ctx, err)
-			return err
-		}
-	} else {
-		if err = xlMeta.Load(buf); err != nil {
-			logger.LogIf(ctx, err)
-			return err
-		}
-
-		if err = xlMeta.AddVersion(fi); err != nil {
-			logger.LogIf(ctx, err)
-			return err
-		}
-
-		buf, err = xlMeta.AppendTo(nil)
-		if err != nil {
-			logger.LogIf(ctx, err)
-			return err
-		}
+	} else if err = xlMeta.AddVersion(fi); err != nil {
+		logger.LogIf(ctx, err)
+		return err
 	}
-
+	buf, err = xlMeta.AppendTo(nil)
+	if err != nil {
+		logger.LogIf(ctx, err)
+		return err
+	}
 	if fi.TransitionStatus != "" {
 		return s.writeTransitionMetadata(ctx, volume, path, buf)
 	}
 	return s.WriteAll(ctx, volume, pathJoin(path, xlStorageFormatFile), buf)
-}
-
-func (s *xlStorage) renameLegacyMetadata(volumeDir, path string) (err error) {
-	if !validStoragePath(path) {
-		return errFileAccessDenied
-	}
-	s.RLock()
-	legacy := s.formatLegacy
-	s.RUnlock()
-	if !legacy {
-		// if its not a legacy backend then this function is
-		// a no-op always returns errFileNotFound
-		return errFileNotFound
-	}
-
-	// Validate file path length, before reading.
-	filePath := pathJoin(volumeDir, path)
-	if err = checkPathLength(filePath); err != nil {
-		return err
-	}
-
-	srcFilePath := pathJoin(filePath, xlStorageFormatFileV1)
-	dstFilePath := pathJoin(filePath, xlStorageFormatFile)
-
-	// Renaming xl.json to xl.meta should be fully synced to disk.
-	defer func() {
-		if err == nil {
-			if s.globalSync {
-				// Sync to disk only upon success.
-				globalSync()
-			}
-		}
-	}()
-
-	if err = Rename(srcFilePath, dstFilePath); err != nil {
-		switch {
-		case isSysErrNotDir(err):
-			return errFileNotFound
-		case isSysErrPathNotFound(err):
-			return errFileNotFound
-		case isSysErrCrossDevice(err):
-			return fmt.Errorf("%w (%s)->(%s)", errCrossDeviceLink, srcFilePath, dstFilePath)
-		case osIsNotExist(err):
-			return errFileNotFound
-		case osIsExist(err):
-			// This is returned only when destination is a directory and we
-			// are attempting a rename from file to directory.
-			return errIsNotRegular
-		default:
-			return err
-		}
-	}
-	return nil
 }
 
 // ReadVersion - reads metadata and returns FileInfo at path `xl.meta`
@@ -1132,28 +1066,12 @@ func (s *xlStorage) ReadVersion(ctx context.Context, volume, path, versionID str
 	buf, err := s.ReadAll(ctx, volume, pathJoin(path, xlStorageFormatFile))
 	if err != nil {
 		if err == errFileNotFound {
-			if err = s.renameLegacyMetadata(volumeDir, path); err != nil {
-				if err == errFileNotFound {
-					if versionID != "" {
-						return fi, errFileVersionNotFound
-					}
-					return fi, errFileNotFound
-				}
-				return fi, err
+			if versionID != "" {
+				return fi, errFileVersionNotFound
 			}
-			buf, err = s.ReadAll(ctx, volume, pathJoin(path, xlStorageFormatFile))
-			if err != nil {
-				if err == errFileNotFound {
-					if versionID != "" {
-						return fi, errFileVersionNotFound
-					}
-					return fi, errFileNotFound
-				}
-				return fi, err
-			}
-		} else {
-			return fi, err
+			return fi, errFileNotFound
 		}
+		return fi, err
 	}
 
 	if len(buf) == 0 {
@@ -1821,10 +1739,6 @@ func (s *xlStorage) CheckFile(_ context.Context, volume string, path string) err
 	if err != nil {
 		return err
 	}
-	s.RLock()
-	formatLegacy := s.formatLegacy
-	s.RUnlock()
-
 	var checkFile func(p string) error
 	checkFile = func(p string) error {
 		if p == "." || p == SlashSeparator {
@@ -1837,20 +1751,7 @@ func (s *xlStorage) CheckFile(_ context.Context, volume string, path string) err
 		}
 		st, _ := Lstat(filePath)
 		if st == nil {
-
-			if !formatLegacy {
-				return errPathNotFound
-			}
-
-			filePathOld := pathJoin(volumeDir, p, xlStorageFormatFileV1)
-			if err := checkPathLength(filePathOld); err != nil {
-				return err
-			}
-
-			st, _ = Lstat(filePathOld)
-			if st == nil {
-				return errPathNotFound
-			}
+			return errPathNotFound
 		}
 
 		if st != nil {
@@ -2037,99 +1938,28 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 		if !osIsNotExist(err) {
 			return osErrToFileErr(err)
 		}
-		// errFileNotFound comes here.
-		err = s.renameLegacyMetadata(dstVolumeDir, dstPath)
+		// Verification to ensure that we don't have objects already created
+		// at this location with directories we do not understand.
+		entries, err := readDirN(pathutil.Dir(dstFilePath), 1)
 		if err != nil && err != errFileNotFound {
 			return err
 		}
-		if err == nil {
-			dstBuf, err = xioutil.ReadFile(dstFilePath)
-			if err != nil && !osIsNotExist(err) {
-				return osErrToFileErr(err)
-			}
-		}
-		if err == errFileNotFound {
-			// Verification to ensure that we
-			// don't have objects already created
-			// at this location, verify that resultant
-			// directories don't have any unexpected
-			// directories that we do not understand
-			// or expect. If its already there we should
-			// make sure to reject further renames
-			// for such objects.
-			//
-			// This elaborate check is necessary to avoid
-			// scenarios such as these.
-			//
-			// bucket1/name1/obj1/xl.meta
-			// bucket1/name1/xl.meta --> this should never
-			// be allowed.
-			{
-				entries, err := readDirN(pathutil.Dir(dstFilePath), 1)
-				if err != nil && err != errFileNotFound {
-					return err
-				}
-				if len(entries) > 0 {
-					entry := pathutil.Clean(entries[0])
-					if entry != legacyDataDir {
-						_, uerr := uuid.Parse(entry)
-						if uerr != nil {
-							return errFileParentIsFile
-						}
-					}
-				}
+		if len(entries) > 0 {
+			entry := pathutil.Clean(entries[0])
+			if _, uerr := uuid.Parse(entry); uerr != nil {
+				return errFileParentIsFile
 			}
 		}
 	}
 
 	var xlMeta xlMetaV2
-	var legacyPreserved bool
-	if len(dstBuf) > 0 {
-		if isXL2V1Format(dstBuf) {
-			if err = xlMeta.Load(dstBuf); err != nil {
-				logger.LogIf(s.ctx, err)
-				return err
-			}
-		} else {
-			// This code-path is to preserve the legacy data.
-			xlMetaLegacy := &xlMetaV1Object{}
-			var json = jsoniter.ConfigCompatibleWithStandardLibrary
-			if err := json.Unmarshal(dstBuf, xlMetaLegacy); err != nil {
-				logger.LogIf(s.ctx, err)
-				return errFileCorrupt
-			}
-			if err = xlMeta.AddLegacy(xlMetaLegacy); err != nil {
-				logger.LogIf(s.ctx, err)
-				return errFileCorrupt
-			}
-			legacyPreserved = true
+	if err == nil {
+		if len(dstBuf) == 0 || !osxl.IsFormat(dstBuf) {
+			return errFileCorrupt
 		}
-	} else {
-		s.RLock()
-		formatLegacy := s.formatLegacy
-		s.RUnlock()
-		// It is possible that some drives may not have `xl.meta` file
-		// in such scenarios verify if atleast `part.1` files exist
-		// to verify for legacy version.
-		if formatLegacy {
-			// We only need this code if we are moving
-			// from `xl.json` to `xl.meta`, we can avoid
-			// one extra readdir operation here for all
-			// new deployments.
-			currentDataPath := pathJoin(dstVolumeDir, dstPath)
-			entries, err := readDirN(currentDataPath, 1)
-			if err != nil && err != errFileNotFound {
-				return osErrToFileErr(err)
-			}
-			for _, entry := range entries {
-				if entry == xlStorageFormatFile || strings.HasSuffix(entry, slashSeparator) {
-					continue
-				}
-				if strings.HasPrefix(entry, "part.") {
-					legacyPreserved = true
-					break
-				}
-			}
+		if err = xlMeta.Load(dstBuf); err != nil {
+			logger.LogIf(s.ctx, err)
+			return errFileCorrupt
 		}
 	}
 
@@ -2162,41 +1992,21 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 		}
 	}
 
-	if legacyPreserved {
-		// Preserve all the legacy data, could be slow, but at max there can be 10,000 parts.
-		currentDataPath := pathJoin(dstVolumeDir, dstPath)
-		entries, err := readDir(currentDataPath)
-		if err != nil {
-			return osErrToFileErr(err)
-		}
-
-		legacyDataPath := pathJoin(dstVolumeDir, dstPath, legacyDataDir)
-		// legacy data dir means its old content, honor system umask.
-		if err = reliableMkdirAll(legacyDataPath, 0777); err != nil {
-			return osErrToFileErr(err)
-		}
-
-		for _, entry := range entries {
-			// Skip xl.meta renames further, also ignore any directories such as `legacyDataDir`
-			if entry == xlStorageFormatFile || strings.HasSuffix(entry, slashSeparator) {
-				continue
-			}
-
-			if err = Rename(pathJoin(currentDataPath, entry), pathJoin(legacyDataPath, entry)); err != nil {
-				return osErrToFileErr(err)
-			}
-		}
-	}
-
 	var oldDstDataPath string
 	if fi.VersionID == "" {
 		// return the latest "null" versionId info
 		ofi, err := xlMeta.ToFileInfo(dstVolume, dstPath, nullVersionID)
 		if err == nil && !ofi.Deleted {
-			if xlMeta.SharedDataDirCountStr(nullVersionID, ofi.DataDir) == 0 {
-				// Purge the destination path as we are not preserving anything
-				// versioned object was not requested.
-				oldDstDataPath = pathJoin(dstVolumeDir, dstPath, ofi.DataDir)
+			dataDir, parseErr := uuid.Parse(ofi.DataDir)
+			if parseErr == nil {
+				var versionID [16]byte
+				count, countErr := xlMeta.SharedDataDirCount(versionID, [16]byte(dataDir))
+				if countErr != nil {
+					return countErr
+				}
+				if count == 0 {
+					oldDstDataPath = pathJoin(dstVolumeDir, dstPath, ofi.DataDir)
+				}
 			}
 		}
 	}

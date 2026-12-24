@@ -223,9 +223,6 @@ func shouldHealObjectOnDisk(erErr, dataErr error, meta FileInfo, quorumModTime t
 		if !quorumModTime.Equal(meta.ModTime) {
 			return true
 		}
-		if meta.XLV1 {
-			return true
-		}
 	}
 	return false
 }
@@ -371,7 +368,6 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 
 	// We write at temporary location and then rename to final location.
 	tmpID := mustGetUUID()
-	migrateDataDir := mustGetUUID()
 
 	copyPartsMetadata := make([]FileInfo, len(partsMetadata))
 	for i := range outDatedDisks {
@@ -382,15 +378,8 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 		partsMetadata[i] = cleanFileInfo(latestMeta)
 	}
 
-	// source data dir shall be empty in case of XLV1
-	// differentiate it with dstDataDir for readability
-	// srcDataDir is the one used with newBitrotReader()
-	// to read existing content.
 	srcDataDir := latestMeta.DataDir
 	dstDataDir := latestMeta.DataDir
-	if latestMeta.XLV1 {
-		dstDataDir = migrateDataDir
-	}
 
 	var inlineBuffers []*bytes.Buffer
 	if len(latestMeta.Parts) <= 1 && latestMeta.Size < smallFileThreshold {
@@ -502,7 +491,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 
 		// Attempt a rename now from healed data to final location.
 		if latestMeta.TransitionStatus == lifecycle.TransitionComplete && !transitionHasLocalData(latestMeta) {
-			err = disk.WriteMetadata(ctx, bucket, object, partsMetadata[i])
+			err = disk.RepairMetadata(ctx, bucket, object, partsMetadata[i])
 		} else {
 			err = disk.RenameData(ctx, openstorMetaTmpBucket, tmpID, partsMetadata[i], bucket, object)
 		}

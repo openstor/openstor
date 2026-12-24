@@ -168,20 +168,6 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 				out <- meta
 				return nil
 			}
-			// Check legacy.
-			if HasSuffix(entry, xlStorageFormatFileV1) {
-				var meta metaCacheEntry
-				meta.metadata, err = xioutil.ReadFile(pathJoin(volumeDir, current, entry))
-				if err != nil {
-					logger.LogIf(ctx, err)
-					continue
-				}
-				meta.name = strings.TrimSuffix(entry, xlStorageFormatFileV1)
-				meta.name = strings.TrimSuffix(meta.name, SlashSeparator)
-				meta.name = pathJoin(current, meta.name)
-				out <- meta
-				return nil
-			}
 			// Skip all other files.
 		}
 
@@ -230,15 +216,6 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 				}
 				out <- meta
 			case osIsNotExist(err):
-				meta.metadata, err = xioutil.ReadFile(pathJoin(volumeDir, meta.name, xlStorageFormatFileV1))
-				if err == nil {
-					// Maybe rename? Would make it inconsistent across disks though.
-					// os.Rename(pathJoin(volumeDir, meta.name, xlStorageFormatFileV1), pathJoin(volumeDir, meta.name, xlStorageFormatFile))
-					// It was an object
-					out <- meta
-					continue
-				}
-
 				// NOT an object, append to stack (with slash)
 				// If dirObject, but no metadata (which is unexpected) we skip it.
 				if !isDirObj {

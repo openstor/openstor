@@ -1,19 +1,3 @@
-/*
- * MinIO Cloud Storage, (C) 2020 MinIO, Inc.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package cmd
 
 import (
@@ -21,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -30,860 +13,376 @@ import (
 	xhttp "github.com/openstor/openstor/cmd/http"
 	"github.com/openstor/openstor/cmd/logger"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/tinylib/msgp/msgp"
+	"github.com/openstor/openstor/pkg/osxl"
 )
 
-var (
-	// XL header specifies the format
-	xlHeader = [4]byte{'X', 'L', '2', ' '}
+// ErasureAlgo is retained as the server-side alias for the erasure self-test.
+type ErasureAlgo = osxl.ErasureAlgo
 
-	// Current version being written.
-	xlVersionCurrent [4]byte
-)
-
-const (
-	// Breaking changes.
-	// Newer versions cannot be read by older software.
-	// This will prevent downgrades to incompatible versions.
-	xlVersionMajor = 1
-
-	// Non breaking changes.
-	// Bumping this is informational, but should be done
-	// if any change is made to the data stored, bumping this
-	// will allow to detect the exact version later.
-	xlVersionMinor = 2
-)
-
-func init() {
-	binary.LittleEndian.PutUint16(xlVersionCurrent[0:2], xlVersionMajor)
-	binary.LittleEndian.PutUint16(xlVersionCurrent[2:4], xlVersionMinor)
-}
-
-// checkXL2V1 will check if the metadata has correct header and is a known major version.
-// The remaining payload and versions are returned.
-func checkXL2V1(buf []byte) (payload []byte, major, minor uint16, err error) {
-	if len(buf) <= 8 {
-		return payload, 0, 0, fmt.Errorf("xlMeta: no data")
-	}
-
-	if !bytes.Equal(buf[:4], xlHeader[:]) {
-		return payload, 0, 0, fmt.Errorf("xlMeta: unknown XLv2 header, expected %v, got %v", xlHeader[:4], buf[:4])
-	}
-
-	if bytes.Equal(buf[4:8], []byte("1   ")) {
-		// Set as 1,0.
-		major, minor = 1, 0
-	} else {
-		major, minor = binary.LittleEndian.Uint16(buf[4:6]), binary.LittleEndian.Uint16(buf[6:8])
-	}
-	if major > xlVersionMajor {
-		return buf[8:], major, minor, fmt.Errorf("xlMeta: unknown major version %d found", major)
-	}
-
-	return buf[8:], major, minor, nil
-}
-
-func isXL2V1Format(buf []byte) bool {
-	_, _, _, err := checkXL2V1(buf)
-	return err == nil
-}
-
-// The []journal contains all the different versions of the object.
-//
-// This array can have 3 kinds of objects:
-//
-// ``object``: If the object is uploaded the usual way: putobject, multipart-put, copyobject
-//
-// ``delete``: This is the delete-marker
-//
-// ``legacyObject``: This is the legacy object in xlV1 format, preserved until its overwritten
-//
-// The most recently updated element in the array is considered the latest version.
-
-// Backend directory tree structure:
-// disk1/
-// └── bucket
-//     └── object
-//         ├── a192c1d5-9bd5-41fd-9a90-ab10e165398d
-//         │   └── part.1
-//         ├── c06e0436-f813-447e-ae5e-f2564df9dfd4
-//         │   └── part.1
-//         ├── df433928-2dcf-47b1-a786-43efa0f6b424
-//         │   └── part.1
-//         ├── legacy
-//         │   └── part.1
-//         └── xl.meta
-
-//go:generate msgp -file=$GOFILE -unexported
-
-// VersionType defines the type of journal type of the current entry.
-type VersionType uint8
-
-// List of different types of journal type
-const (
-	invalidVersionType VersionType = 0
-	ObjectType         VersionType = 1
-	DeleteType         VersionType = 2
-	LegacyType         VersionType = 3
-	lastVersionType    VersionType = 4
-)
-
-//nolint:unused
-func (e VersionType) valid() bool {
-	return e > invalidVersionType && e < lastVersionType
-}
-
-// ErasureAlgo defines common type of different erasure algorithms
-type ErasureAlgo uint8
-
-// List of currently supported erasure coding algorithms
 const (
 	invalidErasureAlgo ErasureAlgo = 0
-	ReedSolomon        ErasureAlgo = 1
+	ReedSolomon        ErasureAlgo = osxl.ReedSolomon
 	lastErasureAlgo    ErasureAlgo = 2
 )
 
-func (e ErasureAlgo) valid() bool {
-	return e > invalidErasureAlgo && e < lastErasureAlgo
-}
-
-func (e ErasureAlgo) String() string {
-	switch e {
-	case ReedSolomon:
-		return "reedsolomon"
-	}
-	return ""
-}
-
-// ChecksumAlgo defines common type of different checksum algorithms
-type ChecksumAlgo uint8
-
-// List of currently supported checksum algorithms
-const (
-	invalidChecksumAlgo ChecksumAlgo = 0
-	HighwayHash         ChecksumAlgo = 1
-	lastChecksumAlgo    ChecksumAlgo = 2
-)
-
-func (e ChecksumAlgo) valid() bool {
-	return e > invalidChecksumAlgo && e < lastChecksumAlgo
-}
-
-// xlMetaV2DeleteMarker defines the data struct for the delete marker journal type
-type xlMetaV2DeleteMarker struct {
-	VersionID [16]byte          `json:"ID" msg:"ID"`                               // Version ID for delete marker
-	ModTime   int64             `json:"MTime" msg:"MTime"`                         // Object delete marker modified time
-	MetaSys   map[string][]byte `json:"MetaSys,omitempty" msg:"MetaSys,omitempty"` // Delete marker internal metadata
-}
-
-// xlMetaV2Object defines the data struct for object journal type
-type xlMetaV2Object struct {
-	VersionID          [16]byte          `json:"ID" msg:"ID"`                                     // Version ID
-	DataDir            [16]byte          `json:"DDir" msg:"DDir"`                                 // Data dir ID
-	ErasureAlgorithm   ErasureAlgo       `json:"EcAlgo" msg:"EcAlgo"`                             // Erasure coding algorithm
-	ErasureM           int               `json:"EcM" msg:"EcM"`                                   // Erasure data blocks
-	ErasureN           int               `json:"EcN" msg:"EcN"`                                   // Erasure parity blocks
-	ErasureBlockSize   int64             `json:"EcBSize" msg:"EcBSize"`                           // Erasure block size
-	ErasureIndex       int               `json:"EcIndex" msg:"EcIndex"`                           // Erasure disk index
-	ErasureDist        []uint8           `json:"EcDist" msg:"EcDist"`                             // Erasure distribution
-	BitrotChecksumAlgo ChecksumAlgo      `json:"CSumAlgo" msg:"CSumAlgo"`                         // Bitrot checksum algo
-	PartNumbers        []int             `json:"PartNums" msg:"PartNums"`                         // Part Numbers
-	PartETags          []string          `json:"PartETags" msg:"PartETags"`                       // Part ETags
-	PartSizes          []int64           `json:"PartSizes" msg:"PartSizes"`                       // Part Sizes
-	PartActualSizes    []int64           `json:"PartASizes,omitempty" msg:"PartASizes,omitempty"` // Part ActualSizes (compression)
-	Size               int64             `json:"Size" msg:"Size"`                                 // Object version size
-	ModTime            int64             `json:"MTime" msg:"MTime"`                               // Object version modified time
-	MetaSys            map[string][]byte `json:"MetaSys,omitempty" msg:"MetaSys,omitempty"`       // Object version internal metadata
-	MetaUser           map[string]string `json:"MetaUsr,omitempty" msg:"MetaUsr,omitempty"`       // Object version metadata set by user
-}
-
-// xlMetaV2Version describes the jouranal entry, Type defines
-// the current journal entry type other types might be nil based
-// on what Type field carries, it is imperative for the caller
-// to verify which journal type first before accessing rest of the fields.
-type xlMetaV2Version struct {
-	Type         VersionType           `json:"Type" msg:"Type"`
-	ObjectV1     *xlMetaV1Object       `json:"V1Obj,omitempty" msg:"V1Obj,omitempty"`
-	ObjectV2     *xlMetaV2Object       `json:"V2Obj,omitempty" msg:"V2Obj,omitempty"`
-	DeleteMarker *xlMetaV2DeleteMarker `json:"DelObj,omitempty" msg:"DelObj,omitempty"`
-}
-
-// Valid xl meta xlMetaV2Version is valid
-func (j xlMetaV2Version) Valid() bool {
-	switch j.Type {
-	case LegacyType:
-		return j.ObjectV1 != nil &&
-			j.ObjectV1.valid()
-	case ObjectType:
-		return j.ObjectV2 != nil &&
-			j.ObjectV2.ErasureAlgorithm.valid() &&
-			j.ObjectV2.BitrotChecksumAlgo.valid() &&
-			j.ObjectV2.validData() &&
-			j.ObjectV2.ModTime > 0
-	case DeleteType:
-		return j.DeleteMarker != nil &&
-			j.DeleteMarker.ModTime > 0
-	}
-	return false
-}
-
-// xlMetaV2 - object meta structure defines the format and list of
-// the journals for the object.
+// xlMetaV2 is the server-domain adapter over the OSXL 1.0 shallow metadata
+// model. It keeps entries newest-first and preserves untouched payload bytes.
 type xlMetaV2 struct {
-	Versions []xlMetaV2Version `json:"Versions" msg:"Versions"`
-
-	// data will contain raw data if any.
-	// data will be one or more versions indexed by versionID.
-	// To remove all data set to nil.
-	data xlMetaInlineData `msg:"-"`
+	meta osxl.Meta
 }
 
-// xlMetaInlineData is serialized data in [string][]byte pairs.
-//
-//msgp:ignore xlMetaInlineData
-type xlMetaInlineData []byte
-
-// xlMetaInlineDataVer indicates the version of the inline data structure.
-const xlMetaInlineDataVer = 1
-
-// versionOK returns whether the version is ok.
-func (x xlMetaInlineData) versionOK() bool {
-	if len(x) == 0 {
-		return true
-	}
-	return x[0] > 0 && x[0] <= xlMetaInlineDataVer
-}
-
-// afterVersion returns the payload after the version, if any.
-func (x xlMetaInlineData) afterVersion() []byte {
-	if len(x) == 0 {
-		return x
-	}
-	return x[1:]
-}
-
-// find the data with key s.
-// Returns nil if not for or an error occurs.
-func (x xlMetaInlineData) find(key string) []byte {
-	if len(x) == 0 || !x.versionOK() {
-		return nil
-	}
-	sz, buf, err := msgp.ReadMapHeaderBytes(x.afterVersion())
-	if err != nil || sz == 0 {
-		return nil
-	}
-	for i := uint32(0); i < sz; i++ {
-		var found []byte
-		found, buf, err = msgp.ReadMapKeyZC(buf)
-		if err != nil || sz == 0 {
-			return nil
-		}
-		if string(found) == key {
-			val, _, _ := msgp.ReadBytesZC(buf)
-			return val
-		}
-		// Skip it
-		_, buf, err = msgp.ReadBytesZC(buf)
-		if err != nil {
-			return nil
-		}
-	}
-	return nil
-}
-
-// validate checks if the data is valid.
-// It does not check integrity of the stored data.
-func (x xlMetaInlineData) validate() error {
-	if len(x) == 0 {
-		return nil
-	}
-
-	if !x.versionOK() {
-		return fmt.Errorf("xlMetaInlineData: unknown version 0x%x", x[0])
-	}
-
-	sz, buf, err := msgp.ReadMapHeaderBytes(x.afterVersion())
-	if err != nil {
-		return fmt.Errorf("xlMetaInlineData: %w", err)
-	}
-
-	for i := uint32(0); i < sz; i++ {
-		var key []byte
-		key, buf, err = msgp.ReadMapKeyZC(buf)
-		if err != nil {
-			return fmt.Errorf("xlMetaInlineData: %w", err)
-		}
-		if len(key) == 0 {
-			return fmt.Errorf("xlMetaInlineData: key %d is length 0", i)
-		}
-		_, buf, err = msgp.ReadBytesZC(buf)
-		if err != nil {
-			return fmt.Errorf("xlMetaInlineData: %w", err)
-		}
-	}
-
-	return nil
-}
-
-// repair will copy all seemingly valid data entries from a corrupted set.
-// This does not ensure that data is correct, but will allow all operations to complete.
-func (x *xlMetaInlineData) repair() {
-	data := *x
-	if len(data) == 0 {
-		return
-	}
-
-	if !data.versionOK() {
-		*x = nil
-		return
-	}
-
-	sz, buf, err := msgp.ReadMapHeaderBytes(data.afterVersion())
-	if err != nil {
-		*x = nil
-		return
-	}
-
-	// Remove all current data
-	keys := make([][]byte, 0, sz)
-	vals := make([][]byte, 0, sz)
-	for i := uint32(0); i < sz; i++ {
-		var key, val []byte
-		key, buf, err = msgp.ReadMapKeyZC(buf)
-		if err != nil {
-			break
-		}
-		if len(key) == 0 {
-			break
-		}
-		val, buf, err = msgp.ReadBytesZC(buf)
-		if err != nil {
-			break
-		}
-		keys = append(keys, key)
-		vals = append(vals, val)
-	}
-	x.serialize(-1, keys, vals)
-}
-
-// validate checks if the data is valid.
-// It does not check integrity of the stored data.
-func (x xlMetaInlineData) list() ([]string, error) {
-	if len(x) == 0 {
-		return nil, nil
-	}
-	if !x.versionOK() {
-		return nil, errors.New("xlMetaInlineData: unknown version")
-	}
-
-	sz, buf, err := msgp.ReadMapHeaderBytes(x.afterVersion())
-	if err != nil {
-		return nil, err
-	}
-	keys := make([]string, 0, sz)
-	for i := uint32(0); i < sz; i++ {
-		var key []byte
-		key, buf, err = msgp.ReadMapKeyZC(buf)
-		if err != nil {
-			return keys, err
-		}
-		if len(key) == 0 {
-			return keys, fmt.Errorf("xlMetaInlineData: key %d is length 0", i)
-		}
-		keys = append(keys, string(key))
-		// Skip data...
-		_, buf, err = msgp.ReadBytesZC(buf)
-		if err != nil {
-			return keys, err
-		}
-	}
-	return keys, nil
-}
-
-// serialize will serialize the provided keys and values.
-// The function will panic if keys/value slices aren't of equal length.
-// Payload size can give an indication of expected payload size.
-// If plSize is <= 0 it will be calculated.
-func (x *xlMetaInlineData) serialize(plSize int, keys [][]byte, vals [][]byte) {
-	if len(keys) != len(vals) {
-		panic(fmt.Errorf("xlMetaInlineData.serialize: keys/value number mismatch"))
-	}
-	if len(keys) == 0 {
-		*x = nil
-		return
-	}
-	if plSize <= 0 {
-		plSize = 1 + msgp.MapHeaderSize
-		for i := range keys {
-			plSize += len(keys[i]) + len(vals[i]) + msgp.StringPrefixSize + msgp.ArrayHeaderSize
-		}
-	}
-	payload := make([]byte, 1, plSize)
-	payload[0] = xlMetaInlineDataVer
-	payload = msgp.AppendMapHeader(payload, uint32(len(keys)))
-	for i := range keys {
-		payload = msgp.AppendStringFromBytes(payload, keys[i])
-		payload = msgp.AppendBytes(payload, vals[i])
-	}
-	*x = payload
-}
-
-// entries returns the number of entries in the data.
-func (x xlMetaInlineData) entries() int {
-	if len(x) == 0 || !x.versionOK() {
-		return 0
-	}
-	sz, _, _ := msgp.ReadMapHeaderBytes(x.afterVersion())
-	return int(sz)
-}
-
-// replace will add or replace a key/value pair.
-func (x *xlMetaInlineData) replace(key string, value []byte) {
-	in := x.afterVersion()
-	sz, buf, _ := msgp.ReadMapHeaderBytes(in)
-	keys := make([][]byte, 0, sz+1)
-	vals := make([][]byte, 0, sz+1)
-
-	// Version plus header...
-	plSize := 1 + msgp.MapHeaderSize
-	replaced := false
-	for i := uint32(0); i < sz; i++ {
-		var found, foundVal []byte
-		var err error
-		found, buf, err = msgp.ReadMapKeyZC(buf)
-		if err != nil {
-			break
-		}
-		foundVal, buf, err = msgp.ReadBytesZC(buf)
-		if err != nil {
-			break
-		}
-		plSize += len(found) + msgp.StringPrefixSize + msgp.ArrayHeaderSize
-		keys = append(keys, found)
-		if string(found) == key {
-			vals = append(vals, value)
-			plSize += len(value)
-			replaced = true
-		} else {
-			vals = append(vals, foundVal)
-			plSize += len(foundVal)
-		}
-	}
-
-	// Add one more.
-	if !replaced {
-		keys = append(keys, []byte(key))
-		vals = append(vals, value)
-		plSize += len(key) + len(value) + msgp.StringPrefixSize + msgp.ArrayHeaderSize
-	}
-
-	// Reserialize...
-	x.serialize(plSize, keys, vals)
-}
-
-// rename will rename a key.
-// Returns whether the key was found.
-func (x *xlMetaInlineData) rename(oldKey, newKey string) bool {
-	in := x.afterVersion()
-	sz, buf, _ := msgp.ReadMapHeaderBytes(in)
-	keys := make([][]byte, 0, sz)
-	vals := make([][]byte, 0, sz)
-
-	// Version plus header...
-	plSize := 1 + msgp.MapHeaderSize
-	found := false
-	for i := uint32(0); i < sz; i++ {
-		var foundKey, foundVal []byte
-		var err error
-		foundKey, buf, err = msgp.ReadMapKeyZC(buf)
-		if err != nil {
-			break
-		}
-		foundVal, buf, err = msgp.ReadBytesZC(buf)
-		if err != nil {
-			break
-		}
-		plSize += len(foundVal) + msgp.StringPrefixSize + msgp.ArrayHeaderSize
-		vals = append(vals, foundVal)
-		if string(foundKey) != oldKey {
-			keys = append(keys, foundKey)
-			plSize += len(foundKey)
-		} else {
-			keys = append(keys, []byte(newKey))
-			plSize += len(newKey)
-			found = true
-		}
-	}
-	// If not found, just return.
-	if !found {
-		return false
-	}
-
-	// Reserialize...
-	x.serialize(plSize, keys, vals)
-	return true
-}
-
-// remove will remove a key.
-// Returns whether the key was found.
-func (x *xlMetaInlineData) remove(key string) bool {
-	in := x.afterVersion()
-	sz, buf, _ := msgp.ReadMapHeaderBytes(in)
-	keys := make([][]byte, 0, sz)
-	vals := make([][]byte, 0, sz)
-
-	// Version plus header...
-	plSize := 1 + msgp.MapHeaderSize
-	found := false
-	for i := uint32(0); i < sz; i++ {
-		var foundKey, foundVal []byte
-		var err error
-		foundKey, buf, err = msgp.ReadMapKeyZC(buf)
-		if err != nil {
-			break
-		}
-		foundVal, buf, err = msgp.ReadBytesZC(buf)
-		if err != nil {
-			break
-		}
-		if string(foundKey) != key {
-			plSize += msgp.StringPrefixSize + msgp.ArrayHeaderSize + len(foundKey) + len(foundVal)
-			keys = append(keys, foundKey)
-			vals = append(vals, foundVal)
-		} else {
-			found = true
-		}
-	}
-	// If not found, just return.
-	if !found {
-		return false
-	}
-	// If none left...
-	if len(keys) == 0 {
-		*x = nil
-		return true
-	}
-
-	// Reserialize...
-	x.serialize(plSize, keys, vals)
-	return true
-}
-
-// xlMetaV2TrimData will trim any data from the metadata without unmarshalling it.
-// If any error occurs the unmodified data is returned.
 func xlMetaV2TrimData(buf []byte) []byte {
-	metaBuf, mn, maj, err := checkXL2V1(buf)
-	if err != nil {
-		return buf
-	}
-	if maj == 1 && mn < 1 {
-		// First version to carry data.
-		return buf
-	}
-	// Skip header
-	_, metaBuf, err = msgp.ReadBytesZC(metaBuf)
-	if err != nil {
-		logger.LogIf(GlobalContext, err)
-		return buf
-	}
-	// Skip CRC
-	if maj > 1 || mn >= 2 {
-		_, metaBuf, err = msgp.ReadUint32Bytes(metaBuf)
-		logger.LogIf(GlobalContext, err)
-	}
-	//   =  input - current pos
-	ends := len(buf) - len(metaBuf)
-	if ends > len(buf) {
-		return buf
-	}
-
-	return buf[:ends]
+	return osxl.TrimData(buf)
 }
 
-// AddLegacy adds a legacy version, is only called when no prior
-// versions exist, safe to use it by only one function in xl-storage(RenameData)
-func (z *xlMetaV2) AddLegacy(m *xlMetaV1Object) error {
-	if !m.valid() {
+func (z xlMetaV2) cloneMeta() osxl.Meta {
+	out := osxl.Meta{
+		Entries: append([]osxl.Entry(nil), z.meta.Entries...),
+		Data:    append(osxl.InlineData(nil), z.meta.Data...),
+	}
+	return out
+}
+
+func (z *xlMetaV2) Load(buf []byte) error {
+	var staged osxl.Meta
+	if err := staged.Load(buf); err != nil {
+		return err
+	}
+	z.meta = staged
+	return nil
+}
+
+func (z *xlMetaV2) AppendTo(dst []byte) ([]byte, error) {
+	return z.meta.AppendTo(dst)
+}
+
+// loadTrimmed loads a metadata cache entry whose inline section was removed by
+// osxl.TrimData. It accepts only structurally complete OSXL prefixes with no
+// inline section; normal disk reads remain strict.
+func (z *xlMetaV2) loadTrimmed(buf []byte) error {
+	if err := z.Load(buf); err == nil {
+		return nil
+	}
+	if len(buf) < 16 || string(buf[:4]) != "OSXL" {
 		return errFileCorrupt
 	}
-	m.VersionID = nullVersionID
-	m.DataDir = legacyDataDir
-	z.Versions = []xlMetaV2Version{
-		{
-			Type:     LegacyType,
-			ObjectV1: m,
-		},
+	if binary.LittleEndian.Uint16(buf[4:6]) != osxl.FormatMajor || binary.LittleEndian.Uint16(buf[6:8]) != osxl.FormatMinor {
+		return errFileCorrupt
 	}
-	return nil
-}
-
-// Load unmarshal and load the entire message pack.
-// Note that references to the incoming buffer may be kept as data.
-func (z *xlMetaV2) Load(buf []byte) error {
-	buf, major, minor, err := checkXL2V1(buf)
-	if err != nil {
-		return fmt.Errorf("xlMetaV2.Load %w", err)
+	length := binary.BigEndian.Uint32(buf[8:12])
+	if length < 4 || uint64(16)+uint64(length) != uint64(len(buf)) {
+		return errFileCorrupt
 	}
-	switch major {
-	case 1:
-		switch minor {
-		case 0:
-			_, err = z.UnmarshalMsg(buf)
-			if err != nil {
-				return fmt.Errorf("xlMetaV2.Load %w", err)
-			}
-			return nil
-		case 1, 2:
-			v, buf, err := msgp.ReadBytesZC(buf)
-			if err != nil {
-				return fmt.Errorf("xlMetaV2.Load version(%d), bufLen(%d) %w", minor, len(buf), err)
-			}
-			if minor >= 2 {
-				if crc, nbuf, err := msgp.ReadUint32Bytes(buf); err == nil {
-					// Read metadata CRC (added in v2)
-					buf = nbuf
-					if got := uint32(xxhash.Sum64(v)); got != crc {
-						return fmt.Errorf("xlMetaV2.Load version(%d), CRC mismatch, want 0x%x, got 0x%x", minor, crc, got)
-					}
-				} else {
-					return fmt.Errorf("xlMetaV2.Load version(%d), loading CRC: %w", minor, err)
-				}
-			}
-
-			if _, err = z.UnmarshalMsg(v); err != nil {
-				return fmt.Errorf("xlMetaV2.Load version(%d), vLen(%d), %w", minor, len(v), err)
-			}
-			// Add remaining data.
-			z.data = buf
-			if err = z.data.validate(); err != nil {
-				z.data.repair()
-				logger.Info("xlMetaV2.Load: data validation failed: %v. %d entries after repair", err, z.data.entries())
-			}
-		default:
-			return errors.New("unknown minor metadata version")
-		}
-	default:
-		return errors.New("unknown major metadata version")
+	section := buf[12 : 12+length]
+	if uint32(xxhash.Sum64(section)) != binary.BigEndian.Uint32(buf[12+length:16+length]) {
+		return errFileCorrupt
 	}
-	return nil
-}
-
-// AppendTo will marshal the data in z and append it to the provided slice.
-func (z *xlMetaV2) AppendTo(dst []byte) ([]byte, error) {
-	sz := len(xlHeader) + len(xlVersionCurrent) + msgp.ArrayHeaderSize + z.Msgsize() + len(z.data) + len(dst) + msgp.Uint32Size
-	if cap(dst) < sz {
-		buf := make([]byte, len(dst), sz)
-		copy(buf, dst)
-		dst = buf
-	}
-	if err := z.data.validate(); err != nil {
-		return nil, err
-	}
-
-	dst = append(dst, xlHeader[:]...)
-	dst = append(dst, xlVersionCurrent[:]...)
-	// Add "bin 32" type header to always have enough space.
-	// We will fill out the correct size when we know it.
-	dst = append(dst, 0xc6, 0, 0, 0, 0)
-	dataOffset := len(dst)
-	dst, err := z.MarshalMsg(dst)
-	if err != nil {
-		return nil, err
-	}
-
-	// Update size...
-	binary.BigEndian.PutUint32(dst[dataOffset-4:dataOffset], uint32(len(dst)-dataOffset))
-
-	// Add CRC of metadata.
-	dst = msgp.AppendUint32(dst, uint32(xxhash.Sum64(dst[dataOffset:])))
-	return append(dst, z.data...), nil
-}
-
-// UpdateObjectVersion updates metadata and modTime for a given
-// versionID, NOTE: versionID must be valid and should exist -
-// and must not be a DeleteMarker or legacy object, if no
-// versionID is specified 'null' versionID is updated instead.
-//
-// It is callers responsibility to set correct versionID, this
-// function shouldn't be further extended to update immutable
-// values such as ErasureInfo, ChecksumInfo.
-//
-// Metadata is only updated to new values, existing values
-// stay as is, if you wish to update all values you should
-// update all metadata freshly before calling this function
-// in-case you wish to clear existing metadata.
-func (z *xlMetaV2) UpdateObjectVersion(fi FileInfo) error {
-	if fi.VersionID == "" {
-		// this means versioning is not yet
-		// enabled or suspend i.e all versions
-		// are basically default value i.e "null"
-		fi.VersionID = nullVersionID
-	}
-
-	var uv uuid.UUID
-	var err error
-	if fi.VersionID != "" && fi.VersionID != nullVersionID {
-		uv, err = uuid.Parse(fi.VersionID)
-		if err != nil {
-			return err
-		}
-	}
-
-	for i, version := range z.Versions {
-		if !version.Valid() {
+	count := binary.BigEndian.Uint32(section[:4])
+	offset := 4
+	entries := make([]osxl.Entry, 0)
+	for i := uint32(0); i < count; i++ {
+		if len(section)-offset < 2 {
 			return errFileCorrupt
 		}
-		switch version.Type {
-		case LegacyType:
-			if version.ObjectV1.VersionID == fi.VersionID || version.ObjectV1.VersionID == nullVersionID && fi.VersionID == "" {
-				if fi.TransitionStatus != "" {
-					if z.Versions[i].ObjectV1.Meta == nil {
-						z.Versions[i].ObjectV1.Meta = make(map[string]string)
-					}
-					for k, v := range fi.Metadata {
-						z.Versions[i].ObjectV1.Meta[k] = v
-					}
-					z.Versions[i].ObjectV1.Meta[ReservedMetadataPrefixLower+"transition-status"] = fi.TransitionStatus
-					_, restored := caseInsensitiveMap(fi.Metadata).Lookup(xhttp.AmzRestore)
-					if fi.TransitionStatus == lifecycle.TransitionComplete && !restored {
-						removeRestoreHeader(z.Versions[i].ObjectV1.Meta)
-					}
-					return nil
-				}
-				return errMethodNotAllowed
-			}
-		case ObjectType:
-			if version.ObjectV2.VersionID == uv {
-				if z.Versions[i].ObjectV2.MetaSys == nil {
-					z.Versions[i].ObjectV2.MetaSys = make(map[string][]byte)
-				}
-				if z.Versions[i].ObjectV2.MetaUser == nil {
-					z.Versions[i].ObjectV2.MetaUser = make(map[string]string)
-				}
-				for k, v := range fi.Metadata {
-					if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
-						z.Versions[i].ObjectV2.MetaSys[k] = []byte(v)
-					} else {
-						z.Versions[i].ObjectV2.MetaUser[k] = v
-					}
-				}
-				if fi.TransitionStatus != "" {
-					z.Versions[i].ObjectV2.MetaSys[ReservedMetadataPrefixLower+"transition-status"] = []byte(fi.TransitionStatus)
-					_, restored := caseInsensitiveMap(fi.Metadata).Lookup(xhttp.AmzRestore)
-					if fi.TransitionStatus == lifecycle.TransitionComplete && !restored {
-						removeRestoreHeader(z.Versions[i].ObjectV2.MetaUser)
-					}
-				}
-				if !fi.ModTime.IsZero() {
-					z.Versions[i].ObjectV2.ModTime = fi.ModTime.UnixNano()
-				}
-				return nil
-			}
-		case DeleteType:
-			return errMethodNotAllowed
+		hlen := int(binary.BigEndian.Uint16(section[offset : offset+2]))
+		offset += 2
+		if hlen != osxl.HeaderSize || len(section)-offset < hlen+4 {
+			return errFileCorrupt
 		}
+		hb := section[offset : offset+hlen]
+		offset += hlen
+		if binary.BigEndian.Uint16(hb[32:34]) != 0 {
+			return errFileCorrupt
+		}
+		var h osxl.Header
+		copy(h.VersionID[:], hb[0:16])
+		h.ModTime = int64(binary.BigEndian.Uint64(hb[16:24]))
+		copy(h.Signature[:], hb[24:28])
+		h.Type = osxl.VersionType(hb[28])
+		h.Flags = osxl.Flags(hb[29])
+		h.DataBlocks, h.ParityBlocks = hb[30], hb[31]
+		plen := binary.BigEndian.Uint32(section[offset : offset+4])
+		offset += 4
+		if plen == 0 || uint64(plen) > uint64(len(section)-offset) {
+			return errFileCorrupt
+		}
+		payload := section[offset : offset+int(plen)]
+		offset += int(plen)
+		entries = append(entries, osxl.Entry{Header: h, Payload: payload})
 	}
-
-	return errFileVersionNotFound
+	if offset != len(section) {
+		return errFileCorrupt
+	}
+	z.meta = osxl.Meta{Entries: entries}
+	return nil
 }
 
-// AddVersion adds a new version
+func (z xlMetaV2) latestVersionType() (osxl.VersionType, bool) {
+	return z.meta.LatestType()
+}
+
+func (z *xlMetaV2) findInlineData(key string) ([]byte, bool) {
+	return z.meta.Data.Find(key)
+}
+
+func (z *xlMetaV2) replaceInlineData(key string, value []byte) error {
+	return z.meta.Data.Replace(key, value)
+}
+
+func (z *xlMetaV2) removeInlineData(key string) {
+	_, _ = z.meta.Data.Remove(key)
+}
+
+func (z *xlMetaV2) SharedDataDirCount(versionID [16]byte, dataDir [16]byte) (int, error) {
+	if _, ok := z.meta.Data.Find(osxl.VersionKey(versionID)); ok {
+		return 0, nil
+	}
+	count := 0
+	for _, entry := range z.meta.Entries {
+		if entry.Header.Type != osxl.ObjectType {
+			continue
+		}
+		v, err := osxl.DecodeEntry(entry)
+		if err != nil {
+			return 0, errFileCorrupt
+		}
+		if v.Object.VersionID == versionID {
+			continue
+		}
+		if string(v.Object.MetaSys[ReservedMetadataPrefixLower+"transition-status"]) == lifecycle.TransitionComplete {
+			if _, restored := caseInsensitiveMap(v.Object.MetaUser).Lookup(xhttp.AmzRestore); !restored {
+				continue
+			}
+		}
+		if v.Object.DataDir == dataDir {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func newXLMetaV2(fi FileInfo) (xlMetaV2, error) {
+	var z xlMetaV2
+	return z, z.AddVersion(fi)
+}
+
+func versionIDBytes(versionID string) (uuid.UUID, [16]byte, error) {
+	var id [16]byte
+	if versionID == "" || versionID == nullVersionID {
+		return uuid.UUID{}, id, nil
+	}
+	uv, err := uuid.Parse(versionID)
+	if err != nil {
+		return uuid.UUID{}, id, err
+	}
+	copy(id[:], uv[:])
+	return uv, id, nil
+}
+
+func dataDirBytes(dataDir string) ([16]byte, error) {
+	var id [16]byte
+	if dataDir == "" {
+		return id, nil
+	}
+	dd, err := uuid.Parse(dataDir)
+	if err != nil {
+		return id, err
+	}
+	copy(id[:], dd[:])
+	return id, nil
+}
+
+func fileInfoToVersion(fi FileInfo) (osxl.Version, [16]byte, error) {
+	_, id, err := versionIDBytes(fi.VersionID)
+	if err != nil {
+		return osxl.Version{}, id, err
+	}
+	if fi.Deleted {
+		version := osxl.Version{
+			Type: osxl.DeleteType,
+			DeleteMarker: &osxl.DeleteMarker{
+				VersionID: id,
+				ModTime:   fi.ModTime.UnixNano(),
+				MetaSys:   make(map[string][]byte),
+			},
+		}
+		if err := version.Validate(); err != nil {
+			return osxl.Version{}, id, err
+		}
+		return version, id, nil
+	}
+	dd, err := dataDirBytes(fi.DataDir)
+	if err != nil {
+		return osxl.Version{}, id, err
+	}
+	obj := &osxl.Object{
+		VersionID:          id,
+		DataDir:            dd,
+		ErasureAlgorithm:   osxl.ReedSolomon,
+		ErasureM:           fi.Erasure.DataBlocks,
+		ErasureN:           fi.Erasure.ParityBlocks,
+		ErasureBlockSize:   fi.Erasure.BlockSize,
+		ErasureIndex:       fi.Erasure.Index,
+		ErasureDist:        make([]uint8, len(fi.Erasure.Distribution)),
+		BitrotChecksumAlgo: osxl.HighwayHash,
+		PartNumbers:        make([]int, len(fi.Parts)),
+		PartETags:          make([]string, len(fi.Parts)),
+		PartSizes:          make([]int64, len(fi.Parts)),
+		PartActualSizes:    make([]int64, len(fi.Parts)),
+		Size:               fi.Size,
+		ModTime:            fi.ModTime.UnixNano(),
+		MetaSys:            make(map[string][]byte),
+		MetaUser:           make(map[string]string, len(fi.Metadata)),
+	}
+	for i := range fi.Erasure.Distribution {
+		obj.ErasureDist[i] = uint8(fi.Erasure.Distribution[i])
+	}
+	for i := range fi.Parts {
+		obj.PartNumbers[i] = fi.Parts[i].Number
+		obj.PartETags[i] = fi.Parts[i].ETag
+		obj.PartSizes[i] = fi.Parts[i].Size
+		obj.PartActualSizes[i] = fi.Parts[i].ActualSize
+	}
+	for k, v := range fi.Metadata {
+		if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
+			obj.MetaSys[k] = []byte(v)
+		} else {
+			obj.MetaUser[k] = v
+		}
+	}
+	if fi.TransitionStatus != "" {
+		obj.MetaSys[ReservedMetadataPrefixLower+"transition-status"] = []byte(fi.TransitionStatus)
+	}
+	version := osxl.Version{Type: osxl.ObjectType, Object: obj}
+	if err := version.Validate(); err != nil {
+		return osxl.Version{}, id, err
+	}
+	return version, id, nil
+}
+
+func versionToFileInfo(version osxl.Version, volume, path string) (FileInfo, error) {
+	switch version.Type {
+	case osxl.ObjectType:
+		o := version.Object
+		versionID := ""
+		var zero [16]byte
+		if !bytes.Equal(o.VersionID[:], zero[:]) {
+			versionID = uuid.UUID(o.VersionID).String()
+		}
+		fi := FileInfo{
+			Volume:    volume,
+			Name:      path,
+			Size:      o.Size,
+			ModTime:   time.Unix(0, o.ModTime).UTC(),
+			VersionID: versionID,
+		}
+		fi.DataDir = uuid.UUID(o.DataDir).String()
+		fi.Parts = make([]ObjectPartInfo, len(o.PartNumbers))
+		for i := range fi.Parts {
+			fi.Parts[i] = ObjectPartInfo{
+				Number:     o.PartNumbers[i],
+				Size:       o.PartSizes[i],
+				ETag:       o.PartETags[i],
+				ActualSize: o.PartActualSizes[i],
+			}
+		}
+		fi.Erasure.Checksums = make([]ChecksumInfo, len(o.PartSizes))
+		for i := range fi.Parts {
+			fi.Erasure.Checksums[i].PartNumber = fi.Parts[i].Number
+			if o.BitrotChecksumAlgo != osxl.HighwayHash {
+				return FileInfo{}, errFileCorrupt
+			}
+			fi.Erasure.Checksums[i].Algorithm = HighwayHash256S
+			fi.Erasure.Checksums[i].Hash = []byte{}
+		}
+		fi.Metadata = make(map[string]string, len(o.MetaUser)+len(o.MetaSys))
+		for k, v := range o.MetaUser {
+			if equals(k, xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5) {
+				continue
+			}
+			fi.Metadata[k] = v
+		}
+		for k, v := range o.MetaSys {
+			switch {
+			case equals(k, ReservedMetadataPrefixLower+"transition-status"):
+				fi.TransitionStatus = string(v)
+			case equals(k, VersionPurgeStatusKey):
+				fi.VersionPurgeStatus = VersionPurgeStatusType(string(v))
+			case strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower):
+				fi.Metadata[k] = string(v)
+			}
+		}
+		fi.Erasure.Algorithm = o.ErasureAlgorithm.String()
+		fi.Erasure.Index = o.ErasureIndex
+		fi.Erasure.BlockSize = o.ErasureBlockSize
+		fi.Erasure.DataBlocks = o.ErasureM
+		fi.Erasure.ParityBlocks = o.ErasureN
+		fi.Erasure.Distribution = make([]int, len(o.ErasureDist))
+		for i := range o.ErasureDist {
+			fi.Erasure.Distribution[i] = int(o.ErasureDist[i])
+		}
+		return fi, nil
+	case osxl.DeleteType:
+		d := version.DeleteMarker
+		versionID := ""
+		var zero [16]byte
+		if !bytes.Equal(d.VersionID[:], zero[:]) {
+			versionID = uuid.UUID(d.VersionID).String()
+		}
+		fi := FileInfo{
+			Volume:    volume,
+			Name:      path,
+			ModTime:   time.Unix(0, d.ModTime).UTC(),
+			VersionID: versionID,
+			Deleted:   true,
+		}
+		for k, v := range d.MetaSys {
+			switch {
+			case equals(k, xhttp.AmzBucketReplicationStatus):
+				fi.DeleteMarkerReplicationStatus = string(v)
+			case equals(k, VersionPurgeStatusKey):
+				fi.VersionPurgeStatus = VersionPurgeStatusType(string(v))
+			}
+		}
+		return fi, nil
+	}
+	return FileInfo{}, errFileCorrupt
+}
+
 func (z *xlMetaV2) AddVersion(fi FileInfo) error {
 	if err := validateStorageFileInfo(fi, true); err != nil {
 		return err
 	}
-	if fi.VersionID == "" {
-		// this means versioning is not yet
-		// enabled or suspend i.e all versions
-		// are basically default value i.e "null"
-		fi.VersionID = nullVersionID
+	staged := z.cloneMeta()
+	version, id, err := fileInfoToVersion(fi)
+	if err != nil {
+		return err
 	}
-
-	var uv uuid.UUID
-	var err error
-	if fi.VersionID != "" && fi.VersionID != nullVersionID {
-		uv, err = uuid.Parse(fi.VersionID)
-		if err != nil {
-			return err
-		}
-	}
-
-	var dd uuid.UUID
-	if fi.DataDir != "" {
-		dd, err = uuid.Parse(fi.DataDir)
-		if err != nil {
-			return err
-		}
-	}
-
-	ventry := xlMetaV2Version{}
-
-	if fi.Deleted {
-		ventry.Type = DeleteType
-		ventry.DeleteMarker = &xlMetaV2DeleteMarker{
-			VersionID: uv,
-			ModTime:   fi.ModTime.UnixNano(),
-			MetaSys:   make(map[string][]byte),
-		}
-	} else {
-		ventry.Type = ObjectType
-		ventry.ObjectV2 = &xlMetaV2Object{
-			VersionID:          uv,
-			DataDir:            dd,
-			Size:               fi.Size,
-			ModTime:            fi.ModTime.UnixNano(),
-			ErasureAlgorithm:   ReedSolomon,
-			ErasureM:           fi.Erasure.DataBlocks,
-			ErasureN:           fi.Erasure.ParityBlocks,
-			ErasureBlockSize:   fi.Erasure.BlockSize,
-			ErasureIndex:       fi.Erasure.Index,
-			BitrotChecksumAlgo: HighwayHash,
-			ErasureDist:        make([]uint8, len(fi.Erasure.Distribution)),
-			PartNumbers:        make([]int, len(fi.Parts)),
-			PartETags:          make([]string, len(fi.Parts)),
-			PartSizes:          make([]int64, len(fi.Parts)),
-			PartActualSizes:    make([]int64, len(fi.Parts)),
-			MetaSys:            make(map[string][]byte),
-			MetaUser:           make(map[string]string, len(fi.Metadata)),
-		}
-
-		for i := range fi.Erasure.Distribution {
-			ventry.ObjectV2.ErasureDist[i] = uint8(fi.Erasure.Distribution[i])
-		}
-
-		for i := range fi.Parts {
-			ventry.ObjectV2.PartSizes[i] = fi.Parts[i].Size
-			if fi.Parts[i].ETag != "" {
-				ventry.ObjectV2.PartETags[i] = fi.Parts[i].ETag
-			}
-			ventry.ObjectV2.PartNumbers[i] = fi.Parts[i].Number
-			ventry.ObjectV2.PartActualSizes[i] = fi.Parts[i].ActualSize
-		}
-
-		for k, v := range fi.Metadata {
-			if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
-				ventry.ObjectV2.MetaSys[k] = []byte(v)
-			} else {
-				ventry.ObjectV2.MetaUser[k] = v
-			}
-		}
-
-		// If asked to save data.
+	inlineKey := osxl.VersionKey(id)
+	if version.Type == osxl.ObjectType {
+		o := version.Object
 		if len(fi.Data) > 0 || fi.Size == 0 {
-			z.data.replace(fi.VersionID, fi.Data)
+			if err := staged.Data.Replace(inlineKey, fi.Data); err != nil {
+				return err
+			}
 		} else {
-			// Metadata-only writes carry no data. Retain an existing inline
-			// payload only when the physical layout is unchanged; a full
-			// replacement has a new data directory or different shard sizes.
 			preserveInline := false
-			for _, old := range z.Versions {
-				if old.Type != ObjectType || old.ObjectV2 == nil || old.ObjectV2.VersionID != uv ||
-					old.ObjectV2.DataDir != dd || old.ObjectV2.Size != fi.Size || len(old.ObjectV2.PartNumbers) != len(fi.Parts) || len(old.ObjectV2.PartSizes) != len(fi.Parts) {
+			for _, entry := range staged.Entries {
+				if entry.Header.VersionID != id {
 					continue
 				}
+				old, err := osxl.DecodeEntry(entry)
+				if err != nil {
+					return errFileCorrupt
+				}
+				if old.Type != osxl.ObjectType || old.Object == nil || old.Object.VersionID != id ||
+					old.Object.DataDir != o.DataDir || old.Object.Size != o.Size ||
+					len(old.Object.PartNumbers) != len(o.PartNumbers) || len(old.Object.PartSizes) != len(o.PartSizes) {
+					break
+				}
 				preserveInline = true
-				for i, part := range fi.Parts {
-					if old.ObjectV2.PartNumbers[i] != part.Number || old.ObjectV2.PartSizes[i] != part.Size {
+				for i := range o.PartNumbers {
+					if old.Object.PartNumbers[i] != o.PartNumbers[i] || old.Object.PartSizes[i] != o.PartSizes[i] {
 						preserveInline = false
 						break
 					}
@@ -891,227 +390,181 @@ func (z *xlMetaV2) AddVersion(fi FileInfo) error {
 				break
 			}
 			if !preserveInline {
-				z.data.remove(fi.VersionID)
+				_, _ = staged.Data.Remove(inlineKey)
 			}
 		}
 	}
-
-	if !ventry.Valid() {
-		return errors.New("internal error: invalid version entry generated")
+	_, inline := staged.Data.Find(inlineKey)
+	header, err := osxl.BuildHeader(version, inline)
+	if err != nil {
+		return err
 	}
-
-	for i, version := range z.Versions {
-		if !version.Valid() {
-			return errFileCorrupt
-		}
-		switch version.Type {
-		case LegacyType:
-			// This would convert legacy type into new ObjectType
-			// this means that we are basically purging the `null`
-			// version of the object.
-			if version.ObjectV1.VersionID == fi.VersionID {
-				z.Versions[i] = ventry
-				return nil
-			}
-		case ObjectType:
-			if version.ObjectV2.VersionID == uv {
-				z.Versions[i] = ventry
-				return nil
-			}
-		case DeleteType:
-			// Allowing delete marker to replaced with an proper
-			// object data type as well, this is not S3 complaint
-			// behavior but kept here for future flexibility.
-			if version.DeleteMarker.VersionID == uv {
-				z.Versions[i] = ventry
-				return nil
-			}
+	payload, err := osxl.EncodeVersion(version)
+	if err != nil {
+		return err
+	}
+	entry := osxl.Entry{Header: header, Payload: payload}
+	replaced := false
+	for i := range staged.Entries {
+		if staged.Entries[i].Header.VersionID == id {
+			staged.Entries[i] = entry
+			replaced = true
+			break
 		}
 	}
-
-	z.Versions = append(z.Versions, ventry)
+	if !replaced {
+		staged.Entries = append(staged.Entries, entry)
+	}
+	osxl.SortEntries(staged.Entries)
+	if _, err := osxl.DecodeEntry(entry); err != nil {
+		return err
+	}
+	z.meta = staged
 	return nil
 }
 
-func newXLMetaV2(fi FileInfo) (xlMetaV2, error) {
-	xlMeta := xlMetaV2{}
-	return xlMeta, xlMeta.AddVersion(fi)
-}
-
-func (j xlMetaV2DeleteMarker) ToFileInfo(volume, path string) (FileInfo, error) {
-	versionID := ""
-	var uv uuid.UUID
-	// check if the version is not "null"
-	if j.VersionID != uv {
-		versionID = uuid.UUID(j.VersionID).String()
+func (z *xlMetaV2) UpdateObjectVersion(fi FileInfo) error {
+	_, id, err := versionIDBytes(fi.VersionID)
+	if err != nil {
+		return err
 	}
-	fi := FileInfo{
-		Volume:    volume,
-		Name:      path,
-		ModTime:   time.Unix(0, j.ModTime).UTC(),
-		VersionID: versionID,
-		Deleted:   true,
-	}
-	for k, v := range j.MetaSys {
-		switch {
-		case equals(k, xhttp.AmzBucketReplicationStatus):
-			fi.DeleteMarkerReplicationStatus = string(v)
-		case equals(k, VersionPurgeStatusKey):
-			fi.VersionPurgeStatus = VersionPurgeStatusType(string(v))
+	staged := z.cloneMeta()
+	found := -1
+	for i := range staged.Entries {
+		if staged.Entries[i].Header.VersionID == id {
+			found = i
+			break
 		}
 	}
-	return fi, nil
-}
-
-func (j xlMetaV2Object) ToFileInfo(volume, path string) (FileInfo, error) {
-	if !j.validData() {
-		return FileInfo{}, errFileCorrupt
+	if found < 0 {
+		return errFileVersionNotFound
 	}
-	versionID := ""
-	var uv uuid.UUID
-	// check if the version is not "null"
-	if !bytes.Equal(j.VersionID[:], uv[:]) {
-		versionID = uuid.UUID(j.VersionID).String()
+	version, err := osxl.DecodeEntry(staged.Entries[found])
+	if err != nil {
+		return errFileCorrupt
 	}
-	fi := FileInfo{
-		Volume:    volume,
-		Name:      path,
-		Size:      j.Size,
-		ModTime:   time.Unix(0, j.ModTime).UTC(),
-		VersionID: versionID,
+	if version.Type != osxl.ObjectType {
+		return errMethodNotAllowed
 	}
-	fi.Parts = make([]ObjectPartInfo, len(j.PartNumbers))
-	for i := range fi.Parts {
-		fi.Parts[i].Number = j.PartNumbers[i]
-		fi.Parts[i].Size = j.PartSizes[i]
-		fi.Parts[i].ETag = j.PartETags[i]
-		fi.Parts[i].ActualSize = j.PartActualSizes[i]
+	o := version.Object
+	if o.MetaSys == nil {
+		o.MetaSys = make(map[string][]byte)
 	}
-	fi.Erasure.Checksums = make([]ChecksumInfo, len(j.PartSizes))
-	for i := range fi.Parts {
-		fi.Erasure.Checksums[i].PartNumber = fi.Parts[i].Number
-		switch j.BitrotChecksumAlgo {
-		case HighwayHash:
-			fi.Erasure.Checksums[i].Algorithm = HighwayHash256S
-			fi.Erasure.Checksums[i].Hash = []byte{}
-		default:
-			return FileInfo{}, fmt.Errorf("unknown BitrotChecksumAlgo: %v", j.BitrotChecksumAlgo)
+	if o.MetaUser == nil {
+		o.MetaUser = make(map[string]string)
+	}
+	for k, v := range fi.Metadata {
+		if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
+			o.MetaSys[k] = []byte(v)
+		} else {
+			o.MetaUser[k] = v
 		}
 	}
-	fi.Metadata = make(map[string]string, len(j.MetaUser)+len(j.MetaSys))
-	for k, v := range j.MetaUser {
-		// https://github.com/google/security-research/security/advisories/GHSA-76wf-9vgp-pj7w
-		if equals(k, xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5) {
+	if fi.TransitionStatus != "" {
+		o.MetaSys[ReservedMetadataPrefixLower+"transition-status"] = []byte(fi.TransitionStatus)
+		_, restored := caseInsensitiveMap(fi.Metadata).Lookup(xhttp.AmzRestore)
+		if fi.TransitionStatus == lifecycle.TransitionComplete && !restored {
+			// Preserve an active stored restore header; ordinary transition
+			// completion must not strip it.
+			if _, existing := caseInsensitiveMap(o.MetaUser).Lookup(xhttp.AmzRestore); !existing {
+				removeRestoreHeader(o.MetaUser)
+			}
+		}
+	}
+	if !fi.ModTime.IsZero() {
+		o.ModTime = fi.ModTime.UnixNano()
+	}
+	_, inline := staged.Data.Find(osxl.VersionKey(id))
+	header, err := osxl.BuildHeader(version, inline)
+	if err != nil {
+		return err
+	}
+	payload, err := osxl.EncodeVersion(version)
+	if err != nil {
+		return err
+	}
+	entry := osxl.Entry{Header: header, Payload: payload}
+	if _, err := osxl.DecodeEntry(entry); err != nil {
+		return err
+	}
+	staged.Entries[found] = entry
+	osxl.SortEntries(staged.Entries)
+	z.meta = staged
+	return nil
+}
+
+type workEntry struct {
+	entry   osxl.Entry
+	version osxl.Version
+	dirty   bool
+}
+
+func decodeWorkEntries(meta osxl.Meta) ([]workEntry, error) {
+	out := make([]workEntry, len(meta.Entries))
+	for i, entry := range meta.Entries {
+		version, err := osxl.DecodeEntry(entry)
+		if err != nil {
+			return nil, errFileCorrupt
+		}
+		out[i] = workEntry{entry: entry, version: version}
+	}
+	return out, nil
+}
+
+func countSharedDataDir(work []workEntry, versionID [16]byte, dataDir [16]byte) int {
+	count := 0
+	for i := range work {
+		v := work[i].version
+		if v.Type != osxl.ObjectType {
 			continue
 		}
-
-		fi.Metadata[k] = v
-	}
-	for k, v := range j.MetaSys {
-		switch {
-		case equals(k, ReservedMetadataPrefixLower+"transition-status"):
-			fi.TransitionStatus = string(v)
-		case equals(k, VersionPurgeStatusKey):
-			fi.VersionPurgeStatus = VersionPurgeStatusType(string(v))
-		case strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower):
-			fi.Metadata[k] = string(v)
+		if v.Object.VersionID == versionID {
+			continue
 		}
-	}
-	fi.Erasure.Algorithm = j.ErasureAlgorithm.String()
-	fi.Erasure.Index = j.ErasureIndex
-	fi.Erasure.BlockSize = j.ErasureBlockSize
-	fi.Erasure.DataBlocks = j.ErasureM
-	fi.Erasure.ParityBlocks = j.ErasureN
-	fi.Erasure.Distribution = make([]int, len(j.ErasureDist))
-	for i := range j.ErasureDist {
-		fi.Erasure.Distribution[i] = int(j.ErasureDist[i])
-	}
-	fi.DataDir = uuid.UUID(j.DataDir).String()
-
-	return fi, nil
-}
-
-func (z *xlMetaV2) SharedDataDirCountStr(versionID, dataDir string) int {
-	var (
-		uv   uuid.UUID
-		ddir uuid.UUID
-		err  error
-	)
-	if versionID == nullVersionID {
-		versionID = ""
-	}
-	if versionID != "" {
-		uv, err = uuid.Parse(versionID)
-		if err != nil {
-			return 0
-		}
-	}
-	ddir, err = uuid.Parse(dataDir)
-	if err != nil {
-		return 0
-	}
-	return z.SharedDataDirCount(uv, ddir)
-}
-
-func (z *xlMetaV2) SharedDataDirCount(versionID [16]byte, dataDir [16]byte) int {
-	// v2 object is inlined, if it is skip dataDir share check.
-	if z.data.find(uuid.UUID(versionID).String()) != nil {
-		return 0
-	}
-	var sameDataDirCount int
-	for _, version := range z.Versions {
-		switch version.Type {
-		case ObjectType:
-			if version.ObjectV2.VersionID == versionID {
+		if string(v.Object.MetaSys[ReservedMetadataPrefixLower+"transition-status"]) == lifecycle.TransitionComplete {
+			if _, restored := caseInsensitiveMap(v.Object.MetaUser).Lookup(xhttp.AmzRestore); !restored {
 				continue
 			}
-			// Fully tiered versions no longer need their original local data.
-			// Restored versions retain it until their restore metadata is cleared.
-			if string(version.ObjectV2.MetaSys[ReservedMetadataPrefixLower+"transition-status"]) == lifecycle.TransitionComplete {
-				if _, restored := caseInsensitiveMap(version.ObjectV2.MetaUser).Lookup(xhttp.AmzRestore); !restored {
-					continue
-				}
-			}
-			if version.ObjectV2.DataDir == dataDir {
-				sameDataDirCount++
-			}
+		}
+		if v.Object.DataDir == dataDir {
+			count++
 		}
 	}
-	return sameDataDirCount
+	return count
 }
 
-// DeleteVersion deletes the version specified by version id.
-// returns to the caller which dataDir to delete, also
-// indicates if this is the last version.
 func (z *xlMetaV2) DeleteVersion(fi FileInfo) (string, bool, error) {
-	// This is a situation where versionId is explicitly
-	// specified as "null", as we do not save "null"
-	// string it is considered empty. But empty also
-	// means the version which matches will be purged.
 	if fi.VersionID == nullVersionID {
 		fi.VersionID = ""
 	}
-
-	var uv uuid.UUID
-	var err error
-	if fi.VersionID != "" {
-		uv, err = uuid.Parse(fi.VersionID)
-		if err != nil {
-			return "", false, errFileVersionNotFound
-		}
+	_, id, err := versionIDBytes(fi.VersionID)
+	if err != nil {
+		return "", false, errFileVersionNotFound
 	}
+	staged := z.cloneMeta()
+	work, err := decodeWorkEntries(staged)
+	if err != nil {
+		return "", false, err
+	}
+	removeVersionID := id
 
-	var ventry xlMetaV2Version
+	var ventry osxl.Version
 	if fi.Deleted {
-		ventry = xlMetaV2Version{
-			Type: DeleteType,
-			DeleteMarker: &xlMetaV2DeleteMarker{
-				VersionID: uv,
+		ventry = osxl.Version{
+			Type: osxl.DeleteType,
+			DeleteMarker: &osxl.DeleteMarker{
+				VersionID: id,
 				ModTime:   fi.ModTime.UnixNano(),
 				MetaSys:   make(map[string][]byte),
 			},
 		}
-		if !ventry.Valid() {
+		if fi.DeleteMarkerReplicationStatus != "" {
+			ventry.DeleteMarker.MetaSys[xhttp.AmzBucketReplicationStatus] = []byte(fi.DeleteMarkerReplicationStatus)
+		}
+		if !fi.VersionPurgeStatus.Empty() {
+			ventry.DeleteMarker.MetaSys[VersionPurgeStatusKey] = []byte(fi.VersionPurgeStatus)
+		}
+		if err := ventry.Validate(); err != nil {
 			return "", false, errors.New("internal error: invalid version entry generated")
 		}
 	}
@@ -1119,306 +572,254 @@ func (z *xlMetaV2) DeleteVersion(fi FileInfo) (string, bool, error) {
 	if fi.VersionPurgeStatus.Empty() && (fi.DeleteMarkerReplicationStatus == "REPLICA" || fi.DeleteMarkerReplicationStatus == "") {
 		updateVersion = fi.MarkDeleted
 	} else {
-		// for replication scenario
 		if fi.Deleted && fi.VersionPurgeStatus != Complete {
 			if !fi.VersionPurgeStatus.Empty() || fi.DeleteMarkerReplicationStatus != "" {
 				updateVersion = true
 			}
 		}
-		// object or delete-marker versioned delete is not complete
 		if !fi.VersionPurgeStatus.Empty() && fi.VersionPurgeStatus != Complete {
 			updateVersion = true
 		}
 	}
-	if fi.Deleted {
-		if fi.DeleteMarkerReplicationStatus != "" {
-			ventry.DeleteMarker.MetaSys[xhttp.AmzBucketReplicationStatus] = []byte(fi.DeleteMarkerReplicationStatus)
+
+	finalize := func(work []workEntry) ([]osxl.Entry, error) {
+		entries := make([]osxl.Entry, 0, len(work))
+		for _, item := range work {
+			if !item.dirty {
+				entries = append(entries, item.entry)
+				continue
+			}
+			key := osxl.VersionKey(objectID(item.version))
+			inline := false
+			if item.version.Type == osxl.ObjectType {
+				_, inline = staged.Data.Find(key)
+			}
+			header, err := osxl.BuildHeader(item.version, inline)
+			if err != nil {
+				return nil, err
+			}
+			payload, err := osxl.EncodeVersion(item.version)
+			if err != nil {
+				return nil, err
+			}
+			entry := osxl.Entry{Header: header, Payload: payload}
+			if _, err := osxl.DecodeEntry(entry); err != nil {
+				return nil, err
+			}
+			entries = append(entries, entry)
 		}
-		if !fi.VersionPurgeStatus.Empty() {
-			ventry.DeleteMarker.MetaSys[VersionPurgeStatusKey] = []byte(fi.VersionPurgeStatus)
-		}
+		osxl.SortEntries(entries)
+		return entries, nil
 	}
 
-	for i, version := range z.Versions {
-		if !version.Valid() {
-			return "", false, errFileCorrupt
-		}
-		switch version.Type {
-		case LegacyType:
-			if version.ObjectV1.VersionID == fi.VersionID || version.ObjectV1.VersionID == nullVersionID && fi.VersionID == "" {
-				if fi.TransitionStatus != "" {
-					if z.Versions[i].ObjectV1.Meta == nil {
-						z.Versions[i].ObjectV1.Meta = make(map[string]string)
-					}
-					for k, v := range fi.Metadata {
-						z.Versions[i].ObjectV1.Meta[k] = v
-					}
-					z.Versions[i].ObjectV1.Meta[ReservedMetadataPrefixLower+"transition-status"] = fi.TransitionStatus
-					if fi.TransitionStatus == lifecycle.TransitionComplete {
-						removeRestoreHeader(z.Versions[i].ObjectV1.Meta)
-					}
-					return version.ObjectV1.DataDir, false, nil
-				}
-
-				z.Versions = append(z.Versions[:i], z.Versions[i+1:]...)
-				if fi.Deleted {
-					z.Versions = append(z.Versions, ventry)
-				}
-				return version.ObjectV1.DataDir, len(z.Versions) == 0, nil
-			}
-		case DeleteType:
-			if version.DeleteMarker.VersionID == uv {
+	for i := range work {
+		v := work[i].version
+		switch v.Type {
+		case osxl.DeleteType:
+			if v.DeleteMarker.VersionID == id {
 				if updateVersion {
-					if len(z.Versions[i].DeleteMarker.MetaSys) == 0 {
-						z.Versions[i].DeleteMarker.MetaSys = make(map[string][]byte)
+					if len(v.DeleteMarker.MetaSys) == 0 {
+						v.DeleteMarker.MetaSys = make(map[string][]byte)
 					}
-					delete(z.Versions[i].DeleteMarker.MetaSys, xhttp.AmzBucketReplicationStatus)
-					delete(z.Versions[i].DeleteMarker.MetaSys, VersionPurgeStatusKey)
+					delete(v.DeleteMarker.MetaSys, xhttp.AmzBucketReplicationStatus)
+					delete(v.DeleteMarker.MetaSys, VersionPurgeStatusKey)
 					if fi.DeleteMarkerReplicationStatus != "" {
-						z.Versions[i].DeleteMarker.MetaSys[xhttp.AmzBucketReplicationStatus] = []byte(fi.DeleteMarkerReplicationStatus)
+						v.DeleteMarker.MetaSys[xhttp.AmzBucketReplicationStatus] = []byte(fi.DeleteMarkerReplicationStatus)
 					}
 					if !fi.VersionPurgeStatus.Empty() {
-						z.Versions[i].DeleteMarker.MetaSys[VersionPurgeStatusKey] = []byte(fi.VersionPurgeStatus)
+						v.DeleteMarker.MetaSys[VersionPurgeStatusKey] = []byte(fi.VersionPurgeStatus)
 					}
+					work[i].version, work[i].dirty = v, true
 				} else {
-					z.Versions = append(z.Versions[:i], z.Versions[i+1:]...)
-					if fi.MarkDeleted && (fi.VersionPurgeStatus.Empty() || (fi.VersionPurgeStatus != Complete)) {
-						z.Versions = append(z.Versions, ventry)
+					work = append(work[:i], work[i+1:]...)
+					if fi.MarkDeleted && (fi.VersionPurgeStatus.Empty() || fi.VersionPurgeStatus != Complete) {
+						work = append(work, workEntry{version: ventry, dirty: true})
 					}
 				}
-				return "", len(z.Versions) == 0, nil
+				entries, err := finalize(work)
+				if err != nil {
+					return "", false, err
+				}
+				staged.Entries = entries
+				z.meta = staged
+				return "", len(entries) == 0, nil
 			}
-		case ObjectType:
-			if version.ObjectV2.VersionID == uv && updateVersion {
-				z.Versions[i].ObjectV2.MetaSys[VersionPurgeStatusKey] = []byte(fi.VersionPurgeStatus)
-				return "", len(z.Versions) == 0, nil
-			}
-		}
-	}
-
-	for i, version := range z.Versions {
-		if !version.Valid() {
-			return "", false, errFileCorrupt
-		}
-		switch version.Type {
-		case ObjectType:
-			if version.ObjectV2.VersionID == uv {
-				if fi.TransitionStatus != "" {
-					if z.Versions[i].ObjectV2.MetaSys == nil {
-						z.Versions[i].ObjectV2.MetaSys = make(map[string][]byte)
-					}
-					for k, v := range fi.Metadata {
-						if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
-							z.Versions[i].ObjectV2.MetaSys[k] = []byte(v)
-						}
-					}
-					z.Versions[i].ObjectV2.MetaSys[ReservedMetadataPrefixLower+"transition-status"] = []byte(fi.TransitionStatus)
-					if fi.TransitionStatus == lifecycle.TransitionComplete {
-						removeRestoreHeader(z.Versions[i].ObjectV2.MetaUser)
-					}
-					if z.SharedDataDirCount(version.ObjectV2.VersionID, version.ObjectV2.DataDir) > 0 {
-						return "", false, nil
-					}
-					return uuid.UUID(version.ObjectV2.DataDir).String(), false, nil
+		case osxl.ObjectType:
+			if v.Object.VersionID == id && updateVersion {
+				if v.Object.MetaSys == nil {
+					v.Object.MetaSys = make(map[string][]byte)
 				}
-				z.Versions = append(z.Versions[:i], z.Versions[i+1:]...)
-				if z.SharedDataDirCount(version.ObjectV2.VersionID, version.ObjectV2.DataDir) > 0 {
-					if fi.Deleted {
-						z.Versions = append(z.Versions, ventry)
-					}
-					// Found that another version references the same dataDir
-					// we shouldn't remove it, and only remove the version instead
-					return "", len(z.Versions) == 0, nil
+				v.Object.MetaSys[VersionPurgeStatusKey] = []byte(fi.VersionPurgeStatus)
+				work[i].version, work[i].dirty = v, true
+				entries, err := finalize(work)
+				if err != nil {
+					return "", false, err
 				}
-				if fi.Deleted {
-					z.Versions = append(z.Versions, ventry)
-				}
-				return uuid.UUID(version.ObjectV2.DataDir).String(), len(z.Versions) == 0, nil
+				staged.Entries = entries
+				z.meta = staged
+				return "", len(entries) == 0, nil
 			}
 		}
 	}
 
+	for i := range work {
+		v := work[i].version
+		if v.Type != osxl.ObjectType || v.Object.VersionID != id {
+			continue
+		}
+		if fi.TransitionStatus != "" {
+			if v.Object.MetaSys == nil {
+				v.Object.MetaSys = make(map[string][]byte)
+			}
+			for k, val := range fi.Metadata {
+				if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
+					v.Object.MetaSys[k] = []byte(val)
+				}
+			}
+			v.Object.MetaSys[ReservedMetadataPrefixLower+"transition-status"] = []byte(fi.TransitionStatus)
+			if fi.TransitionStatus == lifecycle.TransitionComplete {
+				if _, restored := caseInsensitiveMap(fi.Metadata).Lookup(xhttp.AmzRestore); !restored {
+					// Keep an existing stored restore header; only remove when
+					// explicitly cleared by a validated restore-expiry stage.
+					if _, existing := caseInsensitiveMap(v.Object.MetaUser).Lookup(xhttp.AmzRestore); !existing {
+						removeRestoreHeader(v.Object.MetaUser)
+					}
+				}
+			}
+			work[i].version, work[i].dirty = v, true
+			if countSharedDataDir(work, v.Object.VersionID, v.Object.DataDir) > 0 {
+				entries, err := finalize(work)
+				if err != nil {
+					return "", false, err
+				}
+				staged.Entries = entries
+				z.meta = staged
+				return "", false, nil
+			}
+			if fi.TransitionStatus == lifecycle.TransitionComplete {
+				// Transition complete without an active restore removes inline
+				// data before the header is rebuilt. Pending transition keeps it.
+				_, _ = staged.Data.Remove(osxl.VersionKey(removeVersionID))
+			}
+			entries, err := finalize(work)
+			if err != nil {
+				return "", false, err
+			}
+			staged.Entries = entries
+			z.meta = staged
+			return uuid.UUID(v.Object.DataDir).String(), false, nil
+		}
+		dataDir := v.Object.DataDir
+		shared := countSharedDataDir(work, v.Object.VersionID, dataDir)
+		work = append(work[:i], work[i+1:]...)
+		// The removed version's inline payload is keyed by its own version ID
+		// and is never shared with another version.
+		_, _ = staged.Data.Remove(osxl.VersionKey(v.Object.VersionID))
+		if shared > 0 || fi.Deleted {
+			if fi.Deleted {
+				work = append(work, workEntry{version: ventry, dirty: true})
+			}
+		}
+		entries, err := finalize(work)
+		if err != nil {
+			return "", false, err
+		}
+		staged.Entries = entries
+		z.meta = staged
+		if shared > 0 {
+			return "", len(entries) == 0, nil
+		}
+		return uuid.UUID(dataDir).String(), len(entries) == 0, nil
+	}
 	if fi.Deleted {
-		z.Versions = append(z.Versions, ventry)
+		work = append(work, workEntry{version: ventry, dirty: true})
+		entries, err := finalize(work)
+		if err != nil {
+			return "", false, err
+		}
+		staged.Entries = entries
+		z.meta = staged
 		return "", false, nil
 	}
 	return "", false, errFileVersionNotFound
 }
 
-// TotalSize returns the total size of all versions.
-func (z xlMetaV2) TotalSize() int64 {
-	var total int64
-	for i := range z.Versions {
-		switch z.Versions[i].Type {
-		case ObjectType:
-			total += z.Versions[i].ObjectV2.Size
-		case LegacyType:
-			total += z.Versions[i].ObjectV1.Stat.Size
-		}
+func objectID(v osxl.Version) [16]byte {
+	if v.Type == osxl.ObjectType && v.Object != nil {
+		return v.Object.VersionID
 	}
-	return total
+	if v.Type == osxl.DeleteType && v.DeleteMarker != nil {
+		return v.DeleteMarker.VersionID
+	}
+	return [16]byte{}
 }
 
-// ListVersions lists current versions, and current deleted
-// versions returns error for unexpected entries.
-// showPendingDeletes is set to true if ListVersions needs to list objects marked deleted
-// but waiting to be replicated
 func (z xlMetaV2) ListVersions(volume, path string) ([]FileInfo, time.Time, error) {
-	versions := make([]FileInfo, 0, len(z.Versions))
-	var err error
-
-	for _, version := range z.Versions {
-		if !version.Valid() {
+	if len(z.meta.Entries) == 0 {
+		return nil, time.Time{}, errFileNotFound
+	}
+	versions := make([]FileInfo, 0, len(z.meta.Entries))
+	for _, entry := range z.meta.Entries {
+		version, err := osxl.DecodeEntry(entry)
+		if err != nil {
 			return nil, time.Time{}, errFileCorrupt
 		}
-		var fi FileInfo
-		switch version.Type {
-		case ObjectType:
-			fi, err = version.ObjectV2.ToFileInfo(volume, path)
-		case DeleteType:
-			fi, err = version.DeleteMarker.ToFileInfo(volume, path)
-		case LegacyType:
-			fi, err = version.ObjectV1.ToFileInfo(volume, path)
-		}
+		fi, err := versionToFileInfo(version, volume, path)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
 		versions = append(versions, fi)
 	}
-
-	sort.Sort(versionsSorter(versions))
-
 	for i := range versions {
 		versions[i].NumVersions = len(versions)
 		if i > 0 {
 			versions[i].SuccessorModTime = versions[i-1].ModTime
 		}
 	}
-
 	versions[0].IsLatest = true
 	return versions, versions[0].ModTime, nil
 }
 
-func getModTimeFromVersion(v xlMetaV2Version) time.Time {
-	switch v.Type {
-	case ObjectType:
-		return time.Unix(0, v.ObjectV2.ModTime)
-	case DeleteType:
-		return time.Unix(0, v.DeleteMarker.ModTime)
-	case LegacyType:
-		return v.ObjectV1.Stat.ModTime
-	}
-	return time.Time{}
-}
-
-// ToFileInfo converts xlMetaV2 into a common FileInfo datastructure
-// for consumption across callers.
 func (z xlMetaV2) ToFileInfo(volume, path, versionID string) (fi FileInfo, err error) {
-	var uv uuid.UUID
-	if versionID != "" && versionID != nullVersionID {
-		uv, err = uuid.Parse(versionID)
-		if err != nil {
-			logger.LogIf(GlobalContext, fmt.Errorf("invalid versionID specified %s", versionID))
-			return FileInfo{}, errFileVersionNotFound
-		}
+	_, id, parseErr := versionIDBytes(versionID)
+	if parseErr != nil {
+		logger.LogIf(GlobalContext, fmt.Errorf("invalid versionID specified %s", versionID))
+		return FileInfo{}, errFileVersionNotFound
 	}
-
-	for _, version := range z.Versions {
-		if !version.Valid() {
-			logger.LogIf(GlobalContext, fmt.Errorf("invalid version detected %#v", version))
-			if versionID == "" {
-				return FileInfo{}, errFileNotFound
-			}
-			return FileInfo{}, errFileVersionNotFound
-
-		}
-	}
-
-	orderedVersions := make([]xlMetaV2Version, len(z.Versions))
-	copy(orderedVersions, z.Versions)
-
-	sort.Slice(orderedVersions, func(i, j int) bool {
-		mtime1 := getModTimeFromVersion(orderedVersions[i])
-		mtime2 := getModTimeFromVersion(orderedVersions[j])
-		return mtime1.After(mtime2)
-	})
-
 	if versionID == "" {
-		if len(orderedVersions) >= 1 {
-			switch orderedVersions[0].Type {
-			case ObjectType:
-				fi, err = orderedVersions[0].ObjectV2.ToFileInfo(volume, path)
-			case DeleteType:
-				fi, err = orderedVersions[0].DeleteMarker.ToFileInfo(volume, path)
-			case LegacyType:
-				fi, err = orderedVersions[0].ObjectV1.ToFileInfo(volume, path)
-			}
-			fi.IsLatest = true
-			fi.NumVersions = len(orderedVersions)
+		if len(z.meta.Entries) == 0 {
+			return FileInfo{}, errFileNotFound
+		}
+		version, err := osxl.DecodeEntry(z.meta.Entries[0])
+		if err != nil {
+			return FileInfo{}, errFileCorrupt
+		}
+		fi, err := versionToFileInfo(version, volume, path)
+		if err != nil {
 			return fi, err
 		}
-		return FileInfo{}, errFileNotFound
+		fi.IsLatest = true
+		fi.NumVersions = len(z.meta.Entries)
+		return fi, nil
 	}
-
-	var foundIndex = -1
-
-	for i := range orderedVersions {
-		switch orderedVersions[i].Type {
-		case ObjectType:
-			if bytes.Equal(orderedVersions[i].ObjectV2.VersionID[:], uv[:]) {
-				fi, err = orderedVersions[i].ObjectV2.ToFileInfo(volume, path)
-				foundIndex = i
-				break
-			}
-		case LegacyType:
-			if orderedVersions[i].ObjectV1.VersionID == versionID {
-				fi, err = orderedVersions[i].ObjectV1.ToFileInfo(volume, path)
-				foundIndex = i
-				break
-			}
-		case DeleteType:
-			if bytes.Equal(orderedVersions[i].DeleteMarker.VersionID[:], uv[:]) {
-				fi, err = orderedVersions[i].DeleteMarker.ToFileInfo(volume, path)
-				foundIndex = i
-				break
-			}
+	for i, entry := range z.meta.Entries {
+		if entry.Header.VersionID != id {
+			continue
 		}
-	}
-	if err != nil {
-		return fi, err
-	}
-
-	if foundIndex >= 0 {
-		// A version is found, fill dynamic fields
-		fi.IsLatest = foundIndex == 0
-		fi.NumVersions = len(z.Versions)
-		if foundIndex > 0 {
-			fi.SuccessorModTime = getModTimeFromVersion(orderedVersions[foundIndex-1])
+		version, err := osxl.DecodeEntry(entry)
+		if err != nil {
+			return FileInfo{}, errFileCorrupt
+		}
+		fi, err := versionToFileInfo(version, volume, path)
+		if err != nil {
+			return fi, err
+		}
+		fi.IsLatest = i == 0
+		fi.NumVersions = len(z.meta.Entries)
+		if i > 0 {
+			fi.SuccessorModTime = time.Unix(0, z.meta.Entries[i-1].Header.ModTime).UTC()
 		}
 		return fi, nil
 	}
-
-	if versionID == "" {
-		return FileInfo{}, errFileNotFound
-	}
-
 	return FileInfo{}, errFileVersionNotFound
-}
-
-// validData also protects consumers from mismatched parallel part arrays in
-// persisted metadata. Validate before indexing or allocating derived slices.
-func (j xlMetaV2Object) validData() bool {
-	if j.Size < 0 || !validStorageErasureInfo(ErasureInfo{DataBlocks: j.ErasureM, ParityBlocks: j.ErasureN, BlockSize: j.ErasureBlockSize}) {
-		return false
-	}
-	n := len(j.PartNumbers)
-	if n > globalMaxPartID || len(j.PartSizes) != n || len(j.PartETags) != n || len(j.PartActualSizes) != n {
-		return false
-	}
-	for i, number := range j.PartNumbers {
-		if number <= 0 || number > globalMaxPartID || j.PartSizes[i] < 0 {
-			return false
-		}
-	}
-	return true
 }

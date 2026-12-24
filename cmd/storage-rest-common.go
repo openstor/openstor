@@ -17,7 +17,7 @@
 package cmd
 
 const (
-	storageRESTVersion       = "v31" // Added RenameData with fileInfo()
+	storageRESTVersion       = "v32" // Added RepairMetadata()
 	storageRESTVersionPrefix = SlashSeparator + storageRESTVersion
 	storageRESTPrefix        = openstorReservedBucketPath + "/storage"
 )
@@ -36,6 +36,7 @@ const (
 	storageRESTMethodCreateFile     = "/createfile"
 	storageRESTMethodWriteAll       = "/writeall"
 	storageRESTMethodWriteMetadata  = "/writemetadata"
+	storageRESTMethodRepairMetadata = "/repairmetadata"
 	storageRESTMethodUpdateMetadata = "/updatemetadata"
 	storageRESTMethodDeleteVersion  = "/deleteversion"
 	storageRESTMethodReadVersion    = "/readversion"

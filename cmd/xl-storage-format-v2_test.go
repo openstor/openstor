@@ -1,150 +1,218 @@
-/*
- * MinIO Cloud Storage, (C) 2021 MinIO, Inc.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package cmd
 
 import (
 	"bytes"
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/pkg/osxl"
 )
 
-func TestXLV2FormatData(t *testing.T) {
-	failOnErr := func(err error) {
+func adapterFixture(versionID string) FileInfo {
+	return FileInfo{
+		Volume:    "bucket",
+		Name:      "object",
+		VersionID: versionID,
+		DataDir:   mustGetUUID(),
+		ModTime:   time.Unix(1700000000, 0).UTC(),
+		Size:      8,
+		Parts:     []ObjectPartInfo{{Number: 1, Size: 8, ActualSize: 8, ETag: "etag"}},
+		Erasure: ErasureInfo{
+			Algorithm:    erasureAlgorithm,
+			DataBlocks:   2,
+			ParityBlocks: 1,
+			BlockSize:    4,
+			Index:        1,
+			Distribution: []int{1, 2, 3},
+		},
+		Metadata: map[string]string{"content-type": "application/octet-stream"},
+	}
+}
+
+func TestOSXLAdapterRoundTripAndInlineData(t *testing.T) {
+	fi := adapterFixture(mustGetUUID())
+	fi.Data = []byte("inline-bytes")
+	meta := xlMetaV2{}
+	if err := meta.AddVersion(fi); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := meta.AppendTo(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(encoded, []byte("OSXL")) {
+		t.Fatal("adapter did not emit OSXL")
+	}
+	var loaded xlMetaV2
+	if err := loaded.Load(encoded); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loaded.ToFileInfo("bucket", "object", fi.VersionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Size != fi.Size {
+		t.Fatalf("size = %d, want %d", got.Size, fi.Size)
+	}
+	if got.Metadata["content-type"] != "application/octet-stream" {
+		t.Fatalf("metadata lost: %+v", got.Metadata)
+	}
+	inline, ok := loaded.findInlineData(osxl.VersionKey(versionIDForAdapter(t, fi.VersionID)))
+	if !ok || string(inline) != "inline-bytes" {
+		t.Fatalf("inline data = %q, %v", inline, ok)
+	}
+	versions, latest, err := loaded.ListVersions("bucket", "object")
+	if err != nil || len(versions) != 1 || !versions[0].IsLatest || !latest.Equal(fi.ModTime) {
+		t.Fatalf("ListVersions = %+v, %v, %v", versions, latest, err)
+	}
+}
+
+func versionIDForAdapter(t *testing.T, versionID string) [16]byte {
+	t.Helper()
+	_, id, err := versionIDBytes(versionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestOSXLAdapterTrimData(t *testing.T) {
+	fi := adapterFixture(mustGetUUID())
+	fi.Size = 0
+	fi.Parts = nil
+	fi.Data = nil
+	meta := xlMetaV2{}
+	if err := meta.AddVersion(fi); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := meta.AppendTo(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trimmed := xlMetaV2TrimData(encoded)
+	if len(trimmed) >= len(encoded) {
+		t.Fatal("inline data was not trimmed")
+	}
+	var original xlMetaV2
+	if err := original.Load(encoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(original.meta.Data) == 0 {
+		t.Fatal("original inline data missing")
+	}
+	if len(trimmed) != len(encoded)-len(original.meta.Data) {
+		t.Fatal("unexpected trim length")
+	}
+}
+
+func TestOSXLAdapterFailClosedWritesAndRepair(t *testing.T) {
+	root := t.TempDir()
+	s, err := newLocalXLStorage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err = s.MakeVol(ctx, "bucket"); err != nil {
+		t.Fatal(err)
+	}
+	fi := adapterFixture(mustGetUUID())
+	fi.Volume, fi.Name = "bucket", "object"
+	fi.Data = []byte("payload")
+	if err := s.WriteMetadata(ctx, "bucket", "object", fi); err != nil {
+		t.Fatal(err)
+	}
+	metaPath := filepath.Join(root, "bucket", "object", xlStorageFormatFile)
+	corrupt := []byte("not-osxl-metadata")
+	if err := os.WriteFile(metaPath, corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	assertUnchanged := func() {
 		t.Helper()
-		if err != nil {
-			t.Fatal(err)
+		got, err := os.ReadFile(metaPath)
+		if err != nil || !bytes.Equal(got, corrupt) {
+			t.Fatalf("corrupt metadata changed: %q / %v", got, err)
 		}
 	}
-	data := []byte("some object data")
-	data2 := []byte("some other object data")
+	if _, err := s.ReadVersion(ctx, "bucket", "object", "", false); err != errFileCorrupt {
+		t.Fatalf("ReadVersion corrupt error = %v", err)
+	}
+	if err := s.WriteMetadata(ctx, "bucket", "object", fi); err != errFileCorrupt {
+		t.Fatalf("WriteMetadata corrupt error = %v", err)
+	}
+	assertUnchanged()
+	update := fi
+	update.Metadata = map[string]string{"content-type": "application/octet-stream"}
+	if err := s.UpdateMetadata(ctx, "bucket", "object", update); err != errFileCorrupt {
+		t.Fatalf("UpdateMetadata corrupt error = %v", err)
+	}
+	assertUnchanged()
+	if err := s.DeleteVersion(ctx, "bucket", "object", FileInfo{VersionID: fi.VersionID}, false); err != errFileCorrupt {
+		t.Fatalf("DeleteVersion corrupt error = %v", err)
+	}
+	assertUnchanged()
+	if err := s.RepairMetadata(ctx, "bucket", "object", fi); err != nil {
+		t.Fatalf("RepairMetadata: %v", err)
+	}
+	repaired, err := os.ReadFile(metaPath)
+	if err != nil || !bytes.HasPrefix(repaired, []byte("OSXL")) {
+		t.Fatalf("repair did not write OSXL: %v", err)
+	}
+	got, err := s.ReadVersion(ctx, "bucket", "object", "", false)
+	if err != nil || got.VersionID != fi.VersionID {
+		t.Fatalf("repaired metadata unreadable: %+v / %v", got, err)
+	}
+}
 
-	xl := xlMetaV2{}
-	fi := FileInfo{
-		Volume:           "volume",
-		Name:             "object-name",
-		VersionID:        "756100c6-b393-4981-928a-d49bbc164741",
-		IsLatest:         true,
-		Deleted:          false,
-		TransitionStatus: "",
-		DataDir:          "bffea160-ca7f-465f-98bc-9b4f1c3ba1ef",
-		XLV1:             false,
-		ModTime:          time.Now(),
-		Size:             0,
-		Mode:             0,
-		Metadata:         nil,
-		Parts:            nil,
-		Erasure: ErasureInfo{
-			Algorithm:    ReedSolomon.String(),
-			DataBlocks:   4,
-			ParityBlocks: 2,
-			BlockSize:    10000,
-			Index:        1,
-			Distribution: []int{1, 2, 3, 4, 5, 6, 7, 8},
-			Checksums: []ChecksumInfo{{
-				PartNumber: 1,
-				Algorithm:  HighwayHash256S,
-				Hash:       nil,
-			}},
-		},
-		MarkDeleted:                   false,
-		DeleteMarkerReplicationStatus: "",
-		VersionPurgeStatus:            "",
-		Data:                          data,
-		NumVersions:                   1,
-		SuccessorModTime:              time.Time{},
+func TestOSXLAdapterListEmptyAndMetadataFiltering(t *testing.T) {
+	var empty xlMetaV2
+	if _, _, err := empty.ListVersions("bucket", "object"); err != errFileNotFound {
+		t.Fatalf("empty ListVersions error = %v", err)
 	}
+	fi := adapterFixture(mustGetUUID())
+	fi.Metadata = map[string]string{
+		"content-type":                        "text/plain",
+		xhttp.AmzMetaUnencryptedContentLength: "8",
+		xhttp.AmzMetaUnencryptedContentMD5:    "abc",
+	}
+	meta := xlMetaV2{}
+	if err := meta.AddVersion(fi); err != nil {
+		t.Fatal(err)
+	}
+	got, err := meta.ToFileInfo("bucket", "object", fi.VersionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5} {
+		if _, ok := got.Metadata[key]; ok {
+			t.Fatalf("sensitive metadata %q leaked", key)
+		}
+	}
+}
 
-	failOnErr(xl.AddVersion(fi))
-
-	fi.VersionID = mustGetUUID()
-	fi.DataDir = mustGetUUID()
-	fi.Data = data2
-	failOnErr(xl.AddVersion(fi))
-
-	serialized, err := xl.AppendTo(nil)
-	failOnErr(err)
-	// Roundtrip data
-	var xl2 xlMetaV2
-	failOnErr(xl2.Load(serialized))
-
-	// We should have one data entry
-	list, err := xl2.data.list()
-	failOnErr(err)
-	if len(list) != 2 {
-		t.Fatalf("want 1 entry, got %d", len(list))
+func TestOSXLAdapterTrimmedInlineMetaCache(t *testing.T) {
+	fi := adapterFixture(mustGetUUID())
+	fi.Size = 0
+	fi.Parts = nil
+	fi.Data = nil
+	meta := xlMetaV2{}
+	if err := meta.AddVersion(fi); err != nil {
+		t.Fatal(err)
 	}
-
-	if !bytes.Equal(xl2.data.find("756100c6-b393-4981-928a-d49bbc164741"), data) {
-		t.Fatal("Find data returned", xl2.data.find("756100c6-b393-4981-928a-d49bbc164741"))
+	encoded, err := meta.AppendTo(nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !bytes.Equal(xl2.data.find(fi.VersionID), data2) {
-		t.Fatal("Find data returned", xl2.data.find(fi.VersionID))
+	trimmed := xlMetaV2TrimData(encoded)
+	entry := metaCacheEntry{name: "object", metadata: trimmed}
+	if entry.isLatestDeletemarker() {
+		t.Fatal("trimmed inline object misclassified as delete marker")
 	}
-
-	// Remove entry
-	xl2.data.remove(fi.VersionID)
-	failOnErr(xl2.data.validate())
-	if xl2.data.find(fi.VersionID) != nil {
-		t.Fatal("Data was not removed:", xl2.data.find(fi.VersionID))
-	}
-	if xl2.data.entries() != 1 {
-		t.Fatal("want 1 entry, got", xl2.data.entries())
-	}
-	// Re-add
-	xl2.data.replace(fi.VersionID, fi.Data)
-	failOnErr(xl2.data.validate())
-	if xl2.data.entries() != 2 {
-		t.Fatal("want 2 entries, got", xl2.data.entries())
-	}
-
-	// Replace entry
-	xl2.data.replace("756100c6-b393-4981-928a-d49bbc164741", data2)
-	failOnErr(xl2.data.validate())
-	if xl2.data.entries() != 2 {
-		t.Fatal("want 2 entries, got", xl2.data.entries())
-	}
-	if !bytes.Equal(xl2.data.find("756100c6-b393-4981-928a-d49bbc164741"), data2) {
-		t.Fatal("Find data returned", xl2.data.find("756100c6-b393-4981-928a-d49bbc164741"))
-	}
-
-	if !xl2.data.rename("756100c6-b393-4981-928a-d49bbc164741", "new-key") {
-		t.Fatal("old key was not found")
-	}
-	failOnErr(xl2.data.validate())
-	if !bytes.Equal(xl2.data.find("new-key"), data2) {
-		t.Fatal("Find data returned", xl2.data.find("756100c6-b393-4981-928a-d49bbc164741"))
-	}
-	if xl2.data.entries() != 2 {
-		t.Fatal("want 2 entries, got", xl2.data.entries())
-	}
-	if !bytes.Equal(xl2.data.find(fi.VersionID), data2) {
-		t.Fatal("Find data returned", xl2.data.find(fi.DataDir))
-	}
-
-	// Test trimmed
-	xl2 = xlMetaV2{}
-	trimmed := xlMetaV2TrimData(serialized)
-	failOnErr(xl2.Load(trimmed))
-	if len(xl2.data) != 0 {
-		t.Fatal("data, was not trimmed, bytes left:", len(xl2.data))
-	}
-	// Corrupt metadata, last 5 bytes is the checksum, so go a bit further back.
-	trimmed[len(trimmed)-10] += 10
-	if err := xl2.Load(trimmed); err == nil {
-		t.Fatal("metadata corruption not detected")
+	got, err := entry.fileInfo("bucket")
+	if err != nil || got.Size != 0 || got.Deleted {
+		t.Fatalf("trimmed inline fileInfo = %+v / %v", got, err)
 	}
 }

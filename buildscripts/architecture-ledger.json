@@ -3841,7 +3841,20 @@
     ]
   },
   "target": {
-    "mutableStateAllowlist": [],
+    "mutableStateAllowlist": [
+      {
+        "package": "internal/clisupport",
+        "file": "internal/clisupport/help.go",
+        "name": "installOnce",
+        "reason": "idempotent process-wide CLI help installation; pre-existing Phase 0 baseline"
+      },
+      {
+        "package": "internal/clisupport",
+        "file": "internal/clisupport/help.go",
+        "name": "booleanUsageError",
+        "reason": "compiled error-message sentinel regexp; immutable in practice"
+      }
+    ],
     "serviceLocatorAllowlist": []
   },
   "dag": {

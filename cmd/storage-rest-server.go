@@ -366,6 +366,27 @@ func (s *storageRESTServer) WriteMetadataHandler(w http.ResponseWriter, r *http.
 	}
 }
 
+// RepairMetadata is the authenticated healing-only metadata repair route.
+func (s *storageRESTServer) RepairMetadataHandler(w http.ResponseWriter, r *http.Request) {
+	if !s.IsValid(w, r) {
+		return
+	}
+	volume := r.URL.Query().Get(storageRESTVolume)
+	filePath := r.URL.Query().Get(storageRESTFilePath)
+	if r.ContentLength < 0 {
+		s.writeErrorResponse(w, errInvalidArgument)
+		return
+	}
+	var fi FileInfo
+	if err := decodeStorageFileInfo(r, &fi); err != nil {
+		s.writeErrorResponse(w, err)
+		return
+	}
+	if err := s.storage.RepairMetadata(r.Context(), volume, filePath, fi); err != nil {
+		s.writeErrorResponse(w, err)
+	}
+}
+
 // UpdateMetadata update new updated metadata.
 func (s *storageRESTServer) UpdateMetadataHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {

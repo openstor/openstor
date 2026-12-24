@@ -132,35 +132,22 @@ func TestTransitionStorageClassFromPersistedReference(t *testing.T) {
 	}
 }
 
-func TestTransitionStorageLegacyAndSharedData(t *testing.T) {
+func TestTransitionStorageSharedData(t *testing.T) {
 	fi := transitionStorageFixture()
-	legacy := &xlMetaV1Object{Version: xlMetaVersion101, Format: xlMetaFormat, Stat: StatInfo{Size: fi.Size, ModTime: fi.ModTime}, Erasure: fi.Erasure, Meta: fi.Metadata, Parts: fi.Parts}
 	var meta xlMetaV2
-	if err := meta.AddLegacy(legacy); err != nil {
-		t.Fatal(err)
-	}
-	delta := FileInfo{VersionID: nullVersionID, TransitionStatus: lifecycle.TransitionPending, Metadata: make(map[string]string)}
-	if err := setTransitionedObject(delta.Metadata, transitionStorageReference()); err != nil {
-		t.Fatal(err)
-	}
-	dir, _, err := meta.DeleteVersion(delta)
-	if err != nil || dir != legacyDataDir {
-		t.Fatalf("legacy pending failed: %q / %v", dir, err)
-	}
-	if parseTransitionedObject(meta.Versions[0].ObjectV1.Meta) == nil {
-		t.Fatal("legacy destination was not saved")
-	}
-	meta = xlMetaV2{}
-	if err = meta.AddVersion(fi); err != nil {
+	if err := meta.AddVersion(fi); err != nil {
 		t.Fatal(err)
 	}
 	other := fi
 	other.VersionID, other.ModTime = mustGetUUID(), fi.ModTime.Add(time.Hour)
-	if err = meta.AddVersion(other); err != nil {
+	if err := meta.AddVersion(other); err != nil {
 		t.Fatal(err)
 	}
-	delta.VersionID, delta.TransitionStatus = fi.VersionID, lifecycle.TransitionComplete
-	dir, _, err = meta.DeleteVersion(delta)
+	delta := FileInfo{VersionID: fi.VersionID, TransitionStatus: lifecycle.TransitionComplete, Metadata: make(map[string]string)}
+	if err := setTransitionedObject(delta.Metadata, transitionStorageReference()); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := meta.DeleteVersion(delta)
 	if err != nil || dir != "" {
 		t.Fatalf("transition removed data shared with a local version: %q / %v", dir, err)
 	}

@@ -22,6 +22,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"github.com/openstor/openstor/pkg/osxl"
 )
 
 // metaCacheEntry is an object or a directory within an unknown bucket.
@@ -106,14 +108,18 @@ func (e *metaCacheEntry) isLatestDeletemarker() bool {
 	if e.cached != nil {
 		return e.cached.Deleted
 	}
-	if !isXL2V1Format(e.metadata) {
+	if !osxl.IsFormat(e.metadata) {
 		return false
 	}
 	var xlMeta xlMetaV2
-	if err := xlMeta.Load(e.metadata); err != nil || len(xlMeta.Versions) == 0 {
+	if err := xlMeta.loadTrimmed(e.metadata); err != nil {
 		return true
 	}
-	return xlMeta.Versions[len(xlMeta.Versions)-1].Type == DeleteType
+	typ, ok := xlMeta.latestVersionType()
+	if !ok {
+		return true
+	}
+	return typ == osxl.DeleteType
 }
 
 // fileInfo returns the decoded metadata.
@@ -128,7 +134,7 @@ func (e *metaCacheEntry) fileInfo(bucket string) (*FileInfo, error) {
 		}, nil
 	}
 	if e.cached == nil {
-		fi, err := getFileInfo(e.metadata, bucket, e.name, "", false)
+		fi, err := getFileInfoFromCache(e.metadata, bucket, e.name, "", false)
 		if err != nil {
 			return nil, err
 		}
@@ -153,7 +159,7 @@ func (e *metaCacheEntry) fileInfoVersions(bucket string) (FileInfoVersions, erro
 			},
 		}, nil
 	}
-	return getFileInfoVersions(e.metadata, bucket, e.name)
+	return getFileInfoVersionsFromCache(e.metadata, bucket, e.name)
 }
 
 // metaCacheEntries is a slice of metacache entries.

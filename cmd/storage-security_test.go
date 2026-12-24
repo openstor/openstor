@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/pkg/osxl"
 )
 
 func securityStorage(t *testing.T) *xlStorage {
@@ -190,7 +192,7 @@ func TestStorageSecurityMetadata(t *testing.T) {
 			if err := meta.AddVersion(fi); err == nil {
 				t.Fatal("AddVersion persisted invalid metadata")
 			}
-			if len(meta.Versions) != 0 {
+			if len(meta.meta.Entries) != 0 {
 				t.Fatal("invalid write mutated metadata")
 			}
 		})
@@ -205,14 +207,18 @@ func TestStorageSecurityMetadata(t *testing.T) {
 	if err := meta.AddVersion(valid); err != nil {
 		t.Fatal(err)
 	}
-	object := *meta.Versions[0].ObjectV2
-	object.PartSizes = nil
-	if _, err := object.ToFileInfo("bucket", "object"); err == nil {
+	version, err := osxl.DecodeEntry(meta.meta.Entries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	badObject := *version.Object
+	badObject.PartSizes = nil
+	if err := (osxl.Version{Type: osxl.ObjectType, Object: &badObject}).Validate(); err == nil {
 		t.Fatal("mismatched parallel arrays accepted")
 	}
-	object = *meta.Versions[0].ObjectV2
-	object.PartSizes = []int64{-1}
-	if object.validData() {
+	badObject = *version.Object
+	badObject.PartSizes = []int64{-1}
+	if err := (osxl.Version{Type: osxl.ObjectType, Object: &badObject}).Validate(); err == nil {
 		t.Fatal("negative persisted part accepted")
 	}
 	fi := securityFileInfo()

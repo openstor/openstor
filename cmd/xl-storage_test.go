@@ -259,7 +259,16 @@ func TestXLStorageReadVersion(t *testing.T) {
 
 	defer os.RemoveAll(path)
 
-	xlMeta, _ := os.ReadFile("testdata/xl.meta")
+	fi := adapterFixture(mustGetUUID())
+	fi.Data = []byte("fixture")
+	var metaFixture xlMetaV2
+	if err := metaFixture.AddVersion(fi); err != nil {
+		t.Fatal(err)
+	}
+	xlMeta, err := metaFixture.AppendTo(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Create files for the test cases.
 	if err = xlStorage.MakeVol(context.Background(), "exists"); err != nil {
