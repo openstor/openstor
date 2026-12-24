@@ -33,7 +33,7 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 )
 

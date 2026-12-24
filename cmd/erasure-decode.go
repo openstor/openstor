@@ -23,7 +23,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 )
 
 // Reads in parallel from readers.

@@ -23,7 +23,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/pkg/hash"
 )
 

@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	dto "github.com/prometheus/client_model/go"

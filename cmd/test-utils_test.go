@@ -55,10 +55,10 @@ import (
 
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
-	"github.com/openstor/openstor/cmd/config"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/logger"
-	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/rest"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/hash"
@@ -88,8 +88,7 @@ func TestMain(m *testing.M) {
 	globalConfigEncrypted = true
 
 	// disable ENVs which interfere with tests.
-	for _, env := range []string{
-	} {
+	for _, env := range []string{} {
 		os.Unsetenv(env)
 	}
 

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openstor/openstor/cmd/config"
 	"github.com/openstor/openstor/internal/clisupport"
+	"github.com/openstor/openstor/internal/config"
 	"github.com/urfave/cli/v3"
 )
 

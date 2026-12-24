@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"testing"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 // newStreamingSeedRequest hand-rolls a request shaped like the one

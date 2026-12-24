@@ -23,7 +23,7 @@ import (
 	"regexp"
 	"testing"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 // TestFiberAmzCopySourceRegex pins the X-Amz-Copy-Source header pattern used

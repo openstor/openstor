@@ -29,8 +29,8 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/mimedb"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )

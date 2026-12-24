@@ -22,7 +22,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 )
 

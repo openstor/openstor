@@ -30,7 +30,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/s2"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/tinylib/msgp/msgp"

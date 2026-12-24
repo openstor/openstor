@@ -23,8 +23,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/openstor/openstor/cmd/config"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/logger"
 	color "github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"

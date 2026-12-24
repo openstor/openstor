@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"

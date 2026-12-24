@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 )
 
 // localMetacacheMgr is the *local* manager for this peer.

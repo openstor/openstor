@@ -21,7 +21,7 @@ import (
 	"errors"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 

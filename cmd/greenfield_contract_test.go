@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openstor/openstor/cmd/config"
-	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/internal/config"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
 

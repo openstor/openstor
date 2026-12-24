@@ -28,9 +28,9 @@ import (
 	"sync"
 
 	humanize "github.com/dustin/go-humanize"
-	"github.com/openstor/openstor/cmd/config"
-	"github.com/openstor/openstor/cmd/config/storageclass"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/config/storageclass"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/color"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/sync/errgroup"

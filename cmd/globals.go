@@ -30,10 +30,10 @@ import (
 	"github.com/openstor/openstor/pkg/handlers"
 
 	"github.com/dustin/go-humanize"
-	"github.com/openstor/openstor/cmd/config/compress"
-	"github.com/openstor/openstor/cmd/config/identity/openid"
-	"github.com/openstor/openstor/cmd/config/storageclass"
-	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/internal/config/compress"
+	"github.com/openstor/openstor/internal/config/identity/openid"
+	"github.com/openstor/openstor/internal/config/storageclass"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/kms"
 

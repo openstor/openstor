@@ -27,7 +27,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 func TestBucketTrailingSlashDispatch(t *testing.T) {

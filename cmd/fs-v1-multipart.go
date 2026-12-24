@@ -30,7 +30,7 @@ import (
 	"time"
 
 	jsoniter "github.com/json-iterator/go"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/trie"
 )

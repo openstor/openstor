@@ -32,8 +32,8 @@ import (
 	"time"
 
 	"github.com/bits-and-blooms/bloom/v3"
-	"github.com/openstor/openstor/cmd/config/heal"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/config/heal"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/color"

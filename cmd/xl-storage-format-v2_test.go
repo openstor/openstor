@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/osxl"
 )
 

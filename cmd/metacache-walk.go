@@ -27,7 +27,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 )
 

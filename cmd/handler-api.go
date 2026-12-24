@@ -21,8 +21,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openstor/openstor/cmd/config/api"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/config/api"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/sys"
 )
 

@@ -28,9 +28,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
-	"github.com/openstor/openstor/cmd/crypto"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/logger"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 

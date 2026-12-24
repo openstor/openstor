@@ -41,9 +41,9 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/logger"
-	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/rest"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/certs"
 	"github.com/openstor/openstor/pkg/handlers"
 	"github.com/openstor/openstor/pkg/madmin"

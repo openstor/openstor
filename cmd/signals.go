@@ -23,7 +23,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 )
 
 func handleSignals() {

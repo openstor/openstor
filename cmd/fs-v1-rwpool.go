@@ -22,7 +22,7 @@ import (
 	pathutil "path"
 	"sync"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/lock"
 )
 

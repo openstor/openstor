@@ -6,7 +6,7 @@ import (
 	"context"
 	"net/http"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 

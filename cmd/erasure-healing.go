@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"

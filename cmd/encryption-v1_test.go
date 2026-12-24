@@ -30,8 +30,8 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/openstor/openstor-kits/sio"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
-	"github.com/openstor/openstor/cmd/crypto"
-	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/internal/crypto"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 var encryptRequestTests = []struct {

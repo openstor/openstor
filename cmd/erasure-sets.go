@@ -33,7 +33,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/bpool"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/dsync"

@@ -34,10 +34,10 @@ import (
 	"github.com/tinylib/msgp/msgp"
 
 	jwtreq "github.com/dgrijalva/jwt-go/request"
-	"github.com/openstor/openstor/cmd/config"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	xjwt "github.com/openstor/openstor/cmd/jwt"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/config"
+	xjwt "github.com/openstor/openstor/internal/jwt"
+	"github.com/openstor/openstor/internal/logger"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 

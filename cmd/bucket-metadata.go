@@ -30,8 +30,8 @@ import (
 
 	"github.com/openstor/openstor-kits/sio"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
-	"github.com/openstor/openstor/cmd/crypto"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/logger"
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"

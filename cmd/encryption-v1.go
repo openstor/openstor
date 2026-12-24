@@ -31,9 +31,9 @@ import (
 	"strings"
 
 	"github.com/openstor/openstor-kits/sio"
-	"github.com/openstor/openstor/cmd/crypto"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/logger"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/fips"
 )
 

@@ -24,10 +24,10 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
-	"github.com/openstor/openstor/cmd/crypto"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/http/stats"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/logger"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
+	"github.com/openstor/openstor/internal/xhttp/stats"
 )
 
 // Adds limiting body size middleware

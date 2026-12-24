@@ -24,7 +24,7 @@ import (
 	"sync/atomic"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/internal/crypto"
 )
 
 // This file contains native Fiber re-implementations of the global middleware

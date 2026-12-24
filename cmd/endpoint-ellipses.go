@@ -23,7 +23,7 @@ import (
 	"strings"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/pkg/ellipses"
 	"github.com/openstor/openstor/pkg/env"
 )

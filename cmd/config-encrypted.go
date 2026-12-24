@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/madmin"
 )

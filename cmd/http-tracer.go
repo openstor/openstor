@@ -29,7 +29,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/handlers"
 	trace "github.com/openstor/openstor/pkg/trace"
 )

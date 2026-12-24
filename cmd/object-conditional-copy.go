@@ -5,7 +5,7 @@ package cmd
 import (
 	"net/http"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 // Conditional copy is a separate contract from create-only PUT/completion.

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	xnet "github.com/openstor/openstor/pkg/net"

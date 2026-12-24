@@ -25,9 +25,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openstor/openstor/cmd/config/identity/openid"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/config/identity/openid"
+	"github.com/openstor/openstor/internal/logger"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )

@@ -34,9 +34,9 @@ import (
 
 	"github.com/dustin/go-humanize"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/cmd/config"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/logger"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/mountinfo"
 	xnet "github.com/openstor/openstor/pkg/net"

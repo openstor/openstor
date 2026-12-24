@@ -27,7 +27,7 @@ import (
 	"unicode/utf8"
 
 	jsoniter "github.com/json-iterator/go"
-	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 

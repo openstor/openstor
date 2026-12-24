@@ -26,8 +26,8 @@ import (
 	"testing"
 
 	"github.com/klauspost/compress/s2"
-	"github.com/openstor/openstor/cmd/config/compress"
-	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/internal/config/compress"
+	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/pkg/trie"
 )
 

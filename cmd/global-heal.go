@@ -23,7 +23,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/madmin"

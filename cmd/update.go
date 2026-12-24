@@ -23,7 +23,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/env"
 )
 

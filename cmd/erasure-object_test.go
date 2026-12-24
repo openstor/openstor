@@ -26,7 +26,7 @@ import (
 	"testing"
 
 	humanize "github.com/dustin/go-humanize"
-	"github.com/openstor/openstor/cmd/config/storageclass"
+	"github.com/openstor/openstor/internal/config/storageclass"
 )
 
 func TestRepeatPutObjectPart(t *testing.T) {

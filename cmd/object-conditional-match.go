@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openstor/openstor/cmd/crypto"
-	xhttp "github.com/openstor/openstor/cmd/http"
+	"github.com/openstor/openstor/internal/crypto"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 

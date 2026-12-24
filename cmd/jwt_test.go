@@ -24,7 +24,7 @@ import (
 
 	jwtgo "github.com/dgrijalva/jwt-go"
 
-	xjwt "github.com/openstor/openstor/cmd/jwt"
+	xjwt "github.com/openstor/openstor/internal/jwt"
 )
 
 // Tests the shared metrics/request bearer authenticator.

@@ -27,8 +27,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openstor/openstor/cmd/logger"
-	"github.com/openstor/openstor/cmd/logger/message/log"
+	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/logger/message/log"
 )
 
 type testLoggerI interface {

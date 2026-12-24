@@ -25,7 +25,7 @@ import (
 	"io"
 
 	"github.com/openstor/openstor-kits/highwayhash"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"golang.org/x/crypto/blake2b"
 )
 

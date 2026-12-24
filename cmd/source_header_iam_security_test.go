@@ -16,7 +16,7 @@ import (
 	"net/http"
 	"testing"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 // withAnonymousPolicySys arms globalPolicySys / globalBucketMetadataSys for

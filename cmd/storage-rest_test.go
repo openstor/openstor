@@ -26,7 +26,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
-	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/internal/config"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 

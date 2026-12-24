@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"hash/crc32"
 
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 

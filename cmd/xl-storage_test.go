@@ -29,7 +29,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/openstor/openstor/cmd/config/storageclass"
+	"github.com/openstor/openstor/internal/config/storageclass"
 )
 
 func TestCheckPathLength(t *testing.T) {

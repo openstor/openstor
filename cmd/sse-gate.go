@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 )
 

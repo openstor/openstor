@@ -28,7 +28,7 @@ import (
 	"time"
 
 	jwtgo "github.com/dgrijalva/jwt-go"
-	"github.com/openstor/openstor/cmd/jwt"
+	"github.com/openstor/openstor/internal/jwt"
 )
 
 const (

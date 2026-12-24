@@ -23,9 +23,9 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/openstor/openstor/cmd/http"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/internal/rest"
+	"github.com/openstor/openstor/internal/xhttp"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/dsync"
 )
 

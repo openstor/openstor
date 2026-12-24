@@ -28,9 +28,9 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	xhttp "github.com/openstor/openstor/cmd/http"
-	"github.com/openstor/openstor/cmd/logger"
-	"github.com/openstor/openstor/cmd/rest"
+	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/rest"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 const (

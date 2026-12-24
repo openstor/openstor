@@ -19,7 +19,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 func TestSignedHeaderCoverage(t *testing.T) {

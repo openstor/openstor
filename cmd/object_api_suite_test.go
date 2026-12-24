@@ -26,7 +26,7 @@ import (
 	"testing"
 
 	"github.com/dustin/go-humanize"
-	"github.com/openstor/openstor/cmd/crypto"
+	"github.com/openstor/openstor/internal/crypto"
 )
 
 // Return pointer to testOneByteReadEOF{}

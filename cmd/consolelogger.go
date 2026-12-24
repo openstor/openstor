@@ -22,9 +22,9 @@ import (
 	"context"
 	"sync"
 
-	"github.com/openstor/openstor/cmd/logger"
-	"github.com/openstor/openstor/cmd/logger/message/log"
-	"github.com/openstor/openstor/cmd/logger/target/console"
+	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/logger/message/log"
+	"github.com/openstor/openstor/internal/logger/target/console"
 	xnet "github.com/openstor/openstor/pkg/net"
 	"github.com/openstor/openstor/pkg/pubsub"
 )

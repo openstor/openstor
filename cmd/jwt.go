@@ -23,8 +23,8 @@ import (
 
 	jwtgo "github.com/dgrijalva/jwt-go"
 	jwtreq "github.com/dgrijalva/jwt-go/request"
-	xjwt "github.com/openstor/openstor/cmd/jwt"
-	"github.com/openstor/openstor/cmd/logger"
+	xjwt "github.com/openstor/openstor/internal/jwt"
+	"github.com/openstor/openstor/internal/logger"
 )
 
 const (

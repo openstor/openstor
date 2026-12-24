@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
-	xhttp "github.com/openstor/openstor/cmd/http"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/cmd/logger"
+	"github.com/openstor/openstor/internal/logger"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 

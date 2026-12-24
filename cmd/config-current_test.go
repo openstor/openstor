@@ -21,7 +21,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/openstor/openstor/cmd/config"
+	"github.com/openstor/openstor/internal/config"
 )
 
 func TestServerConfig(t *testing.T) {

@@ -32,9 +32,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	xhttp "github.com/openstor/openstor/cmd/http"
-	xjwt "github.com/openstor/openstor/cmd/jwt"
-	"github.com/openstor/openstor/cmd/logger"
+	xjwt "github.com/openstor/openstor/internal/jwt"
+	"github.com/openstor/openstor/internal/logger"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy"
