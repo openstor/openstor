@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
@@ -525,7 +526,7 @@ func (s *peerRESTServer) DeleteBucketMetadataHandler(w http.ResponseWriter, r *h
 	globalReplicationStats.Delete(bucketName)
 	globalBucketMetadataSys.Remove(bucketName)
 	if localMetacacheMgr != nil {
-		localMetacacheMgr.deleteBucketCache(bucketName)
+		localMetacacheMgr.DeleteBucketCache(bucketName)
 	}
 }
 
@@ -615,13 +616,14 @@ func (s *peerRESTServer) GetMetacacheListingHandler(w http.ResponseWriter, r *ht
 	}
 	ctx := newContext(r, w, "GetMetacacheListing")
 
-	var opts listPathOptions
+	var opts metacache.ListPathOptions
 	err := gob.NewDecoder(r.Body).Decode(&opts)
 	if err != nil && err != io.EOF {
 		s.writeErrorResponse(w, err)
 		return
 	}
-	resp := localMetacacheMgr.getBucket(ctx, opts.Bucket).findCache(opts)
+	opts.SetLogger(globalLogger, serverDebugLog)
+	resp := localMetacacheMgr.GetBucket(ctx, opts.Bucket).FindCache(opts)
 	globalLogger.LogIf(ctx, msgp.Encode(w, &resp))
 }
 
@@ -632,13 +634,13 @@ func (s *peerRESTServer) UpdateMetacacheListingHandler(w http.ResponseWriter, r 
 	}
 	ctx := newContext(r, w, "UpdateMetacacheListing")
 
-	var req metacache
+	var req metacache.Cache
 	err := msgp.Decode(r.Body, &req)
 	if err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
-	cache, err := localMetacacheMgr.updateCacheEntry(req)
+	cache, err := localMetacacheMgr.UpdateCacheEntry(req)
 	if err != nil {
 		s.writeErrorResponse(w, err)
 		return

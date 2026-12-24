@@ -679,7 +679,7 @@ func (sys *NotificationSys) DeleteBucketMetadata(ctx context.Context, bucketName
 	globalReplicationStats.Delete(bucketName)
 	globalBucketMetadataSys.Remove(bucketName)
 	if localMetacacheMgr != nil {
-		localMetacacheMgr.deleteBucketCache(bucketName)
+		localMetacacheMgr.DeleteBucketCache(bucketName)
 	}
 
 	ng := WithNPeers(len(sys.peerClients))

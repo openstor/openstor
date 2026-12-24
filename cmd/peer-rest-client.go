@@ -36,6 +36,7 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 
 	"github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/rest"
 	http "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bandwidth"
@@ -648,7 +649,7 @@ func (client *peerRESTClient) GetLocalDiskIDs(ctx context.Context) (diskIDs []st
 }
 
 // GetMetacacheListing - get a new or existing metacache.
-func (client *peerRESTClient) GetMetacacheListing(ctx context.Context, o listPathOptions) (*metacache, error) {
+func (client *peerRESTClient) GetMetacacheListing(ctx context.Context, o metacache.ListPathOptions) (*metacache.Cache, error) {
 	var reader bytes.Buffer
 	err := gob.NewEncoder(&reader).Encode(o)
 	if err != nil {
@@ -659,13 +660,13 @@ func (client *peerRESTClient) GetMetacacheListing(ctx context.Context, o listPat
 		globalLogger.LogIf(ctx, err)
 		return nil, err
 	}
-	var resp metacache
+	var resp metacache.Cache
 	defer http.DrainBody(respBody)
 	return &resp, msgp.Decode(respBody, &resp)
 }
 
-// UpdateMetacacheListing - update an existing metacache it will unconditionally be updated to the new state.
-func (client *peerRESTClient) UpdateMetacacheListing(ctx context.Context, m metacache) (metacache, error) {
+// UpdateMetacacheListing - update an existing metacache.Cache it will unconditionally be updated to the new state.
+func (client *peerRESTClient) UpdateMetacacheListing(ctx context.Context, m metacache.Cache) (metacache.Cache, error) {
 	b, err := m.MarshalMsg(nil)
 	if err != nil {
 		return m, err
@@ -676,7 +677,7 @@ func (client *peerRESTClient) UpdateMetacacheListing(ctx context.Context, m meta
 		return m, err
 	}
 	defer http.DrainBody(respBody)
-	var resp metacache
+	var resp metacache.Cache
 	return resp, msgp.Decode(respBody, &resp)
 
 }

@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 )
 
@@ -37,8 +38,8 @@ func renameAllBucketMetacache(epPath string) error {
 	return readDirFn(types.PathJoin(epPath, types.OpenStorMetaBucket, types.BucketMetaPrefix), func(name string, typ os.FileMode) error {
 		if typ == os.ModeDir {
 			tmpMetacacheOld := pathutil.Join(epPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID())
-			if err := renameAll(types.PathJoin(epPath, types.OpenStorMetaBucket, metacachePrefixForID(name, slashSeparator)), tmpMetacacheOld); err != nil && err != types.ErrFileNotFound {
-				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaBucket+metacachePrefixForID(types.OpenStorMetaBucket, slashSeparator)), tmpMetacacheOld,
+			if err := renameAll(types.PathJoin(epPath, types.OpenStorMetaBucket, metacache.PrefixForID(name, slashSeparator)), tmpMetacacheOld); err != nil && err != types.ErrFileNotFound {
+				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaBucket+metacache.PrefixForID(types.OpenStorMetaBucket, slashSeparator)), tmpMetacacheOld,
 					osErrToFileErr(err))
 			}
 		}
@@ -49,11 +50,12 @@ func renameAllBucketMetacache(epPath string) error {
 // listPath will return the requested entries.
 // If no more entries are in the listing io.EOF is returned,
 // otherwise nil or an unexpected error is returned.
-// The listPathOptions given will be checked and modified internally.
+// The metacache.ListPathOptions given will be checked and modified internally.
 // Required important fields are Bucket, Prefix, Separator.
 // Other important fields are Limit, Marker.
 // List ID always derived from the Marker.
-func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (entries metaCacheEntriesSorted, err error) {
+func (z *erasureServerPools) listPath(ctx context.Context, o metacache.ListPathOptions) (entries metacache.EntriesSorted, err error) {
+	o.SetLogger(globalLogger, serverDebugLog)
 	if err := checkListObjsArgs(ctx, o.Bucket, o.Prefix, o.Marker, z); err != nil {
 		return entries, err
 	}
@@ -91,13 +93,13 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 	}
 
 	// Decode and get the optional list id from the marker.
-	o.Marker, o.ID = parseMarker(o.Marker)
+	o.Marker, o.ID = metacache.ParseMarker(o.Marker)
 	o.Create = o.ID == ""
 	if o.ID == "" {
 		o.ID = mustGetUUID()
 	}
-	o.BaseDir = baseDirFromPrefix(o.Prefix)
-	if o.discardResult {
+	o.BaseDir = metacache.BaseDirFromPrefix(o.Prefix)
+	if o.DiscardResult() {
 		// Override for single object.
 		o.BaseDir = o.Prefix
 	}
@@ -108,16 +110,16 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 	// If the client DOES resume the listing a full cache
 	// will be generated due to the marker without ID and this check failing.
 	if o.Limit < 10 && o.Marker == "" && o.Create && o.Recursive {
-		o.discardResult = true
+		o.SetDiscardResult(true)
 		o.Transient = true
 	}
 
-	var cache metacache
+	var cache metacache.Cache
 	// If we don't have a list id we must ask the server if it has a cache or create a new.
 	if o.Create {
 		o.CurrentCycle = intDataUpdateTracker.current()
 		o.OldestCycle = globalNotificationSys.findEarliestCleanBloomFilter(ctx, path.Join(o.Bucket, o.BaseDir))
-		var cache metacache
+		var cache metacache.Cache
 		rpc := globalNotificationSys.restClientFromHash(o.Bucket)
 		if isReservedOrInvalidBucket(o.Bucket, false) {
 			rpc = nil
@@ -127,7 +129,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 		o.SetFilter()
 		if rpc == nil || o.Transient {
 			// Local
-			cache = localMetacacheMgr.findCache(ctx, o)
+			cache = localMetacacheMgr.FindCache(ctx, o)
 		} else {
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
@@ -142,18 +144,18 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 					globalLogger.LogIf(ctx, err)
 				}
 				o.Transient = true
-				cache = localMetacacheMgr.findCache(ctx, o)
+				cache = localMetacacheMgr.FindCache(ctx, o)
 			} else {
 				cache = *c
 			}
 		}
-		if cache.fileNotFound {
+		if cache.FileNotFound {
 			// No cache found, no entries found.
 			return entries, io.EOF
 		}
 		// Only create if we created a new.
-		o.Create = o.ID == cache.id
-		o.ID = cache.id
+		o.Create = o.ID == cache.ID
+		o.ID = cache.ID
 	}
 
 	var mu sync.Mutex
@@ -174,26 +176,26 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 					allAtEOF = false
 				}
 				errs[i] = err
-				entries.merge(e, -1)
+				entries.Merge(e, -1)
 
 				// Resolve non-trivial conflicts
-				entries.deduplicate(func(existing, _ *metaCacheEntry) (replace bool) {
-					if existing.isDir() {
+				entries.Deduplicate(func(existing, _ *metacache.Entry) (replace bool) {
+					if existing.IsDir() {
 						return false
 					}
-					eFIV, err := existing.fileInfo(o.Bucket)
+					eFIV, err := existing.FileInfo(o.Bucket)
 					if err != nil {
 						return true
 					}
-					oFIV, err := existing.fileInfo(o.Bucket)
+					oFIV, err := existing.FileInfo(o.Bucket)
 					if err != nil {
 						return false
 					}
 					return oFIV.ModTime.After(eFIV.ModTime)
 				})
-				if entries.len() > o.Limit {
+				if entries.Len() > o.Limit {
 					allAtEOF = false
-					entries.truncate(o.Limit)
+					entries.Truncate(o.Limit)
 				}
 			}(len(errs), set)
 			errs = append(errs, nil)
@@ -206,9 +208,9 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 		// All sets returned not found.
 		go func() {
 			// Update master cache with that information.
-			cache.status = scanStateSuccess
-			cache.fileNotFound = true
-			o.updateMetacacheListing(cache, globalNotificationSys.restClientFromHash(o.Bucket))
+			cache.Status = metacache.ScanStateSuccess
+			cache.FileNotFound = true
+			o.UpdateMetacacheListing(context.Background(), cache, localMetacacheMgr, metacacheRPC(globalNotificationSys.restClientFromHash(o.Bucket)))
 		}()
 		// cache returned not found, entries truncated.
 		return entries, io.EOF
@@ -225,10 +227,10 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 		globalLogger.LogIf(ctx, err)
 		return entries, err
 	}
-	truncated := entries.len() > o.Limit || !allAtEOF
-	entries.truncate(o.Limit)
-	if !o.discardResult {
-		entries.listID = o.ID
+	truncated := entries.Len() > o.Limit || !allAtEOF
+	entries.Truncate(o.Limit)
+	if !o.DiscardResult() {
+		entries.ListID = o.ID
 	}
 	if !truncated {
 		return entries, io.EOF

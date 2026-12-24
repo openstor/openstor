@@ -36,6 +36,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 	"github.com/openstor/openstor/pkg/wildcard"
@@ -947,7 +948,7 @@ func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, pre
 		return loi, types.NotImplemented{}
 	}
 
-	opts := listPathOptions{
+	opts := metacache.ListPathOptions{
 		Bucket:      bucket,
 		Prefix:      prefix,
 		Separator:   delimiter,
@@ -963,7 +964,7 @@ func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, pre
 	// more objects matching the prefix.
 	ri := logger.GetReqInfo(ctx)
 	if ri != nil && strings.Contains(ri.UserAgent, `1.0 Veeam/1.0 Backup`) && strings.HasSuffix(prefix, ".blk") {
-		opts.discardResult = true
+		opts.SetDiscardResult(true)
 		opts.Transient = true
 	}
 
@@ -973,10 +974,10 @@ func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, pre
 	}
 	if versionMarker == "" {
 		// If we are not looking for a specific version skip it.
-		marker, _ = parseMarker(marker)
-		merged.forwardPast(marker)
+		marker, _ = metacache.ParseMarker(marker)
+		merged.ForwardPast(marker)
 	}
-	objects := merged.fileInfoVersions(bucket, prefix, delimiter, versionMarker)
+	objects := merged.FileInfoVersions(bucket, prefix, delimiter, versionMarker, fileInfoToObjectInfo)
 	loi.IsTruncated = err == nil && len(objects) > 0
 	if maxKeys > 0 && len(objects) > maxKeys {
 		objects = objects[:maxKeys]
@@ -991,7 +992,7 @@ func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, pre
 	}
 	if loi.IsTruncated {
 		last := objects[len(objects)-1]
-		loi.NextMarker = encodeMarker(last.Name, merged.listID)
+		loi.NextMarker = metacache.EncodeMarker(last.Name, merged.ListID, globalLogger)
 		loi.NextVersionIDMarker = last.VersionID
 	}
 	return loi, nil
@@ -1010,7 +1011,7 @@ func maxKeysPlusOne(maxKeys int, addOne bool) int {
 func (z *erasureServerPools) ListObjects(ctx context.Context, bucket, prefix, marker, delimiter string, maxKeys int) (types.ListObjectsInfo, error) {
 	var loi types.ListObjectsInfo
 
-	merged, err := z.listPath(ctx, listPathOptions{
+	merged, err := z.listPath(ctx, metacache.ListPathOptions{
 		Bucket:      bucket,
 		Prefix:      prefix,
 		Separator:   delimiter,
@@ -1023,11 +1024,11 @@ func (z *erasureServerPools) ListObjects(ctx context.Context, bucket, prefix, ma
 		globalLogger.LogIf(ctx, err)
 		return loi, err
 	}
-	marker, _ = parseMarker(marker)
-	merged.forwardPast(marker)
+	marker, _ = metacache.ParseMarker(marker)
+	merged.ForwardPast(marker)
 
 	// Default is recursive, if delimiter is set then list non recursive.
-	objects := merged.fileInfos(bucket, prefix, delimiter)
+	objects := merged.FileInfos(bucket, prefix, delimiter, fileInfoToObjectInfo)
 	loi.IsTruncated = err == nil && len(objects) > 0
 	if maxKeys > 0 && len(objects) > maxKeys {
 		objects = objects[:maxKeys]
@@ -1042,7 +1043,7 @@ func (z *erasureServerPools) ListObjects(ctx context.Context, bucket, prefix, ma
 	}
 	if loi.IsTruncated {
 		last := objects[len(objects)-1]
-		loi.NextMarker = encodeMarker(last.Name, merged.listID)
+		loi.NextMarker = metacache.EncodeMarker(last.Name, merged.ListID, globalLogger)
 	}
 	return loi, nil
 }
@@ -1578,28 +1579,28 @@ func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 						return
 					}
 
-					healEntry := func(entry metaCacheEntry) {
-						if entry.isDir() {
+					healEntry := func(entry metacache.Entry) {
+						if entry.IsDir() {
 							return
 						}
 						// We might land at .metacache, .trash, .multipart
 						// no need to heal them skip, only when bucket
 						// is '.openstor.sys'
 						if bucket == types.OpenStorMetaBucket {
-							if wildcard.Match("buckets/*/.metacache/*", entry.name) {
+							if wildcard.Match("buckets/*/.metacache/*", entry.Name) {
 								return
 							}
-							if wildcard.Match("tmp/*", entry.name) {
+							if wildcard.Match("tmp/*", entry.Name) {
 								return
 							}
-							if wildcard.Match("multipart/*", entry.name) {
+							if wildcard.Match("multipart/*", entry.Name) {
 								return
 							}
-							if wildcard.Match("tmp-old/*", entry.name) {
+							if wildcard.Match("tmp-old/*", entry.Name) {
 								return
 							}
 						}
-						fivs, err := entry.fileInfoVersions(bucket)
+						fivs, err := entry.FileInfoVersions(bucket)
 						if err != nil {
 							errCh <- err
 							cancel()
@@ -1616,13 +1617,13 @@ func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 					}
 
 					// How to resolve partial results.
-					resolver := metadataResolutionParams{
-						dirQuorum: 1,
-						objQuorum: 1,
-						bucket:    bucket,
+					resolver := metacache.MetadataResolutionParams{
+						DirQuorum: 1,
+						ObjQuorum: 1,
+						Bucket:    bucket,
 					}
 
-					path := baseDirFromPrefix(prefix)
+					path := metacache.BaseDirFromPrefix(prefix)
 					if path == "" {
 						path = prefix
 					}
@@ -1636,8 +1637,8 @@ func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 						minDisks:       1,
 						reportNotFound: false,
 						agreed:         healEntry,
-						partial: func(entries metaCacheEntries, _ int, _ []error) {
-							entry, ok := entries.resolve(&resolver)
+						partial: func(entries metacache.Entries, _ int, _ []error) {
+							entry, ok := entries.Resolve(&resolver)
 							if ok {
 								healEntry(*entry)
 							}

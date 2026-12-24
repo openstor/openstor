@@ -1821,7 +1821,7 @@ func ExecObjectLayerTest(t TestErrHandler, objTest objTestType) {
 	defer cancel()
 
 	if localMetacacheMgr != nil {
-		localMetacacheMgr.deleteAll()
+		localMetacacheMgr.DeleteAll()
 	}
 	defer setObjectLayer(newObjectLayerFn())
 
@@ -1855,7 +1855,7 @@ func ExecObjectLayerTest(t TestErrHandler, objTest objTestType) {
 	}
 
 	if localMetacacheMgr != nil {
-		localMetacacheMgr.deleteAll()
+		localMetacacheMgr.DeleteAll()
 	}
 	defer setObjectLayer(newObjectLayerFn())
 
@@ -1880,7 +1880,7 @@ func ExecObjectLayerTest(t TestErrHandler, objTest objTestType) {
 	objTest(objLayer, ErasureTestStr, t)
 
 	if localMetacacheMgr != nil {
-		localMetacacheMgr.deleteAll()
+		localMetacacheMgr.DeleteAll()
 	}
 }
 

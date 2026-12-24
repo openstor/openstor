@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
@@ -214,25 +215,25 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []types.Bu
 			disks = disks[:3]
 		}
 
-		healEntry := func(entry metaCacheEntry) {
-			if entry.isDir() {
+		healEntry := func(entry metacache.Entry) {
+			if entry.IsDir() {
 				return
 			}
 			// We might land at .metacache, .trash, .multipart
 			// no need to heal them skip, only when bucket
 			// is '.openstor.sys'
 			if bucket.Name == types.OpenStorMetaBucket {
-				if wildcard.Match("buckets/*/.metacache/*", entry.name) {
+				if wildcard.Match("buckets/*/.metacache/*", entry.Name) {
 					return
 				}
-				if wildcard.Match("tmp/.trash/*", entry.name) {
+				if wildcard.Match("tmp/.trash/*", entry.Name) {
 					return
 				}
-				if wildcard.Match("multipart/*", entry.name) {
+				if wildcard.Match("multipart/*", entry.Name) {
 					return
 				}
 			}
-			fivs, err := entry.fileInfoVersions(bucket.Name)
+			fivs, err := entry.FileInfoVersions(bucket.Name)
 			if err != nil {
 				globalLogger.LogIf(ctx, err)
 				return
@@ -253,17 +254,17 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []types.Bu
 				}
 				bgSeq.logHeal(madmin.HealItemObject)
 			}
-			tracker.Object = entry.name
+			tracker.Object = entry.Name
 			if time.Since(tracker.LastUpdate) > time.Minute {
 				globalLogger.LogIf(ctx, updateHealingTracker(ctx, tracker))
 			}
 		}
 
 		// How to resolve partial results.
-		resolver := metadataResolutionParams{
-			dirQuorum: 1,
-			objQuorum: 1,
-			bucket:    bucket.Name,
+		resolver := metacache.MetadataResolutionParams{
+			DirQuorum: 1,
+			ObjQuorum: 1,
+			Bucket:    bucket.Name,
 		}
 
 		err := listPathRaw(ctx, listPathRawOptions{
@@ -274,8 +275,8 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []types.Bu
 			minDisks:       1,
 			reportNotFound: false,
 			agreed:         healEntry,
-			partial: func(entries metaCacheEntries, _ int, _ []error) {
-				entry, ok := entries.resolve(&resolver)
+			partial: func(entries metacache.Entries, _ int, _ []error) {
+				entry, ok := entries.Resolve(&resolver)
 				if ok {
 					healEntry(*entry)
 				}

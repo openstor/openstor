@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -204,11 +205,11 @@ func TestOSXLAdapterTrimmedInlineMetaCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	trimmed := xlmeta.TrimData(encoded)
-	entry := metaCacheEntry{name: "object", metadata: trimmed}
-	if entry.isLatestDeletemarker() {
+	entry := metacache.Entry{Name: "object", Metadata: trimmed}
+	if entry.IsLatestDeletemarker() {
 		t.Fatal("trimmed inline object misclassified as delete marker")
 	}
-	got, err := entry.fileInfo("bucket")
+	got, err := entry.FileInfo("bucket")
 	if err != nil || got.Size != 0 || got.Deleted {
 		t.Fatalf("trimmed inline fileInfo = %+v / %v", got, err)
 	}

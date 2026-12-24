@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
@@ -72,9 +73,9 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 	}
 
 	// Use a small block size to start sending quickly
-	w := newMetacacheWriter(wr, 16<<10)
+	w := metacache.NewWriter(wr, 16<<10)
 	defer w.Close()
-	out, err := w.stream()
+	out, err := w.Stream()
 	if err != nil {
 		return err
 	}
@@ -90,9 +91,9 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 			// if baseDir is already a directory object, consider it
 			// as part of the list call, this is a AWS S3 specific
 			// behavior.
-			out <- metaCacheEntry{
-				name:     opts.BaseDir,
-				metadata: xlmeta.TrimData(metadata),
+			out <- metacache.Entry{
+				Name:     opts.BaseDir,
+				Metadata: xlmeta.TrimData(metadata),
 			}
 		} else {
 			if st, err := os.Lstat(types.PathJoin(volumeDir, opts.BaseDir, xlStorageFormatFile)); err == nil && st.Mode().IsRegular() {
@@ -148,17 +149,17 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 			}
 			// If root was an object return it as such.
 			if types.HasSuffix(entry, xlStorageFormatFile) {
-				var meta metaCacheEntry
-				meta.metadata, err = xioutil.ReadFile(types.PathJoin(volumeDir, current, entry))
+				var meta metacache.Entry
+				meta.Metadata, err = xioutil.ReadFile(types.PathJoin(volumeDir, current, entry))
 				if err != nil {
 					globalLogger.LogIf(ctx, err)
 					continue
 				}
-				meta.metadata = xlmeta.TrimData(meta.metadata)
-				meta.name = strings.TrimSuffix(entry, xlStorageFormatFile)
-				meta.name = strings.TrimSuffix(meta.name, types.SlashSeparator)
-				meta.name = types.PathJoin(current, meta.name)
-				meta.name = types.DecodeDirObject(meta.name)
+				meta.Metadata = xlmeta.TrimData(meta.Metadata)
+				meta.Name = strings.TrimSuffix(entry, xlStorageFormatFile)
+				meta.Name = strings.TrimSuffix(meta.Name, types.SlashSeparator)
+				meta.Name = types.PathJoin(current, meta.Name)
+				meta.Name = types.DecodeDirObject(meta.Name)
 				out <- meta
 				return nil
 			}
@@ -177,12 +178,12 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 			if contextCanceled(ctx) {
 				return ctx.Err()
 			}
-			meta := metaCacheEntry{name: types.PathJoin(current, entry)}
+			meta := metacache.Entry{Name: types.PathJoin(current, entry)}
 
 			// If directory entry on stack before this, pop it now.
-			for len(dirStack) > 0 && dirStack[len(dirStack)-1] < meta.name {
+			for len(dirStack) > 0 && dirStack[len(dirStack)-1] < meta.Name {
 				pop := dirStack[len(dirStack)-1]
-				out <- metaCacheEntry{name: pop}
+				out <- metacache.Entry{Name: pop}
 				if opts.Recursive {
 					// Scan folder we found. Should be in correct sort order where we are.
 					forward = ""
@@ -198,23 +199,23 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 			// Check it by attempting to read metadata.
 			_, isDirObj := dirObjects[entry]
 			if isDirObj {
-				meta.name = meta.name[:len(meta.name)-1] + types.DirSuffixWithSlash
+				meta.Name = meta.Name[:len(meta.Name)-1] + types.DirSuffixWithSlash
 			}
 
-			meta.metadata, err = xioutil.ReadFile(types.PathJoin(volumeDir, meta.name, xlStorageFormatFile))
+			meta.Metadata, err = xioutil.ReadFile(types.PathJoin(volumeDir, meta.Name, xlStorageFormatFile))
 			switch {
 			case err == nil:
 				// It was an object
 				if isDirObj {
-					meta.name = strings.TrimSuffix(meta.name, types.DirSuffixWithSlash) + slashSeparator
+					meta.Name = strings.TrimSuffix(meta.Name, types.DirSuffixWithSlash) + slashSeparator
 				}
 				out <- meta
 			case osIsNotExist(err):
 				// NOT an object, append to stack (with slash)
 				// If dirObject, but no metadata (which is unexpected) we skip it.
 				if !isDirObj {
-					if !isDirEmpty(types.PathJoin(volumeDir, meta.name+slashSeparator)) {
-						dirStack = append(dirStack, meta.name+slashSeparator)
+					if !isDirEmpty(types.PathJoin(volumeDir, meta.Name+slashSeparator)) {
+						dirStack = append(dirStack, meta.Name+slashSeparator)
 					}
 				}
 			case isSysErrNotDir(err):
@@ -226,7 +227,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr i
 		// If directory entry left on stack, pop it now.
 		for len(dirStack) > 0 {
 			pop := dirStack[len(dirStack)-1]
-			out <- metaCacheEntry{name: pop}
+			out <- metacache.Entry{Name: pop}
 			if opts.Recursive {
 				// Scan folder we found. Should be in correct sort order where we are.
 				forward = ""

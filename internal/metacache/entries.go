@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package metacache
 
 import (
 	"bytes"
@@ -29,44 +29,44 @@ import (
 	"github.com/openstor/openstor/pkg/osxl"
 )
 
-// metaCacheEntry is an object or a directory within an unknown bucket.
-type metaCacheEntry struct {
+// Entry is an object or a directory within an unknown bucket.
+type Entry struct {
 	// name is the full name of the object including prefixes
-	name string
+	Name string
 	// Metadata. If none is present it is not an object but only a prefix.
 	// Entries without metadata will only be present in non-recursive scans.
-	metadata []byte
+	Metadata []byte
 
 	// cached contains the metadata if decoded.
-	cached *types.FileInfo
+	Cached *types.FileInfo
 }
 
 // isDir returns if the entry is representing a prefix directory.
-func (e metaCacheEntry) isDir() bool {
-	return len(e.metadata) == 0
+func (e Entry) IsDir() bool {
+	return len(e.Metadata) == 0
 }
 
 // isObject returns if the entry is representing an object.
-func (e metaCacheEntry) isObject() bool {
-	return len(e.metadata) > 0
+func (e Entry) IsObject() bool {
+	return len(e.Metadata) > 0
 }
 
 // hasPrefix returns whether an entry has a specific prefix
-func (e metaCacheEntry) hasPrefix(s string) bool {
-	return strings.HasPrefix(e.name, s)
+func (e Entry) HasPrefix(s string) bool {
+	return strings.HasPrefix(e.Name, s)
 }
 
 // likelyMatches returns if the entries match by comparing name and metadata length.
-func (e *metaCacheEntry) likelyMatches(other *metaCacheEntry) bool {
+func (e *Entry) LikelyMatches(other *Entry) bool {
 	// This should reject 99%
-	if len(e.metadata) != len(other.metadata) || e.name != other.name {
+	if len(e.Metadata) != len(other.Metadata) || e.Name != other.Name {
 		return false
 	}
 	return true
 }
 
 // matches returns if the entries match by comparing their latest version fileinfo.
-func (e *metaCacheEntry) matches(other *metaCacheEntry, bucket string) bool {
+func (e *Entry) Matches(other *Entry, bucket string) bool {
 	if e == nil && other == nil {
 		return true
 	}
@@ -75,12 +75,12 @@ func (e *metaCacheEntry) matches(other *metaCacheEntry, bucket string) bool {
 	}
 
 	// This should reject 99%
-	if len(e.metadata) != len(other.metadata) || e.name != other.name {
+	if len(e.Metadata) != len(other.Metadata) || e.Name != other.Name {
 		return false
 	}
 
-	eFi, eErr := e.fileInfo(bucket)
-	oFi, oErr := other.fileInfo(bucket)
+	eFi, eErr := e.FileInfo(bucket)
+	oFi, oErr := other.FileInfo(bucket)
 	if eErr != nil || oErr != nil {
 		return eErr == oErr
 	}
@@ -89,14 +89,14 @@ func (e *metaCacheEntry) matches(other *metaCacheEntry, bucket string) bool {
 }
 
 // isInDir returns whether the entry is in the dir when considering the separator.
-func (e metaCacheEntry) isInDir(dir, separator string) bool {
+func (e Entry) IsInDir(dir, separator string) bool {
 	if len(dir) == 0 {
 		// Root
-		idx := strings.Index(e.name, separator)
-		return idx == -1 || idx == len(e.name)-len(separator)
+		idx := strings.Index(e.Name, separator)
+		return idx == -1 || idx == len(e.Name)-len(separator)
 	}
-	ext := strings.TrimPrefix(e.name, dir)
-	if len(ext) != len(e.name) {
+	ext := strings.TrimPrefix(e.Name, dir)
+	if len(ext) != len(e.Name) {
 		idx := strings.Index(ext, separator)
 		// If separator is not found or is last entry, ok.
 		return idx == -1 || idx == len(ext)-len(separator)
@@ -107,15 +107,15 @@ func (e metaCacheEntry) isInDir(dir, separator string) bool {
 // isLatestDeletemarker returns whether the latest version is a delete marker.
 // If metadata is NOT versioned false will always be returned.
 // If v2 and UNABLE to load metadata true will be returned.
-func (e *metaCacheEntry) isLatestDeletemarker() bool {
-	if e.cached != nil {
-		return e.cached.Deleted
+func (e *Entry) IsLatestDeletemarker() bool {
+	if e.Cached != nil {
+		return e.Cached.Deleted
 	}
-	if !osxl.IsFormat(e.metadata) {
+	if !osxl.IsFormat(e.Metadata) {
 		return false
 	}
 	var xlMeta xlmeta.XLMetaV2
-	if err := xlMeta.LoadTrimmed(e.metadata); err != nil {
+	if err := xlMeta.LoadTrimmed(e.Metadata); err != nil {
 		return true
 	}
 	typ, ok := xlMeta.LatestVersionType()
@@ -128,83 +128,83 @@ func (e *metaCacheEntry) isLatestDeletemarker() bool {
 // fileInfo returns the decoded metadata.
 // If entry is a directory it is returned as that.
 // If versioned the latest version will be returned.
-func (e *metaCacheEntry) fileInfo(bucket string) (*types.FileInfo, error) {
-	if e.isDir() {
+func (e *Entry) FileInfo(bucket string) (*types.FileInfo, error) {
+	if e.IsDir() {
 		return &types.FileInfo{
 			Volume: bucket,
-			Name:   e.name,
+			Name:   e.Name,
 			Mode:   uint32(os.ModeDir),
 		}, nil
 	}
-	if e.cached == nil {
-		fi, err := xlmeta.GetFileInfoFromCache(e.metadata, bucket, e.name, "", false)
+	if e.Cached == nil {
+		fi, err := xlmeta.GetFileInfoFromCache(e.Metadata, bucket, e.Name, "", false)
 		if err != nil {
 			return nil, err
 		}
-		e.cached = &fi
+		e.Cached = &fi
 	}
-	return e.cached, nil
+	return e.Cached, nil
 }
 
 // fileInfoVersions returns the metadata as FileInfoVersions.
 // If entry is a directory it is returned as that.
-func (e *metaCacheEntry) fileInfoVersions(bucket string) (types.FileInfoVersions, error) {
-	if e.isDir() {
+func (e *Entry) FileInfoVersions(bucket string) (types.FileInfoVersions, error) {
+	if e.IsDir() {
 		return types.FileInfoVersions{
 			Volume: bucket,
-			Name:   e.name,
+			Name:   e.Name,
 			Versions: []types.FileInfo{
 				{
 					Volume: bucket,
-					Name:   e.name,
+					Name:   e.Name,
 					Mode:   uint32(os.ModeDir),
 				},
 			},
 		}, nil
 	}
-	return xlmeta.GetFileInfoVersionsFromCache(e.metadata, bucket, e.name)
+	return xlmeta.GetFileInfoVersionsFromCache(e.Metadata, bucket, e.Name)
 }
 
-// metaCacheEntries is a slice of metacache entries.
-type metaCacheEntries []metaCacheEntry
+// Entries is a slice of Cache entries.
+type Entries []Entry
 
 // less function for sorting.
-func (m metaCacheEntries) less(i, j int) bool {
-	return m[i].name < m[j].name
+func (m Entries) less(i, j int) bool {
+	return m[i].Name < m[j].Name
 }
 
 // sort entries by name.
 // m is sorted and a sorted metadata object is returned.
 // Changes to m will also be reflected in the returned object.
-func (m metaCacheEntries) sort() metaCacheEntriesSorted {
-	if m.isSorted() {
-		return metaCacheEntriesSorted{o: m}
+func (m Entries) Sort() EntriesSorted {
+	if m.IsSorted() {
+		return EntriesSorted{Entries: m}
 	}
 	sort.Slice(m, m.less)
-	return metaCacheEntriesSorted{o: m}
+	return EntriesSorted{Entries: m}
 }
 
 // isSorted returns whether the objects are sorted.
 // This is usually orders of magnitude faster than actually sorting.
-func (m metaCacheEntries) isSorted() bool {
+func (m Entries) IsSorted() bool {
 	return sort.SliceIsSorted(m, m.less)
 }
 
 // shallowClone will create a shallow clone of the array objects,
 // but object metadata will not be cloned.
-func (m metaCacheEntries) shallowClone() metaCacheEntries {
-	dst := make(metaCacheEntries, len(m))
+func (m Entries) ShallowClone() Entries {
+	dst := make(Entries, len(m))
 	copy(dst, m)
 	return dst
 }
 
-type metadataResolutionParams struct {
-	dirQuorum int    // Number if disks needed for a directory to 'exist'.
-	objQuorum int    // Number of disks needed for an object to 'exist'.
-	bucket    string // Name of the bucket. Used for generating cached fileinfo.
+type MetadataResolutionParams struct {
+	DirQuorum int    // Number if disks needed for a directory to 'exist'.
+	ObjQuorum int    // Number of disks needed for an object to 'exist'.
+	Bucket    string // Name of the bucket. Used for generating cached fileinfo.
 }
 
-func (m metaCacheEntries) resolve(r *metadataResolutionParams) (selected *metaCacheEntry, ok bool) {
+func (m Entries) Resolve(r *MetadataResolutionParams) (selected *Entry, ok bool) {
 	if len(m) == 0 {
 		return nil, false
 	}
@@ -214,17 +214,17 @@ func (m metaCacheEntries) resolve(r *metadataResolutionParams) (selected *metaCa
 	var selFIV *types.FileInfo
 	for i := range m {
 		entry := &m[i]
-		if entry.name == "" {
+		if entry.Name == "" {
 			continue
 		}
-		if entry.isDir() {
+		if entry.IsDir() {
 			dirExists++
 			selected = entry
 			continue
 		}
 
 		// Get new entry metadata
-		fiv, err := entry.fileInfo(r.bucket)
+		fiv, err := entry.FileInfo(r.Bucket)
 		if err != nil {
 			continue
 		}
@@ -236,7 +236,7 @@ func (m metaCacheEntries) resolve(r *metadataResolutionParams) (selected *metaCa
 			continue
 		}
 
-		if selected.matches(entry, r.bucket) {
+		if selected.Matches(entry, r.Bucket) {
 			continue
 		}
 	}
@@ -245,18 +245,18 @@ func (m metaCacheEntries) resolve(r *metadataResolutionParams) (selected *metaCa
 		return nil, false
 	}
 
-	if selected.isDir() && dirExists < r.dirQuorum {
+	if selected.IsDir() && dirExists < r.DirQuorum {
 		return nil, false
-	} else if !selected.isDir() && objExists < r.objQuorum {
+	} else if !selected.IsDir() && objExists < r.ObjQuorum {
 		return nil, false
 	}
 	return selected, true
 }
 
 // firstFound returns the first found and the number of set entries.
-func (m metaCacheEntries) firstFound() (first *metaCacheEntry, n int) {
+func (m Entries) FirstFound() (first *Entry, n int) {
 	for _, entry := range m {
-		if entry.name != "" {
+		if entry.Name != "" {
 			n++
 			if first == nil {
 				first = &entry
@@ -268,27 +268,27 @@ func (m metaCacheEntries) firstFound() (first *metaCacheEntry, n int) {
 
 // names will return all names in order.
 // Since this allocates it should not be used in critical functions.
-func (m metaCacheEntries) names() []string {
+func (m Entries) Names() []string {
 	res := make([]string, 0, len(m))
 	for _, obj := range m {
-		res = append(res, obj.name)
+		res = append(res, obj.Name)
 	}
 	return res
 }
 
-// metaCacheEntriesSorted contains metacache entries that are sorted.
-type metaCacheEntriesSorted struct {
-	o metaCacheEntries
+// EntriesSorted contains Cache entries that are sorted.
+type EntriesSorted struct {
+	Entries Entries
 	// list id is not serialized
-	listID string
+	ListID string
 }
 
 // writeTo will write all objects to the provided output.
 //
 //nolint:unused
-func (m metaCacheEntriesSorted) writeTo(writer io.Writer) error {
-	w := newMetacacheWriter(writer, 1<<20)
-	if err := w.write(m.o...); err != nil {
+func (m EntriesSorted) writeTo(writer io.Writer) error {
+	w := NewWriter(writer, 1<<20)
+	if err := w.Write(m.Entries...); err != nil {
 		w.Close()
 		return err
 	}
@@ -297,9 +297,9 @@ func (m metaCacheEntriesSorted) writeTo(writer io.Writer) error {
 
 // shallowClone will create a shallow clone of the array objects,
 // but object metadata will not be cloned.
-func (m metaCacheEntriesSorted) shallowClone() metaCacheEntriesSorted {
+func (m EntriesSorted) ShallowClone() EntriesSorted {
 	// We have value receiver so we already have a copy.
-	m.o = m.o.shallowClone()
+	m.Entries = m.Entries.ShallowClone()
 	return m
 }
 
@@ -307,29 +307,40 @@ func (m metaCacheEntriesSorted) shallowClone() metaCacheEntriesSorted {
 // If the iterator function returns iterating stops.
 //
 //nolint:unused
-func (m *metaCacheEntriesSorted) iterate(fn func(entry metaCacheEntry) (cont bool)) {
+func (m *EntriesSorted) Iterate(fn func(entry Entry) (cont bool)) {
 	if m == nil {
 		return
 	}
-	for _, o := range m.o {
+	for _, o := range m.Entries {
 		if !fn(o) {
 			return
 		}
 	}
 }
 
-// fileInfoVersions converts the metadata to FileInfoVersions where possible.
+// ObjectInfoConverter converts decoded file metadata to an ObjectInfo using
+// caller-owned bucket versioning and storage-class configuration.
+type ObjectInfoConverter func(fi types.FileInfo, bucket, object string) types.ObjectInfo
+
+func convertObjectInfo(convert ObjectInfoConverter, fi types.FileInfo, bucket, object string) types.ObjectInfo {
+	if convert != nil {
+		return convert(fi, bucket, object)
+	}
+	return xlmeta.ToObjectInfo(fi, bucket, object, xlmeta.ToObjectInfoOptions{})
+}
+
+// FileInfoVersions converts the metadata to FileInfoVersions where possible.
 // Metadata that cannot be decoded is skipped.
-func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, afterV string) (versions []types.ObjectInfo) {
-	versions = make([]types.ObjectInfo, 0, m.len())
+func (m *EntriesSorted) FileInfoVersions(bucket, prefix, delimiter, afterV string, convert ObjectInfoConverter) (versions []types.ObjectInfo) {
+	versions = make([]types.ObjectInfo, 0, m.Len())
 	prevPrefix := ""
-	for _, entry := range m.o {
-		if entry.isObject() {
+	for _, entry := range m.Entries {
+		if entry.IsObject() {
 			if delimiter != "" {
-				idx := strings.Index(strings.TrimPrefix(entry.name, prefix), delimiter)
+				idx := strings.Index(strings.TrimPrefix(entry.Name, prefix), delimiter)
 				if idx >= 0 {
 					idx = len(prefix) + idx + len(delimiter)
-					currPrefix := entry.name[:idx]
+					currPrefix := entry.Name[:idx]
 					if currPrefix == prevPrefix {
 						continue
 					}
@@ -343,7 +354,7 @@ func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, aft
 				}
 			}
 
-			fiv, err := entry.fileInfoVersions(bucket)
+			fiv, err := entry.FileInfoVersions(bucket)
 			if err != nil {
 				continue
 			}
@@ -358,22 +369,22 @@ func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, aft
 			}
 
 			for _, version := range fiVersions {
-				versions = append(versions, fileInfoToObjectInfo(version, bucket, entry.name))
+				versions = append(versions, convertObjectInfo(convert, version, bucket, entry.Name))
 			}
 
 			continue
 		}
 
-		if entry.isDir() {
+		if entry.IsDir() {
 			if delimiter == "" {
 				continue
 			}
-			idx := strings.Index(strings.TrimPrefix(entry.name, prefix), delimiter)
+			idx := strings.Index(strings.TrimPrefix(entry.Name, prefix), delimiter)
 			if idx < 0 {
 				continue
 			}
 			idx = len(prefix) + idx + len(delimiter)
-			currPrefix := entry.name[:idx]
+			currPrefix := entry.Name[:idx]
 			if currPrefix == prevPrefix {
 				continue
 			}
@@ -391,16 +402,18 @@ func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, aft
 
 // fileInfoVersions converts the metadata to FileInfoVersions where possible.
 // Metadata that cannot be decoded is skipped.
-func (m *metaCacheEntriesSorted) fileInfos(bucket, prefix, delimiter string) (objects []types.ObjectInfo) {
-	objects = make([]types.ObjectInfo, 0, m.len())
+// FileInfos converts the metadata to ObjectInfo values where possible.
+// Metadata that cannot be decoded is skipped.
+func (m *EntriesSorted) FileInfos(bucket, prefix, delimiter string, convert ObjectInfoConverter) (objects []types.ObjectInfo) {
+	objects = make([]types.ObjectInfo, 0, m.Len())
 	prevPrefix := ""
-	for _, entry := range m.o {
-		if entry.isObject() {
+	for _, entry := range m.Entries {
+		if entry.IsObject() {
 			if delimiter != "" {
-				idx := strings.Index(strings.TrimPrefix(entry.name, prefix), delimiter)
+				idx := strings.Index(strings.TrimPrefix(entry.Name, prefix), delimiter)
 				if idx >= 0 {
 					idx = len(prefix) + idx + len(delimiter)
-					currPrefix := entry.name[:idx]
+					currPrefix := entry.Name[:idx]
 					if currPrefix == prevPrefix {
 						continue
 					}
@@ -414,22 +427,22 @@ func (m *metaCacheEntriesSorted) fileInfos(bucket, prefix, delimiter string) (ob
 				}
 			}
 
-			fi, err := entry.fileInfo(bucket)
+			fi, err := entry.FileInfo(bucket)
 			if err == nil {
-				objects = append(objects, fileInfoToObjectInfo(*fi, bucket, entry.name))
+				objects = append(objects, convertObjectInfo(convert, *fi, bucket, entry.Name))
 			}
 			continue
 		}
-		if entry.isDir() {
+		if entry.IsDir() {
 			if delimiter == "" {
 				continue
 			}
-			idx := strings.Index(strings.TrimPrefix(entry.name, prefix), delimiter)
+			idx := strings.Index(strings.TrimPrefix(entry.Name, prefix), delimiter)
 			if idx < 0 {
 				continue
 			}
 			idx = len(prefix) + idx + len(delimiter)
-			currPrefix := entry.name[:idx]
+			currPrefix := entry.Name[:idx]
 			if currPrefix == prevPrefix {
 				continue
 			}
@@ -446,42 +459,42 @@ func (m *metaCacheEntriesSorted) fileInfos(bucket, prefix, delimiter string) (ob
 }
 
 // forwardTo will truncate m so only entries that are s or after is in the list.
-func (m *metaCacheEntriesSorted) forwardTo(s string) {
+func (m *EntriesSorted) ForwardTo(s string) {
 	if s == "" {
 		return
 	}
-	idx := sort.Search(len(m.o), func(i int) bool {
-		return m.o[i].name >= s
+	idx := sort.Search(len(m.Entries), func(i int) bool {
+		return m.Entries[i].Name >= s
 	})
-	m.o = m.o[idx:]
+	m.Entries = m.Entries[idx:]
 }
 
 // forwardPast will truncate m so only entries that are after s is in the list.
-func (m *metaCacheEntriesSorted) forwardPast(s string) {
+func (m *EntriesSorted) ForwardPast(s string) {
 	if s == "" {
 		return
 	}
-	idx := sort.Search(len(m.o), func(i int) bool {
-		return m.o[i].name > s
+	idx := sort.Search(len(m.Entries), func(i int) bool {
+		return m.Entries[i].Name > s
 	})
-	m.o = m.o[idx:]
+	m.Entries = m.Entries[idx:]
 }
 
 // merge will merge other into m.
 // If the same entries exists in both and metadata matches only one is added,
 // otherwise the entry from m will be placed first.
 // Operation time is expected to be O(n+m).
-func (m *metaCacheEntriesSorted) merge(other metaCacheEntriesSorted, limit int) {
-	merged := make(metaCacheEntries, 0, m.len()+other.len())
-	a := m.entries()
-	b := other.entries()
+func (m *EntriesSorted) Merge(other EntriesSorted, limit int) {
+	merged := make(Entries, 0, m.Len()+other.Len())
+	a := m.All()
+	b := other.All()
 	for len(a) > 0 && len(b) > 0 {
-		if a[0].name == b[0].name && bytes.Equal(a[0].metadata, b[0].metadata) {
+		if a[0].Name == b[0].Name && bytes.Equal(a[0].Metadata, b[0].Metadata) {
 			// Same, discard one.
 			merged = append(merged, a[0])
 			a = a[1:]
 			b = b[1:]
-		} else if a[0].name < b[0].name {
+		} else if a[0].Name < b[0].Name {
 			merged = append(merged, a[0])
 			a = a[1:]
 		} else {
@@ -497,31 +510,31 @@ func (m *metaCacheEntriesSorted) merge(other metaCacheEntriesSorted, limit int) 
 		merged = append(merged, a...)
 		merged = append(merged, b...)
 	}
-	m.o = merged
+	m.Entries = merged
 }
 
 // filter allows selective filtering with the provided function.
 //
 //nolint:unused
-func (m *metaCacheEntriesSorted) filter(fn func(entry *metaCacheEntry) bool) {
-	dst := m.o[:0]
-	for _, o := range m.o {
+func (m *EntriesSorted) Filter(fn func(entry *Entry) bool) {
+	dst := m.Entries[:0]
+	for _, o := range m.Entries {
 		if fn(&o) {
 			dst = append(dst, o)
 		}
 	}
-	m.o = dst
+	m.Entries = dst
 }
 
 // filterPrefix will filter m to only contain entries with the specified prefix.
-func (m *metaCacheEntriesSorted) filterPrefix(s string) {
+func (m *EntriesSorted) FilterPrefix(s string) {
 	if s == "" {
 		return
 	}
-	m.forwardTo(s)
-	for i, o := range m.o {
-		if !o.hasPrefix(s) {
-			m.o = m.o[:i]
+	m.ForwardTo(s)
+	for i, o := range m.Entries {
+		if !o.HasPrefix(s) {
+			m.Entries = m.Entries[:i]
 			break
 		}
 	}
@@ -529,39 +542,39 @@ func (m *metaCacheEntriesSorted) filterPrefix(s string) {
 
 // filterObjectsOnly will remove prefix directories.
 // Order is preserved, but the underlying slice is modified.
-func (m *metaCacheEntriesSorted) filterObjectsOnly() {
-	dst := m.o[:0]
-	for _, o := range m.o {
-		if !o.isDir() {
+func (m *EntriesSorted) FilterObjectsOnly() {
+	dst := m.Entries[:0]
+	for _, o := range m.Entries {
+		if !o.IsDir() {
 			dst = append(dst, o)
 		}
 	}
-	m.o = dst
+	m.Entries = dst
 }
 
 // filterPrefixesOnly will remove objects.
 // Order is preserved, but the underlying slice is modified.
-func (m *metaCacheEntriesSorted) filterPrefixesOnly() {
-	dst := m.o[:0]
-	for _, o := range m.o {
-		if o.isDir() {
+func (m *EntriesSorted) FilterPrefixesOnly() {
+	dst := m.Entries[:0]
+	for _, o := range m.Entries {
+		if o.IsDir() {
 			dst = append(dst, o)
 		}
 	}
-	m.o = dst
+	m.Entries = dst
 }
 
 // filterRecursiveEntries will keep entries only with the prefix that doesn't contain separator.
 // This can be used to remove recursive listings.
 // To return root elements only set prefix to an empty string.
 // Order is preserved, but the underlying slice is modified.
-func (m *metaCacheEntriesSorted) filterRecursiveEntries(prefix, separator string) {
-	dst := m.o[:0]
+func (m *EntriesSorted) FilterRecursiveEntries(prefix, separator string) {
+	dst := m.Entries[:0]
 	if prefix != "" {
-		m.forwardTo(prefix)
-		for _, o := range m.o {
-			ext := strings.TrimPrefix(o.name, prefix)
-			if len(ext) != len(o.name) {
+		m.ForwardTo(prefix)
+		for _, o := range m.Entries {
+			ext := strings.TrimPrefix(o.Name, prefix)
+			if len(ext) != len(o.Name) {
 				if !strings.Contains(ext, separator) {
 					dst = append(dst, o)
 				}
@@ -569,39 +582,39 @@ func (m *metaCacheEntriesSorted) filterRecursiveEntries(prefix, separator string
 		}
 	} else {
 		// No prefix, simpler
-		for _, o := range m.o {
-			if !strings.Contains(o.name, separator) {
+		for _, o := range m.Entries {
+			if !strings.Contains(o.Name, separator) {
 				dst = append(dst, o)
 			}
 		}
 	}
-	m.o = dst
+	m.Entries = dst
 }
 
 // truncate the number of entries to maximum n.
-func (m *metaCacheEntriesSorted) truncate(n int) {
+func (m *EntriesSorted) Truncate(n int) {
 	if m == nil {
 		return
 	}
-	if len(m.o) > n {
-		m.o = m.o[:n]
+	if len(m.Entries) > n {
+		m.Entries = m.Entries[:n]
 	}
 }
 
 // len returns the number of objects and prefix dirs in m.
-func (m *metaCacheEntriesSorted) len() int {
+func (m *EntriesSorted) Len() int {
 	if m == nil {
 		return 0
 	}
-	return len(m.o)
+	return len(m.Entries)
 }
 
 // entries returns the underlying objects as is currently represented.
-func (m *metaCacheEntriesSorted) entries() metaCacheEntries {
+func (m *EntriesSorted) All() Entries {
 	if m == nil {
 		return nil
 	}
-	return m.o
+	return m.Entries
 }
 
 // deduplicate entries in the list.
@@ -609,14 +622,14 @@ func (m *metaCacheEntriesSorted) entries() metaCacheEntries {
 // The function should return whether the existing entry should be replaced with other.
 // If no compareMeta is provided duplicates may be left.
 // This is indicated by the returned boolean.
-func (m *metaCacheEntriesSorted) deduplicate(compareMeta func(existing, other *metaCacheEntry) (replace bool)) (dupesLeft bool) {
-	dst := m.o[:0]
-	for j := range m.o {
+func (m *EntriesSorted) Deduplicate(compareMeta func(existing, other *Entry) (replace bool)) (dupesLeft bool) {
+	dst := m.Entries[:0]
+	for j := range m.Entries {
 		found := false
-		obj := &m.o[j]
+		obj := &m.Entries[j]
 		for i := len(dst) - 1; i >= 0; i++ {
 			existing := &dst[i]
-			if existing.name != obj.name {
+			if existing.Name != obj.Name {
 				break
 			}
 
@@ -628,7 +641,7 @@ func (m *metaCacheEntriesSorted) deduplicate(compareMeta func(existing, other *m
 				found = true
 				break
 			}
-			if obj.likelyMatches(existing) {
+			if obj.LikelyMatches(existing) {
 				found = true
 				break
 			}
@@ -641,6 +654,6 @@ func (m *metaCacheEntriesSorted) deduplicate(compareMeta func(existing, other *m
 			dst = append(dst, *obj)
 		}
 	}
-	m.o = dst
+	m.Entries = dst
 	return dupesLeft
 }

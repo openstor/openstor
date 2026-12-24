@@ -14,20 +14,22 @@
  * limitations under the License.
  */
 
-package cmd
+package metacache
 
 import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/openstor/openstor/internal/logger"
 )
 
 // markerTagVersion is the marker version.
 // Should not need to be updated unless a fundamental change is made to the marker format.
 const markerTagVersion = "v1"
 
-// parseMarker will parse a marker possibly encoded with encodeMarker
-func parseMarker(s string) (marker, uuid string) {
+// ParseMarker will parse a marker possibly encoded with EncodeMarker
+func ParseMarker(s string) (marker, uuid string) {
 	if !strings.Contains(s, "[openstor_cache:"+markerTagVersion) {
 		return s, ""
 	}
@@ -55,14 +57,16 @@ func parseMarker(s string) (marker, uuid string) {
 	return
 }
 
-// encodeMarker will encode a uuid and return it as a marker.
+// EncodeMarker will encode a uuid and return it as a marker.
 // uuid cannot contain '[', ':' or ','.
-func encodeMarker(marker, uuid string) string {
+func EncodeMarker(marker, uuid string, log *logger.Runtime) string {
 	if uuid == "" {
 		return marker
 	}
 	if strings.ContainsAny(uuid, "[:,") {
-		globalLogger.LogIf(context.Background(), fmt.Errorf("encodeMarker: uuid %s contained invalid characters", uuid))
+		if log != nil {
+			log.LogIf(context.Background(), fmt.Errorf("encodeMarker: uuid %s contained invalid characters", uuid))
+		}
 	}
 	return fmt.Sprintf("%s[openstor_cache:%s,id:%s]", marker, markerTagVersion, uuid)
 }

@@ -1,12 +1,14 @@
-package cmd
+package metacache
 
 import (
 	"fmt"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func Benchmark_bucketMetacache_findCache(b *testing.B) {
-	bm := newBucketMetacache("", false)
+	bm := NewManager(Config{}, nil).newBucketCache("", false)
 	const elements = 50000
 	const paths = 100
 	if elements%paths != 0 {
@@ -17,8 +19,8 @@ func Benchmark_bucketMetacache_findCache(b *testing.B) {
 		pathNames[i] = fmt.Sprintf("prefix/%d", i)
 	}
 	for i := 0; i < elements; i++ {
-		bm.findCache(listPathOptions{
-			ID:           mustGetUUID(),
+		bm.FindCache(ListPathOptions{
+			ID:           testMustGetUUID(),
 			Bucket:       "",
 			BaseDir:      pathNames[i%paths],
 			Prefix:       "",
@@ -36,8 +38,8 @@ func Benchmark_bucketMetacache_findCache(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		bm.findCache(listPathOptions{
-			ID:           mustGetUUID(),
+		bm.FindCache(ListPathOptions{
+			ID:           testMustGetUUID(),
 			Bucket:       "",
 			BaseDir:      pathNames[i%paths],
 			Prefix:       "",
@@ -52,4 +54,8 @@ func Benchmark_bucketMetacache_findCache(b *testing.B) {
 			OldestCycle:  uint64(0),
 		})
 	}
+}
+
+func testMustGetUUID() string {
+	return uuid.NewString()
 }

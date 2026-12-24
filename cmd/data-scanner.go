@@ -37,6 +37,7 @@ import (
 
 	"github.com/bits-and-blooms/bloom/v3"
 	"github.com/openstor/openstor/internal/config/heal"
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/color"
@@ -548,10 +549,10 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 		// If that doesn't bring it back we remove the folder and assume it was deleted.
 		// This means that the next run will not look for it.
 		// How to resolve results.
-		resolver := metadataResolutionParams{
-			dirQuorum: getReadQuorum(len(f.disks)),
-			objQuorum: getReadQuorum(len(f.disks)),
-			bucket:    "",
+		resolver := metacache.MetadataResolutionParams{
+			DirQuorum: getReadQuorum(len(f.disks)),
+			ObjQuorum: getReadQuorum(len(f.disks)),
+			Bucket:    "",
 		}
 
 		healObjectsPrefix := color.Green("healObjects:")
@@ -563,7 +564,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 
 			// Dynamic time delay.
 			wait := scannerSleeper.Timer(ctx)
-			resolver.bucket = bucket
+			resolver.Bucket = bucket
 
 			foundObjs := false
 			dangling := false
@@ -577,24 +578,24 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 				reportNotFound: true,
 				minDisks:       len(f.disks), // We want full consistency.
 				// Weird, maybe transient error.
-				agreed: func(entry metaCacheEntry) {
+				agreed: func(entry metacache.Entry) {
 					if f.dataUsageScannerDebug {
-						console.Debugf(healObjectsPrefix+" got agreement: %v\n", entry.name)
+						console.Debugf(healObjectsPrefix+" got agreement: %v\n", entry.Name)
 					}
 				},
 				// Some disks have data for this.
-				partial: func(entries metaCacheEntries, nAgreed int, errs []error) {
+				partial: func(entries metacache.Entries, nAgreed int, errs []error) {
 					if f.dataUsageScannerDebug {
 						console.Debugf(healObjectsPrefix+" got partial, %d agreed, errs: %v\n", nAgreed, errs)
 					}
 
 					// agreed value less than expected quorum
-					dangling = nAgreed < resolver.objQuorum || nAgreed < resolver.dirQuorum
+					dangling = nAgreed < resolver.ObjQuorum || nAgreed < resolver.DirQuorum
 
 					// Sleep and reset.
 					wait()
 					wait = scannerSleeper.Timer(ctx)
-					entry, ok := entries.resolve(&resolver)
+					entry, ok := entries.Resolve(&resolver)
 					if !ok {
 						for _, err := range errs {
 							if err != nil {
@@ -603,22 +604,22 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 						}
 
 						// If no errors, queue it for healing.
-						entry, _ = entries.firstFound()
+						entry, _ = entries.FirstFound()
 					}
 
 					if f.dataUsageScannerDebug {
-						console.Debugf(healObjectsPrefix+" resolved to: %v, dir: %v\n", entry.name, entry.isDir())
+						console.Debugf(healObjectsPrefix+" resolved to: %v, dir: %v\n", entry.Name, entry.IsDir())
 					}
 
-					if entry.isDir() {
+					if entry.IsDir() {
 						return
 					}
 					// We got an entry which we should be able to heal.
-					fiv, err := entry.fileInfoVersions(bucket)
+					fiv, err := entry.FileInfoVersions(bucket)
 					if err != nil {
 						err := bgSeq.queueHealTask(healSource{
 							bucket:    bucket,
-							object:    entry.name,
+							object:    entry.Name,
 							versionID: "",
 						}, madmin.HealItemObject)
 						if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {

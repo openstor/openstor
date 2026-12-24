@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package metacache
 
 import (
 	"bytes"
@@ -27,6 +27,7 @@ import (
 
 	jsoniter "github.com/json-iterator/go"
 	"github.com/klauspost/compress/s2"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/tinylib/msgp/msgp"
 )
@@ -39,7 +40,7 @@ import (
 //
 // All stream elements are msgpack encoded.
 //
-// 1 Integer, metacacheStreamVersion of the writer.
+// 1 Integer, streamVersion of the writer.
 // This can be used for managing breaking changes.
 //
 // For each element:
@@ -51,10 +52,10 @@ import (
 // Streams can be assumed to be sorted in ascending order.
 // If the stream ends before a false boolean it can be assumed it was truncated.
 
-const metacacheStreamVersion = 1
+const streamVersion = 1
 
-// metacacheWriter provides a serializer of metacache objects.
-type metacacheWriter struct {
+// Writer provides a serializer of Cache objects.
+type Writer struct {
 	mw        *msgp.Writer
 	creator   func() error
 	closer    func() error
@@ -64,14 +65,14 @@ type metacacheWriter struct {
 	streamWg  sync.WaitGroup
 }
 
-// newMetacacheWriter will create a serializer that will write objects in given order to the output.
+// NewWriter will create a serializer that will write objects in given order to the output.
 // Provide a block size that affects latency. If 0 a default of 128KiB will be used.
 // Block size can be up to 4MiB.
-func newMetacacheWriter(out io.Writer, blockSize int) *metacacheWriter {
+func NewWriter(out io.Writer, blockSize int) *Writer {
 	if blockSize < 8<<10 {
 		blockSize = 128 << 10
 	}
-	w := metacacheWriter{
+	w := Writer{
 		mw:        nil,
 		blockSize: blockSize,
 	}
@@ -79,7 +80,7 @@ func newMetacacheWriter(out io.Writer, blockSize int) *metacacheWriter {
 		s2w := s2.NewWriter(out, s2.WriterBlockSize(blockSize), s2.WriterConcurrency(2))
 		w.mw = msgp.NewWriter(s2w)
 		w.creator = nil
-		if err := w.mw.WriteByte(metacacheStreamVersion); err != nil {
+		if err := w.mw.WriteByte(streamVersion); err != nil {
 			return err
 		}
 
@@ -106,9 +107,9 @@ func newMetacacheWriter(out io.Writer, blockSize int) *metacacheWriter {
 // write one or more objects to the stream in order.
 // It is favorable to send as many objects as possible in a single write,
 // but no more than math.MaxUint32
-func (w *metacacheWriter) write(objs ...metaCacheEntry) error {
+func (w *Writer) Write(objs ...Entry) error {
 	if w == nil {
-		return errors.New("metacacheWriter: nil writer")
+		return errors.New("Writer: nil writer")
 	}
 	if len(objs) == 0 {
 		return nil
@@ -117,26 +118,26 @@ func (w *metacacheWriter) write(objs ...metaCacheEntry) error {
 		err := w.creator()
 		w.creator = nil
 		if err != nil {
-			return fmt.Errorf("metacacheWriter: unable to create writer: %w", err)
+			return fmt.Errorf("Writer: unable to create writer: %w", err)
 		}
 		if w.mw == nil {
-			return errors.New("metacacheWriter: writer not initialized")
+			return errors.New("Writer: writer not initialized")
 		}
 	}
 	for _, o := range objs {
-		if len(o.name) == 0 {
-			return errors.New("metacacheWriter: no name provided")
+		if len(o.Name) == 0 {
+			return errors.New("Writer: no name provided")
 		}
 		// Indicate EOS
 		err := w.mw.WriteBool(true)
 		if err != nil {
 			return err
 		}
-		err = w.mw.WriteString(o.name)
+		err = w.mw.WriteString(o.Name)
 		if err != nil {
 			return err
 		}
-		err = w.mw.WriteBytes(o.metadata)
+		err = w.mw.WriteBytes(o.Metadata)
 		if err != nil {
 			return err
 		}
@@ -147,25 +148,25 @@ func (w *metacacheWriter) write(objs ...metaCacheEntry) error {
 
 // stream entries to the output.
 // The returned channel should be closed when done.
-// Any error is reported when closing the metacacheWriter.
-func (w *metacacheWriter) stream() (chan<- metaCacheEntry, error) {
+// Any error is reported when closing the Writer.
+func (w *Writer) Stream() (chan<- Entry, error) {
 	if w.creator != nil {
 		err := w.creator()
 		w.creator = nil
 		if err != nil {
-			return nil, fmt.Errorf("metacacheWriter: unable to create writer: %w", err)
+			return nil, fmt.Errorf("Writer: unable to create writer: %w", err)
 		}
 		if w.mw == nil {
-			return nil, errors.New("metacacheWriter: writer not initialized")
+			return nil, errors.New("Writer: writer not initialized")
 		}
 	}
-	var objs = make(chan metaCacheEntry, 100)
+	var objs = make(chan Entry, 100)
 	w.streamErr = nil
 	w.streamWg.Add(1)
 	go func() {
 		defer w.streamWg.Done()
 		for o := range objs {
-			if len(o.name) == 0 || w.streamErr != nil {
+			if len(o.Name) == 0 || w.streamErr != nil {
 				continue
 			}
 			// Indicate EOS
@@ -174,12 +175,12 @@ func (w *metacacheWriter) stream() (chan<- metaCacheEntry, error) {
 				w.streamErr = err
 				continue
 			}
-			err = w.mw.WriteString(o.name)
+			err = w.mw.WriteString(o.Name)
 			if err != nil {
 				w.streamErr = err
 				continue
 			}
-			err = w.mw.WriteBytes(o.metadata)
+			err = w.mw.WriteBytes(o.Metadata)
 			if err != nil {
 				w.streamErr = err
 				continue
@@ -191,7 +192,7 @@ func (w *metacacheWriter) stream() (chan<- metaCacheEntry, error) {
 }
 
 // Close and release resources.
-func (w *metacacheWriter) Close() error {
+func (w *Writer) Close() error {
 	if w == nil || w.closer == nil {
 		return nil
 	}
@@ -203,13 +204,13 @@ func (w *metacacheWriter) Close() error {
 
 // Reset and start writing to new writer.
 // Close must have been called before this.
-func (w *metacacheWriter) Reset(out io.Writer) {
+func (w *Writer) Reset(out io.Writer) {
 	w.streamErr = nil
 	w.creator = func() error {
 		s2w := s2.NewWriter(out, s2.WriterBlockSize(w.blockSize), s2.WriterConcurrency(2))
 		w.mw = msgp.NewWriter(s2w)
 		w.creator = nil
-		if err := w.mw.WriteByte(metacacheStreamVersion); err != nil {
+		if err := w.mw.WriteByte(streamVersion); err != nil {
 			return err
 		}
 
@@ -229,40 +230,32 @@ func (w *metacacheWriter) Reset(out io.Writer) {
 	}
 }
 
-var s2DecPool = sync.Pool{New: func() interface{} {
-	return s2.NewReader(nil)
-}}
-
-// metacacheReader allows reading a cache stream.
-type metacacheReader struct {
+// Reader allows reading a cache stream.
+type Reader struct {
 	mr      *msgp.Reader
-	current metaCacheEntry
+	current Entry
 	err     error // stateful error
 	closer  func()
 	creator func() error
 }
 
-// newMetacacheReader creates a new cache reader.
+// NewReader creates a new cache reader.
 // Nothing will be read from the stream yet.
-func newMetacacheReader(r io.Reader) (*metacacheReader, error) {
-	dec := s2DecPool.Get().(*s2.Reader)
-	dec.Reset(r)
+func NewReader(r io.Reader) (*Reader, error) {
+	dec := s2.NewReader(r)
 	mr := msgp.NewReader(dec)
-	m := metacacheReader{
-		mr: mr,
-		closer: func() {
-			dec.Reset(nil)
-			s2DecPool.Put(dec)
-		},
+	m := Reader{
+		mr:     mr,
+		closer: func() {},
 		creator: func() error {
 			v, err := mr.ReadByte()
 			if err != nil {
 				return err
 			}
 			switch v {
-			case metacacheStreamVersion:
+			case streamVersion:
 			default:
-				return fmt.Errorf("metacacheReader: Unknown version: %d", v)
+				return fmt.Errorf("Reader: Unknown version: %d", v)
 			}
 			return nil
 		},
@@ -270,7 +263,7 @@ func newMetacacheReader(r io.Reader) (*metacacheReader, error) {
 	return &m, nil
 }
 
-func (r *metacacheReader) checkInit() {
+func (r *Reader) checkInit() {
 	if r.creator == nil || r.err != nil {
 		return
 	}
@@ -281,36 +274,36 @@ func (r *metacacheReader) checkInit() {
 // peek will return the name of the next object.
 // Will return io.EOF if there are no more objects.
 // Should be used sparingly.
-func (r *metacacheReader) peek() (metaCacheEntry, error) {
+func (r *Reader) Peek() (Entry, error) {
 	r.checkInit()
 	if r.err != nil {
-		return metaCacheEntry{}, r.err
+		return Entry{}, r.err
 	}
-	if r.current.name != "" {
+	if r.current.Name != "" {
 		return r.current, nil
 	}
 	if more, err := r.mr.ReadBool(); !more {
 		switch err {
 		case nil:
 			r.err = io.EOF
-			return metaCacheEntry{}, io.EOF
+			return Entry{}, io.EOF
 		case io.EOF:
 			r.err = io.ErrUnexpectedEOF
-			return metaCacheEntry{}, io.ErrUnexpectedEOF
+			return Entry{}, io.ErrUnexpectedEOF
 		}
 		r.err = err
-		return metaCacheEntry{}, err
+		return Entry{}, err
 	}
 
 	var err error
-	if r.current.name, err = r.mr.ReadString(); err != nil {
+	if r.current.Name, err = r.mr.ReadString(); err != nil {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
 		r.err = err
-		return metaCacheEntry{}, err
+		return Entry{}, err
 	}
-	r.current.metadata, err = r.mr.ReadBytes(r.current.metadata[:0])
+	r.current.Metadata, err = r.mr.ReadBytes(r.current.Metadata[:0])
 	if err == io.EOF {
 		err = io.ErrUnexpectedEOF
 	}
@@ -320,18 +313,18 @@ func (r *metacacheReader) peek() (metaCacheEntry, error) {
 
 // next will read one entry from the stream.
 // Generally not recommended for fast operation.
-func (r *metacacheReader) next() (metaCacheEntry, error) {
+func (r *Reader) Next() (Entry, error) {
 	r.checkInit()
 	if r.err != nil {
-		return metaCacheEntry{}, r.err
+		return Entry{}, r.err
 	}
-	var m metaCacheEntry
+	var m Entry
 	var err error
-	if r.current.name != "" {
-		m.name = r.current.name
-		m.metadata = r.current.metadata
-		r.current.name = ""
-		r.current.metadata = nil
+	if r.current.Name != "" {
+		m.Name = r.current.Name
+		m.Metadata = r.current.Metadata
+		r.current.Name = ""
+		r.current.Metadata = nil
 		return m, nil
 	}
 	if more, err := r.mr.ReadBool(); !more {
@@ -346,14 +339,14 @@ func (r *metacacheReader) next() (metaCacheEntry, error) {
 		r.err = err
 		return m, err
 	}
-	if m.name, err = r.mr.ReadString(); err != nil {
+	if m.Name, err = r.mr.ReadString(); err != nil {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
 		r.err = err
 		return m, err
 	}
-	m.metadata, err = r.mr.ReadBytes(nil)
+	m.Metadata, err = r.mr.ReadBytes(nil)
 	if err == io.EOF {
 		err = io.ErrUnexpectedEOF
 	}
@@ -363,15 +356,15 @@ func (r *metacacheReader) next() (metaCacheEntry, error) {
 
 // next will read one entry from the stream.
 // Generally not recommended for fast operation.
-func (r *metacacheReader) nextEOF() bool {
+func (r *Reader) NextEOF() bool {
 	r.checkInit()
 	if r.err != nil {
 		return r.err == io.EOF
 	}
-	if r.current.name != "" {
+	if r.current.Name != "" {
 		return false
 	}
-	_, err := r.peek()
+	_, err := r.Peek()
 	if err != nil {
 		r.err = err
 		return r.err == io.EOF
@@ -381,7 +374,7 @@ func (r *metacacheReader) nextEOF() bool {
 
 // forwardTo will forward to the first entry that is >= s.
 // Will return io.EOF if end of stream is reached without finding any.
-func (r *metacacheReader) forwardTo(s string) error {
+func (r *Reader) ForwardTo(s string) error {
 	r.checkInit()
 	if r.err != nil {
 		return r.err
@@ -390,12 +383,12 @@ func (r *metacacheReader) forwardTo(s string) error {
 	if s == "" {
 		return nil
 	}
-	if r.current.name != "" {
-		if r.current.name >= s {
+	if r.current.Name != "" {
+		if r.current.Name >= s {
 			return nil
 		}
-		r.current.name = ""
-		r.current.metadata = nil
+		r.current.Name = ""
+		r.current.Metadata = nil
 	}
 	// temporary name buffer.
 	var tmp = make([]byte, 0, 256)
@@ -428,8 +421,8 @@ func (r *metacacheReader) forwardTo(s string) error {
 			return err
 		}
 		if string(tmp) >= s {
-			r.current.name = string(tmp)
-			r.current.metadata, r.err = r.mr.ReadBytes(nil)
+			r.current.Name = string(tmp)
+			r.current.Metadata, r.err = r.mr.ReadBytes(nil)
 			return r.err
 		}
 		// Skip metadata
@@ -449,38 +442,38 @@ func (r *metacacheReader) forwardTo(s string) error {
 // Will return io.EOF if end of stream is reached.
 // If requesting 0 objects nil error will always be returned regardless of at end of stream.
 // Use peek to determine if at end of stream.
-func (r *metacacheReader) readN(n int, inclDeleted, inclDirs bool, prefix string) (metaCacheEntriesSorted, error) {
+func (r *Reader) ReadN(n int, inclDeleted, inclDirs bool, prefix string) (EntriesSorted, error) {
 	r.checkInit()
 	if n == 0 {
-		return metaCacheEntriesSorted{}, nil
+		return EntriesSorted{}, nil
 	}
 	if r.err != nil {
-		return metaCacheEntriesSorted{}, r.err
+		return EntriesSorted{}, r.err
 	}
 
-	var res metaCacheEntries
+	var res Entries
 	if n > 0 {
-		res = make(metaCacheEntries, 0, n)
+		res = make(Entries, 0, n)
 	}
 	if prefix != "" {
-		if err := r.forwardTo(prefix); err != nil {
-			return metaCacheEntriesSorted{}, err
+		if err := r.ForwardTo(prefix); err != nil {
+			return EntriesSorted{}, err
 		}
 	}
-	next, err := r.peek()
+	next, err := r.Peek()
 	if err != nil {
-		return metaCacheEntriesSorted{}, err
+		return EntriesSorted{}, err
 	}
-	if !next.hasPrefix(prefix) {
-		return metaCacheEntriesSorted{}, io.EOF
+	if !next.HasPrefix(prefix) {
+		return EntriesSorted{}, io.EOF
 	}
 
-	if r.current.name != "" {
-		if (inclDeleted || !r.current.isLatestDeletemarker()) && r.current.hasPrefix(prefix) && (inclDirs || r.current.isObject()) {
+	if r.current.Name != "" {
+		if (inclDeleted || !r.current.IsLatestDeletemarker()) && r.current.HasPrefix(prefix) && (inclDirs || r.current.IsObject()) {
 			res = append(res, r.current)
 		}
-		r.current.name = ""
-		r.current.metadata = nil
+		r.current.Name = ""
+		r.current.Metadata = nil
 	}
 
 	for n < 0 || len(res) < n {
@@ -488,62 +481,62 @@ func (r *metacacheReader) readN(n int, inclDeleted, inclDirs bool, prefix string
 			switch err {
 			case nil:
 				r.err = io.EOF
-				return metaCacheEntriesSorted{o: res}, io.EOF
+				return EntriesSorted{Entries: res}, io.EOF
 			case io.EOF:
 				r.err = io.ErrUnexpectedEOF
-				return metaCacheEntriesSorted{o: res}, io.ErrUnexpectedEOF
+				return EntriesSorted{Entries: res}, io.ErrUnexpectedEOF
 			}
 			r.err = err
-			return metaCacheEntriesSorted{o: res}, err
+			return EntriesSorted{Entries: res}, err
 		}
 		var err error
-		var meta metaCacheEntry
-		if meta.name, err = r.mr.ReadString(); err != nil {
+		var meta Entry
+		if meta.Name, err = r.mr.ReadString(); err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
 			r.err = err
-			return metaCacheEntriesSorted{o: res}, err
+			return EntriesSorted{Entries: res}, err
 		}
-		if !meta.hasPrefix(prefix) {
+		if !meta.HasPrefix(prefix) {
 			r.mr.R.Skip(1)
-			return metaCacheEntriesSorted{o: res}, io.EOF
+			return EntriesSorted{Entries: res}, io.EOF
 		}
-		if meta.metadata, err = r.mr.ReadBytes(nil); err != nil {
+		if meta.Metadata, err = r.mr.ReadBytes(nil); err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
 			r.err = err
-			return metaCacheEntriesSorted{o: res}, err
+			return EntriesSorted{Entries: res}, err
 		}
-		if !inclDirs && meta.isDir() {
+		if !inclDirs && meta.IsDir() {
 			continue
 		}
-		if !inclDeleted && meta.isLatestDeletemarker() {
+		if !inclDeleted && meta.IsLatestDeletemarker() {
 			continue
 		}
 		res = append(res, meta)
 	}
-	return metaCacheEntriesSorted{o: res}, nil
+	return EntriesSorted{Entries: res}, nil
 }
 
 // readAll will return all remaining objects on the dst channel and close it when done.
 // The context allows the operation to be canceled.
-func (r *metacacheReader) readAll(ctx context.Context, dst chan<- metaCacheEntry) error {
+func (r *Reader) ReadAll(ctx context.Context, dst chan<- Entry) error {
 	r.checkInit()
 	if r.err != nil {
 		return r.err
 	}
 	defer close(dst)
-	if r.current.name != "" {
+	if r.current.Name != "" {
 		select {
 		case <-ctx.Done():
 			r.err = ctx.Err()
 			return ctx.Err()
 		case dst <- r.current:
 		}
-		r.current.name = ""
-		r.current.metadata = nil
+		r.current.Name = ""
+		r.current.Metadata = nil
 	}
 	for {
 		if more, err := r.mr.ReadBool(); !more {
@@ -556,15 +549,15 @@ func (r *metacacheReader) readAll(ctx context.Context, dst chan<- metaCacheEntry
 		}
 
 		var err error
-		var meta metaCacheEntry
-		if meta.name, err = r.mr.ReadString(); err != nil {
+		var meta Entry
+		if meta.Name, err = r.mr.ReadString(); err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
 			r.err = err
 			return err
 		}
-		if meta.metadata, err = r.mr.ReadBytes(nil); err != nil {
+		if meta.Metadata, err = r.mr.ReadBytes(nil); err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
@@ -583,15 +576,15 @@ func (r *metacacheReader) readAll(ctx context.Context, dst chan<- metaCacheEntry
 // readFn will return all remaining objects
 // and provide a callback for each entry read in order
 // as long as true is returned on the callback.
-func (r *metacacheReader) readFn(fn func(entry metaCacheEntry) bool) error {
+func (r *Reader) ReadFn(fn func(entry Entry) bool) error {
 	r.checkInit()
 	if r.err != nil {
 		return r.err
 	}
-	if r.current.name != "" {
+	if r.current.Name != "" {
 		fn(r.current)
-		r.current.name = ""
-		r.current.metadata = nil
+		r.current.Name = ""
+		r.current.Metadata = nil
 	}
 	for {
 		if more, err := r.mr.ReadBool(); !more {
@@ -607,15 +600,15 @@ func (r *metacacheReader) readFn(fn func(entry metaCacheEntry) bool) error {
 		}
 
 		var err error
-		var meta metaCacheEntry
-		if meta.name, err = r.mr.ReadString(); err != nil {
+		var meta Entry
+		if meta.Name, err = r.mr.ReadString(); err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
 			r.err = err
 			return err
 		}
-		if meta.metadata, err = r.mr.ReadBytes(nil); err != nil {
+		if meta.Metadata, err = r.mr.ReadBytes(nil); err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
@@ -632,7 +625,7 @@ func (r *metacacheReader) readFn(fn func(entry metaCacheEntry) bool) error {
 // readNames will return all the requested number of names in order
 // or all if n < 0.
 // Will return io.EOF if end of stream is reached.
-func (r *metacacheReader) readNames(n int) ([]string, error) {
+func (r *Reader) ReadNames(n int) ([]string, error) {
 	r.checkInit()
 	if r.err != nil {
 		return nil, r.err
@@ -644,10 +637,10 @@ func (r *metacacheReader) readNames(n int) ([]string, error) {
 	if n > 0 {
 		res = make([]string, 0, n)
 	}
-	if r.current.name != "" {
-		res = append(res, r.current.name)
-		r.current.name = ""
-		r.current.metadata = nil
+	if r.current.Name != "" {
+		res = append(res, r.current.Name)
+		r.current.Name = ""
+		r.current.Metadata = nil
 	}
 	for n < 0 || len(res) < n {
 		if more, err := r.mr.ReadBool(); !more {
@@ -682,7 +675,7 @@ func (r *metacacheReader) readNames(n int) ([]string, error) {
 
 // skip n entries on the input stream.
 // If there are less entries left io.EOF is returned.
-func (r *metacacheReader) skip(n int) error {
+func (r *Reader) Skip(n int) error {
 	r.checkInit()
 	if r.err != nil {
 		return r.err
@@ -690,10 +683,10 @@ func (r *metacacheReader) skip(n int) error {
 	if n <= 0 {
 		return nil
 	}
-	if r.current.name != "" {
+	if r.current.Name != "" {
 		n--
-		r.current.name = ""
-		r.current.metadata = nil
+		r.current.Name = ""
+		r.current.Metadata = nil
 	}
 	for n > 0 {
 		if more, err := r.mr.ReadBool(); !more {
@@ -728,7 +721,7 @@ func (r *metacacheReader) skip(n int) error {
 }
 
 // Close and release resources.
-func (r *metacacheReader) Close() error {
+func (r *Reader) Close() error {
 	if r == nil || r.closer == nil {
 		return nil
 	}
@@ -738,55 +731,45 @@ func (r *metacacheReader) Close() error {
 	return nil
 }
 
-// metacacheBlockWriter collects blocks and provides a callback to store them.
-type metacacheBlockWriter struct {
+// BlockWriter collects blocks and provides a callback to store them.
+type BlockWriter struct {
 	wg           sync.WaitGroup
 	streamErr    error
 	blockEntries int
 }
 
-var bufferPool = sync.Pool{
-	New: func() interface{} {
-		return new(bytes.Buffer)
-	},
-}
-
-// newMetacacheBlockWriter provides a streaming block writer.
+// NewBlockWriter provides a streaming block writer.
 // Each block is the size of the capacity of the input channel.
 // The caller should close to indicate the stream has ended.
-func newMetacacheBlockWriter(in <-chan metaCacheEntry, nextBlock func(b *metacacheBlock) error) *metacacheBlockWriter {
-	w := metacacheBlockWriter{blockEntries: cap(in)}
+func NewBlockWriter(in <-chan Entry, nextBlock func(b *Block) error) *BlockWriter {
+	w := BlockWriter{blockEntries: cap(in)}
 	w.wg.Add(1)
 	go func() {
 		defer w.wg.Done()
-		var current metacacheBlock
+		var current Block
 		var n int
-		buf := bufferPool.Get().(*bytes.Buffer)
-		defer func() {
-			buf.Reset()
-			bufferPool.Put(buf)
-		}()
-		block := newMetacacheWriter(buf, 1<<20)
+		buf := new(bytes.Buffer)
+		block := NewWriter(buf, 1<<20)
 		defer block.Close()
 		finishBlock := func() {
 			if err := block.Close(); err != nil {
 				w.streamErr = err
 				return
 			}
-			current.data = buf.Bytes()
+			current.Data = buf.Bytes()
 			w.streamErr = nextBlock(&current)
 			// Prepare for next
-			current.n++
+			current.N++
 			buf.Reset()
 			block.Reset(buf)
 			current.First = ""
 		}
 		for o := range in {
-			if len(o.name) == 0 || w.streamErr != nil {
+			if len(o.Name) == 0 || w.streamErr != nil {
 				continue
 			}
 			if current.First == "" {
-				current.First = o.name
+				current.First = o.Name
 			}
 
 			if n >= w.blockEntries-1 {
@@ -795,13 +778,13 @@ func newMetacacheBlockWriter(in <-chan metaCacheEntry, nextBlock func(b *metacac
 			}
 			n++
 
-			w.streamErr = block.write(o)
+			w.streamErr = block.Write(o)
 			if w.streamErr != nil {
 				continue
 			}
-			current.Last = o.name
+			current.Last = o.Name
 		}
-		if n > 0 || current.n == 0 {
+		if n > 0 || current.N == 0 {
 			current.EOS = true
 			finishBlock()
 		}
@@ -812,31 +795,33 @@ func newMetacacheBlockWriter(in <-chan metaCacheEntry, nextBlock func(b *metacac
 // Close the stream.
 // The incoming channel must be closed before calling this.
 // Returns the first error the occurred during the writing if any.
-func (w *metacacheBlockWriter) Close() error {
+func (w *BlockWriter) Close() error {
 	w.wg.Wait()
 	return w.streamErr
 }
 
-type metacacheBlock struct {
-	data  []byte
-	n     int
+type Block struct {
+	Data  []byte
+	N     int
 	First string `json:"f"`
 	Last  string `json:"l"`
 	EOS   bool   `json:"eos,omitempty"`
 }
 
-func (b metacacheBlock) headerKV() map[string]string {
+func (b Block) HeaderKV(log *logger.Runtime) map[string]string {
 	var json = jsoniter.ConfigCompatibleWithStandardLibrary
 	v, err := json.Marshal(b)
 	if err != nil {
-		globalLogger.LogIf(context.Background(), err) // Unlikely
+		if log != nil {
+			log.LogIf(context.Background(), err) // Unlikely
+		}
 		return nil
 	}
-	return map[string]string{fmt.Sprintf("%s-metacache-part-%d", types.ReservedMetadataPrefixLower, b.n): string(v)}
+	return map[string]string{fmt.Sprintf("%s-metacache-part-%d", types.ReservedMetadataPrefixLower, b.N): string(v)}
 }
 
 // pastPrefix returns true if the given prefix is before start of the block.
-func (b metacacheBlock) pastPrefix(prefix string) bool {
+func (b Block) PastPrefix(prefix string) bool {
 	if prefix == "" || strings.HasPrefix(b.First, prefix) {
 		return false
 	}
@@ -845,7 +830,7 @@ func (b metacacheBlock) pastPrefix(prefix string) bool {
 }
 
 // endedPrefix returns true if the given prefix ends within the block.
-func (b metacacheBlock) endedPrefix(prefix string) bool {
+func (b Block) EndedPrefix(prefix string) bool {
 	if prefix == "" || strings.HasPrefix(b.Last, prefix) {
 		return false
 	}
