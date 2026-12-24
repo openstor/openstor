@@ -989,16 +989,16 @@ func (client *PeerRESTClient) MonitorBandwidth(ctx context.Context, buckets []st
 	return &bandwidthReport, err
 }
 
-func (client *PeerRESTClient) GetPeerMetrics(ctx context.Context) (<-chan Metric, error) {
+func (client *PeerRESTClient) GetPeerMetrics(ctx context.Context) (<-chan types.Metric, error) {
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodGetPeerMetrics, nil, nil, -1)
 	if err != nil {
 		return nil, err
 	}
 	dec := gob.NewDecoder(respBody)
-	ch := make(chan Metric)
-	go func(ch chan<- Metric) {
+	ch := make(chan types.Metric)
+	go func(ch chan<- types.Metric) {
 		for {
-			var metric Metric
+			var metric types.Metric
 			if err := dec.Decode(&metric); err != nil {
 				http.DrainBody(respBody)
 				close(ch)

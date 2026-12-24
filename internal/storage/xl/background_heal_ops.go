@@ -43,7 +43,7 @@ func NewBackgroundHealSequence(ctx context.Context, rt *Runtime) *HealSequence {
 		sourceCh:    make(chan HealSource),
 		respCh:      make(chan HealResult),
 		startTime:   types.UTCNow(),
-		clientToken: BgHealingUUID,
+		clientToken: types.BgHealingUUID,
 		// run-background heal with reserved bucket
 		bucket:   types.OpenStorReservedBucket,
 		settings: hs,
@@ -67,7 +67,7 @@ func GetBackgroundHealStatus(ctx context.Context, state *AllHealState, o types.O
 		return madmin.BgHealState{}, false
 	}
 
-	bgSeq, ok := state.GetHealSequenceByToken(BgHealingUUID)
+	bgSeq, ok := state.GetHealSequenceByToken(types.BgHealingUUID)
 	if !ok {
 		return madmin.BgHealState{}, false
 	}
@@ -135,7 +135,7 @@ func MustGetHealSequence(ctx context.Context, getState func() *AllHealState) *He
 			}
 			continue
 		}
-		bgSeq, ok := hstate.GetHealSequenceByToken(BgHealingUUID)
+		bgSeq, ok := hstate.GetHealSequenceByToken(types.BgHealingUUID)
 		if !ok {
 			select {
 			case <-ctx.Done():
@@ -153,7 +153,7 @@ func (ahs *AllHealState) QueueHealObject(bucket, object, versionID string, scan 
 	if ahs == nil {
 		return
 	}
-	bgSeq, ok := ahs.GetHealSequenceByToken(BgHealingUUID)
+	bgSeq, ok := ahs.GetHealSequenceByToken(types.BgHealingUUID)
 	if ok {
 		bgSeq.sourceCh <- HealSource{
 			bucket:    bucket,

@@ -7,6 +7,7 @@ package xl
 
 import (
 	"context"
+	"github.com/openstor/openstor/internal/storage/types"
 	"time"
 
 	"github.com/openstor/openstor/pkg/madmin"
@@ -28,7 +29,7 @@ func healOptsValue(opts *madmin.HealOpts) madmin.HealOpts {
 
 func (rt *Runtime) mustGetHealSequence(ctx context.Context) HealSequenceHooks {
 	for {
-		if seq, ok := rt.getHealSequence(BgHealingUUID); ok {
+		if seq, ok := rt.getHealSequence(types.BgHealingUUID); ok {
 			return seq
 		}
 		select {

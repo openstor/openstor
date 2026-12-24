@@ -34,76 +34,76 @@ import (
 )
 
 const (
-	bucketMetricNamespace    xl.MetricNamespace = "openstor_bucket"
-	clusterMetricNamespace   xl.MetricNamespace = "openstor_cluster"
-	healMetricNamespace      xl.MetricNamespace = "openstor_heal"
-	interNodeMetricNamespace xl.MetricNamespace = "openstor_inter_node"
-	nodeMetricNamespace      xl.MetricNamespace = "openstor_node"
-	openstorMetricNamespace  xl.MetricNamespace = "openstor"
-	s3MetricNamespace        xl.MetricNamespace = "openstor_s3"
+	bucketMetricNamespace    types.MetricNamespace = "openstor_bucket"
+	clusterMetricNamespace   types.MetricNamespace = "openstor_cluster"
+	healMetricNamespace      types.MetricNamespace = "openstor_heal"
+	interNodeMetricNamespace types.MetricNamespace = "openstor_inter_node"
+	nodeMetricNamespace      types.MetricNamespace = "openstor_node"
+	openstorMetricNamespace  types.MetricNamespace = "openstor"
+	s3MetricNamespace        types.MetricNamespace = "openstor_s3"
 )
 
 const (
-	cacheSubsystem            xl.MetricSubsystem = "cache"
-	capacityRawSubsystem      xl.MetricSubsystem = "capacity_raw"
-	capacityUsableSubsystem   xl.MetricSubsystem = "capacity_usable"
-	diskSubsystem             xl.MetricSubsystem = "disk"
-	fileDescriptorSubsystem   xl.MetricSubsystem = "file_descriptor"
-	goRoutines                xl.MetricSubsystem = "go_routine"
-	ioSubsystem               xl.MetricSubsystem = "io"
-	nodesSubsystem            xl.MetricSubsystem = "nodes"
-	objectsSubsystem          xl.MetricSubsystem = "objects"
-	processSubsystem          xl.MetricSubsystem = "process"
-	replicationSubsystem      xl.MetricSubsystem = "replication"
-	requestsSubsystem         xl.MetricSubsystem = "requests"
-	requestsRejectedSubsystem xl.MetricSubsystem = "requests_rejected"
-	timeSubsystem             xl.MetricSubsystem = "time"
-	trafficSubsystem          xl.MetricSubsystem = "traffic"
-	softwareSubsystem         xl.MetricSubsystem = "software"
-	sysCallSubsystem          xl.MetricSubsystem = "syscall"
-	usageSubsystem            xl.MetricSubsystem = "usage"
+	cacheSubsystem            types.MetricSubsystem = "cache"
+	capacityRawSubsystem      types.MetricSubsystem = "capacity_raw"
+	capacityUsableSubsystem   types.MetricSubsystem = "capacity_usable"
+	diskSubsystem             types.MetricSubsystem = "disk"
+	fileDescriptorSubsystem   types.MetricSubsystem = "file_descriptor"
+	goRoutines                types.MetricSubsystem = "go_routine"
+	ioSubsystem               types.MetricSubsystem = "io"
+	nodesSubsystem            types.MetricSubsystem = "nodes"
+	objectsSubsystem          types.MetricSubsystem = "objects"
+	processSubsystem          types.MetricSubsystem = "process"
+	replicationSubsystem      types.MetricSubsystem = "replication"
+	requestsSubsystem         types.MetricSubsystem = "requests"
+	requestsRejectedSubsystem types.MetricSubsystem = "requests_rejected"
+	timeSubsystem             types.MetricSubsystem = "time"
+	trafficSubsystem          types.MetricSubsystem = "traffic"
+	softwareSubsystem         types.MetricSubsystem = "software"
+	sysCallSubsystem          types.MetricSubsystem = "syscall"
+	usageSubsystem            types.MetricSubsystem = "usage"
 )
 
 const (
-	authTotal      xl.MetricName = "auth_total"
-	canceledTotal  xl.MetricName = "canceled_total"
-	errorsTotal    xl.MetricName = "errors_total"
-	headerTotal    xl.MetricName = "header_total"
-	healTotal      xl.MetricName = "heal_total"
-	hitsTotal      xl.MetricName = "hits_total"
-	inflightTotal  xl.MetricName = "inflight_total"
-	invalidTotal   xl.MetricName = "invalid_total"
-	limitTotal     xl.MetricName = "limit_total"
-	missedTotal    xl.MetricName = "missed_total"
-	waitingTotal   xl.MetricName = "waiting_total"
-	objectTotal    xl.MetricName = "object_total"
-	offlineTotal   xl.MetricName = "offline_total"
-	onlineTotal    xl.MetricName = "online_total"
-	openTotal      xl.MetricName = "open_total"
-	readTotal      xl.MetricName = "read_total"
-	timestampTotal xl.MetricName = "timestamp_total"
-	writeTotal     xl.MetricName = "write_total"
-	total          xl.MetricName = "total"
+	authTotal      types.MetricName = "auth_total"
+	canceledTotal  types.MetricName = "canceled_total"
+	errorsTotal    types.MetricName = "errors_total"
+	headerTotal    types.MetricName = "header_total"
+	healTotal      types.MetricName = "heal_total"
+	hitsTotal      types.MetricName = "hits_total"
+	inflightTotal  types.MetricName = "inflight_total"
+	invalidTotal   types.MetricName = "invalid_total"
+	limitTotal     types.MetricName = "limit_total"
+	missedTotal    types.MetricName = "missed_total"
+	waitingTotal   types.MetricName = "waiting_total"
+	objectTotal    types.MetricName = "object_total"
+	offlineTotal   types.MetricName = "offline_total"
+	onlineTotal    types.MetricName = "online_total"
+	openTotal      types.MetricName = "open_total"
+	readTotal      types.MetricName = "read_total"
+	timestampTotal types.MetricName = "timestamp_total"
+	writeTotal     types.MetricName = "write_total"
+	total          types.MetricName = "total"
 
-	failedCount   xl.MetricName = "failed_count"
-	failedBytes   xl.MetricName = "failed_bytes"
-	freeBytes     xl.MetricName = "free_bytes"
-	pendingBytes  xl.MetricName = "pending_bytes"
-	pendingCount  xl.MetricName = "pending_count"
-	readBytes     xl.MetricName = "read_bytes"
-	rcharBytes    xl.MetricName = "rchar_bytes"
-	receivedBytes xl.MetricName = "received_bytes"
-	sentBytes     xl.MetricName = "sent_bytes"
-	totalBytes    xl.MetricName = "total_bytes"
-	usedBytes     xl.MetricName = "used_bytes"
-	writeBytes    xl.MetricName = "write_bytes"
-	wcharBytes    xl.MetricName = "wchar_bytes"
+	failedCount   types.MetricName = "failed_count"
+	failedBytes   types.MetricName = "failed_bytes"
+	freeBytes     types.MetricName = "free_bytes"
+	pendingBytes  types.MetricName = "pending_bytes"
+	pendingCount  types.MetricName = "pending_count"
+	readBytes     types.MetricName = "read_bytes"
+	rcharBytes    types.MetricName = "rchar_bytes"
+	receivedBytes types.MetricName = "received_bytes"
+	sentBytes     types.MetricName = "sent_bytes"
+	totalBytes    types.MetricName = "total_bytes"
+	usedBytes     types.MetricName = "used_bytes"
+	writeBytes    types.MetricName = "write_bytes"
+	wcharBytes    types.MetricName = "wchar_bytes"
 
-	usagePercent xl.MetricName = "update_percent"
+	usagePercent types.MetricName = "update_percent"
 
-	commitInfo  xl.MetricName = "commit_info"
-	usageInfo   xl.MetricName = "usage_info"
-	versionInfo xl.MetricName = "version_info"
+	commitInfo  types.MetricName = "commit_info"
+	usageInfo   types.MetricName = "usage_info"
+	versionInfo types.MetricName = "version_info"
 
 	sizeDistribution = "size_distribution"
 	ttfbDistribution = "ttfb_seconds_distribution"
@@ -123,8 +123,8 @@ const (
 	histogramMetric = "histogramMetric"
 )
 
-func copyMetric(m xl.Metric) xl.Metric {
-	metric := xl.Metric{
+func copyMetric(m types.Metric) types.Metric {
+	metric := types.Metric{
 		Description:          m.Description,
 		Value:                m.Value,
 		HistogramBucketLabel: m.HistogramBucketLabel,
@@ -148,14 +148,14 @@ func copyMetric(m xl.Metric) xl.Metric {
 type MetricsGroup struct {
 	id            string
 	cacheInterval time.Duration
-	cachedRead    func(ctx context.Context, mg *MetricsGroup) []xl.Metric
-	read          func(ctx context.Context) []xl.Metric
+	cachedRead    func(ctx context.Context, mg *MetricsGroup) []types.Metric
+	read          func(ctx context.Context) []types.Metric
 }
 
 var metricsGroupCache = make(map[string]*types.TimedValue)
 var cacheLock sync.Mutex
 
-func cachedRead(ctx context.Context, mg *MetricsGroup) (metrics []xl.Metric) {
+func cachedRead(ctx context.Context, mg *MetricsGroup) (metrics []types.Metric) {
 	cacheLock.Lock()
 	defer cacheLock.Unlock()
 	v, ok := metricsGroupCache[mg.id]
@@ -176,9 +176,9 @@ func cachedRead(ctx context.Context, mg *MetricsGroup) (metrics []xl.Metric) {
 	}
 	c, err := v.Get()
 	if err != nil {
-		return []xl.Metric{}
+		return []types.Metric{}
 	}
-	m := c.([]xl.Metric)
+	m := c.([]types.Metric)
 	for i := range m {
 		metrics = append(metrics, copyMetric(m[i]))
 	}
@@ -232,8 +232,8 @@ func GetSingleNodeGenerators() []MetricsGenerator {
 	return g
 }
 
-func getClusterCapacityTotalBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getClusterCapacityTotalBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: capacityRawSubsystem,
 		Name:      totalBytes,
@@ -241,8 +241,8 @@ func getClusterCapacityTotalBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getClusterCapacityFreeBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getClusterCapacityFreeBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: capacityRawSubsystem,
 		Name:      freeBytes,
@@ -250,8 +250,8 @@ func getClusterCapacityFreeBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getClusterCapacityUsageBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getClusterCapacityUsageBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: capacityUsableSubsystem,
 		Name:      totalBytes,
@@ -259,8 +259,8 @@ func getClusterCapacityUsageBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getClusterCapacityUsageFreeBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getClusterCapacityUsageFreeBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: capacityUsableSubsystem,
 		Name:      freeBytes,
@@ -269,8 +269,8 @@ func getClusterCapacityUsageFreeBytesMD() xl.MetricDescription {
 	}
 }
 
-func getNodeDiskUsedBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getNodeDiskUsedBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: diskSubsystem,
 		Name:      usedBytes,
@@ -278,8 +278,8 @@ func getNodeDiskUsedBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getNodeDiskFreeBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getNodeDiskFreeBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: diskSubsystem,
 		Name:      freeBytes,
@@ -287,8 +287,8 @@ func getNodeDiskFreeBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getClusterDisksOfflineTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getClusterDisksOfflineTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: diskSubsystem,
 		Name:      offlineTotal,
@@ -297,8 +297,8 @@ func getClusterDisksOfflineTotalMD() xl.MetricDescription {
 	}
 }
 
-func getClusterDisksOnlineTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getClusterDisksOnlineTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: diskSubsystem,
 		Name:      onlineTotal,
@@ -307,8 +307,8 @@ func getClusterDisksOnlineTotalMD() xl.MetricDescription {
 	}
 }
 
-func getClusterDisksTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getClusterDisksTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: diskSubsystem,
 		Name:      total,
@@ -317,8 +317,8 @@ func getClusterDisksTotalMD() xl.MetricDescription {
 	}
 }
 
-func getNodeDiskTotalBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getNodeDiskTotalBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: diskSubsystem,
 		Name:      totalBytes,
@@ -326,8 +326,8 @@ func getNodeDiskTotalBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getUsageLastScanActivityMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getUsageLastScanActivityMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorMetricNamespace,
 		Subsystem: usageSubsystem,
 		Name:      lastActivityTime,
@@ -336,8 +336,8 @@ func getUsageLastScanActivityMD() xl.MetricDescription {
 	}
 }
 
-func getBucketUsageTotalBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketUsageTotalBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: usageSubsystem,
 		Name:      totalBytes,
@@ -345,8 +345,8 @@ func getBucketUsageTotalBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getBucketUsageObjectsTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketUsageObjectsTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: usageSubsystem,
 		Name:      objectTotal,
@@ -354,8 +354,8 @@ func getBucketUsageObjectsTotalMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getBucketRepPendingBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketRepPendingBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: replicationSubsystem,
 		Name:      pendingBytes,
@@ -363,8 +363,8 @@ func getBucketRepPendingBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getBucketRepFailedBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketRepFailedBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: replicationSubsystem,
 		Name:      failedBytes,
@@ -372,8 +372,8 @@ func getBucketRepFailedBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getBucketRepSentBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketRepSentBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: replicationSubsystem,
 		Name:      sentBytes,
@@ -381,8 +381,8 @@ func getBucketRepSentBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getBucketRepReceivedBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketRepReceivedBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: replicationSubsystem,
 		Name:      receivedBytes,
@@ -390,8 +390,8 @@ func getBucketRepReceivedBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getBucketRepPendingOperationsMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketRepPendingOperationsMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: replicationSubsystem,
 		Name:      pendingCount,
@@ -399,8 +399,8 @@ func getBucketRepPendingOperationsMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getBucketRepFailedOperationsMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketRepFailedOperationsMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: replicationSubsystem,
 		Name:      failedCount,
@@ -408,8 +408,8 @@ func getBucketRepFailedOperationsMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getBucketObjectDistributionMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getBucketObjectDistributionMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: bucketMetricNamespace,
 		Subsystem: objectsSubsystem,
 		Name:      sizeDistribution,
@@ -417,8 +417,8 @@ func getBucketObjectDistributionMD() xl.MetricDescription {
 		Type:      histogramMetric,
 	}
 }
-func getInternodeFailedRequests() xl.MetricDescription {
-	return xl.MetricDescription{
+func getInternodeFailedRequests() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: interNodeMetricNamespace,
 		Subsystem: trafficSubsystem,
 		Name:      errorsTotal,
@@ -427,8 +427,8 @@ func getInternodeFailedRequests() xl.MetricDescription {
 	}
 }
 
-func getInterNodeSentBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getInterNodeSentBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: interNodeMetricNamespace,
 		Subsystem: trafficSubsystem,
 		Name:      sentBytes,
@@ -436,8 +436,8 @@ func getInterNodeSentBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getInterNodeReceivedBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getInterNodeReceivedBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: interNodeMetricNamespace,
 		Subsystem: trafficSubsystem,
 		Name:      receivedBytes,
@@ -445,8 +445,8 @@ func getInterNodeReceivedBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3SentBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3SentBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: trafficSubsystem,
 		Name:      sentBytes,
@@ -454,8 +454,8 @@ func getS3SentBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3ReceivedBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3ReceivedBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: trafficSubsystem,
 		Name:      receivedBytes,
@@ -463,8 +463,8 @@ func getS3ReceivedBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3RequestsInFlightMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RequestsInFlightMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsSubsystem,
 		Name:      inflightTotal,
@@ -472,8 +472,8 @@ func getS3RequestsInFlightMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getS3RequestsInQueueMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RequestsInQueueMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsSubsystem,
 		Name:      waitingTotal,
@@ -481,8 +481,8 @@ func getS3RequestsInQueueMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getS3RequestsTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RequestsTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsSubsystem,
 		Name:      total,
@@ -490,8 +490,8 @@ func getS3RequestsTotalMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3RequestsErrorsMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RequestsErrorsMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsSubsystem,
 		Name:      errorsTotal,
@@ -499,8 +499,8 @@ func getS3RequestsErrorsMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3RequestsCanceledMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RequestsCanceledMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsSubsystem,
 		Name:      canceledTotal,
@@ -508,8 +508,8 @@ func getS3RequestsCanceledMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3RejectedAuthRequestsTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RejectedAuthRequestsTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsRejectedSubsystem,
 		Name:      authTotal,
@@ -517,8 +517,8 @@ func getS3RejectedAuthRequestsTotalMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3RejectedHeaderRequestsTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RejectedHeaderRequestsTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsRejectedSubsystem,
 		Name:      headerTotal,
@@ -526,8 +526,8 @@ func getS3RejectedHeaderRequestsTotalMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3RejectedTimestampRequestsTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RejectedTimestampRequestsTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsRejectedSubsystem,
 		Name:      timestampTotal,
@@ -535,8 +535,8 @@ func getS3RejectedTimestampRequestsTotalMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getS3RejectedInvalidRequestsTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3RejectedInvalidRequestsTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: requestsRejectedSubsystem,
 		Name:      invalidTotal,
@@ -544,8 +544,8 @@ func getS3RejectedInvalidRequestsTotalMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getCacheHitsTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getCacheHitsTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      hitsTotal,
@@ -553,8 +553,8 @@ func getCacheHitsTotalMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getCacheHitsMissedTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getCacheHitsMissedTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      missedTotal,
@@ -562,8 +562,8 @@ func getCacheHitsMissedTotalMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getCacheUsagePercentMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getCacheUsagePercentMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorNamespace,
 		Subsystem: openstorNamespace,
 		Name:      usagePercent,
@@ -571,8 +571,8 @@ func getCacheUsagePercentMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getCacheUsageInfoMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getCacheUsageInfoMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      usageInfo,
@@ -580,8 +580,8 @@ func getCacheUsageInfoMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getCacheUsedBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getCacheUsedBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      usedBytes,
@@ -589,8 +589,8 @@ func getCacheUsedBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getCacheTotalBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getCacheTotalBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      totalBytes,
@@ -598,8 +598,8 @@ func getCacheTotalBytesMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getCacheSentBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getCacheSentBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorNamespace,
 		Subsystem: cacheSubsystem,
 		Name:      sentBytes,
@@ -607,8 +607,8 @@ func getCacheSentBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getHealObjectsTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getHealObjectsTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: healMetricNamespace,
 		Subsystem: objectsSubsystem,
 		Name:      total,
@@ -616,8 +616,8 @@ func getHealObjectsTotalMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getHealObjectsHealTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getHealObjectsHealTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: healMetricNamespace,
 		Subsystem: objectsSubsystem,
 		Name:      healTotal,
@@ -626,8 +626,8 @@ func getHealObjectsHealTotalMD() xl.MetricDescription {
 	}
 }
 
-func getHealObjectsFailTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getHealObjectsFailTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: healMetricNamespace,
 		Subsystem: objectsSubsystem,
 		Name:      errorsTotal,
@@ -635,8 +635,8 @@ func getHealObjectsFailTotalMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getHealLastActivityTimeMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getHealLastActivityTimeMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: healMetricNamespace,
 		Subsystem: timeSubsystem,
 		Name:      lastActivityTime,
@@ -644,8 +644,8 @@ func getHealLastActivityTimeMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getNodeOnlineTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getNodeOnlineTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: nodesSubsystem,
 		Name:      onlineTotal,
@@ -653,8 +653,8 @@ func getNodeOnlineTotalMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getNodeOfflineTotalMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getNodeOfflineTotalMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: clusterMetricNamespace,
 		Subsystem: nodesSubsystem,
 		Name:      offlineTotal,
@@ -662,8 +662,8 @@ func getNodeOfflineTotalMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOpenStorVersionMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorVersionMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorMetricNamespace,
 		Subsystem: softwareSubsystem,
 		Name:      versionInfo,
@@ -671,8 +671,8 @@ func getOpenStorVersionMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOpenStorCommitMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorCommitMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: openstorMetricNamespace,
 		Subsystem: softwareSubsystem,
 		Name:      commitInfo,
@@ -680,8 +680,8 @@ func getOpenStorCommitMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getS3TTFBDistributionMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getS3TTFBDistributionMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: s3MetricNamespace,
 		Subsystem: timeSubsystem,
 		Name:      ttfbDistribution,
@@ -689,8 +689,8 @@ func getS3TTFBDistributionMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOpenStorFDOpenMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorFDOpenMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: fileDescriptorSubsystem,
 		Name:      openTotal,
@@ -698,8 +698,8 @@ func getOpenStorFDOpenMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOpenStorFDLimitMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorFDLimitMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: fileDescriptorSubsystem,
 		Name:      limitTotal,
@@ -707,8 +707,8 @@ func getOpenStorFDLimitMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOpenStorProcessIOWriteBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorProcessIOWriteBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: ioSubsystem,
 		Name:      writeBytes,
@@ -716,8 +716,8 @@ func getOpenStorProcessIOWriteBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOpenStorProcessIOReadBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorProcessIOReadBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: ioSubsystem,
 		Name:      readBytes,
@@ -725,8 +725,8 @@ func getOpenStorProcessIOReadBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOpenStorProcessIOWriteCachedBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorProcessIOWriteCachedBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: ioSubsystem,
 		Name:      wcharBytes,
@@ -734,8 +734,8 @@ func getOpenStorProcessIOWriteCachedBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOpenStorProcessIOReadCachedBytesMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorProcessIOReadCachedBytesMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: ioSubsystem,
 		Name:      rcharBytes,
@@ -743,8 +743,8 @@ func getOpenStorProcessIOReadCachedBytesMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOpenStorProcessSysCallRMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorProcessSysCallRMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: sysCallSubsystem,
 		Name:      readTotal,
@@ -752,8 +752,8 @@ func getOpenStorProcessSysCallRMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOpenStorProcessSysCallWMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorProcessSysCallWMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: sysCallSubsystem,
 		Name:      writeTotal,
@@ -761,8 +761,8 @@ func getOpenStorProcessSysCallWMD() xl.MetricDescription {
 		Type:      counterMetric,
 	}
 }
-func getOpenStorGORoutineCountMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorGORoutineCountMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: goRoutines,
 		Name:      total,
@@ -770,8 +770,8 @@ func getOpenStorGORoutineCountMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOpenStorProcessStartTimeMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorProcessStartTimeMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: processSubsystem,
 		Name:      startTime,
@@ -779,8 +779,8 @@ func getOpenStorProcessStartTimeMD() xl.MetricDescription {
 		Type:      gaugeMetric,
 	}
 }
-func getOpenStorProcessUptimeMD() xl.MetricDescription {
-	return xl.MetricDescription{
+func getOpenStorProcessUptimeMD() types.MetricDescription {
+	return types.MetricDescription{
 		Namespace: nodeMetricNamespace,
 		Subsystem: processSubsystem,
 		Name:      upTime,
@@ -792,11 +792,11 @@ func getOpenStorProcMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "OpenStorProcMetrics",
 		cachedRead: cachedRead,
-		read: func(ctx context.Context) (metrics []xl.Metric) {
+		read: func(ctx context.Context) (metrics []types.Metric) {
 			if runtime.GOOS == "windows" {
 				return nil
 			}
-			metrics = make([]xl.Metric, 0, 20)
+			metrics = make([]types.Metric, 0, 20)
 			p, err := procfs.Self()
 			if err != nil {
 				globalLogger.LogOnceIf(ctx, err, nodeMetricNamespace)
@@ -830,53 +830,53 @@ func getOpenStorProcMetrics() MetricsGroup {
 			}
 
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorFDOpenMD(),
 					Value:       float64(openFDs),
 				},
 			)
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorFDLimitMD(),
 					Value:       float64(l.OpenFiles),
 				})
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorProcessSysCallRMD(),
 					Value:       float64(io.SyscR),
 				})
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorProcessSysCallWMD(),
 					Value:       float64(io.SyscW),
 				})
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorProcessIOReadBytesMD(),
 					Value:       float64(io.ReadBytes),
 				})
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorProcessIOWriteBytesMD(),
 					Value:       float64(io.WriteBytes),
 				})
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorProcessIOReadCachedBytesMD(),
 					Value:       float64(io.RChar),
 				})
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorProcessIOWriteCachedBytesMD(),
 					Value:       float64(io.WChar),
 				})
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorProcessStartTimeMD(),
 					Value:       startTime,
 				})
 			metrics = append(metrics,
-				xl.Metric{
+				types.Metric{
 					Description: getOpenStorProcessUptimeMD(),
 					Value:       time.Since(globalBootTime).Seconds(),
 				})
@@ -888,8 +888,8 @@ func getGoMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "GoMetrics",
 		cachedRead: cachedRead,
-		read: func(_ context.Context) (metrics []xl.Metric) {
-			metrics = append(metrics, xl.Metric{
+		read: func(_ context.Context) (metrics []types.Metric) {
+			metrics = append(metrics, types.Metric{
 				Description: getOpenStorGORoutineCountMD(),
 				Value:       float64(runtime.NumGoroutine()),
 			})
@@ -901,7 +901,7 @@ func getS3TTFBMetric() MetricsGroup {
 	return MetricsGroup{
 		id:         "s3TTFBMetric",
 		cachedRead: cachedRead,
-		read: func(_ context.Context) (metrics []xl.Metric) {
+		read: func(_ context.Context) (metrics []types.Metric) {
 
 			// Read prometheus metric on this channel
 			ch := make(chan prometheus.Metric)
@@ -925,7 +925,7 @@ func getS3TTFBMetric() MetricsGroup {
 							labels[*lp.Name] = *lp.Value
 						}
 						labels["le"] = fmt.Sprintf("%.3f", *b.UpperBound)
-						metric := xl.Metric{
+						metric := types.Metric{
 							Description:    getS3TTFBDistributionMD(),
 							VariableLabels: labels,
 							Value:          float64(b.GetCumulativeCount()),
@@ -948,12 +948,12 @@ func getOpenStorVersionMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "OpenStorVersionMetrics",
 		cachedRead: cachedRead,
-		read: func(_ context.Context) (metrics []xl.Metric) {
-			metrics = append(metrics, xl.Metric{
+		read: func(_ context.Context) (metrics []types.Metric) {
+			metrics = append(metrics, types.Metric{
 				Description:    getOpenStorCommitMD(),
 				VariableLabels: map[string]string{"commit": CommitID},
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description:    getOpenStorVersionMD(),
 				VariableLabels: map[string]string{"version": Version},
 			})
@@ -966,13 +966,13 @@ func getNodeHealthMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "NodeHealthMetrics",
 		cachedRead: cachedRead,
-		read: func(_ context.Context) (metrics []xl.Metric) {
+		read: func(_ context.Context) (metrics []types.Metric) {
 			nodesUp, nodesDown := GetPeerOnlineCount()
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getNodeOnlineTotalMD(),
 				Value:       float64(nodesUp),
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getNodeOfflineTotalMD(),
 				Value:       float64(nodesDown),
 			})
@@ -985,12 +985,12 @@ func getOpenStorHealingMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "openstorHealingMetrics",
 		cachedRead: cachedRead,
-		read: func(_ context.Context) (metrics []xl.Metric) {
-			metrics = make([]xl.Metric, 0, 5)
+		read: func(_ context.Context) (metrics []types.Metric) {
+			metrics = make([]types.Metric, 0, 5)
 			if !globalIsErasure {
 				return
 			}
-			bgSeq, exists := globalBackgroundHealState.GetHealSequenceByToken(xl.BgHealingUUID)
+			bgSeq, exists := globalBackgroundHealState.GetHealSequenceByToken(types.BgHealingUUID)
 			if !exists {
 				return
 			}
@@ -999,7 +999,7 @@ func getOpenStorHealingMetrics() MetricsGroup {
 				return
 			}
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getHealLastActivityTimeMD(),
 				Value:       float64(time.Since(bgSeq.LastHealActivity())),
 			})
@@ -1011,11 +1011,11 @@ func getOpenStorHealingMetrics() MetricsGroup {
 	}
 }
 
-func getFailedItems(seq *xl.HealSequence) (m []xl.Metric) {
-	m = make([]xl.Metric, 0, 1)
+func getFailedItems(seq *xl.HealSequence) (m []types.Metric) {
+	m = make([]types.Metric, 0, 1)
 	for k, v := range seq.HealFailedItemsMap() {
 		s := strings.Split(k, ",")
-		m = append(m, xl.Metric{
+		m = append(m, types.Metric{
 			Description: getHealObjectsFailTotalMD(),
 			VariableLabels: map[string]string{
 				"mount_path":    s[0],
@@ -1027,11 +1027,11 @@ func getFailedItems(seq *xl.HealSequence) (m []xl.Metric) {
 	return
 }
 
-func getScannedItems(seq *xl.HealSequence) (m []xl.Metric) {
+func getScannedItems(seq *xl.HealSequence) (m []types.Metric) {
 	items := seq.HealedItemsMap()
-	m = make([]xl.Metric, 0, len(items))
+	m = make([]types.Metric, 0, len(items))
 	for k, v := range items {
-		m = append(m, xl.Metric{
+		m = append(m, types.Metric{
 			Description:    getHealObjectsHealTotalMD(),
 			VariableLabels: map[string]string{"type": string(k)},
 			Value:          float64(v),
@@ -1040,11 +1040,11 @@ func getScannedItems(seq *xl.HealSequence) (m []xl.Metric) {
 	return
 }
 
-func getObjectsScanned(seq *xl.HealSequence) (m []xl.Metric) {
+func getObjectsScanned(seq *xl.HealSequence) (m []types.Metric) {
 	items := seq.HealedItemsMap()
-	m = make([]xl.Metric, 0, len(items))
+	m = make([]types.Metric, 0, len(items))
 	for k, v := range seq.ScannedItemsMap() {
-		m = append(m, xl.Metric{
+		m = append(m, types.Metric{
 			Description:    getHealObjectsTotalMD(),
 			VariableLabels: map[string]string{"type": string(k)},
 			Value:          float64(v),
@@ -1056,55 +1056,55 @@ func getHTTPMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "httpMetrics",
 		cachedRead: cachedRead,
-		read: func(_ context.Context) (metrics []xl.Metric) {
+		read: func(_ context.Context) (metrics []types.Metric) {
 			httpStats := globalHTTPStats.toServerHTTPStats()
-			metrics = make([]xl.Metric, 0, 3+
+			metrics = make([]types.Metric, 0, 3+
 				len(httpStats.CurrentS3Requests.APIStats)+
 				len(httpStats.TotalS3Requests.APIStats)+
 				len(httpStats.TotalS3Errors.APIStats))
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getS3RejectedAuthRequestsTotalMD(),
 				Value:       float64(httpStats.TotalS3RejectedAuth),
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getS3RejectedTimestampRequestsTotalMD(),
 				Value:       float64(httpStats.TotalS3RejectedTime),
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getS3RejectedHeaderRequestsTotalMD(),
 				Value:       float64(httpStats.TotalS3RejectedHeader),
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getS3RejectedInvalidRequestsTotalMD(),
 				Value:       float64(httpStats.TotalS3RejectedInvalid),
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getS3RequestsInQueueMD(),
 				Value:       float64(httpStats.S3RequestsInQueue),
 			})
 			for api, value := range httpStats.CurrentS3Requests.APIStats {
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getS3RequestsInFlightMD(),
 					Value:          float64(value),
 					VariableLabels: map[string]string{"api": api},
 				})
 			}
 			for api, value := range httpStats.TotalS3Requests.APIStats {
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getS3RequestsTotalMD(),
 					Value:          float64(value),
 					VariableLabels: map[string]string{"api": api},
 				})
 			}
 			for api, value := range httpStats.TotalS3Errors.APIStats {
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getS3RequestsErrorsMD(),
 					Value:          float64(value),
 					VariableLabels: map[string]string{"api": api},
 				})
 			}
 			for api, value := range httpStats.TotalS3Canceled.APIStats {
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getS3RequestsCanceledMD(),
 					Value:          float64(value),
 					VariableLabels: map[string]string{"api": api},
@@ -1119,26 +1119,26 @@ func getNetworkMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "networkMetrics",
 		cachedRead: cachedRead,
-		read: func(_ context.Context) (metrics []xl.Metric) {
-			metrics = make([]xl.Metric, 0, 10)
-			metrics = append(metrics, xl.Metric{
+		read: func(_ context.Context) (metrics []types.Metric) {
+			metrics = make([]types.Metric, 0, 10)
+			metrics = append(metrics, types.Metric{
 				Description: getInternodeFailedRequests(),
 				Value:       float64(loadAndResetRPCNetworkErrsCounter()),
 			})
 			connStats := globalConnStats.toServerConnStats()
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getInterNodeSentBytesMD(),
 				Value:       float64(connStats.TotalOutputBytes),
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getInterNodeReceivedBytesMD(),
 				Value:       float64(connStats.TotalInputBytes),
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getS3SentBytesMD(),
 				Value:       float64(connStats.S3OutputBytes),
 			})
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getS3ReceivedBytesMD(),
 				Value:       float64(connStats.S3InputBytes),
 			})
@@ -1151,8 +1151,8 @@ func getBucketUsageMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "BucketUsageMetrics",
 		cachedRead: cachedRead,
-		read: func(ctx context.Context) (metrics []xl.Metric) {
-			metrics = make([]xl.Metric, 0, 50)
+		read: func(ctx context.Context) (metrics []types.Metric) {
+			metrics = make([]types.Metric, 0, 50)
 			objLayer := newObjectLayerFn()
 			// Service not initialized yet
 			if objLayer == nil {
@@ -1169,7 +1169,7 @@ func getBucketUsageMetrics() MetricsGroup {
 				return
 			}
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getUsageLastScanActivityMD(),
 				Value:       float64(time.Since(dataUsageInfo.LastUpdate)),
 			})
@@ -1177,52 +1177,52 @@ func getBucketUsageMetrics() MetricsGroup {
 			for bucket, usage := range dataUsageInfo.BucketsUsage {
 				stat := getLatestReplicationStats(bucket, usage)
 
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getBucketUsageTotalBytesMD(),
 					Value:          float64(usage.Size),
 					VariableLabels: map[string]string{"bucket": bucket},
 				})
 
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getBucketUsageObjectsTotalMD(),
 					Value:          float64(usage.ObjectsCount),
 					VariableLabels: map[string]string{"bucket": bucket},
 				})
 
 				if stat.HasReplicationUsage() {
-					metrics = append(metrics, xl.Metric{
+					metrics = append(metrics, types.Metric{
 						Description:    getBucketRepPendingBytesMD(),
 						Value:          float64(stat.PendingSize),
 						VariableLabels: map[string]string{"bucket": bucket},
 					})
-					metrics = append(metrics, xl.Metric{
+					metrics = append(metrics, types.Metric{
 						Description:    getBucketRepFailedBytesMD(),
 						Value:          float64(stat.FailedSize),
 						VariableLabels: map[string]string{"bucket": bucket},
 					})
-					metrics = append(metrics, xl.Metric{
+					metrics = append(metrics, types.Metric{
 						Description:    getBucketRepSentBytesMD(),
 						Value:          float64(stat.ReplicatedSize),
 						VariableLabels: map[string]string{"bucket": bucket},
 					})
-					metrics = append(metrics, xl.Metric{
+					metrics = append(metrics, types.Metric{
 						Description:    getBucketRepReceivedBytesMD(),
 						Value:          float64(stat.ReplicaSize),
 						VariableLabels: map[string]string{"bucket": bucket},
 					})
-					metrics = append(metrics, xl.Metric{
+					metrics = append(metrics, types.Metric{
 						Description:    getBucketRepPendingOperationsMD(),
 						Value:          float64(stat.PendingCount),
 						VariableLabels: map[string]string{"bucket": bucket},
 					})
-					metrics = append(metrics, xl.Metric{
+					metrics = append(metrics, types.Metric{
 						Description:    getBucketRepFailedOperationsMD(),
 						Value:          float64(stat.FailedCount),
 						VariableLabels: map[string]string{"bucket": bucket},
 					})
 				}
 
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:          getBucketObjectDistributionMD(),
 					Histogram:            usage.ObjectSizesHistogram,
 					HistogramBucketLabel: "range",
@@ -1238,29 +1238,29 @@ func getLocalStorageMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "localStorageMetrics",
 		cachedRead: cachedRead,
-		read: func(ctx context.Context) (metrics []xl.Metric) {
+		read: func(ctx context.Context) (metrics []types.Metric) {
 			objLayer := newObjectLayerFn()
 			// Service not initialized yet
 			if objLayer == nil {
 				return
 			}
 
-			metrics = make([]xl.Metric, 0, 50)
+			metrics = make([]types.Metric, 0, 50)
 			storageInfo, _ := objLayer.LocalStorageInfo(ctx)
 			for _, disk := range storageInfo.Disks {
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getNodeDiskUsedBytesMD(),
 					Value:          float64(disk.UsedSpace),
 					VariableLabels: map[string]string{"disk": disk.DrivePath},
 				})
 
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getNodeDiskFreeBytesMD(),
 					Value:          float64(disk.AvailableSpace),
 					VariableLabels: map[string]string{"disk": disk.DrivePath},
 				})
 
-				metrics = append(metrics, xl.Metric{
+				metrics = append(metrics, types.Metric{
 					Description:    getNodeDiskTotalBytesMD(),
 					Value:          float64(disk.TotalSpace),
 					VariableLabels: map[string]string{"disk": disk.DrivePath},
@@ -1274,7 +1274,7 @@ func getClusterStorageMetrics() MetricsGroup {
 	return MetricsGroup{
 		id:         "ClusterStorageMetrics",
 		cachedRead: cachedRead,
-		read: func(ctx context.Context) (metrics []xl.Metric) {
+		read: func(ctx context.Context) (metrics []types.Metric) {
 			objLayer := newObjectLayerFn()
 			// Service not initialized yet
 			if objLayer == nil {
@@ -1282,42 +1282,42 @@ func getClusterStorageMetrics() MetricsGroup {
 			}
 
 			// Fetch disk space info, ignore errors
-			metrics = make([]xl.Metric, 0, 10)
+			metrics = make([]types.Metric, 0, 10)
 			storageInfo, _ := objLayer.StorageInfo(ctx)
-			onlineDisks, offlineDisks := xl.GetOnlineOfflineDisksStats(storageInfo.Disks)
+			onlineDisks, offlineDisks := types.GetOnlineOfflineDisksStats(storageInfo.Disks)
 			totalDisks := onlineDisks.Merge(offlineDisks)
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getClusterCapacityTotalBytesMD(),
 				Value:       float64(GetTotalCapacity(storageInfo.Disks)),
 			})
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getClusterCapacityFreeBytesMD(),
 				Value:       float64(GetTotalCapacityFree(storageInfo.Disks)),
 			})
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getClusterCapacityUsageBytesMD(),
 				Value:       GetTotalUsableCapacity(storageInfo.Disks, storageInfo),
 			})
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getClusterCapacityUsageFreeBytesMD(),
 				Value:       GetTotalUsableCapacityFree(storageInfo.Disks, storageInfo),
 			})
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getClusterDisksOfflineTotalMD(),
 				Value:       float64(offlineDisks.Sum()),
 			})
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getClusterDisksOnlineTotalMD(),
 				Value:       float64(onlineDisks.Sum()),
 			})
 
-			metrics = append(metrics, xl.Metric{
+			metrics = append(metrics, types.Metric{
 				Description: getClusterDisksTotalMD(),
 				Value:       float64(totalDisks.Sum()),
 			})
@@ -1345,7 +1345,7 @@ func (c *openstorClusterCollector) Describe(ch chan<- *prometheus.Desc) {
 func (c *openstorClusterCollector) Collect(out chan<- prometheus.Metric) {
 
 	var wg sync.WaitGroup
-	publish := func(in <-chan xl.Metric) {
+	publish := func(in <-chan types.Metric) {
 		defer wg.Done()
 		for metric := range in {
 			labels, values := getOrderedLabelValueArrays(metric.VariableLabels)
@@ -1402,11 +1402,11 @@ func (c *openstorClusterCollector) Collect(out chan<- prometheus.Metric) {
 }
 
 // ReportMetrics reports serialized metrics to the channel passed for the metrics generated.
-func ReportMetrics(ctx context.Context, generators func() []MetricsGenerator) <-chan xl.Metric {
-	ch := make(chan xl.Metric)
+func ReportMetrics(ctx context.Context, generators func() []MetricsGenerator) <-chan types.Metric {
+	ch := make(chan types.Metric)
 	go func() {
 		defer close(ch)
-		populateAndPublish(generators, func(m xl.Metric) bool {
+		populateAndPublish(generators, func(m types.Metric) bool {
 			if m.VariableLabels == nil {
 				m.VariableLabels = make(map[string]string)
 			}
@@ -1436,7 +1436,7 @@ func (c *openstorCollectorV2) Describe(ch chan<- *prometheus.Desc) {
 }
 
 // populateAndPublish populates and then publishes the metrics generated by the generator function.
-func populateAndPublish(generatorFn func() []MetricsGenerator, publish func(m xl.Metric) bool) {
+func populateAndPublish(generatorFn func() []MetricsGenerator, publish func(m types.Metric) bool) {
 	generators := generatorFn()
 	for _, g := range generators {
 		metricsGroup := g()
@@ -1455,7 +1455,7 @@ func (c *openstorCollectorV2) Collect(ch chan<- prometheus.Metric) {
 	// Expose OpenStor's version information
 	openstorVersionInfo.WithLabelValues(Version, CommitID).Set(1.0)
 
-	populateAndPublish(c.generator, func(metric xl.Metric) bool {
+	populateAndPublish(c.generator, func(metric types.Metric) bool {
 		labels, values := getOrderedLabelValueArrays(metric.VariableLabels)
 		values = append(values, globalLocalNodeName)
 		labels = append(labels, serverName)
@@ -1517,7 +1517,7 @@ func getOrderedLabelValueArrays(labelsWithValue map[string]string) (labels, valu
 // newOpenStorCollectorV2 describes the collector
 // and returns reference of openstorCollector for version 2
 // It creates the Prometheus Description which is used
-// to define xl.Metric and  help string
+// to define types.Metric and  help string
 func newOpenStorCollectorV2(generator func() []MetricsGenerator) *openstorCollectorV2 {
 	return &openstorCollectorV2{
 		generator: generator,

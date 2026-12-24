@@ -1,0 +1,411 @@
+/*
+ * MinIO Cloud Storage, (C) 2016-2020 MinIO, Inc.
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package s3api
+
+import (
+	"fmt"
+	"net"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/madmin"
+)
+
+// compiledQueryRegex memoizes anchored query-value patterns on the handler.
+func (s3 *Handler) compiledQueryRegex(pattern string) *regexp.Regexp {
+	s3.queryRegexMu.RLock()
+	re, ok := s3.queryRegexCache[pattern]
+	s3.queryRegexMu.RUnlock()
+	if ok {
+		return re
+	}
+	// Group alternatives before anchoring so every branch matches the full value. A bad
+	// pattern compiles to nil and is treated as a non-match (mirrors the old
+	// behavior where regexp.MatchString returned an error and matched=false).
+	compiled, err := regexp.Compile("^(?:" + pattern + ")$")
+	if err != nil {
+		compiled = nil
+	}
+	s3.queryRegexMu.Lock()
+	if s3.queryRegexCache == nil {
+		s3.queryRegexCache = make(map[string]*regexp.Regexp)
+	}
+	s3.queryRegexCache[pattern] = compiled
+	s3.queryRegexMu.Unlock()
+	return compiled
+}
+
+type RouteRule struct {
+	methods           []string
+	queries           map[string]string // key -> value pattern; empty value means key must exist with any value
+	headerRegex       map[string]*regexp.Regexp
+	requireEmptyQuery bool
+	handler           OpenStorHandler
+	apiName           string
+	traceHeaders      bool
+	maxClients        bool
+	skipTrace         bool
+}
+
+func (s3 *Handler) matches(r RouteRule, c fiber.Ctx) bool {
+	method := c.Method()
+	methodOK := false
+	for _, m := range r.methods {
+		if m == method {
+			methodOK = true
+			break
+		}
+	}
+	if !methodOK {
+		return false
+	}
+
+	if r.requireEmptyQuery && c.Request().URI().QueryArgs().Len() > 0 {
+		return false
+	}
+
+	for key, pattern := range r.queries {
+		if pattern == "" {
+			if !c.Request().URI().QueryArgs().Has(key) {
+				return false
+			}
+			continue
+		}
+		if !c.Request().URI().QueryArgs().Has(key) {
+			return false
+		}
+		re := s3.compiledQueryRegex(pattern)
+		if re == nil || !re.MatchString(c.Query(key)) {
+			return false
+		}
+	}
+
+	for header, re := range r.headerRegex {
+		if !re.MatchString(c.Get(header)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s3 *Handler) dispatchRules(c fiber.Ctx, rules []RouteRule) (bool, error) {
+	for _, rule := range rules {
+		if !s3.matches(rule, c) {
+			continue
+		}
+		h := rule.handler
+		if rule.apiName != "" {
+			if rule.maxClients {
+				h = s3.maxClientsFiber(rule.apiName, h)
+			} else {
+				h = s3.collectAPIStatsFiber(rule.apiName, h)
+			}
+		}
+		if !rule.skipTrace {
+			if rule.traceHeaders {
+				h = s3.httpTraceHdrsFiber(h)
+			} else {
+				h = s3.httpTraceAllFiber(h)
+			}
+		}
+		return true, h(c)
+	}
+	return false, nil
+}
+
+func (s3 *Handler) dispatchInternalRules(c fiber.Ctx, rules []RouteRule) (bool, error) {
+	for _, rule := range rules {
+		if !s3.matches(rule, c) {
+			continue
+		}
+		return true, rule.handler(c)
+	}
+	return false, nil
+}
+
+func (s3 *Handler) queryRules(keys ...string) map[string]string {
+	m := make(map[string]string, len(keys))
+	for _, k := range keys {
+		m[k] = ".*"
+	}
+	return m
+}
+
+func (s3 *Handler) wrapS3Handler(api string, traceHeaders bool, h OpenStorHandler) OpenStorHandler {
+	wrapped := h
+	wrapped = s3.maxClientsFiber(api, wrapped)
+	wrapped = s3.collectAPIStatsFiber(api, wrapped)
+	if traceHeaders {
+		wrapped = s3.httpTraceHdrsFiber(wrapped)
+	} else {
+		wrapped = s3.httpTraceAllFiber(wrapped)
+	}
+	return wrapped
+}
+
+func (s3 *Handler) wrapInternalHandler(h OpenStorHandler) OpenStorHandler {
+	return s3.httpTraceHdrsFiber(h)
+}
+
+func (s3 *Handler) httpTraceAllFiber(f OpenStorHandler) OpenStorHandler {
+	return func(c fiber.Ctx) error {
+		if s3.TraceBus.NumSubscribers() == 0 {
+			return f(c)
+		}
+		traceInfo := s3.TraceFiber(f, true, c)
+		s3.TraceBus.Publish(traceInfo)
+		return nil
+	}
+}
+
+func (s3 *Handler) httpTraceHdrsFiber(f OpenStorHandler) OpenStorHandler {
+	return func(c fiber.Ctx) error {
+		if s3.TraceBus.NumSubscribers() == 0 {
+			return f(c)
+		}
+		traceInfo := s3.TraceFiber(f, false, c)
+		s3.TraceBus.Publish(traceInfo)
+		return nil
+	}
+}
+
+func (s3 *Handler) collectAPIStatsFiber(api string, f OpenStorHandler) OpenStorHandler {
+	return func(c fiber.Ctx) error {
+		s3.HTTPStats.currentS3Requests.Inc(api)
+		start := time.Now()
+
+		finished := false
+		// Panic safety: if f panics (or a streamed response is never set up),
+		// still decrement the in-flight counter on unwind.
+		defer func() {
+			if !finished {
+				s3.HTTPStats.currentS3Requests.Dec(api)
+			}
+		}()
+
+		err := f(c)
+		finished = true
+
+		// For streamed responses the body is written by fasthttp AFTER this
+		// returns (and after fiber recycles the Ctx), so the completion hook
+		// must not touch c. Snapshot the final status/path now and only compute
+		// the latency / decrement the in-flight counter at completion, so the
+		// measurement reflects the full transfer (matching net/http).
+		if sc := s3.streamCompletionOf(c); sc != nil {
+			status := c.Response().StatusCode()
+			if status == 0 {
+				status = fiber.StatusOK
+			}
+			path := strings.Clone(c.Path())
+			sc.add(func() {
+				s3.HTTPStats.updateStatsFiber(api, path, status, time.Since(start))
+				s3.HTTPStats.currentS3Requests.Dec(api)
+			})
+			return err
+		}
+
+		status := c.Response().StatusCode()
+		if status == 0 {
+			status = fiber.StatusOK
+		}
+		s3.HTTPStats.updateStatsFiber(api, c.Path(), status, time.Since(start))
+		s3.HTTPStats.currentS3Requests.Dec(api)
+		return err
+	}
+}
+
+func (s3 *Handler) maxClientsFiber(_ string, f OpenStorHandler) OpenStorHandler {
+	return func(c fiber.Ctx) error {
+		pool, deadline := s3.APIConfig.getRequestsPool()
+		if pool == nil {
+			return f(c)
+		}
+
+		s3.HTTPStats.addRequestsInQueue(1)
+		deadlineTimer := time.NewTimer(deadline)
+		defer deadlineTimer.Stop()
+
+		select {
+		case pool <- struct{}{}:
+			s3.HTTPStats.addRequestsInQueue(-1)
+			// Release the slot when the handler returns, EXCEPT for streamed
+			// responses whose body is written by fasthttp after this returns;
+			// for those, hold the slot until the stream completes so the
+			// concurrency limit covers the whole transfer (matching net/http).
+			releaseOnReturn := true
+			defer func() {
+				if releaseOnReturn {
+					<-pool
+				}
+			}()
+			err := f(c)
+			if sc := s3.streamCompletionOf(c); sc != nil {
+				releaseOnReturn = false
+				sc.add(func() { <-pool })
+			}
+			return err
+		case <-deadlineTimer.C:
+			s3.writeErrorResponseFiber(c.Context(), c,
+				s3.errorCodes().ToAPIErr(ErrOperationMaxedOut))
+			s3.HTTPStats.addRequestsInQueue(-1)
+			return nil
+		case <-c.Context().Done():
+			s3.HTTPStats.addRequestsInQueue(-1)
+			return c.Context().Err()
+		}
+	}
+}
+
+func (s3 *Handler) methodNotAllowedHandlerFiber(_ string) OpenStorHandler {
+	return func(c fiber.Ctx) error {
+		if c.Method() == fiber.MethodOptions {
+			return nil
+		}
+		version := s3.extractAPIVersionFiber(c)
+		reqURL := s3.requestURL(c)
+		switch {
+		case strings.HasPrefix(c.Path(), s3.Config.REST.PeerPrefix):
+			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", s3.Config.REST.PeerVersion, version, s3.Config.ReleaseTag)
+			s3.writeErrorResponseStringFiber(c.Context(), c, APIError{
+				Code:           "XOpenStorPeerVersionMismatch",
+				Description:    desc,
+				HTTPStatusCode: fiber.StatusUpgradeRequired,
+			})
+		case strings.HasPrefix(c.Path(), s3.Config.REST.StoragePrefix):
+			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", s3.Config.REST.StorageVersion, version, s3.Config.ReleaseTag)
+			s3.writeErrorResponseStringFiber(c.Context(), c, APIError{
+				Code:           "XOpenStorStorageVersionMismatch",
+				Description:    desc,
+				HTTPStatusCode: fiber.StatusUpgradeRequired,
+			})
+		case strings.HasPrefix(c.Path(), s3.Config.REST.LockPrefix):
+			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", s3.Config.REST.LockVersion, version, s3.Config.ReleaseTag)
+			s3.writeErrorResponseStringFiber(c.Context(), c, APIError{
+				Code:           "XOpenStorLockVersionMismatch",
+				Description:    desc,
+				HTTPStatusCode: fiber.StatusUpgradeRequired,
+			})
+		case strings.HasPrefix(c.Path(), adminPathPrefix):
+			var desc string
+			if version == "v1" {
+				desc = fmt.Sprintf("Server expects client requests with 'admin' API version '%s', found '%s', please upgrade the client to latest releases", madmin.AdminAPIVersion, version)
+			} else if version == madmin.AdminAPIVersion {
+				desc = fmt.Sprintf("This 'admin' API is not supported by server in '%s'", s3.getOpenStorMode())
+			} else {
+				desc = fmt.Sprintf("Unexpected client 'admin' API version found '%s', expected '%s', please downgrade the client to older releases", version, madmin.AdminAPIVersion)
+			}
+			s3.writeErrorResponseJSONFiber(c.Context(), c, APIError{
+				Code:           "XOpenStorAdminVersionMismatch",
+				Description:    desc,
+				HTTPStatusCode: fiber.StatusUpgradeRequired,
+			})
+		default:
+			s3.writeErrorResponseFiber(c.Context(), c, APIError{
+				Code: "BadRequest",
+				Description: fmt.Sprintf("An error occurred when parsing the HTTP request %s at '%s'",
+					c.Method(), c.Path()),
+				HTTPStatusCode: fiber.StatusBadRequest,
+			})
+		}
+		_ = reqURL
+		return nil
+	}
+}
+
+func (s3 *Handler) errorResponseHandlerFiber(c fiber.Ctx) error {
+	s3.writeErrorResponseFiber(c.Context(), c, s3.errorCodes().ToAPIErr(ErrInvalidRequest))
+	return nil
+}
+
+func (s3 *Handler) extractAPIVersionFiber(c fiber.Ctx) string {
+	if matches := regexVersion.FindStringSubmatch(c.Path()); len(matches) > 1 {
+		return matches[1]
+	}
+	return "unknown"
+}
+
+func (s3 *Handler) vhostBucketMiddleware(c fiber.Ctx) error {
+	host := s3.requestHost(c)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	for _, domainName := range s3.Config.DomainNames {
+		if s3.isKubernetes() {
+			if host == types.OpenStorReservedBucket+"."+domainName {
+				return c.Next()
+			}
+		}
+		if strings.HasSuffix(host, "."+domainName) {
+			bucket := strings.TrimSuffix(host, "."+domainName)
+			if bucket != "" {
+				c.Locals(fiberVhostBucketParam, bucket)
+			}
+			break
+		}
+	}
+	return c.Next()
+}
+
+// s3PathDispatch selects the S3 bucket/object from the original encoded path.
+// Fiber normalizes dot segments and unreserved escapes even with UnescapePath
+// disabled. Routing by its captures could therefore turn an invalid object key
+// into a different bucket operation before the S3 handler validates it. Keep
+// the original captures for the existing object-name checks and single decode;
+// the production request-validity middleware still rejects bad paths first.
+func (s3 *Handler) s3PathDispatch(objectHandler, bucketHandler fiber.Handler) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		if handled, err := s3.vhostObjectDispatch(c, objectHandler, bucketHandler); handled {
+			return err
+		}
+		path := strings.TrimPrefix(string(c.Request().URI().PathOriginal()), "/")
+		bucket, object, _ := strings.Cut(path, "/")
+		if bucket == "" {
+			return c.Next()
+		}
+		s3.setPathVars(c, bucket, object)
+		if object == "" {
+			return bucketHandler(c)
+		}
+		return objectHandler(c)
+	}
+}
+
+// vhostObjectDispatch handles virtual-host-style requests, where the bucket was
+// taken from the Host header (by vhostBucketMiddleware) and the entire request
+// path is therefore the object key. This mirrors the legacy
+// router.Host("{bucket}.<domain>").Path("/{object:.+}") routing; without it the
+// path-style routes would mistake the first path segment for the bucket name
+// and drop the object key entirely. Returns handled=false when the request is
+// not virtual-host-style so the caller can fall through to path-style routing.
+func (s3 *Handler) vhostObjectDispatch(c fiber.Ctx, objectHandler, bucketHandler fiber.Handler) (handled bool, err error) {
+	bucket, ok := c.Locals(fiberVhostBucketParam).(string)
+	if !ok || bucket == "" {
+		return false, nil
+	}
+	// Read the original URI instead of Fiber's normalized routing path. The
+	// object helpers perform the single decode used by legacy UseEncodedPath.
+	object := strings.TrimPrefix(string(c.Request().URI().PathOriginal()), "/")
+	if object == "" {
+		return true, bucketHandler(c)
+	}
+	c.Locals(fiberObjectParam, object)
+	return true, objectHandler(c)
+}

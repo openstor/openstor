@@ -638,7 +638,7 @@ func (h *HealSequence) HasEnded() bool {
 	h.mutex.RLock()
 	defer h.mutex.RUnlock()
 	// background heal never ends
-	if h.clientToken == BgHealingUUID {
+	if h.clientToken == types.BgHealingUUID {
 		return false
 	}
 	return !h.endTime.IsZero()

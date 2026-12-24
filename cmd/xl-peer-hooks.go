@@ -154,7 +154,7 @@ func cmdPeerHooks() xl.PeerHooks {
 		BandwidthReport: func(selectBuckets bucketBandwidth.SelectionFunction) *bandwidth.Report {
 			return globalBucketMonitor.GetReport(selectBuckets)
 		},
-		PeerMetrics: func(ctx context.Context) <-chan xl.Metric {
+		PeerMetrics: func(ctx context.Context) <-chan types.Metric {
 			return ReportMetrics(ctx, GetGeneratorsForPeer)
 		},
 	}

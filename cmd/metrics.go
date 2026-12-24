@@ -18,6 +18,7 @@
 package cmd
 
 import (
+	"github.com/openstor/openstor/internal/storage/types"
 	"net/http"
 	"strings"
 	"time"
@@ -127,7 +128,7 @@ func healingMetricsPrometheus(ch chan<- prometheus.Metric) {
 	if !globalIsErasure {
 		return
 	}
-	bgSeq, exists := globalBackgroundHealState.GetHealSequenceByToken(xl.BgHealingUUID)
+	bgSeq, exists := globalBackgroundHealState.GetHealSequenceByToken(types.BgHealingUUID)
 	if !exists {
 		return
 	}
@@ -460,7 +461,7 @@ func storageMetricsPrometheus(ch chan<- prometheus.Metric) {
 		Host: globalLocalNodeName,
 	})
 
-	onlineDisks, offlineDisks := xl.GetOnlineOfflineDisksStats(server.Disks)
+	onlineDisks, offlineDisks := types.GetOnlineOfflineDisksStats(server.Disks)
 	totalDisks := offlineDisks.Merge(onlineDisks)
 
 	// Report total capacity

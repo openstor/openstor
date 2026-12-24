@@ -3,7 +3,10 @@
  * Licensed under the Apache License, Version 2.0.
  */
 
-package xl
+package types
+
+// BgHealingUUID is the synthetic client token for the background heal sequence.
+const BgHealingUUID = "0000-0000-0000-0000"
 
 // MetricNamespace is top level grouping of metrics to create the metric name.
 type MetricNamespace string

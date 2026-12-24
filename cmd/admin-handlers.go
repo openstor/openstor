@@ -1395,7 +1395,7 @@ func (a adminAPIHandlers) ServerInfoHandler(w http.ResponseWriter, r *http.Reque
 			for _, s := range servers {
 				allDisks = append(allDisks, s.Disks...)
 			}
-			onlineDisks, offlineDisks := xl.GetOnlineOfflineDisksStats(allDisks)
+			onlineDisks, offlineDisks := types.GetOnlineOfflineDisksStats(allDisks)
 
 			backend = madmin.ErasureBackend{
 				Type:             madmin.ErasureType,

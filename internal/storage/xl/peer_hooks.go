@@ -52,7 +52,7 @@ type PeerHooks struct {
 	SubscribeConsoleLog  func(chan interface{}, <-chan struct{})
 	BackgroundHealStatus func(context.Context, types.ObjectLayer) (madmin.BgHealState, bool)
 	BandwidthReport      func(bucketBandwidth.SelectionFunction) *bandwidth.Report
-	PeerMetrics          func(context.Context) <-chan Metric
+	PeerMetrics          func(context.Context) <-chan types.Metric
 }
 
 func (rt *Runtime) peerHook() PeerHooks {

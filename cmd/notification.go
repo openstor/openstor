@@ -1258,9 +1258,9 @@ func (sys *NotificationSys) GetBandwidthReports(ctx context.Context, buckets ...
 }
 
 // GetClusterMetrics - gets the cluster metrics from all nodes excluding self.
-func (sys *NotificationSys) GetClusterMetrics(ctx context.Context) chan xl.Metric {
+func (sys *NotificationSys) GetClusterMetrics(ctx context.Context) chan types.Metric {
 	g := errgroup.WithNErrs(len(sys.peerClients))
-	peerChannels := make([]<-chan xl.Metric, len(sys.peerClients))
+	peerChannels := make([]<-chan types.Metric, len(sys.peerClients))
 	for index := range sys.peerClients {
 		if sys.peerClients[index] == nil {
 			continue
@@ -1273,7 +1273,7 @@ func (sys *NotificationSys) GetClusterMetrics(ctx context.Context) chan xl.Metri
 		}, index)
 	}
 
-	ch := make(chan xl.Metric)
+	ch := make(chan types.Metric)
 	var wg sync.WaitGroup
 	for index, err := range g.Wait() {
 		reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress",
@@ -1284,7 +1284,7 @@ func (sys *NotificationSys) GetClusterMetrics(ctx context.Context) chan xl.Metri
 			continue
 		}
 		wg.Add(1)
-		go func(ctx context.Context, peerChannel <-chan xl.Metric, wg *sync.WaitGroup) {
+		go func(ctx context.Context, peerChannel <-chan types.Metric, wg *sync.WaitGroup) {
 			defer wg.Done()
 			for {
 				select {
@@ -1299,7 +1299,7 @@ func (sys *NotificationSys) GetClusterMetrics(ctx context.Context) chan xl.Metri
 			}
 		}(ctx, peerChannels[index], &wg)
 	}
-	go func(wg *sync.WaitGroup, ch chan xl.Metric) {
+	go func(wg *sync.WaitGroup, ch chan types.Metric) {
 		wg.Wait()
 		close(ch)
 	}(&wg, ch)
