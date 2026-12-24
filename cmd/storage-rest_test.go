@@ -34,7 +34,7 @@ import (
 
 ///////////////////////////////////////////////////////////////////////////////
 //
-// Storage REST server, storageRESTReceiver and StorageRESTClient are
+// Storage REST server, xl.StorageRESTReceiver and xl.StorageRESTClient are
 // inter-dependent, below test functions are sufficient to test all of them.
 //
 ///////////////////////////////////////////////////////////////////////////////
@@ -417,7 +417,7 @@ func testStorageAPIRenameFile(t *testing.T, storage types.StorageAPI) {
 	}
 }
 
-func newStorageRESTHTTPServerClient(t *testing.T) (*httptest.Server, *storageRESTClient, config.Config, string) {
+func newStorageRESTHTTPServerClient(t *testing.T) (*httptest.Server, *xl.StorageRESTClient, config.Config, string) {
 	prevHost, prevPort := globalOpenStorHost, globalOpenStorPort
 	defer func() {
 		globalOpenStorHost, globalOpenStorPort = prevHost, prevPort
@@ -456,7 +456,7 @@ func newStorageRESTHTTPServerClient(t *testing.T) (*httptest.Server, *storageRES
 	globalServerConfig = newServerConfig()
 	lookupConfigs(globalServerConfig, nil)
 
-	restClient := newStorageRESTClient(endpoint, false)
+	restClient := xl.NewStorageRESTClient(cmdXLRuntime(), endpoint, false)
 
 	return httpServer, restClient, prevGlobalServerConfig, endpointPath
 }

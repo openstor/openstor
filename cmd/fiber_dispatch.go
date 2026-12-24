@@ -19,6 +19,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"net"
 	"regexp"
 	"strings"
@@ -294,15 +295,15 @@ func methodNotAllowedHandlerFiber(_ string) OpenStorHandler {
 				Description:    desc,
 				HTTPStatusCode: fiber.StatusUpgradeRequired,
 			})
-		case strings.HasPrefix(c.Path(), storageRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", storageRESTVersion, version, ReleaseTag)
+		case strings.HasPrefix(c.Path(), xl.StorageRESTPrefix):
+			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.StorageRESTVersion, version, ReleaseTag)
 			writeErrorResponseStringFiber(c.Context(), c, APIError{
 				Code:           "XOpenStorStorageVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: fiber.StatusUpgradeRequired,
 			})
-		case strings.HasPrefix(c.Path(), lockRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", lockRESTVersion, version, ReleaseTag)
+		case strings.HasPrefix(c.Path(), xl.LockRESTPrefix):
+			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.LockRESTVersion, version, ReleaseTag)
 			writeErrorResponseStringFiber(c.Context(), c, APIError{
 				Code:           "XOpenStorLockVersionMismatch",
 				Description:    desc,

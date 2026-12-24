@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -23,13 +23,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	stdhttp "net/http"
 	"net/url"
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/internal/storage/types"
 	http "github.com/openstor/openstor/internal/xhttp"
@@ -39,7 +40,7 @@ import (
 	"github.com/tinylib/msgp/msgp"
 )
 
-func isNetworkError(err error) bool {
+func IsNetworkError(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -52,12 +53,12 @@ func isNetworkError(err error) bool {
 // Converts network error to storageErr. This function is
 // written so that the storageAPI errors are consistent
 // across network disks.
-func toStorageErr(err error) error {
+func ToStorageErr(err error) error {
 	if err == nil {
 		return nil
 	}
 
-	if isNetworkError(err) {
+	if IsNetworkError(err) {
 		return types.ErrDiskNotFound
 	}
 
@@ -94,10 +95,10 @@ func toStorageErr(err error) error {
 		return types.ErrCorruptedFormat
 	case types.ErrUnformattedDisk.Error():
 		return types.ErrUnformattedDisk
-	case errInvalidAccessKeyID.Error():
-		return errInvalidAccessKeyID
-	case errAuthentication.Error():
-		return errAuthentication
+	case ErrInvalidAccessKeyID.Error():
+		return ErrInvalidAccessKeyID
+	case ErrAuthentication.Error():
+		return ErrAuthentication
 	case types.ErrRPCAPIVersionUnsupported.Error():
 		return types.ErrRPCAPIVersionUnsupported
 	case types.ErrServerTimeMismatch.Error():
@@ -106,7 +107,7 @@ func toStorageErr(err error) error {
 		return io.EOF
 	case io.ErrUnexpectedEOF.Error():
 		return io.ErrUnexpectedEOF
-	case errDiskStale.Error():
+	case ErrDiskStale.Error():
 		return types.ErrDiskNotFound
 	case types.ErrDiskNotFound.Error():
 		return types.ErrDiskNotFound
@@ -115,9 +116,10 @@ func toStorageErr(err error) error {
 }
 
 // Abstracts a remote disk.
-type storageRESTClient struct {
+type StorageRESTClient struct {
 	endpoint   types.Endpoint
 	restClient *rest.Client
+	rt         *Runtime
 	diskID     string
 
 	// Indexes, will be -1 until assigned a set.
@@ -128,12 +130,12 @@ type storageRESTClient struct {
 }
 
 // Retrieve location indexes.
-func (client *storageRESTClient) GetDiskLoc() (poolIdx, setIdx, diskIdx int) {
+func (client *StorageRESTClient) GetDiskLoc() (poolIdx, setIdx, diskIdx int) {
 	return client.poolIndex, client.setIndex, client.diskIndex
 }
 
 // Set location indexes.
-func (client *storageRESTClient) SetDiskLoc(poolIdx, setIdx, diskIdx int) {
+func (client *StorageRESTClient) SetDiskLoc(poolIdx, setIdx, diskIdx int) {
 	client.poolIndex = poolIdx
 	client.setIndex = setIdx
 	client.diskIndex = diskIdx
@@ -142,43 +144,43 @@ func (client *storageRESTClient) SetDiskLoc(poolIdx, setIdx, diskIdx int) {
 // Wrapper to restClient.Call to handle network errors, in case of network error the connection is makred disconnected
 // permanently. The only way to restore the storage connection is at the xl-sets layer by xlsets.monitorAndConnectEndpoints()
 // after verifying format.json
-func (client *storageRESTClient) call(ctx context.Context, method string, values url.Values, body io.Reader, length int64) (io.ReadCloser, error) {
+func (client *StorageRESTClient) call(ctx context.Context, method string, values url.Values, body io.Reader, length int64) (io.ReadCloser, error) {
 	if values == nil {
 		values = make(url.Values)
 	}
-	values.Set(storageRESTDiskID, client.diskID)
+	values.Set(StorageRESTDiskID, client.diskID)
 	respBody, err := client.restClient.Call(ctx, method, values, body, length)
 	if err == nil {
 		return respBody, nil
 	}
 
-	err = toStorageErr(err)
+	err = ToStorageErr(err)
 	return nil, err
 }
 
 // Stringer provides a canonicalized representation of network device.
-func (client *storageRESTClient) String() string {
+func (client *StorageRESTClient) String() string {
 	return client.endpoint.String()
 }
 
 // IsOnline - returns whether RPC client failed to connect or not.
-func (client *storageRESTClient) IsOnline() bool {
+func (client *StorageRESTClient) IsOnline() bool {
 	return client.restClient.IsOnline()
 }
 
-func (client *storageRESTClient) IsLocal() bool {
+func (client *StorageRESTClient) IsLocal() bool {
 	return false
 }
 
-func (client *storageRESTClient) Hostname() string {
+func (client *StorageRESTClient) Hostname() string {
 	return client.endpoint.Host
 }
 
-func (client *storageRESTClient) Endpoint() types.Endpoint {
+func (client *StorageRESTClient) Endpoint() types.Endpoint {
 	return client.endpoint
 }
 
-func (client *storageRESTClient) Healing() *types.HealingTracker {
+func (client *StorageRESTClient) Healing() *types.HealingTracker {
 	client.diskHealCache.Once.Do(func() {
 		// Update at least every second.
 		client.diskHealCache.TTL = time.Second
@@ -199,12 +201,12 @@ func (client *storageRESTClient) Healing() *types.HealingTracker {
 	return val.(*types.HealingTracker)
 }
 
-func (client *storageRESTClient) NSScanner(ctx context.Context, cache types.DataUsageCache) (types.DataUsageCache, error) {
+func (client *StorageRESTClient) NSScanner(ctx context.Context, cache types.DataUsageCache) (types.DataUsageCache, error) {
 	pr, pw := io.Pipe()
 	go func() {
 		pw.CloseWithError(cache.SerializeTo(pw))
 	}()
-	respBody, err := client.call(ctx, storageRESTMethodNSScanner, url.Values{}, pr, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodNSScanner, url.Values{}, pr, -1)
 	defer http.DrainBody(respBody)
 	if err != nil {
 		pr.Close()
@@ -222,7 +224,7 @@ func (client *storageRESTClient) NSScanner(ctx context.Context, cache types.Data
 	return newCache, err
 }
 
-func (client *storageRESTClient) GetDiskID() (string, error) {
+func (client *StorageRESTClient) GetDiskID() (string, error) {
 	// This call should never be over the network, this is always
 	// a cached value - caller should make sure to use this
 	// function on a fresh disk or make sure to look at the error
@@ -230,18 +232,18 @@ func (client *storageRESTClient) GetDiskID() (string, error) {
 	return client.diskID, nil
 }
 
-func (client *storageRESTClient) SetDiskID(id string) {
+func (client *StorageRESTClient) SetDiskID(id string) {
 	client.diskID = id
 }
 
 // DiskInfo - fetch disk information for a remote disk.
-func (client *storageRESTClient) DiskInfo(_ context.Context) (info types.DiskInfo, err error) {
+func (client *StorageRESTClient) DiskInfo(_ context.Context) (info types.DiskInfo, err error) {
 	client.diskInfoCache.Once.Do(func() {
 		client.diskInfoCache.TTL = time.Second
 		client.diskInfoCache.Update = func() (interface{}, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			respBody, err := client.call(ctx, storageRESTMethodDiskInfo, nil, nil, -1)
+			respBody, err := client.call(ctx, StorageRESTMethodDiskInfo, nil, nil, -1)
 			if err != nil {
 				return info, err
 			}
@@ -250,7 +252,7 @@ func (client *storageRESTClient) DiskInfo(_ context.Context) (info types.DiskInf
 				return info, err
 			}
 			if info.Error != "" {
-				return info, toStorageErr(errors.New(info.Error))
+				return info, ToStorageErr(errors.New(info.Error))
 			}
 			return info, nil
 		}
@@ -264,26 +266,26 @@ func (client *storageRESTClient) DiskInfo(_ context.Context) (info types.DiskInf
 }
 
 // MakeVolBulk - create multiple volumes in a bulk operation.
-func (client *storageRESTClient) MakeVolBulk(ctx context.Context, volumes ...string) (err error) {
+func (client *StorageRESTClient) MakeVolBulk(ctx context.Context, volumes ...string) (err error) {
 	values := make(url.Values)
-	values.Set(storageRESTVolumes, strings.Join(volumes, ","))
-	respBody, err := client.call(ctx, storageRESTMethodMakeVolBulk, values, nil, -1)
+	values.Set(StorageRESTVolumes, strings.Join(volumes, ","))
+	respBody, err := client.call(ctx, StorageRESTMethodMakeVolBulk, values, nil, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
 // MakeVol - create a volume on a remote disk.
-func (client *storageRESTClient) MakeVol(ctx context.Context, volume string) (err error) {
+func (client *StorageRESTClient) MakeVol(ctx context.Context, volume string) (err error) {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	respBody, err := client.call(ctx, storageRESTMethodMakeVol, values, nil, -1)
+	values.Set(StorageRESTVolume, volume)
+	respBody, err := client.call(ctx, StorageRESTMethodMakeVol, values, nil, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
 // ListVols - List all volumes on a remote disk.
-func (client *storageRESTClient) ListVols(ctx context.Context) (vols []types.VolInfo, err error) {
-	respBody, err := client.call(ctx, storageRESTMethodListVols, nil, nil, -1)
+func (client *StorageRESTClient) ListVols(ctx context.Context) (vols []types.VolInfo, err error) {
+	respBody, err := client.call(ctx, StorageRESTMethodListVols, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -294,10 +296,10 @@ func (client *storageRESTClient) ListVols(ctx context.Context) (vols []types.Vol
 }
 
 // StatVol - get volume info over the network.
-func (client *storageRESTClient) StatVol(ctx context.Context, volume string) (vol types.VolInfo, err error) {
+func (client *StorageRESTClient) StatVol(ctx context.Context, volume string) (vol types.VolInfo, err error) {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	respBody, err := client.call(ctx, storageRESTMethodStatVol, values, nil, -1)
+	values.Set(StorageRESTVolume, volume)
+	respBody, err := client.call(ctx, StorageRESTMethodStatVol, values, nil, -1)
 	if err != nil {
 		return
 	}
@@ -307,166 +309,168 @@ func (client *storageRESTClient) StatVol(ctx context.Context, volume string) (vo
 }
 
 // DeleteVol - Deletes a volume over the network.
-func (client *storageRESTClient) DeleteVol(ctx context.Context, volume string, forceDelete bool) (err error) {
+func (client *StorageRESTClient) DeleteVol(ctx context.Context, volume string, forceDelete bool) (err error) {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
+	values.Set(StorageRESTVolume, volume)
 	if forceDelete {
-		values.Set(storageRESTForceDelete, "true")
+		values.Set(StorageRESTForceDelete, "true")
 	}
-	respBody, err := client.call(ctx, storageRESTMethodDeleteVol, values, nil, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodDeleteVol, values, nil, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
 // AppendFile - append to a file.
-func (client *storageRESTClient) AppendFile(ctx context.Context, volume string, path string, buf []byte) error {
+func (client *StorageRESTClient) AppendFile(ctx context.Context, volume string, path string, buf []byte) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
 	reader := bytes.NewReader(buf)
-	respBody, err := client.call(ctx, storageRESTMethodAppendFile, values, reader, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodAppendFile, values, reader, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
-func (client *storageRESTClient) CreateFile(ctx context.Context, volume, path string, size int64, reader io.Reader) error {
+func (client *StorageRESTClient) CreateFile(ctx context.Context, volume, path string, size int64, reader io.Reader) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	values.Set(storageRESTLength, strconv.Itoa(int(size)))
-	respBody, err := client.call(ctx, storageRESTMethodCreateFile, values, io.NopCloser(reader), size)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	values.Set(StorageRESTLength, strconv.Itoa(int(size)))
+	respBody, err := client.call(ctx, StorageRESTMethodCreateFile, values, io.NopCloser(reader), size)
 	if err != nil {
 		return err
 	}
-	_, err = waitForHTTPResponse(respBody)
+	_, err = WaitForHTTPResponse(respBody)
 	defer http.DrainBody(respBody)
 	return err
 }
 
-func (client *storageRESTClient) WriteMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
+func (client *StorageRESTClient) WriteMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
 
 	var reader bytes.Buffer
 	if err := msgp.Encode(&reader, &fi); err != nil {
 		return err
 	}
 
-	respBody, err := client.call(ctx, storageRESTMethodWriteMetadata, values, &reader, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodWriteMetadata, values, &reader, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
-func (client *storageRESTClient) RepairMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
+func (client *StorageRESTClient) RepairMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
 
 	var reader bytes.Buffer
 	if err := msgp.Encode(&reader, &fi); err != nil {
 		return err
 	}
 
-	respBody, err := client.call(ctx, storageRESTMethodRepairMetadata, values, &reader, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodRepairMetadata, values, &reader, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
-func (client *storageRESTClient) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
+func (client *StorageRESTClient) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
 
 	var reader bytes.Buffer
 	if err := msgp.Encode(&reader, &fi); err != nil {
 		return err
 	}
 
-	respBody, err := client.call(ctx, storageRESTMethodUpdateMetadata, values, &reader, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodUpdateMetadata, values, &reader, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
-func (client *storageRESTClient) DeleteVersion(ctx context.Context, volume, path string, fi types.FileInfo, forceDelMarker bool) error {
+func (client *StorageRESTClient) DeleteVersion(ctx context.Context, volume, path string, fi types.FileInfo, forceDelMarker bool) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	values.Set(storageRESTForceDelMarker, strconv.FormatBool(forceDelMarker))
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	values.Set(StorageRESTForceDelMarker, strconv.FormatBool(forceDelMarker))
 
 	var buffer bytes.Buffer
 	if err := msgp.Encode(&buffer, &fi); err != nil {
 		return err
 	}
 
-	respBody, err := client.call(ctx, storageRESTMethodDeleteVersion, values, &buffer, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodDeleteVersion, values, &buffer, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
 // WriteAll - write all data to a file.
-func (client *storageRESTClient) WriteAll(ctx context.Context, volume string, path string, b []byte) error {
+func (client *StorageRESTClient) WriteAll(ctx context.Context, volume string, path string, b []byte) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	respBody, err := client.call(ctx, storageRESTMethodWriteAll, values, bytes.NewBuffer(b), int64(len(b)))
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	respBody, err := client.call(ctx, StorageRESTMethodWriteAll, values, bytes.NewBuffer(b), int64(len(b)))
 	defer http.DrainBody(respBody)
 	return err
 }
 
 // CheckFile - stat a file metadata.
-func (client *storageRESTClient) CheckFile(ctx context.Context, volume string, path string) error {
+func (client *StorageRESTClient) CheckFile(ctx context.Context, volume string, path string) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	respBody, err := client.call(ctx, storageRESTMethodCheckFile, values, nil, -1)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	respBody, err := client.call(ctx, StorageRESTMethodCheckFile, values, nil, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
 // CheckParts - stat all file parts.
-func (client *storageRESTClient) CheckParts(ctx context.Context, volume string, path string, fi types.FileInfo) error {
+func (client *StorageRESTClient) CheckParts(ctx context.Context, volume string, path string, fi types.FileInfo) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
 
 	var reader bytes.Buffer
 	if err := msgp.Encode(&reader, &fi); err != nil {
-		globalLogger.LogIf(context.Background(), err)
+		client.rt.logIf(context.Background(), err)
 		return err
 	}
 
-	respBody, err := client.call(ctx, storageRESTMethodCheckParts, values, &reader, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodCheckParts, values, &reader, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
 // RenameData - rename source path to destination path atomically, metadata and data file.
-func (client *storageRESTClient) RenameData(ctx context.Context, srcVolume, srcPath string, fi types.FileInfo, dstVolume, dstPath string) (err error) {
+func (client *StorageRESTClient) RenameData(ctx context.Context, srcVolume, srcPath string, fi types.FileInfo, dstVolume, dstPath string) (err error) {
 	values := make(url.Values)
-	values.Set(storageRESTSrcVolume, srcVolume)
-	values.Set(storageRESTSrcPath, srcPath)
-	values.Set(storageRESTDstVolume, dstVolume)
-	values.Set(storageRESTDstPath, dstPath)
+	values.Set(StorageRESTSrcVolume, srcVolume)
+	values.Set(StorageRESTSrcPath, srcPath)
+	values.Set(StorageRESTDstVolume, dstVolume)
+	values.Set(StorageRESTDstPath, dstPath)
 
 	var reader bytes.Buffer
 	if err = msgp.Encode(&reader, &fi); err != nil {
 		return err
 	}
 
-	respBody, err := client.call(ctx, storageRESTMethodRenameData, values, &reader, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodRenameData, values, &reader, -1)
 	defer http.DrainBody(respBody)
 
 	return err
 }
 
-// where we keep old *Readers
-var readMsgpReaderPool = sync.Pool{New: func() interface{} { return &msgp.Reader{} }}
-
 // mspNewReader returns a *Reader that reads from the provided reader.
 // The reader will be buffered.
-func msgpNewReader(r io.Reader) *msgp.Reader {
-	p := readMsgpReaderPool.Get().(*msgp.Reader)
+func (client *StorageRESTClient) msgpNewReader(r io.Reader) *msgp.Reader {
+	if client.rt == nil {
+		reader := &msgp.Reader{}
+		reader.R = xbufio.NewReaderSize(r, 8<<10)
+		return reader
+	}
+	p := client.rt.msgpReaderPool.Get().(*msgp.Reader)
 	if p.R == nil {
 		p.R = xbufio.NewReaderSize(r, 8<<10)
 	} else {
@@ -475,32 +479,38 @@ func msgpNewReader(r io.Reader) *msgp.Reader {
 	return p
 }
 
-func (client *storageRESTClient) ReadVersion(ctx context.Context, volume, path, versionID string, readData bool) (fi types.FileInfo, err error) {
-	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	values.Set(storageRESTVersionID, versionID)
-	values.Set(storageRESTReadData, strconv.FormatBool(readData))
+func (client *StorageRESTClient) putMsgpReader(p *msgp.Reader) {
+	if client.rt != nil {
+		client.rt.msgpReaderPool.Put(p)
+	}
+}
 
-	respBody, err := client.call(ctx, storageRESTMethodReadVersion, values, nil, -1)
+func (client *StorageRESTClient) ReadVersion(ctx context.Context, volume, path, versionID string, readData bool) (fi types.FileInfo, err error) {
+	values := make(url.Values)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	values.Set(StorageRESTVersionID, versionID)
+	values.Set(StorageRESTReadData, strconv.FormatBool(readData))
+
+	respBody, err := client.call(ctx, StorageRESTMethodReadVersion, values, nil, -1)
 	if err != nil {
 		return fi, err
 	}
 	defer http.DrainBody(respBody)
 
-	dec := msgpNewReader(respBody)
-	defer readMsgpReaderPool.Put(dec)
+	dec := client.msgpNewReader(respBody)
+	defer client.putMsgpReader(dec)
 
 	err = fi.DecodeMsg(dec)
 	return fi, err
 }
 
 // ReadAll - reads all contents of a file.
-func (client *storageRESTClient) ReadAll(ctx context.Context, volume string, path string) ([]byte, error) {
+func (client *StorageRESTClient) ReadAll(ctx context.Context, volume string, path string) ([]byte, error) {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	respBody, err := client.call(ctx, storageRESTMethodReadAll, values, nil, -1)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	respBody, err := client.call(ctx, StorageRESTMethodReadAll, values, nil, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -509,13 +519,13 @@ func (client *storageRESTClient) ReadAll(ctx context.Context, volume string, pat
 }
 
 // ReadFileStream - returns a reader for the requested file.
-func (client *storageRESTClient) ReadFileStream(ctx context.Context, volume, path string, offset, length int64) (io.ReadCloser, error) {
+func (client *StorageRESTClient) ReadFileStream(ctx context.Context, volume, path string, offset, length int64) (io.ReadCloser, error) {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	values.Set(storageRESTOffset, strconv.Itoa(int(offset)))
-	values.Set(storageRESTLength, strconv.Itoa(int(length)))
-	respBody, err := client.call(ctx, storageRESTMethodReadFileStream, values, nil, -1)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	values.Set(StorageRESTOffset, strconv.Itoa(int(offset)))
+	values.Set(StorageRESTLength, strconv.Itoa(int(length)))
+	respBody, err := client.call(ctx, StorageRESTMethodReadFileStream, values, nil, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -523,20 +533,20 @@ func (client *storageRESTClient) ReadFileStream(ctx context.Context, volume, pat
 }
 
 // ReadFile - reads section of a file.
-func (client *storageRESTClient) ReadFile(ctx context.Context, volume string, path string, offset int64, buf []byte, verifier *types.BitrotVerifier) (int64, error) {
+func (client *StorageRESTClient) ReadFile(ctx context.Context, volume string, path string, offset int64, buf []byte, verifier *types.BitrotVerifier) (int64, error) {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	values.Set(storageRESTOffset, strconv.Itoa(int(offset)))
-	values.Set(storageRESTLength, strconv.Itoa(len(buf)))
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	values.Set(StorageRESTOffset, strconv.Itoa(int(offset)))
+	values.Set(StorageRESTLength, strconv.Itoa(len(buf)))
 	if verifier != nil {
-		values.Set(storageRESTBitrotAlgo, verifier.Algorithm().String())
-		values.Set(storageRESTBitrotHash, hex.EncodeToString(verifier.Sum()))
+		values.Set(StorageRESTBitrotAlgo, verifier.Algorithm().String())
+		values.Set(StorageRESTBitrotHash, hex.EncodeToString(verifier.Sum()))
 	} else {
-		values.Set(storageRESTBitrotAlgo, "")
-		values.Set(storageRESTBitrotHash, "")
+		values.Set(StorageRESTBitrotAlgo, "")
+		values.Set(StorageRESTBitrotHash, "")
 	}
-	respBody, err := client.call(ctx, storageRESTMethodReadFile, values, nil, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodReadFile, values, nil, -1)
 	if err != nil {
 		return 0, err
 	}
@@ -546,12 +556,12 @@ func (client *storageRESTClient) ReadFile(ctx context.Context, volume string, pa
 }
 
 // ListDir - lists a directory.
-func (client *storageRESTClient) ListDir(ctx context.Context, volume, dirPath string, count int) (entries []string, err error) {
+func (client *StorageRESTClient) ListDir(ctx context.Context, volume, dirPath string, count int) (entries []string, err error) {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTDirPath, dirPath)
-	values.Set(storageRESTCount, strconv.Itoa(count))
-	respBody, err := client.call(ctx, storageRESTMethodListDir, values, nil, -1)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTDirPath, dirPath)
+	values.Set(StorageRESTCount, strconv.Itoa(count))
+	respBody, err := client.call(ctx, StorageRESTMethodListDir, values, nil, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -561,37 +571,37 @@ func (client *storageRESTClient) ListDir(ctx context.Context, volume, dirPath st
 }
 
 // DeleteFile - deletes a file.
-func (client *storageRESTClient) Delete(ctx context.Context, volume string, path string, recursive bool) error {
+func (client *StorageRESTClient) Delete(ctx context.Context, volume string, path string, recursive bool) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
-	values.Set(storageRESTRecursive, strconv.FormatBool(recursive))
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
+	values.Set(StorageRESTRecursive, strconv.FormatBool(recursive))
 
-	respBody, err := client.call(ctx, storageRESTMethodDeleteFile, values, nil, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodDeleteFile, values, nil, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
 // DeleteVersions - deletes list of specified versions if present
-func (client *storageRESTClient) DeleteVersions(ctx context.Context, volume string, versions []types.FileInfo) (errs []error) {
+func (client *StorageRESTClient) DeleteVersions(ctx context.Context, volume string, versions []types.FileInfo) (errs []error) {
 	if len(versions) == 0 {
 		return errs
 	}
 
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTTotalVersions, strconv.Itoa(len(versions)))
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTTotalVersions, strconv.Itoa(len(versions)))
 
 	var buffer bytes.Buffer
 	encoder := msgp.NewWriter(&buffer)
 	for _, version := range versions {
 		version.EncodeMsg(encoder)
 	}
-	globalLogger.LogIf(ctx, encoder.Flush())
+	client.rt.logIf(ctx, encoder.Flush())
 
 	errs = make([]error, len(versions))
 
-	respBody, err := client.call(ctx, storageRESTMethodDeleteVersions, values, &buffer, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodDeleteVersions, values, &buffer, -1)
 	defer http.DrainBody(respBody)
 	if err != nil {
 		for i := range errs {
@@ -600,7 +610,7 @@ func (client *storageRESTClient) DeleteVersions(ctx context.Context, volume stri
 		return errs
 	}
 
-	reader, err := waitForHTTPResponse(respBody)
+	reader, err := WaitForHTTPResponse(respBody)
 	if err != nil {
 		for i := range errs {
 			errs[i] = err
@@ -617,41 +627,41 @@ func (client *storageRESTClient) DeleteVersions(ctx context.Context, volume stri
 	}
 
 	for i, dErr := range dErrResp.Errs {
-		errs[i] = toStorageErr(dErr)
+		errs[i] = ToStorageErr(dErr)
 	}
 
 	return errs
 }
 
 // RenameFile - renames a file.
-func (client *storageRESTClient) RenameFile(ctx context.Context, srcVolume, srcPath, dstVolume, dstPath string) (err error) {
+func (client *StorageRESTClient) RenameFile(ctx context.Context, srcVolume, srcPath, dstVolume, dstPath string) (err error) {
 	values := make(url.Values)
-	values.Set(storageRESTSrcVolume, srcVolume)
-	values.Set(storageRESTSrcPath, srcPath)
-	values.Set(storageRESTDstVolume, dstVolume)
-	values.Set(storageRESTDstPath, dstPath)
-	respBody, err := client.call(ctx, storageRESTMethodRenameFile, values, nil, -1)
+	values.Set(StorageRESTSrcVolume, srcVolume)
+	values.Set(StorageRESTSrcPath, srcPath)
+	values.Set(StorageRESTDstVolume, dstVolume)
+	values.Set(StorageRESTDstPath, dstPath)
+	respBody, err := client.call(ctx, StorageRESTMethodRenameFile, values, nil, -1)
 	defer http.DrainBody(respBody)
 	return err
 }
 
-func (client *storageRESTClient) VerifyFile(ctx context.Context, volume, path string, fi types.FileInfo) error {
+func (client *StorageRESTClient) VerifyFile(ctx context.Context, volume, path string, fi types.FileInfo) error {
 	values := make(url.Values)
-	values.Set(storageRESTVolume, volume)
-	values.Set(storageRESTFilePath, path)
+	values.Set(StorageRESTVolume, volume)
+	values.Set(StorageRESTFilePath, path)
 
 	var reader bytes.Buffer
 	if err := msgp.Encode(&reader, &fi); err != nil {
 		return err
 	}
 
-	respBody, err := client.call(ctx, storageRESTMethodVerifyFile, values, &reader, -1)
+	respBody, err := client.call(ctx, StorageRESTMethodVerifyFile, values, &reader, -1)
 	defer http.DrainBody(respBody)
 	if err != nil {
 		return err
 	}
 
-	respReader, err := waitForHTTPResponse(respBody)
+	respReader, err := WaitForHTTPResponse(respBody)
 	if err != nil {
 		return err
 	}
@@ -661,37 +671,51 @@ func (client *storageRESTClient) VerifyFile(ctx context.Context, volume, path st
 		return err
 	}
 
-	return toStorageErr(verifyResp.Err)
+	return ToStorageErr(verifyResp.Err)
 }
 
 // Close - marks the client as closed.
-func (client *storageRESTClient) Close() error {
+func (client *StorageRESTClient) Close() error {
 	client.restClient.Close()
 	return nil
 }
 
-// Returns a storage rest client.
-func newStorageRESTClient(endpoint types.Endpoint, healthcheck bool) *storageRESTClient {
+// NewStorageRESTClient returns a storage REST client for a remote endpoint.
+func NewStorageRESTClient(rt *Runtime, endpoint types.Endpoint, healthcheck bool) *StorageRESTClient {
 	serverURL := &url.URL{
 		Scheme: endpoint.Scheme,
 		Host:   endpoint.Host,
-		Path:   path.Join(storageRESTPrefix, endpoint.Path, storageRESTVersion),
+		Path:   path.Join(StorageRESTPrefix, endpoint.Path, StorageRESTVersion),
+	}
+	var (
+		transport stdhttp.RoundTripper
+		tokenFn   = func(string) string { return "" }
+		logger    = (*logger.Runtime)(nil)
+		metrics   *rest.Metrics
+	)
+	if rt != nil {
+		transport = rt.InternodeTransport
+		if rt.NewAuthToken != nil {
+			tokenFn = rt.NewAuthToken
+		}
+		logger = rt.logger()
+		metrics = rt.RESTMetrics
 	}
 
-	restClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)
+	restClient := rest.NewClient(serverURL, transport, tokenFn, logger, metrics)
 
 	if healthcheck {
 		// Use a separate client to avoid recursive calls.
-		healthClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)
+		healthClient := rest.NewClient(serverURL, transport, tokenFn, logger, metrics)
 		healthClient.ExpectTimeouts = true
 		restClient.HealthCheckFn = func() bool {
 			ctx, cancel := context.WithTimeout(context.Background(), restClient.HealthCheckTimeout)
 			defer cancel()
-			respBody, err := healthClient.Call(ctx, storageRESTMethodHealth, nil, nil, -1)
+			respBody, err := healthClient.Call(ctx, StorageRESTMethodHealth, nil, nil, -1)
 			xhttp.DrainBody(respBody)
-			return toStorageErr(err) != types.ErrDiskNotFound
+			return ToStorageErr(err) != types.ErrDiskNotFound
 		}
 	}
 
-	return &storageRESTClient{endpoint: endpoint, restClient: restClient, poolIndex: -1, setIndex: -1, diskIndex: -1}
+	return &StorageRESTClient{endpoint: endpoint, restClient: restClient, rt: rt, poolIndex: -1, setIndex: -1, diskIndex: -1}
 }

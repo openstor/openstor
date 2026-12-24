@@ -22,6 +22,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"math"
 	"net/url"
@@ -340,7 +341,7 @@ func (client *peerRESTClient) DispatchNetInfo(ctx context.Context) (info madmin.
 		return
 	}
 	defer http.DrainBody(respBody)
-	waitReader, err := waitForHTTPResponse(respBody)
+	waitReader, err := xl.WaitForHTTPResponse(respBody)
 	if err != nil {
 		return
 	}
@@ -889,7 +890,7 @@ func newPeerRESTClient(peer *xnet.Host) *peerRESTClient {
 		defer cancel()
 		respBody, err := healthClient.Call(ctx, peerRESTMethodHealth, nil, nil, -1)
 		xhttp.DrainBody(respBody)
-		return !isNetworkError(err)
+		return !xl.IsNetworkError(err)
 	}
 
 	return &peerRESTClient{host: peer, restClient: restClient}

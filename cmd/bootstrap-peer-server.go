@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
 	"net/url"
@@ -105,7 +106,7 @@ func (b *bootstrapRESTServer) VerifyHandler(w http.ResponseWriter, r *http.Reque
 	// probe of /openstor/bootstrap/v1/verify cannot enumerate the cluster.
 	// HealthHandler intentionally stays anonymous: it returns no body and
 	// exists for external liveness probes.
-	if err := storageServerRequestValidate(r); err != nil {
+	if err := cmdXLRuntime().ValidateRequest(r); err != nil {
 		w.Header().Set("X-OpenStor-Bootstrap-Error", err.Error())
 		w.WriteHeader(http.StatusForbidden)
 		w.Write([]byte(err.Error()))
@@ -170,7 +171,7 @@ func verifyServerSystemConfig(ctx context.Context, endpointServerPools types.End
 	for onlineServers < len(clnts)/2 {
 		for _, clnt := range clnts {
 			if err := clnt.Verify(ctx, srcCfg); err != nil {
-				if isNetworkError(err) {
+				if xl.IsNetworkError(err) {
 					offlineEndpoints = append(offlineEndpoints, clnt.String())
 					continue
 				}

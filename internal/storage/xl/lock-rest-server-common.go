@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"errors"
@@ -23,33 +23,33 @@ import (
 )
 
 const (
-	lockRESTVersion       = "v6" // Add Refresh API
-	lockRESTVersionPrefix = types.SlashSeparator + lockRESTVersion
-	lockRESTPrefix        = openstorReservedBucketPath + "/lock"
+	LockRESTVersion       = "v6" // Add Refresh API
+	LockRESTVersionPrefix = types.SlashSeparator + LockRESTVersion
+	LockRESTPrefix        = types.SlashSeparator + types.OpenStorReservedBucket + "/lock"
 )
 
 const (
-	lockRESTMethodHealth      = "/health"
-	lockRESTMethodRefresh     = "/refresh"
-	lockRESTMethodLock        = "/lock"
-	lockRESTMethodRLock       = "/rlock"
-	lockRESTMethodUnlock      = "/unlock"
-	lockRESTMethodRUnlock     = "/runlock"
-	lockRESTMethodForceUnlock = "/force-unlock"
+	LockRESTMethodHealth      = "/health"
+	LockRESTMethodRefresh     = "/refresh"
+	LockRESTMethodLock        = "/lock"
+	LockRESTMethodRLock       = "/rlock"
+	LockRESTMethodUnlock      = "/unlock"
+	LockRESTMethodRUnlock     = "/runlock"
+	LockRESTMethodForceUnlock = "/force-unlock"
 
-	// lockRESTOwner represents owner UUID
-	lockRESTOwner = "owner"
+	// LockRESTOwner represents owner UUID
+	LockRESTOwner = "owner"
 
 	// Unique ID of lock/unlock request.
-	lockRESTUID = "uid"
+	LockRESTUID = "uid"
 
 	// Source contains the line number, function and file name of the code
 	// on the client node that requested the lock.
-	lockRESTSource = "source"
+	LockRESTSource = "source"
 
 	// Quorum value to be saved along lock requester info, useful
 	// in verifying stale locks
-	lockRESTQuorum = "quorum"
+	LockRESTQuorum = "quorum"
 )
 
 var (

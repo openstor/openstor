@@ -3,7 +3,7 @@
  * Licensed under the Apache License, Version 2.0.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -16,47 +16,50 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	jwtgo "github.com/dgrijalva/jwt-go"
 	"time"
 
+	xjwt "github.com/openstor/openstor/internal/jwt"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
+	"github.com/openstor/openstor/pkg/auth"
 )
 
-func securityStorage(t *testing.T) *xl.XLStorage {
-	t.Helper()
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "bucket"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	s, err := xl.NewLocalXLStorage(root, cmdXLRuntime())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
+var securityTestCred = auth.Credentials{AccessKey: "security-root", SecretKey: "security-secret"}
+
+func securityTestRuntime() *Runtime {
+	rt := testRuntime()
+	rt.ActiveCredentials = func() auth.Credentials { return securityTestCred }
+	return rt
 }
 
-func securityFileInfo() types.FileInfo {
-	return types.FileInfo{
-		Volume: "bucket", Name: "object", DataDir: "c99b6572-9e2e-4b06-9d38-3c3c64c56402", ModTime: types.UTCNow(), Size: 8,
-		Parts:   []types.ObjectPartInfo{{Number: 1, Size: 8}},
-		Erasure: types.ErasureInfo{Algorithm: types.ErasureAlgorithm, DataBlocks: 2, ParityBlocks: 2, BlockSize: 4, Index: 1, Distribution: []int{1, 2, 3, 4}, Checksums: []types.ChecksumInfo{{PartNumber: 1, Algorithm: types.HighwayHash256S}}},
+func testAuthToken(cred auth.Credentials, audience string) string {
+	claims := xjwt.NewStandardClaims()
+	claims.SetExpiry(types.UTCNow().Add(15 * time.Minute))
+	claims.SetAccessKey(cred.AccessKey)
+	claims.SetAudience(audience)
+	token := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, claims)
+	signed, err := token.SignedString([]byte(cred.SecretKey))
+	if err != nil {
+		panic(err)
 	}
+	return signed
 }
 
 func securityRequest(t *testing.T, values url.Values, body []byte) *http.Request {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/internal?"+values.Encode(), bytes.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+newAuthToken(req.URL.RawQuery))
+	req.Header.Set("Authorization", "Bearer "+testAuthToken(securityTestCred, req.URL.RawQuery))
 	req.Header.Set("X-OpenStor-Time", types.UTCNow().Format(time.RFC3339))
 	return req
 }
 
 func TestStorageSecurityAuthenticatedREST(t *testing.T) {
-	s := &storageRESTServer{storage: securityStorage(t)}
+	s := NewStorageRESTServer(securityStorage(t), securityTestRuntime())
 	for _, n := range []int64{-1, maxStorageRESTBuffer + 1, int64(^uint64(0) >> 1)} {
 		for name, handler := range map[string]http.HandlerFunc{"append": s.AppendFileHandler, "write-all": s.WriteAllHandler} {
 			t.Run(name+strconv.FormatInt(n, 10), func(t *testing.T) {
-				req := securityRequest(t, url.Values{storageRESTVolume: {"bucket"}, storageRESTFilePath: {"object"}}, nil)
+				req := securityRequest(t, url.Values{StorageRESTVolume: {"bucket"}, StorageRESTFilePath: {"object"}}, nil)
 				req.ContentLength = n
 				rec := httptest.NewRecorder()
 				handler(rec, req)
@@ -67,7 +70,7 @@ func TestStorageSecurityAuthenticatedREST(t *testing.T) {
 		}
 	}
 	for _, n := range []int64{-1, maxStorageRESTBuffer + 1, int64(^uint64(0) >> 1)} {
-		req := securityRequest(t, url.Values{storageRESTVolume: {"bucket"}, storageRESTFilePath: {"object"}, storageRESTOffset: {"0"}, storageRESTLength: {strconv.FormatInt(n, 10)}}, nil)
+		req := securityRequest(t, url.Values{StorageRESTVolume: {"bucket"}, StorageRESTFilePath: {"object"}, StorageRESTOffset: {"0"}, StorageRESTLength: {strconv.FormatInt(n, 10)}}, nil)
 		rec := httptest.NewRecorder()
 		s.ReadFileHandler(rec, req)
 		if rec.Code != http.StatusForbidden {
@@ -75,7 +78,7 @@ func TestStorageSecurityAuthenticatedREST(t *testing.T) {
 		}
 	}
 	for _, n := range []int{-1, maxStorageRESTVersions + 1, int(^uint(0) >> 1)} {
-		req := securityRequest(t, url.Values{storageRESTTotalVersions: {strconv.Itoa(n)}}, nil)
+		req := securityRequest(t, url.Values{StorageRESTTotalVersions: {strconv.Itoa(n)}}, nil)
 		rec := httptest.NewRecorder()
 		s.DeleteVersionsHandler(rec, req)
 		if rec.Code != http.StatusForbidden {
@@ -90,7 +93,7 @@ func TestStorageSecurityAuthenticatedREST(t *testing.T) {
 	}
 	for name, handler := range map[string]http.HandlerFunc{"check": s.CheckPartsHandler, "verify": s.VerifyFileHandler, "write-metadata": s.WriteMetadataHandler} {
 		t.Run(name, func(t *testing.T) {
-			req := securityRequest(t, url.Values{storageRESTVolume: {"bucket"}, storageRESTFilePath: {"object"}}, body)
+			req := securityRequest(t, url.Values{StorageRESTVolume: {"bucket"}, StorageRESTFilePath: {"object"}}, body)
 			rec := httptest.NewRecorder()
 			handler(rec, req)
 			if rec.Code != http.StatusForbidden {
@@ -99,7 +102,7 @@ func TestStorageSecurityAuthenticatedREST(t *testing.T) {
 		})
 	}
 	// A positive case ensures the preceding tests did not pass at the auth gate.
-	req := securityRequest(t, url.Values{storageRESTVolume: {"bucket"}, storageRESTFilePath: {"positive"}}, []byte("ok"))
+	req := securityRequest(t, url.Values{StorageRESTVolume: {"bucket"}, StorageRESTFilePath: {"positive"}}, []byte("ok"))
 	rec := httptest.NewRecorder()
 	s.WriteAllHandler(rec, req)
 	if rec.Code != http.StatusOK {
@@ -188,24 +191,24 @@ func TestStorageSecurityArithmetic(t *testing.T) {
 	if got := (types.ErasureInfo{BlockSize: maxInt64, DataBlocks: 2}).ShardFileSize(maxInt64); got != maxInt64/2+1 {
 		t.Fatal("overflow rounding", got)
 	}
-	if xl.BitrotShardFileSize(maxInt64, 1, types.HighwayHash256S) != -1 {
+	if BitrotShardFileSize(maxInt64, 1, types.HighwayHash256S) != -1 {
 		t.Fatal("bitrot overflow accepted")
 	}
 	for _, test := range []struct {
 		algo types.BitrotAlgorithm
 		size int64
 	}{{0, 4}, {types.HighwayHash256S, 0}, {types.HighwayHash256S, -1}, {types.HighwayHash256S, types.BlockSizeV1 + 1}} {
-		if err := xl.BitrotVerify(strings.NewReader(""), 0, 0, test.algo, nil, test.size); err == nil {
+		if err := BitrotVerify(strings.NewReader(""), 0, 0, test.algo, nil, test.size); err == nil {
 			t.Fatal("invalid bitrot parameters accepted")
 		}
 	}
 	// Whole-file verification intentionally does not require a streaming shard size.
 	h := types.SHA256.New()
 	h.Write([]byte("ok"))
-	if err := xl.BitrotVerify(strings.NewReader("ok"), 2, 2, types.SHA256, h.Sum(nil), 0); err != nil {
+	if err := BitrotVerify(strings.NewReader("ok"), 2, 2, types.SHA256, h.Sum(nil), 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := xl.NewErasure(context.Background(), 2, 2, 0); err == nil {
+	if _, err := NewErasure(context.Background(), 2, 2, 0); err == nil {
 		t.Fatal("zero encoder block accepted")
 	}
 }

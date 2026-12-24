@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bufio"
@@ -28,7 +28,6 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor/pkg/dsync"
 )
@@ -42,25 +41,29 @@ const (
 )
 
 // To abstract a node over network.
-type lockRESTServer struct {
+type LockRESTServer struct {
 	ll *storagelock.LocalLocker
+	rt *Runtime
 }
 
-var globalLockServer *storagelock.LocalLocker
+// NewLockRESTServer creates a lock REST handler over a local locker.
+func NewLockRESTServer(ll *storagelock.LocalLocker, rt *Runtime) *LockRESTServer {
+	return &LockRESTServer{ll: ll, rt: rt}
+}
 
-func (l *lockRESTServer) writeErrorResponse(w http.ResponseWriter, err error) {
+func (l *LockRESTServer) writeErrorResponse(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusForbidden)
 	w.Write([]byte(err.Error()))
 }
 
 // IsValid - To authenticate and verify the time difference.
-func (l *lockRESTServer) IsValid(w http.ResponseWriter, r *http.Request) bool {
+func (l *LockRESTServer) IsValid(w http.ResponseWriter, r *http.Request) bool {
 	if l.ll == nil {
 		l.writeErrorResponse(w, errLockNotInitialized)
 		return false
 	}
 
-	if err := storageServerRequestValidate(r); err != nil {
+	if err := l.rt.ValidateInternalRequest(r); err != nil {
 		l.writeErrorResponse(w, err)
 		return false
 	}
@@ -68,15 +71,15 @@ func (l *lockRESTServer) IsValid(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func getLockArgs(r *http.Request) (args dsync.LockArgs, err error) {
-	quorum, err := strconv.Atoi(r.URL.Query().Get(lockRESTQuorum))
+	quorum, err := strconv.Atoi(r.URL.Query().Get(LockRESTQuorum))
 	if err != nil {
 		return args, err
 	}
 
 	args = dsync.LockArgs{
-		Owner:  r.URL.Query().Get(lockRESTOwner),
-		UID:    r.URL.Query().Get(lockRESTUID),
-		Source: r.URL.Query().Get(lockRESTSource),
+		Owner:  r.URL.Query().Get(LockRESTOwner),
+		UID:    r.URL.Query().Get(LockRESTUID),
+		Source: r.URL.Query().Get(LockRESTSource),
 		Quorum: quorum,
 	}
 
@@ -96,12 +99,12 @@ func getLockArgs(r *http.Request) (args dsync.LockArgs, err error) {
 }
 
 // HealthHandler returns success if request is authenticated.
-func (l *lockRESTServer) HealthHandler(w http.ResponseWriter, r *http.Request) {
+func (l *LockRESTServer) HealthHandler(w http.ResponseWriter, r *http.Request) {
 	l.IsValid(w, r)
 }
 
 // RefreshHandler - refresh the current lock
-func (l *lockRESTServer) RefreshHandler(w http.ResponseWriter, r *http.Request) {
+func (l *LockRESTServer) RefreshHandler(w http.ResponseWriter, r *http.Request) {
 	if !l.IsValid(w, r) {
 		l.writeErrorResponse(w, errors.New("invalid request"))
 		return
@@ -126,7 +129,7 @@ func (l *lockRESTServer) RefreshHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 // LockHandler - Acquires a lock.
-func (l *lockRESTServer) LockHandler(w http.ResponseWriter, r *http.Request) {
+func (l *LockRESTServer) LockHandler(w http.ResponseWriter, r *http.Request) {
 	if !l.IsValid(w, r) {
 		l.writeErrorResponse(w, errors.New("invalid request"))
 		return
@@ -149,7 +152,7 @@ func (l *lockRESTServer) LockHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // UnlockHandler - releases the acquired lock.
-func (l *lockRESTServer) UnlockHandler(w http.ResponseWriter, r *http.Request) {
+func (l *LockRESTServer) UnlockHandler(w http.ResponseWriter, r *http.Request) {
 	if !l.IsValid(w, r) {
 		l.writeErrorResponse(w, errors.New("invalid request"))
 		return
@@ -171,7 +174,7 @@ func (l *lockRESTServer) UnlockHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // LockHandler - Acquires an RLock.
-func (l *lockRESTServer) RLockHandler(w http.ResponseWriter, r *http.Request) {
+func (l *LockRESTServer) RLockHandler(w http.ResponseWriter, r *http.Request) {
 	if !l.IsValid(w, r) {
 		l.writeErrorResponse(w, errors.New("invalid request"))
 		return
@@ -194,7 +197,7 @@ func (l *lockRESTServer) RLockHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // RUnlockHandler - releases the acquired read lock.
-func (l *lockRESTServer) RUnlockHandler(w http.ResponseWriter, r *http.Request) {
+func (l *LockRESTServer) RUnlockHandler(w http.ResponseWriter, r *http.Request) {
 	if !l.IsValid(w, r) {
 		l.writeErrorResponse(w, errors.New("invalid request"))
 		return
@@ -215,7 +218,7 @@ func (l *lockRESTServer) RUnlockHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 // ForceUnlockHandler - query expired lock status.
-func (l *lockRESTServer) ForceUnlockHandler(w http.ResponseWriter, r *http.Request) {
+func (l *LockRESTServer) ForceUnlockHandler(w http.ResponseWriter, r *http.Request) {
 	if !l.IsValid(w, r) {
 		l.writeErrorResponse(w, errors.New("invalid request"))
 		return
@@ -235,7 +238,7 @@ func (l *lockRESTServer) ForceUnlockHandler(w http.ResponseWriter, r *http.Reque
 
 // lockMaintenance loops over all locks and discards locks
 // that have not been refreshed for some time.
-func lockMaintenance(ctx context.Context) {
+func RunLockMaintenance(ctx context.Context, rt *Runtime, ll *storagelock.LocalLocker) {
 	// Wait until the object API is ready
 	// no need to start the lock maintenance
 	// if ObjectAPI is not initialized.
@@ -243,7 +246,7 @@ func lockMaintenance(ctx context.Context) {
 	var objAPI types.ObjectLayer
 
 	for {
-		objAPI = newObjectLayerFn()
+		objAPI = rt.objectLayer()
 		if objAPI == nil {
 			time.Sleep(time.Second)
 			continue
@@ -251,7 +254,7 @@ func lockMaintenance(ctx context.Context) {
 		break
 	}
 
-	if _, ok := objAPI.(*xl.ErasureServerPools); !ok {
+	if _, ok := objAPI.(*ErasureServerPools); !ok {
 		return
 	}
 
@@ -269,7 +272,7 @@ func lockMaintenance(ctx context.Context) {
 			// Reset the timer for next cycle.
 			lkTimer.Reset(lockMaintenanceInterval)
 
-			globalLockServer.ExpireOldLocks(lockValidityDuration)
+			ll.ExpireOldLocks(lockValidityDuration)
 		}
 	}
 }

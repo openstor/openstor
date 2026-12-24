@@ -392,7 +392,7 @@ func (s *peerRESTServer) DispatchNetInfoHandler(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	done := keepHTTPResponseAlive(w)
+	done := xl.KeepHTTPResponseAlive(w)
 
 	ctx := newContext(r, w, "DispatchNetInfo")
 	info := globalNotificationSys.NetInfo(ctx)
@@ -977,7 +977,7 @@ func (s *peerRESTServer) writeErrorResponse(w http.ResponseWriter, err error) {
 
 // IsValid - To authenticate and verify the time difference.
 func (s *peerRESTServer) IsValid(w http.ResponseWriter, r *http.Request) bool {
-	if err := storageServerRequestValidate(r); err != nil {
+	if err := cmdXLRuntime().ValidateInternalRequest(r); err != nil {
 		s.writeErrorResponse(w, err)
 		return false
 	}

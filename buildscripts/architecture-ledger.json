@@ -4603,6 +4603,48 @@
         "file": "internal/storage/xl/erasure.go",
         "name": "OfflineDisk",
         "reason": "static zero-value disk sentinel"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/lock-rest-server-common.go",
+        "name": "errLockConflict",
+        "reason": "static lock error sentinel compared by identity"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/lock-rest-server-common.go",
+        "name": "errLockNotInitialized",
+        "reason": "static lock error sentinel value"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/lock-rest-server-common.go",
+        "name": "errLockNotFound",
+        "reason": "static lock error sentinel compared by identity"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/rest_auth.go",
+        "name": "ErrInvalidAccessKeyID",
+        "reason": "static authentication error sentinel compared by message"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/rest_auth.go",
+        "name": "ErrAuthentication",
+        "reason": "static authentication error sentinel value"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/rest_auth.go",
+        "name": "ErrNoAuthToken",
+        "reason": "static authentication error sentinel value"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/rest_auth.go",
+        "name": "ErrDiskStale",
+        "reason": "static disk error sentinel value"
       }
     ],
     "serviceLocatorAllowlist": []

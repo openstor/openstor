@@ -2116,8 +2116,8 @@ func TestToErrIsNil(t *testing.T) {
 	if types.ToObjectErr(nil) != nil {
 		t.Errorf("Test expected to return nil, failed instead got a non-nil value %s", types.ToObjectErr(nil))
 	}
-	if toStorageErr(nil) != nil {
-		t.Errorf("Test expected to return nil, failed instead got a non-nil value %s", toStorageErr(nil))
+	if xl.ToStorageErr(nil) != nil {
+		t.Errorf("Test expected to return nil, failed instead got a non-nil value %s", xl.ToStorageErr(nil))
 	}
 	ctx := context.Background()
 	if toAPIError(ctx, nil) != noError {

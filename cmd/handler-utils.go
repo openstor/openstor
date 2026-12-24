@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"mime/multipart"
 	"net"
@@ -466,15 +467,15 @@ func methodNotAllowedHandler(_ string) func(w http.ResponseWriter, r *http.Reque
 				Description:    desc,
 				HTTPStatusCode: http.StatusUpgradeRequired,
 			}, r.URL)
-		case strings.HasPrefix(r.URL.Path, storageRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", storageRESTVersion, version, ReleaseTag)
+		case strings.HasPrefix(r.URL.Path, xl.StorageRESTPrefix):
+			desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.StorageRESTVersion, version, ReleaseTag)
 			writeErrorResponseString(r.Context(), w, APIError{
 				Code:           "XOpenStorStorageVersionMismatch",
 				Description:    desc,
 				HTTPStatusCode: http.StatusUpgradeRequired,
 			}, r.URL)
-		case strings.HasPrefix(r.URL.Path, lockRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", lockRESTVersion, version, ReleaseTag)
+		case strings.HasPrefix(r.URL.Path, xl.LockRESTPrefix):
+			desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.LockRESTVersion, version, ReleaseTag)
 			writeErrorResponseString(r.Context(), w, APIError{
 				Code:           "XOpenStorLockVersionMismatch",
 				Description:    desc,
@@ -513,15 +514,15 @@ func errorResponseHandler(w http.ResponseWriter, r *http.Request) {
 			Description:    desc,
 			HTTPStatusCode: http.StatusUpgradeRequired,
 		}, r.URL)
-	case strings.HasPrefix(r.URL.Path, storageRESTPrefix):
-		desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", storageRESTVersion, version, ReleaseTag)
+	case strings.HasPrefix(r.URL.Path, xl.StorageRESTPrefix):
+		desc := fmt.Sprintf("Server expects 'storage' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.StorageRESTVersion, version, ReleaseTag)
 		writeErrorResponseString(r.Context(), w, APIError{
 			Code:           "XOpenStorStorageVersionMismatch",
 			Description:    desc,
 			HTTPStatusCode: http.StatusUpgradeRequired,
 		}, r.URL)
-	case strings.HasPrefix(r.URL.Path, lockRESTPrefix):
-		desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", lockRESTVersion, version, ReleaseTag)
+	case strings.HasPrefix(r.URL.Path, xl.LockRESTPrefix):
+		desc := fmt.Sprintf("Server expects 'lock' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.LockRESTVersion, version, ReleaseTag)
 		writeErrorResponseString(r.Context(), w, APIError{
 			Code:           "XOpenStorLockVersionMismatch",
 			Description:    desc,

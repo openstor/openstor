@@ -260,6 +260,8 @@ var (
 
 	globalProxyEndpoints []types.ProxyEndpoint
 
+	globalLockServer *storagelock.LocalLocker
+
 	globalInternodeTransport http.RoundTripper
 
 	globalProxyTransport http.RoundTripper

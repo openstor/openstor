@@ -19,6 +19,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"net/http"
 	"time"
 
@@ -117,7 +118,7 @@ func (api objectAPIHandlers) ListenNotificationHandler(w http.ResponseWriter, r 
 
 	rulesMap := event.NewRulesMap(eventNames, pattern, event.TargetID{ID: types.MustGetUUID()})
 
-	setEventStreamHeaders(w)
+	xl.SetEventStreamHeaders(w)
 
 	// Listen Publisher and peer-listen-client uses nonblocking send and hence does not wait for slow receivers.
 	// Use buffered channel to take care of burst sends or slow w.Write()

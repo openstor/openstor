@@ -79,45 +79,45 @@ func registerStorageRESTHandlersFiber(app *fiber.App, endpointServerPools types.
 			}
 			storage, err := xl.NewXLStorage(endpoint, cmdXLRuntime())
 			if err != nil {
-				logFatalErrs(err, endpoint, false)
+				xl.LogFatalErrs(cmdXLRuntime(), err, endpoint, false)
 			}
 
-			server := &storageRESTServer{storage: storage}
-			base := path.Join(storageRESTPrefix, endpoint.Path, storageRESTVersionPrefix)
+			server := xl.NewStorageRESTServer(storage, cmdXLRuntime())
+			base := path.Join(xl.StorageRESTPrefix, endpoint.Path, xl.StorageRESTVersionPrefix)
 
-			registerInternalPOST(app, base+storageRESTMethodHealth, internalHdr(server.HealthHandler), nil)
-			registerInternalPOST(app, base+storageRESTMethodDiskInfo, internalHdr(server.DiskInfoHandler), nil)
-			registerInternalPOST(app, base+storageRESTMethodNSScanner, internalHdrStream(server.NSScannerHandler), nil)
-			registerInternalPOST(app, base+storageRESTMethodMakeVol, internalHdr(server.MakeVolHandler), queryRules(storageRESTVolume))
-			registerInternalPOST(app, base+storageRESTMethodMakeVolBulk, internalHdr(server.MakeVolBulkHandler), queryRules(storageRESTVolumes))
-			registerInternalPOST(app, base+storageRESTMethodStatVol, internalHdr(server.StatVolHandler), queryRules(storageRESTVolume))
-			registerInternalPOST(app, base+storageRESTMethodDeleteVol, internalHdr(server.DeleteVolHandler), queryRules(storageRESTVolume))
-			registerInternalPOST(app, base+storageRESTMethodListVols, internalHdr(server.ListVolsHandler), nil)
+			registerInternalPOST(app, base+xl.StorageRESTMethodHealth, internalHdr(server.HealthHandler), nil)
+			registerInternalPOST(app, base+xl.StorageRESTMethodDiskInfo, internalHdr(server.DiskInfoHandler), nil)
+			registerInternalPOST(app, base+xl.StorageRESTMethodNSScanner, internalHdrStream(server.NSScannerHandler), nil)
+			registerInternalPOST(app, base+xl.StorageRESTMethodMakeVol, internalHdr(server.MakeVolHandler), queryRules(xl.StorageRESTVolume))
+			registerInternalPOST(app, base+xl.StorageRESTMethodMakeVolBulk, internalHdr(server.MakeVolBulkHandler), queryRules(xl.StorageRESTVolumes))
+			registerInternalPOST(app, base+xl.StorageRESTMethodStatVol, internalHdr(server.StatVolHandler), queryRules(xl.StorageRESTVolume))
+			registerInternalPOST(app, base+xl.StorageRESTMethodDeleteVol, internalHdr(server.DeleteVolHandler), queryRules(xl.StorageRESTVolume))
+			registerInternalPOST(app, base+xl.StorageRESTMethodListVols, internalHdr(server.ListVolsHandler), nil)
 
-			registerInternalPOST(app, base+storageRESTMethodAppendFile, internalHdr(server.AppendFileHandler), queryRules(storageRESTVolume, storageRESTFilePath))
-			registerInternalPOST(app, base+storageRESTMethodWriteAll, internalHdr(server.WriteAllHandler), queryRules(storageRESTVolume, storageRESTFilePath))
-			registerInternalPOST(app, base+storageRESTMethodWriteMetadata, internalHdr(server.WriteMetadataHandler), queryRules(storageRESTVolume, storageRESTFilePath))
-			registerInternalPOST(app, base+storageRESTMethodRepairMetadata, internalHdr(server.RepairMetadataHandler), queryRules(storageRESTVolume, storageRESTFilePath))
-			registerInternalPOST(app, base+storageRESTMethodUpdateMetadata, internalHdr(server.UpdateMetadataHandler), queryRules(storageRESTVolume, storageRESTFilePath))
-			registerInternalPOST(app, base+storageRESTMethodDeleteVersion, internalHdr(server.DeleteVersionHandler), queryRules(storageRESTVolume, storageRESTFilePath, storageRESTForceDelMarker))
-			registerInternalPOST(app, base+storageRESTMethodReadVersion, internalHdr(server.ReadVersionHandler), queryRules(storageRESTVolume, storageRESTFilePath, storageRESTVersionID, storageRESTReadData))
-			registerInternalPOST(app, base+storageRESTMethodRenameData, internalHdr(server.RenameDataHandler), queryRules(storageRESTSrcVolume, storageRESTSrcPath, storageRESTDstVolume, storageRESTDstPath))
-			registerInternalPOST(app, base+storageRESTMethodCreateFile, internalHdr(server.CreateFileHandler), queryRules(storageRESTVolume, storageRESTFilePath, storageRESTLength))
+			registerInternalPOST(app, base+xl.StorageRESTMethodAppendFile, internalHdr(server.AppendFileHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodWriteAll, internalHdr(server.WriteAllHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodWriteMetadata, internalHdr(server.WriteMetadataHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodRepairMetadata, internalHdr(server.RepairMetadataHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodUpdateMetadata, internalHdr(server.UpdateMetadataHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodDeleteVersion, internalHdr(server.DeleteVersionHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath, xl.StorageRESTForceDelMarker))
+			registerInternalPOST(app, base+xl.StorageRESTMethodReadVersion, internalHdr(server.ReadVersionHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath, xl.StorageRESTVersionID, xl.StorageRESTReadData))
+			registerInternalPOST(app, base+xl.StorageRESTMethodRenameData, internalHdr(server.RenameDataHandler), queryRules(xl.StorageRESTSrcVolume, xl.StorageRESTSrcPath, xl.StorageRESTDstVolume, xl.StorageRESTDstPath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodCreateFile, internalHdr(server.CreateFileHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath, xl.StorageRESTLength))
 
-			registerInternalPOST(app, base+storageRESTMethodCheckFile, internalHdr(server.CheckFileHandler), queryRules(storageRESTVolume, storageRESTFilePath))
-			registerInternalPOST(app, base+storageRESTMethodCheckParts, internalHdr(server.CheckPartsHandler), queryRules(storageRESTVolume, storageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodCheckFile, internalHdr(server.CheckFileHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodCheckParts, internalHdr(server.CheckPartsHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
 
-			registerInternalPOST(app, base+storageRESTMethodReadAll, internalHdr(server.ReadAllHandler), queryRules(storageRESTVolume, storageRESTFilePath))
-			registerInternalPOST(app, base+storageRESTMethodReadFile, internalHdr(server.ReadFileHandler), queryRules(storageRESTVolume, storageRESTFilePath, storageRESTOffset, storageRESTLength, storageRESTBitrotAlgo, storageRESTBitrotHash))
-			registerInternalPOST(app, base+storageRESTMethodReadFileStream, internalHdrStream(server.ReadFileStreamHandler), queryRules(storageRESTVolume, storageRESTFilePath, storageRESTOffset, storageRESTLength))
-			registerInternalPOST(app, base+storageRESTMethodListDir, internalHdr(server.ListDirHandler), queryRules(storageRESTVolume, storageRESTDirPath, storageRESTCount))
+			registerInternalPOST(app, base+xl.StorageRESTMethodReadAll, internalHdr(server.ReadAllHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodReadFile, internalHdr(server.ReadFileHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath, xl.StorageRESTOffset, xl.StorageRESTLength, xl.StorageRESTBitrotAlgo, xl.StorageRESTBitrotHash))
+			registerInternalPOST(app, base+xl.StorageRESTMethodReadFileStream, internalHdrStream(server.ReadFileStreamHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath, xl.StorageRESTOffset, xl.StorageRESTLength))
+			registerInternalPOST(app, base+xl.StorageRESTMethodListDir, internalHdr(server.ListDirHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTDirPath, xl.StorageRESTCount))
 
-			registerInternalPOST(app, base+storageRESTMethodDeleteVersions, internalHdr(server.DeleteVersionsHandler), queryRules(storageRESTVolume, storageRESTTotalVersions))
-			registerInternalPOST(app, base+storageRESTMethodDeleteFile, internalHdr(server.DeleteFileHandler), queryRules(storageRESTVolume, storageRESTFilePath, storageRESTRecursive))
+			registerInternalPOST(app, base+xl.StorageRESTMethodDeleteVersions, internalHdr(server.DeleteVersionsHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTTotalVersions))
+			registerInternalPOST(app, base+xl.StorageRESTMethodDeleteFile, internalHdr(server.DeleteFileHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath, xl.StorageRESTRecursive))
 
-			registerInternalPOST(app, base+storageRESTMethodRenameFile, internalHdr(server.RenameFileHandler), queryRules(storageRESTSrcVolume, storageRESTSrcPath, storageRESTDstVolume, storageRESTDstPath))
-			registerInternalPOST(app, base+storageRESTMethodVerifyFile, internalHdrStream(server.VerifyFileHandler), queryRules(storageRESTVolume, storageRESTFilePath))
-			registerInternalPOST(app, base+storageRESTMethodWalkDir, internalHdrStream(server.WalkDirHandler), queryRules(storageRESTVolume, storageRESTDirPath, storageRESTRecursive))
+			registerInternalPOST(app, base+xl.StorageRESTMethodRenameFile, internalHdr(server.RenameFileHandler), queryRules(xl.StorageRESTSrcVolume, xl.StorageRESTSrcPath, xl.StorageRESTDstVolume, xl.StorageRESTDstPath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodVerifyFile, internalHdrStream(server.VerifyFileHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTFilePath))
+			registerInternalPOST(app, base+xl.StorageRESTMethodWalkDir, internalHdrStream(server.WalkDirHandler), queryRules(xl.StorageRESTVolume, xl.StorageRESTDirPath, xl.StorageRESTRecursive))
 		}
 	}
 }
@@ -176,21 +176,20 @@ func registerBootstrapRESTHandlersFiber(app *fiber.App) {
 }
 
 func registerLockRESTHandlersFiber(app *fiber.App) {
-	lockServer := &lockRESTServer{
-		ll: storagelock.NewLocalLocker(globalEndpoints.Localhost()),
-	}
+	ll := storagelock.NewLocalLocker(globalEndpoints.Localhost())
+	lockServer := xl.NewLockRESTServer(ll, cmdXLRuntime())
 
-	base := lockRESTPrefix + lockRESTVersionPrefix
+	base := xl.LockRESTPrefix + xl.LockRESTVersionPrefix
 
-	registerInternalPOST(app, base+lockRESTMethodHealth, internalHdr(lockServer.HealthHandler), nil)
-	registerInternalPOST(app, base+lockRESTMethodRefresh, internalHdr(lockServer.RefreshHandler), nil)
-	registerInternalPOST(app, base+lockRESTMethodLock, internalHdr(lockServer.LockHandler), nil)
-	registerInternalPOST(app, base+lockRESTMethodRLock, internalHdr(lockServer.RLockHandler), nil)
-	registerInternalPOST(app, base+lockRESTMethodUnlock, internalHdr(lockServer.UnlockHandler), nil)
-	registerInternalPOST(app, base+lockRESTMethodRUnlock, internalHdr(lockServer.RUnlockHandler), nil)
-	registerInternalPOST(app, base+lockRESTMethodForceUnlock, internalAll(lockServer.ForceUnlockHandler), nil)
+	registerInternalPOST(app, base+xl.LockRESTMethodHealth, internalHdr(lockServer.HealthHandler), nil)
+	registerInternalPOST(app, base+xl.LockRESTMethodRefresh, internalHdr(lockServer.RefreshHandler), nil)
+	registerInternalPOST(app, base+xl.LockRESTMethodLock, internalHdr(lockServer.LockHandler), nil)
+	registerInternalPOST(app, base+xl.LockRESTMethodRLock, internalHdr(lockServer.RLockHandler), nil)
+	registerInternalPOST(app, base+xl.LockRESTMethodUnlock, internalHdr(lockServer.UnlockHandler), nil)
+	registerInternalPOST(app, base+xl.LockRESTMethodRUnlock, internalHdr(lockServer.RUnlockHandler), nil)
+	registerInternalPOST(app, base+xl.LockRESTMethodForceUnlock, internalAll(lockServer.ForceUnlockHandler), nil)
 
-	globalLockServer = lockServer.ll
+	globalLockServer = ll
 
-	go lockMaintenance(GlobalContext)
+	go xl.RunLockMaintenance(GlobalContext, cmdXLRuntime(), ll)
 }

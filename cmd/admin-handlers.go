@@ -632,7 +632,7 @@ func (a adminAPIHandlers) HealHandler(w http.ResponseWriter, r *http.Request) {
 					// Start writing response to client
 					started = true
 					setCommonHeaders(w)
-					setEventStreamHeaders(w)
+					xl.SetEventStreamHeaders(w)
 					// Set 200 OK status
 					w.WriteHeader(200)
 				}
@@ -984,7 +984,7 @@ func (a adminAPIHandlers) TraceHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	setEventStreamHeaders(w)
+	xl.SetEventStreamHeaders(w)
 
 	// Trace Publisher and peer-trace-client uses nonblocking send and hence does not wait for slow receivers.
 	// Use buffered channel to take care of burst sends or slow w.Write()
@@ -1054,7 +1054,7 @@ func (a adminAPIHandlers) ConsoleLogHandler(w http.ResponseWriter, r *http.Reque
 	// expected in case of read timeout
 	w.Header().Set("Connection", "close")
 
-	setEventStreamHeaders(w)
+	xl.SetEventStreamHeaders(w)
 
 	logCh := make(chan interface{}, 4000)
 
@@ -1117,7 +1117,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 	enc := json.NewEncoder(w)
 	setCommonHeaders(w)
 
-	setEventStreamHeaders(w)
+	xl.SetEventStreamHeaders(w)
 
 	w.WriteHeader(http.StatusOK)
 
@@ -1299,7 +1299,7 @@ func (a adminAPIHandlers) BandwidthMonitorHandler(w http.ResponseWriter, r *http
 
 	rnd := rand.New(rand.NewSource(time.Now().UnixNano()))
 
-	setEventStreamHeaders(w)
+	xl.SetEventStreamHeaders(w)
 	reportCh := make(chan bandwidth.Report)
 	keepAliveTicker := time.NewTicker(500 * time.Millisecond)
 	defer keepAliveTicker.Stop()

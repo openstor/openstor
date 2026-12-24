@@ -6,6 +6,7 @@
 package cmd
 
 import (
+	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,9 +23,9 @@ import (
 
 func TestEmbeddedWebRemovalReservedRPCNamespaces(t *testing.T) {
 	for _, path := range []string{
-		storageRESTPrefix + "/mnt/data" + storageRESTVersionPrefix + storageRESTMethodHealth,
+		xl.StorageRESTPrefix + "/mnt/data" + xl.StorageRESTVersionPrefix + xl.StorageRESTMethodHealth,
 		peerRESTPrefix + peerRESTVersionPrefix + peerRESTMethodHealth,
-		lockRESTPrefix + lockRESTVersionPrefix + lockRESTMethodHealth,
+		xl.LockRESTPrefix + xl.LockRESTVersionPrefix + xl.LockRESTMethodHealth,
 		bootstrapRESTPrefix + bootstrapRESTVersionPrefix + bootstrapRESTMethodHealth,
 	} {
 		if !guessIsRPCReq(httptest.NewRequest(http.MethodPost, path, nil)) {

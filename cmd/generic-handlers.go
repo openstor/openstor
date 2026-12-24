@@ -18,6 +18,7 @@ package cmd
 
 import (
 	"context"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -228,7 +229,7 @@ func guessIsRPCReq(req *http.Request) bool {
 	if req == nil || req.Method != http.MethodPost {
 		return false
 	}
-	for _, prefix := range []string{storageRESTPrefix, peerRESTPrefix, lockRESTPrefix, bootstrapRESTPrefix} {
+	for _, prefix := range []string{xl.StorageRESTPrefix, peerRESTPrefix, xl.LockRESTPrefix, bootstrapRESTPrefix} {
 		if strings.HasPrefix(req.URL.Path, prefix+types.SlashSeparator) {
 			return true
 		}

@@ -580,7 +580,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 
 	newObject, err := newObjectLayer(GlobalContext, globalEndpoints)
 	if err != nil {
-		logFatalErrs(err, types.Endpoint{}, true)
+		xl.LogFatalErrs(cmdXLRuntime(), err, types.Endpoint{}, true)
 	}
 
 	globalLogger.SetDeploymentID(globalDeploymentID)

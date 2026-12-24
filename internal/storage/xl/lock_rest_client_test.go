@@ -14,29 +14,29 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
 	"testing"
 
+	"net/url"
+
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/dsync"
 )
 
 // Tests lock rpc client.
 func TestLockRESTlient(t *testing.T) {
-	endpoint, err := NewEndpoint("http://localhost:9000")
-	if err != nil {
-		t.Fatalf("unexpected error %v", err)
-	}
-
-	lkClient := newlockRESTClient(endpoint)
+	u, _ := url.Parse("http://localhost:9000")
+	endpoint := types.Endpoint{URL: u}
+	lkClient := NewLockRESTClient(testRuntime(), endpoint)
 	if !lkClient.IsOnline() {
 		t.Fatalf("unexpected error. connection failed")
 	}
 
 	// Attempt all calls.
-	_, err = lkClient.RLock(context.Background(), dsync.LockArgs{})
+	_, err := lkClient.RLock(context.Background(), dsync.LockArgs{})
 	if err == nil {
 		t.Fatal("Expected for Rlock to fail")
 	}

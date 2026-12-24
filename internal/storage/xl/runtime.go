@@ -20,6 +20,7 @@ import (
 	"github.com/openstor/openstor/internal/config/heal"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/metacache"
+	"github.com/openstor/openstor/internal/rest"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
@@ -29,6 +30,7 @@ import (
 	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/tinylib/msgp/msgp"
 )
 
 // StorageClassAccessor provides dynamic storage-class configuration.
@@ -77,6 +79,10 @@ type Config struct {
 	ActiveCredentials       func() auth.Credentials
 	NewAuthToken            func(string) string
 	ValidateRequest         func(*http.Request) error
+	InternodeTransport      http.RoundTripper
+	RESTMetrics             *rest.Metrics
+	LocalPort               func() string
+	LocalProxyIndex         func() int
 	BucketVersioned         func(string) bool
 	BucketVersionSuspended  func(string) bool
 	DefaultStorageClass     string
@@ -158,6 +164,7 @@ type Runtime struct {
 
 	printMu             sync.Mutex
 	metacacheBufferPool sync.Pool
+	msgpReaderPool      sync.Pool
 	trackerOnce         sync.Once
 	printOnce           map[types.Endpoint]map[string]int
 }
@@ -214,7 +221,15 @@ func (rt *Runtime) PrintEndpointError(endpoint types.Endpoint, err error, once b
 func NewRuntime(cfg Config, deps Deps) *Runtime {
 	rt := &Runtime{Config: cfg, Deps: deps}
 	rt.metacacheBufferPool.New = func() interface{} { return new(bytes.Buffer) }
+	rt.msgpReaderPool.New = func() interface{} { return new(msgp.Reader) }
 	return rt
+}
+
+func (rt *Runtime) ValidateInternalRequest(r *http.Request) error {
+	if rt != nil && rt.ValidateRequest != nil {
+		return rt.ValidateRequest(r)
+	}
+	return ErrAuthentication
 }
 
 func (rt *Runtime) logger() *logger.Runtime {

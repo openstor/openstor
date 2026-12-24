@@ -56,7 +56,7 @@ func newStorageAPIWithoutHealthCheck(endpoint types.Endpoint) (storage types.Sto
 		return xl.NewXLStorageDiskIDCheck(storage, cmdXLRuntime()), nil
 	}
 
-	return newStorageRESTClient(endpoint, false), nil
+	return xl.NewStorageRESTClient(cmdXLRuntime(), endpoint, false), nil
 }
 
 // Depending on the disk type network or local, initialize storage API.
@@ -69,5 +69,5 @@ func newStorageAPI(endpoint types.Endpoint) (storage types.StorageAPI, err error
 		return xl.NewXLStorageDiskIDCheck(storage, cmdXLRuntime()), nil
 	}
 
-	return newStorageRESTClient(endpoint, true), nil
+	return xl.NewStorageRESTClient(cmdXLRuntime(), endpoint, true), nil
 }

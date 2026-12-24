@@ -14,24 +14,25 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
 	"context"
 	"io"
+	"net/http"
 	"net/url"
 	"strconv"
 
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/internal/storage/types"
-	http "github.com/openstor/openstor/internal/xhttp"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/dsync"
 )
 
-// lockRESTClient is authenticable lock REST client
-type lockRESTClient struct {
+// LockRESTClient is authenticable lock REST client
+type LockRESTClient struct {
 	restClient *rest.Client
 	u          *url.URL
 }
@@ -51,14 +52,14 @@ func toLockError(err error) error {
 }
 
 // String stringer *dsync.NetLocker* interface compatible method.
-func (client *lockRESTClient) String() string {
+func (client *LockRESTClient) String() string {
 	return client.u.String()
 }
 
 // Wrapper to restClient.Call to handle network errors, in case of network error the connection is marked disconnected
 // permanently. The only way to restore the connection is at the xl-sets layer by xlsets.monitorAndConnectEndpoints()
 // after verifying format.json
-func (client *lockRESTClient) callWithContext(ctx context.Context, method string, values url.Values, body io.Reader, length int64) (respBody io.ReadCloser, err error) {
+func (client *LockRESTClient) callWithContext(ctx context.Context, method string, values url.Values, body io.Reader, length int64) (respBody io.ReadCloser, err error) {
 	if values == nil {
 		values = make(url.Values)
 	}
@@ -72,35 +73,35 @@ func (client *lockRESTClient) callWithContext(ctx context.Context, method string
 }
 
 // IsOnline - returns whether REST client failed to connect or not.
-func (client *lockRESTClient) IsOnline() bool {
+func (client *LockRESTClient) IsOnline() bool {
 	return client.restClient.IsOnline()
 }
 
 // Not a local locker
-func (client *lockRESTClient) IsLocal() bool {
+func (client *LockRESTClient) IsLocal() bool {
 	return false
 }
 
 // Close - marks the client as closed.
-func (client *lockRESTClient) Close() error {
+func (client *LockRESTClient) Close() error {
 	client.restClient.Close()
 	return nil
 }
 
 // restCall makes a call to the lock REST server.
-func (client *lockRESTClient) restCall(ctx context.Context, call string, args dsync.LockArgs) (reply bool, err error) {
+func (client *LockRESTClient) restCall(ctx context.Context, call string, args dsync.LockArgs) (reply bool, err error) {
 	values := url.Values{}
-	values.Set(lockRESTUID, args.UID)
-	values.Set(lockRESTOwner, args.Owner)
-	values.Set(lockRESTSource, args.Source)
-	values.Set(lockRESTQuorum, strconv.Itoa(args.Quorum))
+	values.Set(LockRESTUID, args.UID)
+	values.Set(LockRESTOwner, args.Owner)
+	values.Set(LockRESTSource, args.Source)
+	values.Set(LockRESTQuorum, strconv.Itoa(args.Quorum))
 	var buffer bytes.Buffer
 	for _, resource := range args.Resources {
 		buffer.WriteString(resource)
 		buffer.WriteString("\n")
 	}
 	respBody, err := client.callWithContext(ctx, call, values, &buffer, -1)
-	defer http.DrainBody(respBody)
+	defer xhttp.DrainBody(respBody)
 	switch err {
 	case nil:
 		return true, nil
@@ -112,64 +113,80 @@ func (client *lockRESTClient) restCall(ctx context.Context, call string, args ds
 }
 
 // RLock calls read lock REST API.
-func (client *lockRESTClient) RLock(ctx context.Context, args dsync.LockArgs) (reply bool, err error) {
-	return client.restCall(ctx, lockRESTMethodRLock, args)
+func (client *LockRESTClient) RLock(ctx context.Context, args dsync.LockArgs) (reply bool, err error) {
+	return client.restCall(ctx, LockRESTMethodRLock, args)
 }
 
 // Lock calls lock REST API.
-func (client *lockRESTClient) Lock(ctx context.Context, args dsync.LockArgs) (reply bool, err error) {
-	return client.restCall(ctx, lockRESTMethodLock, args)
+func (client *LockRESTClient) Lock(ctx context.Context, args dsync.LockArgs) (reply bool, err error) {
+	return client.restCall(ctx, LockRESTMethodLock, args)
 }
 
 // RUnlock calls read unlock REST API.
-func (client *lockRESTClient) RUnlock(args dsync.LockArgs) (reply bool, err error) {
-	return client.restCall(context.Background(), lockRESTMethodRUnlock, args)
+func (client *LockRESTClient) RUnlock(args dsync.LockArgs) (reply bool, err error) {
+	return client.restCall(context.Background(), LockRESTMethodRUnlock, args)
 }
 
 // RUnlock calls read unlock REST API.
-func (client *lockRESTClient) Refresh(ctx context.Context, args dsync.LockArgs) (reply bool, err error) {
-	return client.restCall(ctx, lockRESTMethodRefresh, args)
+func (client *LockRESTClient) Refresh(ctx context.Context, args dsync.LockArgs) (reply bool, err error) {
+	return client.restCall(ctx, LockRESTMethodRefresh, args)
 }
 
 // Unlock calls write unlock RPC.
-func (client *lockRESTClient) Unlock(args dsync.LockArgs) (reply bool, err error) {
-	return client.restCall(context.Background(), lockRESTMethodUnlock, args)
+func (client *LockRESTClient) Unlock(args dsync.LockArgs) (reply bool, err error) {
+	return client.restCall(context.Background(), LockRESTMethodUnlock, args)
 }
 
 // ForceUnlock calls force unlock handler to forcibly unlock an active lock.
-func (client *lockRESTClient) ForceUnlock(ctx context.Context, args dsync.LockArgs) (reply bool, err error) {
-	return client.restCall(ctx, lockRESTMethodForceUnlock, args)
+func (client *LockRESTClient) ForceUnlock(ctx context.Context, args dsync.LockArgs) (reply bool, err error) {
+	return client.restCall(ctx, LockRESTMethodForceUnlock, args)
 }
 
-func newLockAPI(endpoint types.Endpoint) dsync.NetLocker {
+func NewLockAPI(rt *Runtime, endpoint types.Endpoint) dsync.NetLocker {
 	if endpoint.IsLocal {
-		return globalLockServer
+		if rt != nil {
+			return rt.LocalLockServer
+		}
+		return nil
 	}
-	return newlockRESTClient(endpoint)
+	return NewLockRESTClient(rt, endpoint)
 }
 
-// Returns a lock rest client.
-func newlockRESTClient(endpoint types.Endpoint) *lockRESTClient {
+// NewLockRESTClient returns a lock rest client for a remote endpoint.
+func NewLockRESTClient(rt *Runtime, endpoint types.Endpoint) *LockRESTClient {
 	serverURL := &url.URL{
 		Scheme: endpoint.Scheme,
 		Host:   endpoint.Host,
-		Path:   types.PathJoin(lockRESTPrefix, lockRESTVersion),
+		Path:   types.PathJoin(LockRESTPrefix, LockRESTVersion),
 	}
-
-	restClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)
+	var (
+		transport http.RoundTripper
+		tokenFn   = func(string) string { return "" }
+		logger    = (*logger.Runtime)(nil)
+		metrics   *rest.Metrics
+	)
+	if rt != nil {
+		transport = rt.InternodeTransport
+		if rt.NewAuthToken != nil {
+			tokenFn = rt.NewAuthToken
+		}
+		logger = rt.logger()
+		metrics = rt.RESTMetrics
+	}
+	restClient := rest.NewClient(serverURL, transport, tokenFn, logger, metrics)
 	restClient.ExpectTimeouts = true
 	// Use a separate client to avoid recursive calls.
-	healthClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)
+	healthClient := rest.NewClient(serverURL, transport, tokenFn, logger, metrics)
 	healthClient.ExpectTimeouts = true
 	restClient.HealthCheckFn = func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), restClient.HealthCheckTimeout)
 		defer cancel()
-		respBody, err := healthClient.Call(ctx, lockRESTMethodHealth, nil, nil, -1)
+		respBody, err := healthClient.Call(ctx, LockRESTMethodHealth, nil, nil, -1)
 		xhttp.DrainBody(respBody)
-		return !isNetworkError(err)
+		return !IsNetworkError(err)
 	}
 
-	return &lockRESTClient{u: &url.URL{
+	return &LockRESTClient{u: &url.URL{
 		Scheme: endpoint.Scheme,
 		Host:   endpoint.Host,
 	}, restClient: restClient}

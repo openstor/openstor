@@ -19,6 +19,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -94,12 +95,14 @@ func cmdXLRuntime() *xl.Runtime {
 		NewContext:              newContext,
 		ActiveCredentials:       func() auth.Credentials { return globalActiveCred },
 		NewAuthToken:            newAuthToken,
-		ValidateRequest: func(r *http.Request) error {
-			return storageServerRequestValidate(r)
-		},
-		BucketVersioned:        func(bucket string) bool { return globalBucketVersioningSys.Enabled(bucket) },
-		BucketVersionSuspended: func(bucket string) bool { return globalBucketVersioningSys.Suspended(bucket) },
-		DefaultStorageClass:    globalOpenStorDefaultStorageClass,
+		ValidateRequest:         storageServerRequestValidate,
+		InternodeTransport:      func() http.RoundTripper { return globalInternodeTransport }(),
+		RESTMetrics:             globalRESTMetrics,
+		LocalPort:               func() string { return globalOpenStorPort },
+		LocalProxyIndex:         func() int { return GetProxyEndpointLocalIndex(globalProxyEndpoints) },
+		BucketVersioned:         func(bucket string) bool { return globalBucketVersioningSys.Enabled(bucket) },
+		BucketVersionSuspended:  func(bucket string) bool { return globalBucketVersioningSys.Suspended(bucket) },
+		DefaultStorageClass:     globalOpenStorDefaultStorageClass,
 		ListQuorum: func() int {
 			return globalAPIConfig.getListQuorum()
 		},
@@ -112,7 +115,7 @@ func cmdXLRuntime() *xl.Runtime {
 func cmdXLDeps() xl.Deps {
 	return xl.Deps{
 		NewStorageAPI:   newStorageAPIForXL,
-		NewLockAPI:      newLockAPI,
+		NewLockAPI:      func(ep types.Endpoint) dsync.NetLocker { return xl.NewLockAPI(cmdXLRuntime(), ep) },
 		LocalLockServer: globalLockServer,
 
 		LifecycleGet: func(bucket string) (*lifecycle.Lifecycle, error) {
