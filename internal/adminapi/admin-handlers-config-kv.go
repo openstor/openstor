@@ -82,17 +82,17 @@ func (a *Handler) DelConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 
 	cfg, err := a.ConfigBackend.Read(ctx, objectAPI)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	if err = cfg.DelFrom(bytes.NewReader(kvBytes)); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	if err = a.ConfigBackend.Save(ctx, objectAPI, cfg); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 }
@@ -124,13 +124,13 @@ func (a *Handler) SetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 
 	cfg, err := a.ConfigBackend.Read(ctx, objectAPI)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	dynamic, err := cfg.ReadConfig(bytes.NewReader(kvBytes))
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -141,13 +141,13 @@ func (a *Handler) SetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Update the actual server config on disk.
 	if err = a.ConfigBackend.Save(ctx, objectAPI, cfg); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	// Write to the config input KV to history.
 	if err = a.ConfigBackend.SaveHistory(ctx, objectAPI, kvBytes); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -159,7 +159,7 @@ func (a *Handler) SetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	if dynamic {
 		// Apply dynamic values.
 		if err := a.ConfigBackend.ApplyDynamic(a.proto.Context, objectAPI, cfg); err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 		a.Peer.SignalService(ServiceReloadDynamic)
@@ -185,7 +185,7 @@ func (a *Handler) GetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 		var err error
 		cfg, err = a.ConfigBackend.Valid(objectAPI)
 		if err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 	}
@@ -193,14 +193,14 @@ func (a *Handler) GetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	var buf = &bytes.Buffer{}
 	cw := config.NewConfigWriteTo(cfg, a.proto.URLVar(r, "key"))
 	if _, err := cw.WriteTo(buf); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	password := cred.SecretKey
 	econfigData, err := madmin.EncryptData(password, buf.Bytes())
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -225,18 +225,18 @@ func (a *Handler) ClearConfigHistoryKVHandler(w http.ResponseWriter, r *http.Req
 	if restoreID == "all" {
 		chEntries, err := a.ConfigBackend.ListHistory(ctx, objectAPI, false, -1)
 		if err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 		for _, chEntry := range chEntries {
 			if err = a.ConfigBackend.DeleteHistory(ctx, objectAPI, chEntry.RestoreID); err != nil {
-				a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+				a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 				return
 			}
 		}
 	} else {
 		if err := a.ConfigBackend.DeleteHistory(ctx, objectAPI, restoreID); err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 	}
@@ -261,18 +261,18 @@ func (a *Handler) RestoreConfigHistoryKVHandler(w http.ResponseWriter, r *http.R
 
 	kvBytes, err := a.ConfigBackend.ReadHistory(ctx, objectAPI, restoreID)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	cfg, err := a.ConfigBackend.Read(ctx, objectAPI)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	if _, err = cfg.ReadConfig(bytes.NewReader(kvBytes)); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -282,7 +282,7 @@ func (a *Handler) RestoreConfigHistoryKVHandler(w http.ResponseWriter, r *http.R
 	}
 
 	if err = a.ConfigBackend.Save(ctx, objectAPI, cfg); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -302,26 +302,26 @@ func (a *Handler) ListConfigHistoryKVHandler(w http.ResponseWriter, r *http.Requ
 
 	count, err := strconv.Atoi(a.proto.URLVar(r, "count"))
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	chEntries, err := a.ConfigBackend.ListHistory(ctx, objectAPI, true, count)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	data, err := json.Marshal(chEntries)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	password := cred.SecretKey
 	econfigData, err := madmin.EncryptData(password, data)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -346,7 +346,7 @@ func (a *Handler) HelpConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 
 	rd, err := a.ConfigBackend.Help(subSys, key, envOnly)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -381,7 +381,7 @@ func (a *Handler) SetConfigHandler(w http.ResponseWriter, r *http.Request) {
 
 	cfg := a.ConfigBackend.Default()
 	if _, err = cfg.ReadConfig(bytes.NewReader(kvBytes)); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -392,13 +392,13 @@ func (a *Handler) SetConfigHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Update the actual server config on disk.
 	if err = a.ConfigBackend.Save(ctx, objectAPI, cfg); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	// Write to the config input KV to history.
 	if err = a.ConfigBackend.SaveHistory(ctx, objectAPI, kvBytes); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -424,7 +424,7 @@ func (a *Handler) GetConfigHandler(w http.ResponseWriter, r *http.Request) {
 
 	cfg, err := a.ConfigBackend.Read(ctx, objectAPI)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -465,7 +465,7 @@ func (a *Handler) GetConfigHandler(w http.ResponseWriter, r *http.Request) {
 	password := cred.SecretKey
 	econfigData, err := madmin.EncryptData(password, []byte(s.String()))
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 

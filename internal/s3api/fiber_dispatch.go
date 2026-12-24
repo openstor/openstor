@@ -234,7 +234,7 @@ func (s3 *Handler) collectAPIStatsFiber(api string, f OpenStorHandler) OpenStorH
 
 func (s3 *Handler) maxClientsFiber(_ string, f OpenStorHandler) OpenStorHandler {
 	return func(c fiber.Ctx) error {
-		pool, deadline := s3.APIConfig.getRequestsPool()
+		pool, deadline := s3.APIConfig.GetRequestsPool()
 		if pool == nil {
 			return f(c)
 		}

@@ -24,6 +24,7 @@ import (
 	"sort"
 
 	"github.com/openstor/openstor/internal/clisupport"
+	"github.com/openstor/openstor/internal/server"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/trie"
 	"github.com/openstor/openstor/pkg/words"
@@ -38,7 +39,7 @@ func GlobalFlags() []cli.Flag {
 			Local:   true,
 			Name:    "config-dir",
 			Aliases: []string{"C"},
-			Value:   defaultConfigDir.Get(),
+			Value:   server.DefaultConfigDir().Get(),
 			Usage:   "[DEPRECATED] path to legacy configuration directory",
 			Hidden:  true,
 		},
@@ -46,7 +47,7 @@ func GlobalFlags() []cli.Flag {
 			Local:   true,
 			Name:    "certs-dir",
 			Aliases: []string{"S"},
-			Value:   defaultCertsDir.Get(),
+			Value:   server.DefaultCertsDir().Get(),
 			Usage:   "path to certs directory",
 		},
 		&cli.BoolFlag{

@@ -97,13 +97,13 @@ func (a *Handler) GetBucketQuotaConfigHandler(w http.ResponseWriter, r *http.Req
 
 	config, err := a.proto.Bucket.Metadata.GetQuotaConfig(bucket)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	configData, err := json.Marshal(config)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -178,7 +178,7 @@ func (a *Handler) SetRemoteTargetHandler(w http.ResponseWriter, r *http.Request)
 
 	data, err := json.Marshal(target.Arn)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	// Write success response.
@@ -215,14 +215,14 @@ func (a *Handler) ListRemoteTargetsHandler(w http.ResponseWriter, r *http.Reques
 			w.Header().Set("X-OpenStor-Lifecycle-Transition", "v1")
 		}
 		if _, err := a.proto.Bucket.Metadata.GetBucketTargetsConfig(bucket); err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 	}
 	targets := a.proto.Bucket.Targets.ListTargets(ctx, bucket, arnType)
 	data, err := json.Marshal(targets)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	// Write success response.

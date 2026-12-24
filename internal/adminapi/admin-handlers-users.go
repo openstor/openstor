@@ -69,16 +69,16 @@ func (a *Handler) RemoveUser(w http.ResponseWriter, r *http.Request) {
 
 	ok, _, err := a.proto.IAM.IsTempUser(accessKey)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	if ok {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, types.ErrIAMActionNotAllowed), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, types.ErrIAMActionNotAllowed), r.URL)
 		return
 	}
 
 	if err := a.proto.IAM.DeleteUser(accessKey); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -106,19 +106,19 @@ func (a *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
 
 	allCredentials, err := a.proto.IAM.ListUsers()
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	data, err := json.Marshal(allCredentials)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	econfigData, err := madmin.EncryptData(password, data)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -168,13 +168,13 @@ func (a *Handler) GetUserInfo(w http.ResponseWriter, r *http.Request) {
 
 	userInfo, err := a.proto.IAM.GetUserInfo(name)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	data, err := json.Marshal(userInfo)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -213,7 +213,7 @@ func (a *Handler) UpdateGroupMembers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -241,13 +241,13 @@ func (a *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 
 	gdesc, err := a.proto.IAM.GetGroupDescription(group)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	body, err := json.Marshal(gdesc)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -267,13 +267,13 @@ func (a *Handler) ListGroups(w http.ResponseWriter, r *http.Request) {
 
 	groups, err := a.proto.IAM.ListGroups()
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	body, err := json.Marshal(groups)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -303,7 +303,7 @@ func (a *Handler) SetGroupStatus(w http.ResponseWriter, r *http.Request) {
 		err = types.ErrInvalidArgument
 	}
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -337,7 +337,7 @@ func (a *Handler) SetUserStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := a.proto.IAM.SetUserStatus(accessKey, madmin.AccountStatus(status)); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -454,7 +454,7 @@ func (a *Handler) AddUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err = a.proto.IAM.CreateUser(accessKey, uinfo); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -490,7 +490,7 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 	protectedCreation := len(r.Header.Values(iamServiceCreationCapability)) != 0
 	if protectedCreation {
 		if err := a.signedNativeServiceCreation(r); err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 		if !lockedNative || !a.iamBindingSupported() {
@@ -503,7 +503,7 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 		var captureErr error
 		proof, captureErr = a.proto.IAM.CaptureNativeServiceCreation(cred)
 		if captureErr != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, captureErr), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, captureErr), r.URL)
 			return
 		}
 	}
@@ -627,7 +627,7 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -656,13 +656,13 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 
 	data, err := json.Marshal(createResp)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	encryptedData, err := madmin.EncryptData(cred.SecretKey, data)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -703,7 +703,7 @@ func (a *Handler) UpdateServiceAccount(w http.ResponseWriter, r *http.Request) {
 	// Existence check: GetServiceAccount returns an error (mapped to a 404) when
 	// the target access key does not exist.
 	if _, _, err := a.proto.IAM.GetServiceAccount(ctx, accessKey); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -760,7 +760,7 @@ func (a *Handler) UpdateServiceAccount(w http.ResponseWriter, r *http.Request) {
 	opts := iam.UpdateServiceAccountOpts{SessionPolicy: updateReq.NewPolicy, SecretKey: updateReq.NewSecretKey, Status: updateReq.NewStatus}
 	err = a.proto.IAM.UpdateServiceAccount(ctx, accessKey, opts)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -808,7 +808,7 @@ func (a *Handler) InfoServiceAccount(w http.ResponseWriter, r *http.Request) {
 
 	svcAccount, policy, err := a.proto.IAM.GetServiceAccount(ctx, accessKey)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -840,7 +840,7 @@ func (a *Handler) InfoServiceAccount(w http.ResponseWriter, r *http.Request) {
 	} else {
 		policiesNames, err := a.proto.IAM.PolicyDBGet(svcAccount.ParentUser, false)
 		if err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 		svcAccountPolicy = svcAccountPolicy.Merge(a.proto.IAM.GetCombinedPolicy(policiesNames...))
@@ -848,7 +848,7 @@ func (a *Handler) InfoServiceAccount(w http.ResponseWriter, r *http.Request) {
 
 	policyJSON, err := json.Marshal(svcAccountPolicy)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -861,13 +861,13 @@ func (a *Handler) InfoServiceAccount(w http.ResponseWriter, r *http.Request) {
 
 	data, err := json.Marshal(infoResp)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	encryptedData, err := madmin.EncryptData(cred.SecretKey, data)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -923,7 +923,7 @@ func (a *Handler) ListServiceAccounts(w http.ResponseWriter, r *http.Request) {
 
 	serviceAccounts, err := a.proto.IAM.ListServiceAccounts(ctx, targetAccount)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -939,13 +939,13 @@ func (a *Handler) ListServiceAccounts(w http.ResponseWriter, r *http.Request) {
 
 	data, err := json.Marshal(listResp)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	encryptedData, err := madmin.EncryptData(cred.SecretKey, data)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -985,7 +985,7 @@ func (a *Handler) DeleteServiceAccount(w http.ResponseWriter, r *http.Request) {
 
 	svcAccount, _, err := a.proto.IAM.GetServiceAccount(ctx, serviceAccount)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1013,7 +1013,7 @@ func (a *Handler) DeleteServiceAccount(w http.ResponseWriter, r *http.Request) {
 
 	err = a.proto.IAM.DeleteServiceAccount(ctx, serviceAccount)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1087,7 +1087,7 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 	// List all buckets from the local object layer.
 	buckets, err := objectAPI.ListBuckets(ctx)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1102,7 +1102,7 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 		policies, err = a.proto.IAM.PolicyDBGet(accountName, false)
 		if err != nil {
 			a.proto.Logger.LogIf(ctx, err)
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 		accountPolicy = a.proto.IAM.GetCombinedPolicy(policies...)
@@ -1135,7 +1135,7 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 
 	usageInfoJSON, err := json.Marshal(acctInfo)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1155,12 +1155,12 @@ func (a *Handler) InfoCannedPolicy(w http.ResponseWriter, r *http.Request) {
 
 	policy, err := a.proto.IAM.InfoPolicy(a.proto.URLVar(r, "name"))
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	if err = json.NewEncoder(w).Encode(policy); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	w.(http.Flusher).Flush()
@@ -1179,7 +1179,7 @@ func (a *Handler) ListCannedPolicies(w http.ResponseWriter, r *http.Request) {
 
 	policies, err := a.proto.IAM.ListPolicies()
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1193,7 +1193,7 @@ func (a *Handler) ListCannedPolicies(w http.ResponseWriter, r *http.Request) {
 		newPolicies[name] = p
 	}
 	if err = json.NewEncoder(w).Encode(newPolicies); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1214,7 +1214,7 @@ func (a *Handler) RemoveCannedPolicy(w http.ResponseWriter, r *http.Request) {
 	policyName := a.proto.URLVar(r, "name")
 
 	if err := a.proto.IAM.DeletePolicy(policyName); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1254,7 +1254,7 @@ func (a *Handler) AddCannedPolicy(w http.ResponseWriter, r *http.Request) {
 
 	iamPolicy, err := iampolicy.ParseConfig(io.LimitReader(r.Body, r.ContentLength))
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1265,7 +1265,7 @@ func (a *Handler) AddCannedPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err = a.proto.IAM.SetPolicy(policyName, *iamPolicy); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -1296,17 +1296,17 @@ func (a *Handler) SetPolicyForUserOrGroup(w http.ResponseWriter, r *http.Request
 	if !isGroup {
 		ok, _, err := a.proto.IAM.IsTempUser(entityName)
 		if err != nil && err != types.ErrNoSuchUser {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 		if ok {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, types.ErrIAMActionNotAllowed), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, types.ErrIAMActionNotAllowed), r.URL)
 			return
 		}
 	}
 
 	if err := a.proto.IAM.PolicyDBSet(entityName, policyName, isGroup); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 

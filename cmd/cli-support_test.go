@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/clisupport"
-	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/server"
 	"github.com/urfave/cli/v3"
 )
 
@@ -28,7 +28,7 @@ func TestCLICommandStateIsolation(t *testing.T) {
 	}
 	app := newApp("openstor")
 	app.Commands[0].Action = func(_ context.Context, command *cli.Command) error {
-		if command.IsSet("address") || command.String("address") != ":"+GlobalOpenStorDefaultPort {
+		if command.IsSet("address") || command.String("address") != ":"+server.GlobalOpenStorDefaultPort {
 			t.Fatalf("a previous command leaked address state")
 		}
 		return nil
@@ -48,7 +48,7 @@ func TestCLIServerEndpointSources(t *testing.T) {
 		{"whitespace is selected", "  ", []string{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			t.Setenv(config.EnvArgs, test.argsEnv)
+			t.Setenv("OPENSTOR_ARGS", test.argsEnv)
 			app := newApp("openstor")
 			app.Commands[0].Action = func(_ context.Context, command *cli.Command) error {
 				if got := serverCmdArgs(command); !reflect.DeepEqual(got, test.want) {

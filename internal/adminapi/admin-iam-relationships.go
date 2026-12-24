@@ -59,7 +59,7 @@ func (a *Handler) IAMRelationships(w http.ResponseWriter, r *http.Request) {
 	}
 	snapshot, err := a.proto.IAM.NativeRelationships(kind, target, time.Now().UTC(), guards...)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	w.Header().Set(iamRelationshipsCapability, "v1")

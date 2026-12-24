@@ -95,7 +95,7 @@ func (a *Handler) IAMRelationshipServiceAccounts(w http.ResponseWriter, r *http.
 		return
 	}
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	w.Header().Set(iamRelationshipsCapability, "v1")

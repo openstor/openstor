@@ -33,7 +33,7 @@ import (
 	"github.com/shirou/gopsutil/v3/host"
 )
 
-func (a *Handler) getLocalOsInfo(ctx context.Context, r *http.Request) madmin.ServerOsInfo {
+func (a *Handler) GetLocalOsInfo(ctx context.Context, r *http.Request) madmin.ServerOsInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
@@ -64,7 +64,7 @@ func (a *Handler) getLocalOsInfo(ctx context.Context, r *http.Request) madmin.Se
 	return srvrOsInfo
 }
 
-func (a *Handler) getLocalDiskHwInfo(ctx context.Context, r *http.Request) madmin.ServerDiskHwInfo {
+func (a *Handler) GetLocalDiskHwInfo(ctx context.Context, r *http.Request) madmin.ServerDiskHwInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName

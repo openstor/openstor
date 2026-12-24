@@ -73,7 +73,7 @@ func (api *Handler) PutBucketEncryptionHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	// Return error if KMS is not initialized
-	if api.Crypto.KMS == nil {
+	if api.kms() == nil {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrKMSNotConfigured), r.URL)
 		return
 	}

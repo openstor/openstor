@@ -25,7 +25,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func (a *Handler) registerAdminRouterFiber(app *fiber.App, enableConfigOps, enableIAMOps bool) {
+func (a *Handler) RegisterAdminRouterFiber(app *fiber.App, enableConfigOps, enableIAMOps bool) {
 	adminAPI := a
 
 	adminVersions := []string{adminAPIVersionPrefix}

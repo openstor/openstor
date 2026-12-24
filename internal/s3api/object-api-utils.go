@@ -183,9 +183,7 @@ const SlashSeparator = "/"
 // Using compression and encryption together enables room for side channel attacks.
 // Eliminate non-compressible objects by extensions/content-types.
 func (s3 *Handler) isCompressible(header http.Header, object string) bool {
-	s3.Compress.Mu.Lock()
-	cfg := s3.Compress.Config
-	s3.Compress.Mu.Unlock()
+	cfg := s3.compressConfig()
 
 	_, ok := crypto.IsRequested(header)
 	if !cfg.Enabled || (ok && !cfg.AllowEncrypted) || s3.excludeForCompression(header, object, cfg) {
@@ -482,7 +480,7 @@ func (s3 *Handler) NewGetObjectReader(rs *types.HTTPRangeSpec, oi types.ObjectIn
 				return nil, types.PreConditionFailed{}
 			}
 
-			oi.ETag = crypto.GetDecryptedETag(h, oi, false, s3.Crypto.KMS)
+			oi.ETag = crypto.GetDecryptedETag(h, oi, false, s3.kms())
 
 			// Apply the skipLen and limit on the
 			// decrypted stream
@@ -621,4 +619,16 @@ func (s3 *Handler) compressSelfTest() {
 		s3.Logger.Fatal(errSelfTestFailure, "compress: self-test roundtrip mismatch.")
 
 	}
+}
+
+func (s3 *Handler) compressConfig() compress.Config {
+	if s3.Compress == nil {
+		return compress.Config{}
+	}
+	if s3.Compress.ConfigFunc != nil {
+		return s3.Compress.ConfigFunc()
+	}
+	s3.Compress.Mu.Lock()
+	defer s3.Compress.Mu.Unlock()
+	return s3.Compress.Config
 }

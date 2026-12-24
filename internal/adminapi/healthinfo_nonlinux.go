@@ -29,7 +29,7 @@ import (
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func (a *Handler) getLocalDiskHwInfo(_ context.Context, r *http.Request) madmin.ServerDiskHwInfo {
+func (a *Handler) GetLocalDiskHwInfo(_ context.Context, r *http.Request) madmin.ServerDiskHwInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
@@ -41,7 +41,7 @@ func (a *Handler) getLocalDiskHwInfo(_ context.Context, r *http.Request) madmin.
 	}
 }
 
-func (a *Handler) getLocalOsInfo(_ context.Context, r *http.Request) madmin.ServerOsInfo {
+func (a *Handler) GetLocalOsInfo(_ context.Context, r *http.Request) madmin.ServerOsInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName

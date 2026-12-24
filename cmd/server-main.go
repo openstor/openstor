@@ -19,35 +19,10 @@ package cmd
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
-	"fmt"
-	"math/rand"
-	"net"
-	"os"
-	"os/signal"
+	"path/filepath"
 	"strings"
-	"sync"
-	"syscall"
-	"time"
 
-	storagelock "github.com/openstor/openstor/internal/storage/lock"
-	"github.com/openstor/openstor/internal/storage/types"
-
-	"github.com/openstor/openstor/internal/config"
-	"github.com/openstor/openstor/internal/iam"
-	"github.com/openstor/openstor/internal/rest"
-	"github.com/openstor/openstor/internal/storage/fs"
-	"github.com/openstor/openstor/internal/storage/xl"
-	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
-	"github.com/openstor/openstor/pkg/bucket/bandwidth"
-	"github.com/openstor/openstor/pkg/certs"
-	"github.com/openstor/openstor/pkg/color"
-	"github.com/openstor/openstor/pkg/env"
-	"github.com/openstor/openstor/pkg/fips"
-	"github.com/openstor/openstor/pkg/madmin"
-	"github.com/openstor/openstor/pkg/sync/errgroup"
+	"github.com/openstor/openstor/internal/server"
 	"github.com/urfave/cli/v3"
 )
 
@@ -57,7 +32,7 @@ func ServerFlags() []cli.Flag {
 		&cli.StringFlag{
 			Local: true,
 			Name:  "address",
-			Value: ":" + GlobalOpenStorDefaultPort,
+			Value: ":" + server.GlobalOpenStorDefaultPort,
 			Usage: "bind to a specific ADDRESS:PORT, ADDRESS can be an IP or hostname",
 		},
 		&cli.StringFlag{
@@ -129,540 +104,83 @@ EXAMPLES:
 }
 
 func serverCmdArgs(ctx *cli.Command) []string {
-	v := env.Get(config.EnvArgs, "")
-	if v == "" {
+	if !server.ServerArgsFromEnv() {
 		if ctx.Args().Len() == 0 || ctx.Args().First() == "help" {
 			cli.ShowCommandHelpAndExit(context.Background(), ctx.Root(), ctx.Name, 1)
 		}
-		return ctx.Args().Slice()
 	}
-	return strings.Fields(v)
+	return server.ResolveServerArgs(ctx.Args().Slice())
 }
 
-func serverHandleCmdArgs(ctx *cli.Command) {
-	// Handle common command args.
-	handleCommonCmdArgs(ctx)
+func buildServerConfig(ctx *cli.Command) (server.Config, error) {
+	cfg := server.Config{
+		Args:          serverCmdArgs(ctx),
+		GOPATH:        GOPATH,
+		GOROOT:        GOROOT,
+		Version:       Version,
+		ReleaseTag:    ReleaseTag,
+		CommitID:      CommitID,
+		ShortCommitID: ShortCommitID,
+	}
+	cfg.JSON = ctx.IsSet("json") || cliParentIsSet(ctx, "json")
+	cfg.Quiet = ctx.IsSet("quiet") || cliParentIsSet(ctx, "quiet")
+	cfg.Anonymous = ctx.IsSet("anonymous") || cliParentIsSet(ctx, "anonymous")
 
-	globalLogger.FatalIf(CheckLocalServerAddr(globalCLIContext.Addr), "Unable to validate passed arguments")
+	cfg.Addr = cliParentString(ctx, "address")
+	if cfg.Addr == "" || cfg.Addr == ":"+server.GlobalOpenStorDefaultPort {
+		cfg.Addr = ctx.String("address")
+	}
+	cfg.ConsoleAddr = cliParentString(ctx, "console-address")
+	if cfg.ConsoleAddr == "" {
+		cfg.ConsoleAddr = ctx.String("console-address")
+	}
+	cfg.ConsoleCertsDir = cliParentString(ctx, "console-certs-dir")
+	if cfg.ConsoleCertsDir == "" {
+		cfg.ConsoleCertsDir = ctx.String("console-certs-dir")
+	}
 
+	cfg.StrictS3Compat = true
+	if ctx.IsSet("no-compat") || cliParentIsSet(ctx, "no-compat") {
+		cfg.StrictS3Compat = false
+	}
+
+	var configSet, certsSet bool
 	var err error
-	var setupType SetupType
-
-	// Check and load TLS certificates.
-	globalPublicCerts, globalTLSCerts, globalIsTLS, err = getTLSConfig()
-	globalLogger.FatalIf(err, "Unable to load the TLS configuration")
-
-	// Optionally load a dedicated TLS keypair for the management listener.
-	globalLogger.FatalIf(loadConsoleTLSConfig(), "Unable to load the console TLS configuration")
-
-	// Check and load Root CAs.
-	globalRootCAs, err = certs.GetRootCAs(globalCertsCADir.Get())
-	globalLogger.FatalIf(err, "Failed to read root CAs (%v)", err)
-
-	// Add the global public crts as part of global root CAs
-	for _, publicCrt := range globalPublicCerts {
-		globalRootCAs.AddCert(publicCrt)
+	cfg.ConfigDir, configSet, err = resolveConfigDir(ctx, "config-dir", server.DefaultConfigDir().Get)
+	if err != nil {
+		return cfg, err
 	}
-
-	// Register root CAs for remote ENVs
-	env.RegisterGlobalCAs(globalRootCAs)
-
-	globalOpenStorAddr = globalCLIContext.Addr
-
-	globalOpenStorHost, globalOpenStorPort = mustSplitHostPort(globalOpenStorAddr)
-	globalEndpoints, setupType, err = createServerEndpoints(globalCLIContext.Addr, serverCmdArgs(ctx)...)
-	globalLogger.FatalIf(err, "Invalid command line arguments")
-
-	globalLocalNodeName = GetLocalPeer(globalEndpoints, globalOpenStorHost, globalOpenStorPort)
-
-	globalRemoteEndpoints = make(map[string]types.Endpoint)
-	for _, z := range globalEndpoints {
-		for _, ep := range z.Endpoints {
-			if ep.IsLocal {
-				globalRemoteEndpoints[globalLocalNodeName] = ep
-			} else {
-				globalRemoteEndpoints[ep.Host] = ep
-			}
+	cfg.CertsDir, certsSet, err = resolveConfigDir(ctx, "certs-dir", server.DefaultCertsDir().Get)
+	if err != nil {
+		return cfg, err
+	}
+	if !configSet {
+		cfg.ConfigDir = ""
+	}
+	if !certsSet {
+		cfg.CertsDir = ""
+		if configSet {
+			cfg.CertsDir = filepath.Join(cfg.ConfigDir, "certs")
 		}
 	}
-
-	// allow transport to be HTTP/1.1 for proxying.
-	globalProxyTransport = newCustomHTTPProxyTransport(&tls.Config{
-		RootCAs:          globalRootCAs,
-		CipherSuites:     fips.CipherSuitesTLS(),
-		CurvePreferences: fips.EllipticCurvesTLS(),
-	}, rest.DefaultTimeout)()
-	globalProxyEndpoints = GetProxyEndpoints(globalEndpoints)
-	globalInternodeTransport = newInternodeHTTPTransport(&tls.Config{
-		RootCAs:          globalRootCAs,
-		CipherSuites:     fips.CipherSuitesTLS(),
-		CurvePreferences: fips.EllipticCurvesTLS(),
-	}, rest.DefaultTimeout)()
-
-	// On macOS, if a process already listens on LOCALIPADDR:PORT, net.Listen() falls back
-	// to IPv6 address ie openstor will start listening on IPv6 address whereas another
-	// (non-)openstor process is listening on IPv4 of given port.
-	// To avoid this error situation we check for port availability.
-	globalLogger.FatalIf(checkPortAvailability(globalOpenStorHost, globalOpenStorPort), "Unable to start the server")
-
-	if consoleAddr := strings.TrimSpace(globalCLIContext.ConsoleAddr); consoleAddr != "" {
-		globalLogger.FatalIf(CheckLocalServerAddr(consoleAddr), "Unable to validate --console-address")
-
-		globalOpenStorConsoleAddr = consoleAddr
-		globalOpenStorConsoleHost, globalOpenStorConsolePort = mustSplitHostPort(globalOpenStorConsoleAddr)
-
-		if globalOpenStorConsolePort == globalOpenStorPort {
-			globalLogger.Fatal(errors.New("--console-address must use a port different from --address"),
-				"Unable to start the server with the same port for S3 and console")
+	if dir := strings.TrimSpace(cfg.ConsoleCertsDir); dir != "" {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return cfg, err
 		}
-
-		globalLogger.FatalIf(checkPortAvailability(globalOpenStorConsoleHost, globalOpenStorConsolePort),
-			"Unable to start the console listener")
+		cfg.ConsoleCertsDir = abs
 	}
-
-	globalIsErasure = (setupType == ErasureSetupType)
-	globalIsDistErasure = (setupType == DistErasureSetupType)
-	if globalIsDistErasure {
-		globalIsErasure = true
-	}
+	return cfg, nil
 }
 
-func serverHandleEnvVars() {
-	// Handle common environment variables.
-	handleCommonEnvVars()
-}
-
-var globalHealStateLK sync.RWMutex
-
-func newAllSubsystems() error {
-	if serverState.config == nil {
-		serverState.config = mustNewRuntimeConfigController(defaultRuntimeSnapshot())
-	}
-	if globalIsErasure {
-		globalHealStateLK.Lock()
-		// New global heal state
-		globalAllHealState = xl.NewHealState(GlobalContext, true, cmdXLRuntime())
-		globalBackgroundHealState = xl.NewHealState(GlobalContext, false, cmdXLRuntime())
-		globalHealStateLK.Unlock()
-	}
-
-	// Tear down the previous notification system (if any) before replacing it,
-	// otherwise the targetResCh consumer goroutine would leak across test runs.
-	if serverState.notify != nil {
-		serverState.notify.Shutdown(GlobalContext)
-	}
-
-	// Create new notification system and initialize notification targets
-	notifySys, notifyErr := NewNotificationSys(globalEndpoints)
-	if notifyErr != nil {
-		return notifyErr
-	}
-	serverState.notify = notifySys
-
-	// Stop the previous bucket bandwidth monitor (if any) before replacing it,
-	// to avoid leaking trackEWMA goroutines across repeated test setups.
-	if globalBucketMonitor != nil {
-		globalBucketMonitor.Stop()
-	}
-
-	// Create the bucket bandwidth monitor
-	globalBucketMonitor = bandwidth.NewMonitor(GlobalContext, GlobalServiceDoneCh)
-
-	// Create the bucket control-plane system.
-	bucketSys, bucketErr := newBucketSys()
-	if bucketErr != nil {
-		return bucketErr
-	}
-	serverState.bucket = bucketSys
-	globalBucketMetadataSys = serverState.bucket.Metadata
-	globalPolicySys = serverState.bucket.Policy
-	globalLifecycleSys = serverState.bucket.Lifecycle
-	globalBucketSSEConfigSys = serverState.bucket.SSEConfig
-	globalBucketObjectLockSys = serverState.bucket.ObjectLock
-	globalBucketQuotaSys = serverState.bucket.Quota
-	globalBucketVersioningSys = serverState.bucket.Versioning
-	globalBucketTargetSys = serverState.bucket.Targets
-	globalReplicationPool = serverState.bucket.Replication
-	globalReplicationStats = serverState.bucket.ReplicationStats
-	globalExpiryState = serverState.bucket.Expiry
-	globalTransitionState = serverState.bucket.Transition
-
-	// Create a new config system.
-	globalConfigSys = NewConfigSys()
-
-	// Create new IAM system.
-	sys, err := iam.NewSys(GlobalContext, iam.Deps{RootCreds: serverState.activeCred, OIDCConfig: globalOpenIDConfig, EncryptConfig: serverState.configEncrypted, Logger: globalLogger, Context: GlobalContext, IsDistErasure: globalIsDistErasure, RetriableError: configRetriableErrors, AcquireInitLock: acquireIAMInitLock})
+func serverMain(ctx context.Context, command *cli.Command) error {
+	cfg, err := buildServerConfig(command)
 	if err != nil {
 		return err
 	}
-	serverState.iam = sys
-	return nil
-}
-
-func configRetriableErrors(err error) bool {
-	// Initializing sub-systems needs a retry mechanism for
-	// the following reasons:
-	//  - Read quorum is lost just after the initialization
-	//    of the object layer.
-	//  - Write quorum not met when upgrading configuration
-	//    version is needed, migration is needed etc.
-	rquorum := types.InsufficientReadQuorum{}
-	wquorum := types.InsufficientWriteQuorum{}
-
-	// One of these retriable errors shall be retried.
-	return errors.Is(err, types.ErrDiskNotFound) ||
-		errors.Is(err, types.ErrConfigNotFound) ||
-		errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, types.ErrErasureWriteQuorum) ||
-		errors.Is(err, types.ErrErasureReadQuorum) ||
-		errors.As(err, &rquorum) ||
-		errors.As(err, &wquorum) || types.IsErrBucketNotFound(err) ||
-		errors.Is(err, os.ErrDeadlineExceeded)
-}
-
-func initServer(ctx context.Context, newObject types.ObjectLayer) error {
-	// Once the config is fully loaded, initialize the new object layer.
-	setObjectLayer(newObject)
-
-	// Make sure to hold lock for entire migration to avoid
-	// such that only one server should migrate the entire config
-	// at a given time, this big transaction lock ensures this
-	// appropriately. This is also true for rotation of encrypted
-	// content.
-	txnLk := newObject.NewNSLock(types.OpenStorMetaBucket, openstorConfigPrefix+"/transaction.lock")
-
-	// ****  WARNING ****
-	// Migrating to encrypted backend should happen before initialization of any
-	// sub-systems, make sure that we do not move the above codeblock elsewhere.
-
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
-
-	lockTimeout := storagelock.NewDynamicTimeout(5*time.Second, 3*time.Second)
-
-	var err error
-	for {
-		select {
-		case <-ctx.Done():
-			// Retry was canceled successfully.
-			return fmt.Errorf("Initializing sub-systems stopped gracefully %w", ctx.Err())
-		default:
-		}
-
-		// let one of the server acquire the lock, if not let them timeout.
-		// which shall be retried again by this loop.
-		if _, err = txnLk.GetLock(ctx, lockTimeout); err != nil {
-			globalLogger.Info("Waiting for all OpenStor sub-systems to be initialized.. trying to acquire lock")
-
-			time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
-			continue
-		}
-
-		// These messages only meant primarily for distributed setup, so only log during distributed setup.
-		if globalIsDistErasure {
-			globalLogger.Info("Waiting for all OpenStor sub-systems to be initialized.. lock acquired")
-		}
-
-		// Migrate all backend configs to encrypted backend configs, optionally
-		// handles rotating keys for encryption, if there is any retriable failure
-		// that shall be retried if there is an error.
-		if err = handleEncryptedConfigBackend(newObject); err == nil {
-			// Upon success migrating the config, initialize all sub-systems
-			// if all sub-systems initialized successfully return right away
-			if err = initAllSubsystems(ctx, newObject); err == nil {
-				txnLk.Unlock()
-				// All successful return.
-				if globalIsDistErasure {
-					// These messages only meant primarily for distributed setup, so only log during distributed setup.
-					globalLogger.Info("All OpenStor sub-systems initialized successfully")
-				}
-				return nil
-			}
-		}
-
-		txnLk.Unlock() // Unlock the transaction lock and allow other nodes to acquire the lock if possible.
-
-		if configRetriableErrors(err) {
-			globalLogger.Info("Waiting for all OpenStor sub-systems to be initialized.. possible cause (%v)", err)
-			time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
-			continue
-		}
-
-		// Any other unhandled return right here.
-		return fmt.Errorf("Unable to initialize sub-systems: %w", err)
-	}
-}
-
-func initAllSubsystems(ctx context.Context, newObject types.ObjectLayer) (err error) {
-	// %w is used by all error returns here to make sure
-	// we wrap the underlying error, make sure when you
-	// are modifying this code that you do so, if and when
-	// you want to add extra context to your error. This
-	// ensures top level retry works accordingly.
-	// List buckets to heal, and be re-used for loading configs.
-
-	buckets, err := newObject.ListBuckets(ctx)
+	app, err := server.New(ctx, cfg)
 	if err != nil {
-		return fmt.Errorf("Unable to list buckets to heal: %w", err)
+		return err
 	}
-
-	if globalIsErasure {
-		if len(buckets) > 0 {
-			if len(buckets) == 1 {
-				globalLogger.Info(fmt.Sprintf("Verifying if %d bucket is consistent across drives...", len(buckets)))
-			} else {
-				globalLogger.Info(fmt.Sprintf("Verifying if %d buckets are consistent across drives...", len(buckets)))
-			}
-		}
-
-		// Limit to no more than 50 concurrent buckets.
-		g := errgroup.WithNErrs(len(buckets)).WithConcurrency(50)
-		ctx, cancel := g.WithCancelOnError(ctx)
-		defer cancel()
-		for index := range buckets {
-			index := index
-			g.Go(func() error {
-				_, berr := newObject.HealBucket(ctx, buckets[index].Name, madmin.HealOpts{Recreate: true})
-				return berr
-			}, index)
-		}
-		if err := g.WaitErr(); err != nil {
-			return fmt.Errorf("Unable to list buckets to heal: %w", err)
-		}
-	}
-
-	// Initialize config system.
-	if err = globalConfigSys.Init(newObject); err != nil {
-		if configRetriableErrors(err) {
-			return fmt.Errorf("Unable to initialize config system: %w", err)
-		}
-		// Any other config errors we simply print a message and proceed forward.
-		globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize config, some features may be missing %w", err))
-	}
-
-	// Initialize bucket metadata sub-system.
-	globalBucketMetadataSys.Init(ctx, buckets, newObject)
-
-	// Initialize notification system.
-	serverState.notify.Init(ctx, buckets, newObject)
-
-	// Initialize bucket targets sub-system.
-	globalBucketTargetSys.Init(ctx, buckets, newObject)
-
-	return nil
-}
-
-// serverMain handler called for 'openstor server' command.
-func serverMain(_ context.Context, ctx *cli.Command) error {
-	runServerSupervisor()
-	defer globalDNSCache.Stop()
-
-	signal.Notify(globalOSSignalCh, os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
-
-	go handleSignals()
-
-	setDefaultProfilerRates()
-
-	// Initialize globalConsoleSys system
-	globalConsoleSys = NewConsoleLogger(GlobalContext)
-	globalLogger.AddTarget(globalConsoleSys)
-
-	// Perform any self-tests
-	xl.BitrotSelfTest(globalLogger)
-	xl.ErasureSelfTest()
-	compressSelfTest()
-
-	// Handle all server command args.
-	serverHandleCmdArgs(ctx)
-
-	// Handle all server environment vars.
-	serverHandleEnvVars()
-
-	// Set node name, only set for distributed setup.
-	globalConsoleSys.SetNodeName(globalLocalNodeName)
-
-	// Initialize all help
-	initHelp()
-
-	// Phase 1: immutable configuration snapshots and support/storage objects.
-	serverState.config = mustNewRuntimeConfigController(defaultRuntimeSnapshot())
-	globalLockServer = storagelock.NewLocalLocker(globalEndpoints.Localhost())
-
-	globalOpenStorEndpoint = func() string {
-		host := globalOpenStorHost
-		if host == "" {
-			host = sortIPs(localIP4.ToSlice())[0]
-		}
-		return fmt.Sprintf("%s://%s", getURLScheme(globalIsTLS), net.JoinHostPort(host, globalOpenStorPort))
-	}()
-
-	// Is distributed setup, error out if no certificates are found for HTTPS endpoints.
-	if globalIsDistErasure {
-		if globalEndpoints.HTTPS() && !globalIsTLS {
-			globalLogger.Fatal(config.ErrNoCertsAndHTTPSEndpoints(nil), "Unable to start the server")
-		}
-		if !globalEndpoints.HTTPS() && globalIsTLS {
-			globalLogger.Fatal(config.ErrCertsAndHTTPEndpoints(nil), "Unable to start the server")
-		}
-	}
-
-	if !serverState.activeCred.IsValid() && globalIsDistErasure {
-		globalLogger.Fatal(config.ErrEnvCredentialsMissingDistributed(nil),
-			"Unable to initialize the server in distributed mode")
-	}
-
-	// Set system resources to maximum.
-	setMaxResources()
-
-	if globalIsDistErasure && globalEndpoints.FirstLocal() {
-		for {
-			// Additionally in distributed setup, validate the setup and configuration.
-			err := verifyServerSystemConfig(GlobalContext, globalEndpoints)
-			if err == nil || errors.Is(err, context.Canceled) {
-				break
-			}
-			globalLogger.LogIf(GlobalContext, err, "Unable to initialize distributed setup, retrying.. after 5 seconds")
-			select {
-			case <-GlobalContext.Done():
-				return nil
-			case <-time.After(500 * time.Millisecond):
-			}
-		}
-	}
-
-	newObject, err := newObjectLayer(GlobalContext, globalEndpoints)
-	if err != nil {
-		xl.LogFatalErrs(cmdXLRuntime(), err, types.Endpoint{}, true)
-	}
-	boot := &runtimeBootstrap{}
-	boot.Add("object-layer", func(ctx context.Context) error {
-		if newObject != nil {
-			return newObject.Shutdown(ctx)
-		}
-		return nil
-	})
-	setObjectLayer(newObject)
-
-	globalLogger.SetDeploymentID(globalDeploymentID)
-
-	// Phase 2: construct the control-plane graph against the resulting storage.
-	if err = newAllSubsystems(); err != nil {
-		_ = boot.Rollback(context.Background())
-		globalLogger.FatalIf(err, "Unable to initialize server subsystems")
-	}
-	boot.Add("notification", func(ctx context.Context) error {
-		if serverState.notify != nil {
-			serverState.notify.Shutdown(ctx)
-		}
-		return nil
-	})
-	boot.Add("bucket-monitor", func(ctx context.Context) error {
-		if globalBucketMonitor != nil {
-			globalBucketMonitor.Stop()
-		}
-		return nil
-	})
-	if err = boot.BindHooks(func() error { return bindRuntimeHooks(newObject) }); err != nil {
-		_ = boot.Rollback(context.Background())
-		globalLogger.FatalIf(err, "Unable to bind runtime hooks")
-	}
-
-	if err = initServer(GlobalContext, newObject); err != nil {
-		_ = boot.Rollback(context.Background())
-		var cerr config.Err
-		// For any config error, we don't need to drop into safe-mode
-		// instead its a user error and should be fixed by user.
-		if errors.As(err, &cerr) {
-			globalLogger.FatalIf(err, "Unable to initialize the server")
-		}
-
-		// If context was canceled
-		if errors.Is(err, context.Canceled) {
-			globalLogger.FatalIf(err, "Server startup canceled upon user request")
-		}
-	}
-
-	// Start background workers only after the complete graph is initialized.
-	if globalIsErasure {
-		initAutoHeal(GlobalContext, newObject)
-		initBackgroundTransition(GlobalContext, newObject)
-	}
-	initBackgroundExpiry(GlobalContext, newObject)
-	cmdXLRuntime().InitDataScanner(GlobalContext, newObject)
-	if globalIsErasure {
-		initBackgroundReplication(GlobalContext, newObject)
-	}
-
-	// Initialize users credentials and policies in background right after config has initialized.
-	go serverState.iam.Init(GlobalContext, newObject)
-
-	// Configure and start listeners after all services and workers are ready.
-	s3App, consoleApp, err := configureServerHandlers(globalEndpoints)
-	if err != nil {
-		_ = boot.Rollback(context.Background())
-		globalLogger.Fatal(config.ErrUnexpectedError(err), "Unable to configure one of server's RPC services")
-	}
-
-	var getCert certs.GetCertificateFunc
-	if globalTLSCerts != nil {
-		getCert = globalTLSCerts.GetCertificate
-	}
-
-	httpServer := xhttp.NewServer([]string{globalOpenStorAddr}, s3App, getCert)
-	httpServer.BaseContext = func(_ net.Listener) context.Context {
-		return GlobalContext
-	}
-	go func() {
-		globalHTTPServerErrorCh <- httpServer.Start()
-	}()
-	setHTTPServer(httpServer)
-
-	if consoleApp != nil {
-		consoleScheme := getURLScheme(globalIsTLS)
-		consoleGetCert := getCert
-		if globalConsoleTLSCerts != nil {
-			consoleGetCert = globalConsoleTLSCerts.GetCertificate
-			consoleScheme = getURLScheme(true)
-		}
-		globalOpenStorConsoleEndpoint = fmt.Sprintf("%s://%s",
-			consoleScheme,
-			net.JoinHostPort(func() string {
-				if globalOpenStorConsoleHost == "" {
-					return sortIPs(localIP4.ToSlice())[0]
-				}
-				return globalOpenStorConsoleHost
-			}(), globalOpenStorConsolePort),
-		)
-
-		consoleServer := xhttp.NewServer([]string{globalOpenStorConsoleAddr}, consoleApp, consoleGetCert)
-		consoleServer.BaseContext = func(_ net.Listener) context.Context {
-			return GlobalContext
-		}
-		go func() {
-			globalHTTPServerErrorCh <- consoleServer.Start()
-		}()
-		setConsoleHTTPServer(consoleServer)
-	}
-
-	// Prints the formatted startup message.
-	printStartupMessage(getAPIEndpoints(), err)
-
-	if serverState.activeCred.Equal(auth.DefaultCredentials) {
-		msg := fmt.Sprintf("Detected default credentials '%s', please change the credentials immediately using 'OPENSTOR_ROOT_USER' and 'OPENSTOR_ROOT_PASSWORD'", serverState.activeCred)
-		globalLogger.StartupMessage(color.RedBold(msg))
-	}
-
-	<-globalOSSignalCh
-	_ = boot.Rollback(context.Background())
-	return nil
-}
-
-// Initialize object layer with the supplied disks, objectLayer is nil upon any error.
-func newObjectLayer(ctx context.Context, endpointServerPools types.EndpointServerPools) (newObject types.ObjectLayer, err error) {
-	// For FS only, directly use the disk.
-	if endpointServerPools.NEndpoints() == 1 {
-		// Initialize new FS object layer.
-		return fs.New(ctx, endpointServerPools[0].Endpoints[0].Path, newFSConfig())
-	}
-
-	return xl.NewServerPools(ctx, endpointServerPools, cmdXLConfig(), cmdXLDeps())
+	return app.Run(ctx)
 }

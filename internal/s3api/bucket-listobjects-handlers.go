@@ -40,7 +40,7 @@ func (s3 *Handler) concurrentDecryptETag(ctx context.Context, objects []types.Ob
 			if err == nil {
 				objects[index].Size = size
 			}
-			objects[index].ETag = crypto.GetActualETag(objects[index], nil, s3.Crypto.KMS)
+			objects[index].ETag = crypto.GetActualETag(objects[index], nil, s3.kms())
 			return nil
 		}, index)
 	}

@@ -24,7 +24,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func (a *Handler) registerHealthCheckRouterFiber(app *fiber.App) {
+func (a *Handler) RegisterHealthCheckRouterFiber(app *fiber.App) {
 	prefix := healthCheckPathPrefix
 
 	a.registerHealthRoute(app, prefix+healthCheckClusterPath, []s3api.RouteRule{

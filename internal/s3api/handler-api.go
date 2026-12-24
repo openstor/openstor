@@ -37,14 +37,24 @@ type APIConfig struct {
 	corsAllowOrigins []string
 	// total drives per erasure set across pools.
 	totalDriveCount    int
-	s3h                *Handler
 	replicationWorkers int
 }
 
 func (t *APIConfig) Init(cfg api.Config, setDriveCounts []int) {
+	t.InitWithEndpoints(cfg, setDriveCounts, 1)
+}
+
+// InitWithEndpoints applies immutable API configuration. Endpoint host count
+// scales the node-local request limit; handler-specific side effects such as
+// replication worker resizing remain owned by the runtime that owns the
+// handler and bucket subsystems.
+func (t *APIConfig) InitWithEndpoints(cfg api.Config, setDriveCounts []int, endpointHosts int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if endpointHosts < 1 {
+		endpointHosts = 1
+	}
 	t.clusterDeadline = cfg.ClusterDeadline
 	t.corsAllowOrigins = cfg.CorsAllowOrigin
 	for _, setDriveCount := range setDriveCounts {
@@ -55,7 +65,6 @@ func (t *APIConfig) Init(cfg api.Config, setDriveCounts []int) {
 	if cfg.RequestsMax <= 0 {
 		stats, err := sys.GetStats()
 		if err != nil {
-			t.s3h.Logger.LogIf(t.s3h.Context, err)
 			// Default to 8 GiB, not critical.
 			stats.TotalRAM = 8 << 30
 		}
@@ -65,10 +74,7 @@ func (t *APIConfig) Init(cfg api.Config, setDriveCounts []int) {
 		//    + 2 * 10MiB (default erasure block size v1) + 2 * 1MiB (default erasure block size v2)
 		apiRequestsMaxPerNode = int(stats.TotalRAM / uint64(t.totalDriveCount*(types.BlockSizeLarge+types.BlockSizeSmall)+int(types.BlockSizeV1*2+types.BlockSizeV2*2)))
 	} else {
-		apiRequestsMaxPerNode = cfg.RequestsMax
-		if len(t.s3h.Config.Endpoints.Hostnames()) > 0 {
-			apiRequestsMaxPerNode /= len(t.s3h.Config.Endpoints.Hostnames())
-		}
+		apiRequestsMaxPerNode = cfg.RequestsMax / endpointHosts
 	}
 	if cap(t.requestsPool) < apiRequestsMaxPerNode {
 		// Only replace if needed.
@@ -81,28 +87,24 @@ func (t *APIConfig) Init(cfg api.Config, setDriveCounts []int) {
 	t.requestsDeadline = cfg.RequestsDeadline
 	t.listQuorum = cfg.GetListQuorum()
 	t.extendListLife = cfg.ExtendListLife
-	if t.s3h.Bucket.Replication != nil &&
-		cfg.ReplicationWorkers != t.replicationWorkers {
-		t.s3h.Bucket.Replication.Resize(cfg.ReplicationWorkers)
-	}
 	t.replicationWorkers = cfg.ReplicationWorkers
 }
 
-func (t *APIConfig) getListQuorum() int {
+func (t *APIConfig) GetListQuorum() int {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
 	return t.listQuorum
 }
 
-func (t *APIConfig) getExtendListLife() time.Duration {
+func (t *APIConfig) GetExtendListLife() time.Duration {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
 	return t.extendListLife
 }
 
-func (t *APIConfig) getCorsAllowOrigins() []string {
+func (t *APIConfig) GetCorsAllowOrigins() []string {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
@@ -111,7 +113,7 @@ func (t *APIConfig) getCorsAllowOrigins() []string {
 	return corsAllowOrigins
 }
 
-func (t *APIConfig) getClusterDeadline() time.Duration {
+func (t *APIConfig) GetClusterDeadline() time.Duration {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
@@ -122,7 +124,7 @@ func (t *APIConfig) getClusterDeadline() time.Duration {
 	return t.clusterDeadline
 }
 
-func (t *APIConfig) getRequestsPool() (chan struct{}, time.Duration) {
+func (t *APIConfig) GetRequestsPool() (chan struct{}, time.Duration) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
@@ -138,7 +140,7 @@ func (t *APIConfig) getRequestsPool() (chan struct{}, time.Duration) {
 //nolint:unused
 func (s3 *Handler) maxClients(f http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pool, deadline := s3.APIConfig.getRequestsPool()
+		pool, deadline := s3.APIConfig.GetRequestsPool()
 		if pool == nil {
 			f.ServeHTTP(w, r)
 			return
@@ -168,7 +170,7 @@ func (s3 *Handler) maxClients(f http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (t *APIConfig) getReplicationWorkers() int {
+func (t *APIConfig) GetReplicationWorkers() int {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 

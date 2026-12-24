@@ -186,7 +186,7 @@ func (a *Handler) StorageInfoHandler(w http.ResponseWriter, r *http.Request) {
 	// Marshal API response
 	jsonBytes, err := json.Marshal(storageInfo)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -211,13 +211,13 @@ func (a *Handler) DataUsageInfoHandler(w http.ResponseWriter, r *http.Request) {
 
 	dataUsageInfo, err := a.XLBridge.LoadDataUsage(ctx, objectAPI)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	dataUsageInfoJSON, err := json.Marshal(dataUsageInfo)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -292,7 +292,7 @@ func (a *Handler) ForceUnlockHandler(w http.ResponseWriter, r *http.Request) {
 	paths := strings.Split(a.proto.URLVar(r, "paths"), ",")
 	supported, err := a.XLBridge.ForceUnlock(ctx, objectAPI, paths)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	if !supported {
@@ -317,7 +317,7 @@ func (a *Handler) TopLocksHandler(w http.ResponseWriter, r *http.Request) {
 		var err error
 		count, err = strconv.Atoi(countStr)
 		if err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 	}
@@ -334,7 +334,7 @@ func (a *Handler) TopLocksHandler(w http.ResponseWriter, r *http.Request) {
 
 	jsonBytes, err := json.Marshal(topLocks)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -374,7 +374,7 @@ func (a *Handler) StartProfilingHandler(w http.ResponseWriter, r *http.Request) 
 	profiles := strings.Split(a.proto.URLVar(r, "profilerType"), ",")
 	thisAddr, err := xnet.ParseHost(a.proto.Config.LocalNodeName)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -430,7 +430,7 @@ func (a *Handler) StartProfilingHandler(w http.ResponseWriter, r *http.Request) 
 	// Create JSON result and send it to the client
 	startProfilingResultInBytes, err := json.Marshal(startProfilingResult)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -676,7 +676,7 @@ func (a *Handler) HealHandler(w http.ResponseWriter, r *http.Request) {
 				StartTime:     nh.StartTime,
 			})
 			if err != nil {
-				a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+				a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 				return
 			}
 			// Client token not specified but a heal sequence exists on a path,
@@ -775,12 +775,12 @@ func (a *Handler) BackgroundHealStatusHandler(w http.ResponseWriter, r *http.Req
 
 	aggregateHealStateResult, err := a.getAggregatedBackgroundHealState(r.Context(), objectAPI)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
 	if err := json.NewEncoder(w).Encode(aggregateHealStateResult); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
@@ -818,9 +818,9 @@ func (ae AdminError) Error() string {
 	return ae.Message
 }
 
-// toAdminAPIErrCode - converts errErasureWriteQuorum error to admin API
+// ToAdminAPIErrCode - converts errErasureWriteQuorum error to admin API
 // specific error.
-func (a *Handler) toAdminAPIErrCode(ctx context.Context, err error) s3api.APIErrorCode {
+func (a *Handler) ToAdminAPIErrCode(ctx context.Context, err error) s3api.APIErrorCode {
 	switch err {
 	case types.ErrErasureWriteQuorum:
 		return s3api.ErrAdminConfigNoQuorum
@@ -829,7 +829,7 @@ func (a *Handler) toAdminAPIErrCode(ctx context.Context, err error) s3api.APIErr
 	}
 }
 
-func (a *Handler) toAdminAPIErr(ctx context.Context, err error) s3api.APIError {
+func (a *Handler) ToAdminAPIErr(ctx context.Context, err error) s3api.APIError {
 	if err == nil {
 		return s3api.NoError
 	}
@@ -875,7 +875,7 @@ func (a *Handler) toAdminAPIErr(ctx context.Context, err error) s3api.APIError {
 				HTTPStatusCode: http.StatusServiceUnavailable,
 			}
 		default:
-			apiErr = a.proto.APIErrorWithErr(a.toAdminAPIErrCode(ctx, err), err)
+			apiErr = a.proto.APIErrorWithErr(a.ToAdminAPIErrCode(ctx, err), err)
 		}
 	}
 	return apiErr
@@ -886,7 +886,7 @@ func (a *Handler) toAdminAPIErr(ctx context.Context, err error) s3api.APIError {
 // - input entry is not of the type *trace.Info*
 // - errOnly entries are to be traced, not status code 2xx, 3xx.
 // - trace.Info type is asked by opts
-func (a *Handler) mustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (shouldTrace bool) {
+func (a *Handler) MustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (shouldTrace bool) {
 	trcInfo, ok := entry.(trace.Info)
 	if !ok {
 		return false
@@ -982,7 +982,7 @@ func (a *Handler) TraceHandler(w http.ResponseWriter, r *http.Request) {
 	traceCh := make(chan interface{}, 4000)
 
 	a.proto.TraceBus.Subscribe(traceCh, ctx.Done(), func(entry interface{}) bool {
-		return a.mustTrace(entry, traceOpts)
+		return a.MustTrace(entry, traceOpts)
 	})
 	a.Peer.SubscribePeerTrace(ctx, traceCh, ctx.Done(), traceOpts)
 
@@ -1095,7 +1095,7 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	errResp := func(err error) {
-		errorResponse := a.proto.GetAPIErrorResponse(ctx, a.toAdminAPIErr(ctx, err), r.URL.String(),
+		errorResponse := a.proto.GetAPIErrorResponse(ctx, a.ToAdminAPIErr(ctx, err), r.URL.String(),
 			w.Header().Get(xhttp.AmzRequestID), a.proto.Config.DeploymentID)
 		encodedErrorResponse := a.proto.EncodeResponse(errorResponse)
 		healthInfo.Error = string(encodedErrorResponse)
@@ -1134,7 +1134,7 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 		defer close(healthInfoCh)
 
 		if cpu := query.Get("syscpu"); cpu == "true" {
-			cpuInfo := a.getLocalCPUInfo(deadlinedCtx, r)
+			cpuInfo := a.GetLocalCPUInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.CPUInfo = append(healthInfo.Sys.CPUInfo, cpuInfo)
 			healthInfo.Sys.CPUInfo = append(healthInfo.Sys.CPUInfo, a.Peer.CPUInfo(deadlinedCtx)...)
@@ -1142,7 +1142,7 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if diskHw := query.Get("sysdiskhw"); diskHw == "true" {
-			diskHwInfo := a.getLocalDiskHwInfo(deadlinedCtx, r)
+			diskHwInfo := a.GetLocalDiskHwInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.DiskHwInfo = append(healthInfo.Sys.DiskHwInfo, diskHwInfo)
 			healthInfo.Sys.DiskHwInfo = append(healthInfo.Sys.DiskHwInfo, a.Peer.DiskHwInfo(deadlinedCtx)...)
@@ -1150,7 +1150,7 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if osInfo := query.Get("sysosinfo"); osInfo == "true" {
-			osInfo := a.getLocalOsInfo(deadlinedCtx, r)
+			osInfo := a.GetLocalOsInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.OsInfo = append(healthInfo.Sys.OsInfo, osInfo)
 			healthInfo.Sys.OsInfo = append(healthInfo.Sys.OsInfo, a.Peer.OsInfo(deadlinedCtx)...)
@@ -1158,7 +1158,7 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if mem := query.Get("sysmem"); mem == "true" {
-			memInfo := a.getLocalMemInfo(deadlinedCtx, r)
+			memInfo := a.GetLocalMemInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.MemInfo = append(healthInfo.Sys.MemInfo, memInfo)
 			healthInfo.Sys.MemInfo = append(healthInfo.Sys.MemInfo, a.Peer.MemInfo(deadlinedCtx)...)
@@ -1166,7 +1166,7 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if proc := query.Get("sysprocess"); proc == "true" {
-			procInfo := a.getLocalProcInfo(deadlinedCtx, r)
+			procInfo := a.GetLocalProcInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.ProcInfo = append(healthInfo.Sys.ProcInfo, procInfo)
 			healthInfo.Sys.ProcInfo = append(healthInfo.Sys.ProcInfo, a.Peer.ProcInfo(deadlinedCtx)...)
@@ -1182,8 +1182,8 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 
 		if drive := query.Get("perfdrive"); drive == "true" {
 			// Get drive perf details from local server's drive(s)
-			drivePerfSerial := a.getLocalDrives(deadlinedCtx, false, a.proto.Config.Endpoints, r)
-			drivePerfParallel := a.getLocalDrives(deadlinedCtx, true, a.proto.Config.Endpoints, r)
+			drivePerfSerial := a.GetLocalDrives(deadlinedCtx, false, a.proto.Config.Endpoints, r)
+			drivePerfParallel := a.GetLocalDrives(deadlinedCtx, true, a.proto.Config.Endpoints, r)
 
 			errStr := ""
 			if drivePerfSerial.Error != "" {
@@ -1331,7 +1331,7 @@ func (a *Handler) ServerInfoHandler(w http.ResponseWriter, r *http.Request) {
 	// Get the notification target info
 	notifyTarget := a.fetchLambdaInfo()
 
-	local := a.getLocalServerProperty(a.proto.Config.Endpoints, r)
+	local := a.GetLocalServerProperty(a.proto.Config.Endpoints, r)
 	servers := a.Peer.ServerInfo()
 	servers = append(servers, local)
 
@@ -1408,7 +1408,7 @@ func (a *Handler) ServerInfoHandler(w http.ResponseWriter, r *http.Request) {
 	// Marshal API response
 	jsonBytes, err := json.Marshal(infoMsg)
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 

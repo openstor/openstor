@@ -57,7 +57,7 @@ func (s3 *Handler) corsMiddlewareFiber() fiber.Handler {
 	}
 	base := cors.New(cors.Config{
 		AllowOriginsFunc: func(origin string) bool {
-			for _, allowedOrigin := range s3.APIConfig.getCorsAllowOrigins() {
+			for _, allowedOrigin := range s3.APIConfig.GetCorsAllowOrigins() {
 				if wildcard.MatchSimple(allowedOrigin, origin) {
 					return true
 				}

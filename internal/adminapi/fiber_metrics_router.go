@@ -23,7 +23,7 @@ import (
 	"github.com/openstor/openstor/internal/s3api"
 )
 
-func (a *Handler) registerMetricsRouterFiber(app *fiber.App) {
+func (a *Handler) RegisterMetricsRouterFiber(app *fiber.App) {
 	prefix := s3api.OpenStorReservedBucketPath
 	register := func(path string, h fiber.Handler) {
 		app.All(prefix+path, h)

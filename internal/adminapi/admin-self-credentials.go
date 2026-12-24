@@ -130,7 +130,7 @@ func (a *Handler) SelfCredentials(w http.ResponseWriter, r *http.Request) {
 		} else if errors.Is(err, types.ErrIAMActionNotAllowed) {
 			a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAccessDenied), r.URL)
 		} else {
-			a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+			a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		}
 		return
 	}

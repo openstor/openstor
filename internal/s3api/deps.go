@@ -42,10 +42,11 @@ type Capabilities struct {
 	IsFS          bool
 	IsErasure     bool
 	IsDistErasure bool
+	MultiPool     bool
 }
 
 func (c Capabilities) ConditionalWrites() bool {
-	return c.IsFS || (c.IsErasure && !c.IsDistErasure)
+	return c.IsFS || (c.IsErasure && !c.IsDistErasure && !c.MultiPool)
 }
 
 func (c Capabilities) ConditionalMatchWrites() bool {
@@ -61,7 +62,7 @@ func (c Capabilities) ConditionalDelete() bool {
 }
 
 func (c Capabilities) LifecycleTransition() bool {
-	return c.IsErasure && !c.IsDistErasure
+	return c.IsErasure && !c.IsDistErasure && !c.MultiPool
 }
 
 func (c Capabilities) BucketMetadataTransaction() bool {
@@ -76,7 +77,7 @@ func (c Capabilities) BucketConfigSupported(file string) bool {
 	if c.IsFS {
 		return file == bucketPolicyConfig || file == bucketLifecycleConfig
 	}
-	if c.IsErasure && !c.IsDistErasure {
+	if c.IsErasure && !c.IsDistErasure && !c.MultiPool {
 		return file == bucketPolicyConfig || file == bucketLifecycleConfig || file == bucketVersioningConfig
 	}
 	return false
@@ -127,13 +128,22 @@ type Config struct {
 
 // CryptoConfig exposes local encryption/KMS collaborators.
 type CryptoConfig struct {
-	KMS kms.KMS
+	KMS     kms.KMS
+	KMSFunc func() kms.KMS
+}
+
+func (s3 *Handler) kms() kms.KMS {
+	if s3.Crypto.KMSFunc != nil {
+		return s3.Crypto.KMSFunc()
+	}
+	return s3.Crypto.KMS
 }
 
 // CompressState owns the mutable compression configuration lock and value.
 type CompressState struct {
-	Mu     sync.Mutex
-	Config compress.Config
+	Mu         sync.Mutex
+	Config     compress.Config
+	ConfigFunc func() compress.Config
 }
 
 // ClusterBucketStats mirrors the replication statistics returned by peers.
@@ -178,7 +188,7 @@ type Deps struct {
 	Capabilities            Capabilities
 	Config                  Config
 	ActiveCred              auth.Credentials
-	APIConfig               APIConfig
+	APIConfig               *APIConfig
 	RESTMetrics             *rest.Metrics
 	HTTPStats               *HTTPStats
 	ConnStats               *ConnStats
@@ -189,9 +199,9 @@ type Deps struct {
 	RootCAs                 *x509.CertPool
 	OpenIDConfig            openid.Config
 	OpenIDValidators        *openid.Validators
-	Compress                CompressState
+	Compress                *CompressState
 	Profiler                map[string]OpenStorProfiler
-	ProfilerMu              sync.Mutex
+	ProfilerMu              *sync.Mutex
 	Context                 context.Context
 	EvalActionFromLifecycle func(ctx context.Context, lc lifecycle.Lifecycle, obj types.ObjectInfo, debug bool) lifecycle.Action
 }
@@ -222,8 +232,16 @@ func NewHandler(deps Deps) *Handler {
 	if deps.Profiler == nil {
 		deps.Profiler = make(map[string]OpenStorProfiler)
 	}
+	if deps.ProfilerMu == nil {
+		deps.ProfilerMu = &sync.Mutex{}
+	}
+	if deps.APIConfig == nil {
+		deps.APIConfig = &APIConfig{}
+	}
+	if deps.Compress == nil {
+		deps.Compress = &CompressState{}
+	}
 	h := &Handler{Deps: deps}
-	h.APIConfig.s3h = h
 	switch {
 	case deps.ObjectLayerFunc != nil:
 		h.ObjectAPI = deps.ObjectLayerFunc

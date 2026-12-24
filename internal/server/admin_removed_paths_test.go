@@ -1,0 +1,48 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+
+	"github.com/openstor/openstor/pkg/auth"
+)
+
+func TestAdminRemovedPathsReturn404(t *testing.T) {
+	obj, fsDir, err := prepareFS(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(fsDir)
+	savedObject := newObjectLayerFn()
+	savedCred, savedNotify, savedIAM := testApp.activeCred, testApp.notify, testApp.iam
+	t.Cleanup(func() {
+		setObjectLayer(savedObject)
+		testApp.activeCred, testApp.notify, testApp.iam = savedCred, savedNotify, savedIAM
+	})
+	setObjectLayer(obj)
+	testApp.activeCred = auth.Credentials{AccessKey: "admin-root", SecretKey: "admin-root-secret"}
+	testApp.notify = newTestNotifySys()
+	testApp.iam = newTestIAMSystem()
+	testApp.iam.InitStore(obj)
+	testIAMEnsureLoaded(testApp.iam)
+	a, _, err := configureServerHandlers(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := fiberHTTPTestHandler(a)
+	for _, path := range []string{
+		"/openstor/admin/v2/info",
+		"/openstor/admin/v2/list-canned-policies",
+		"/openstor/admin/v3/kms/key/create",
+		"/openstor/admin/v3/kms/key/status",
+		"/openstor/admin/v3/obdinfo",
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: want 404, got %d: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+}

@@ -12,11 +12,15 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	xjwt "github.com/openstor/openstor/internal/jwt"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
+	policy "github.com/openstor/openstor/pkg/bucket/policy"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/valyala/fasthttp"
 )
 
 const (
@@ -207,7 +211,7 @@ func (s3 *Handler) AuthenticateBearerRequest(req *http.Request) (*xjwt.MapClaims
 	return s3.authenticateBearerRequest(req)
 }
 
-func (s3 *Handler) ClusterDeadline() time.Duration { return s3.APIConfig.getClusterDeadline() }
+func (s3 *Handler) ClusterDeadline() time.Duration { return s3.APIConfig.GetClusterDeadline() }
 
 func (s3 *Handler) SetEventStreamHeaders(w http.ResponseWriter) { s3.setEventStreamHeaders(w) }
 
@@ -221,4 +225,122 @@ func (s3 *Handler) ToServerHTTPStats() ServerHTTPStats {
 
 func (s3 *Handler) ToServerConnStats() ServerConnStats {
 	return s3.ConnStats.toServerConnStats()
+}
+
+func (s3 *Handler) NewAuthToken(audience string) string { return s3.newAuthToken(audience) }
+
+func (s3 *Handler) CheckObjectWritePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
+	return s3.checkObjectWritePreconditions(ctx, bucket, object, opts, get)
+}
+
+func (s3 *Handler) CheckObjectDeletePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
+	return s3.checkObjectDeletePreconditions(ctx, bucket, object, opts, get)
+}
+
+func (s3 *Handler) CheckListMultipartArgs(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, obj types.ObjectLayer) error {
+	return s3.checkListMultipartArgs(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, obj)
+}
+
+func (s3 *Handler) CheckNewMultipartArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+	return s3.checkNewMultipartArgs(ctx, bucket, object, obj)
+}
+
+func (s3 *Handler) CheckPutObjectPartArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+	return s3.checkPutObjectPartArgs(ctx, bucket, object, obj)
+}
+
+func (s3 *Handler) CheckListPartsArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+	return s3.checkListPartsArgs(ctx, bucket, object, obj)
+}
+
+func (s3 *Handler) CheckAbortMultipartArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+	return s3.checkAbortMultipartArgs(ctx, bucket, object, obj)
+}
+
+func (s3 *Handler) CheckCompleteMultipartArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+	return s3.checkCompleteMultipartArgs(ctx, bucket, object, obj)
+}
+
+func (s3 *Handler) CheckConditionalCopyOptions(opts types.ObjectOptions) error {
+	return s3.checkConditionalCopyOptions(opts)
+}
+
+func (s3 *Handler) RequireNewErasureObject(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
+	return s3.requireNewErasureObject(ctx, bucket, object, opts, get)
+}
+
+func (s3 *Handler) CheckGetObjArgs(ctx context.Context, bucket, object string) error {
+	return s3.checkGetObjArgs(ctx, bucket, object)
+}
+
+func (s3 *Handler) CheckDelObjArgs(ctx context.Context, bucket, object string) error {
+	return s3.checkDelObjArgs(ctx, bucket, object)
+}
+
+func (s3 *Handler) CheckListObjsArgs(ctx context.Context, bucket, prefix, marker string, obj interface {
+	GetBucketInfo(context.Context, string) (types.BucketInfo, error)
+}) error {
+	return s3.checkListObjsArgs(ctx, bucket, prefix, marker, obj)
+}
+
+func (s3 *Handler) CheckPutObjectArgs(ctx context.Context, bucket, object string, obj interface {
+	GetBucketInfo(context.Context, string) (types.BucketInfo, error)
+}) error {
+	return s3.checkPutObjectArgs(ctx, bucket, object, obj)
+}
+
+func (s3 *Handler) WrapInternalHandler(h OpenStorHandler) OpenStorHandler {
+	return s3.wrapInternalHandler(h)
+}
+
+func (s3 *Handler) HTTPTraceAll(h OpenStorHandler) OpenStorHandler {
+	return s3.httpTraceAllFiber(h)
+}
+
+func (s3 *Handler) HTTPTraceHdrs(h OpenStorHandler) OpenStorHandler {
+	return s3.httpTraceHdrsFiber(h)
+}
+
+func (s3 *Handler) DispatchInternalRules(c fiber.Ctx, rules []RouteRule) (bool, error) {
+	return s3.dispatchInternalRules(c, rules)
+}
+
+func (s3 *Handler) QueryRules(keys ...string) map[string]string {
+	return s3.queryRules(keys...)
+}
+
+func (s3 *Handler) SetDefaultProfilerRates() { s3.setDefaultProfilerRates() }
+
+func (s3 *Handler) CompressSelfTest() { s3.compressSelfTest() }
+
+func (s3 *Handler) ConfigurationRequestConfig(header *fasthttp.RequestHeader) fasthttp.RequestConfig {
+	return s3.configurationRequestConfig(header)
+}
+
+func (s3 *Handler) ConfigurationRequestLimit(header *fasthttp.RequestHeader) int {
+	return s3.configurationRequestLimit(header)
+}
+
+func (s3 *Handler) AllPathParams(c fiber.Ctx) map[string]string {
+	return s3.allPathParams(c)
+}
+
+func (s3 *Handler) AuthenticateNode(accessKey, secretKey, audience string) (string, error) {
+	return s3.authenticateNode(accessKey, secretKey, audience)
+}
+
+func (s3 *Handler) TransitionObject(ctx context.Context, api types.ObjectLayer, queued types.ObjectInfo) error {
+	return s3.transitionObject(ctx, api, queued)
+}
+
+func (s3 *Handler) RestoreTransitionedObject(ctx context.Context, bucket, object string, api types.ObjectLayer, oi types.ObjectInfo, req *bucketpkg.RestoreObjectRequest, expiry time.Time) error {
+	return s3.restoreTransitionedObject(ctx, bucket, object, api, oi, req, expiry)
+}
+
+func (s3 *Handler) WithTransitionRestoreEvent(ctx context.Context, args notifypkg.EventArgs) context.Context {
+	return s3.withTransitionRestoreEvent(ctx, args)
+}
+
+func (s3 *Handler) CheckRequestAuthType(ctx context.Context, r *http.Request, action policy.Action, bucketName, objectName string) APIErrorCode {
+	return s3.checkRequestAuthType(ctx, r, action, bucketName, objectName)
 }

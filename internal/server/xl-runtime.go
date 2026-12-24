@@ -1,0 +1,319 @@
+/*
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
+ * Licensed under the Apache License, Version 2.0.
+ */
+
+package server
+
+import (
+	"context"
+	"crypto/x509"
+	"fmt"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	notifypkg "github.com/openstor/openstor/internal/notify"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/openstor/openstor/internal/config/heal"
+	"github.com/openstor/openstor/internal/metacache"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/dsync"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/madmin"
+)
+
+// startSharedDataUpdateTracker starts the shared, package-level data update
+// tracker exactly once for the lifetime of the process.
+func (rt *App) startSharedDataUpdateTracker(ctx context.Context, drives ...string) {
+	rt.dataUpdateTrackerOnce.Do(func() {
+		go rt.dataUpdateTracker.Start(ctx, drives...)
+	})
+}
+
+// ObjectPathUpdated marks a path as updated in the shared tracker.
+func (rt *App) ObjectPathUpdated(s string) {
+	if rt.dataUpdateTracker != nil {
+		rt.dataUpdateTracker.MarkDirty(s)
+	}
+}
+
+func (rt *App) cmdHealConfig() heal.Config {
+	return rt.currentRuntimeConfig().Heal()
+}
+
+func (rt *App) cmdXLRuntime() *xl.Runtime {
+	return xl.NewRuntime(rt.cmdXLConfig(), rt.cmdXLDeps())
+}
+
+func (rt *App) cmdXLConfig() xl.Config {
+	rc := rt.currentRuntimeConfig()
+	return xl.Config{
+		Logger:                 rt.logger,
+		OperationTimeout:       rt.operationTimeout,
+		DeleteOperationTimeout: rt.deleteOperationTimeout,
+		StorageClass:           rc,
+		ContextFunc:            func() context.Context { return rt.ctx },
+		DebugFunc:              func() bool { return rt.debugLog },
+		LocalNodeName:          func() string { return rt.localNodeName },
+		TraceEnabled:           func() bool { return rt.trace.NumSubscribers() > 0 },
+		PublishTrace:           func(v interface{}) { rt.trace.Publish(v) },
+		HTTPListenSubscribers:  func() int { return int(rt.httpListen.NumSubscribers()) },
+		TraceSubscribers:       func() int { return int(rt.trace.NumSubscribers()) },
+		HTTPRequestCount: func() (int, bool) {
+			if srv := rt.newHTTPServerFn(); srv != nil {
+				return srv.GetRequestCount(), true
+			}
+			return 0, false
+		},
+		CustomErasureDriveCount: rt.customErasureDriveCount,
+		IsTLS:                   func() bool { return rt.isTLS },
+		RootCAs:                 func() *x509.CertPool { return rt.rootCAs },
+		DeploymentID:            func() string { return rt.deploymentID },
+		SetDeploymentID:         func(id string) { rt.deploymentID = id },
+		OSStopCh:                rt.osSignalCh,
+		IsErasure:               func() bool { return rt.isErasure },
+		IsDistErasure:           func() bool { return rt.isDistErasure },
+		HealConfig:              rt.cmdHealConfig,
+		ObjectLayer:             rt.newObjectLayerFn,
+		Metacache:               rt.metacacheMgr,
+		ListingRPC: func(s string) metacache.ListingRPC {
+			if client := rt.notify.restClientFromHash(s); client != nil {
+				return client
+			}
+			return nil
+		},
+		NewContext:             rt.newContext,
+		ActiveCredentials:      func() auth.Credentials { return rt.activeCred },
+		NewAuthToken:           rt.newAuthToken,
+		ValidateRequest:        rt.storageServerRequestValidate,
+		InternodeTransport:     func() http.RoundTripper { return rt.internodeTransport }(),
+		RESTMetrics:            rt.restMetrics,
+		LocalPort:              func() string { return rt.openStorPort },
+		LocalProxyIndex:        func() int { return GetProxyEndpointLocalIndex(rt.proxyEndpoints) },
+		BucketVersioned:        func(bucket string) bool { return rt.bucketVersioningSys.Enabled(bucket) },
+		BucketVersionSuspended: func(bucket string) bool { return rt.bucketVersioningSys.Suspended(bucket) },
+		DefaultStorageClass:    globalOpenStorDefaultStorageClass,
+		ListQuorum: func() int {
+			return rt.apiConfig.GetListQuorum()
+		},
+		DataUpdateTracker: rt.dataUpdateTracker,
+		ScannerSleeper:    rc.scannerSleeper,
+		ScannerCycle:      rc.scannerCycle,
+	}
+}
+
+func (rt *App) cmdXLDeps() xl.Deps {
+	return xl.Deps{
+		NewStorageAPI:   rt.newStorageAPIForXL,
+		NewLockAPI:      func(ep types.Endpoint) dsync.NetLocker { return xl.NewLockAPI(rt.cmdXLRuntime(), ep) },
+		LocalLockServer: rt.lockServer,
+
+		LifecycleGet: func(bucket string) (*lifecycle.Lifecycle, error) {
+			if rt.lifecycleSys == nil {
+				return nil, nil
+			}
+			return rt.lifecycleSys.Get(bucket)
+		},
+		BucketObjectLockEnabled: func(bucket string) bool {
+			if rt.bucketObjectLockSys == nil {
+				return false
+			}
+			rcfg, _ := rt.bucketObjectLockSys.Get(bucket)
+			return rcfg.LockEnabled
+		},
+		EnforceRetentionForDeletion: rt.bucket.EnforceRetentionForDeletion,
+		TransitionDeletionPending:   bucketpkg.TransitionDeletionPending,
+		ApplyActions: func(ctx context.Context, objLayer types.ObjectLayer, item *xl.ScannerItem, oi types.ObjectInfo, bitRotScan bool) int64 {
+			ci := &scannerItem{
+				app:        rt,
+				Path:       item.Path,
+				Typ:        item.Typ,
+				bucket:     item.Bucket,
+				prefix:     item.Prefix,
+				objectName: item.ObjectName,
+				lifeCycle:  item.LifeCycle,
+				heal:       item.Heal,
+				debug:      item.Debug,
+			}
+			return ci.applyActions(ctx, objLayer, actionMeta{oi: oi, bitRotScan: bitRotScan})
+		},
+		HealReplication: func(ctx context.Context, objLayer types.ObjectLayer, item *xl.ScannerItem, oi types.ObjectInfo, sizeS *types.SizeSummary) {
+			ci := &scannerItem{
+				app:        rt,
+				Path:       item.Path,
+				Typ:        item.Typ,
+				bucket:     item.Bucket,
+				prefix:     item.Prefix,
+				objectName: item.ObjectName,
+				lifeCycle:  item.LifeCycle,
+				heal:       item.Heal,
+				debug:      item.Debug,
+			}
+			ci.healReplication(ctx, objLayer, oi, sizeS)
+		},
+		ApplyTransition: func(ctx context.Context, objLayer types.ObjectLayer, obj types.ObjectInfo) bool {
+			queued, err := rt.bucket.PrepareTransition(ctx, objLayer, obj)
+			if err != nil {
+				if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
+					rt.logger.LogIf(ctx, err)
+				}
+				return false
+			}
+			if queued.TransitionStatus != lifecycle.TransitionPending {
+				return false
+			}
+			rt.transitionState.QueueTransitionTask(queued)
+			return true
+		},
+		ExecuteExpiry: func(ctx context.Context, objLayer types.ObjectLayer, queued types.ObjectInfo, restored, applyOnVersion bool, expected *types.ObjectInfo) (bool, error) {
+			return rt.executeExpiry(ctx, objLayer, queued, restored, applyOnVersion, expected)
+		},
+		QueueExpiryTask: func(obj types.ObjectInfo, rmVersion bool) {
+			rt.expiryState.QueueExpiryTask(obj, rmVersion)
+		},
+		QueueTransitionTask: func(obj types.ObjectInfo) {
+			rt.transitionState.QueueTransitionTask(obj)
+		},
+		QueueReplicaTask: func(ctx context.Context, ri types.ReplicateObjectInfo) {
+			rt.replicationPool.QueueReplicaTask(ctx, ri)
+		},
+		QueueReplicaDeleteTask: func(ctx context.Context, doi types.DeletedObjectVersionInfo) {
+			rt.replicationPool.QueueReplicaDeleteTask(ctx, doi)
+		},
+		UpdateBloomFilter: func(ctx context.Context, current uint64) (*types.BloomFilter, error) {
+			return rt.notify.updateBloomFilter(ctx, current)
+		},
+		FindEarliestCleanBloomFilter: func(ctx context.Context, dir string) uint64 {
+			return rt.notify.findEarliestCleanBloomFilter(ctx, dir)
+		},
+		ObjectPathUpdated: func(path string) {
+			rt.ObjectPathUpdated(path)
+		},
+		NewGetObjectReader: func(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {
+			return rt.s3.NewGetObjectReader(rs, oi, opts, cleanUpFns...)
+		},
+		NewGetObjectReaderFromReader: func(r io.Reader, oi types.ObjectInfo, opts types.ObjectOptions, cleanupFns ...func()) (*types.GetObjectReader, error) {
+			return rt.s3.NewGetObjectReaderFromReader(r, oi, opts, cleanupFns...)
+		},
+		TransitionedObjectReader: func(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, oi types.ObjectInfo, opts types.ObjectOptions) (*types.GetObjectReader, error) {
+			return rt.bucket.GetTransitionedObjectReader(ctx, bucket, object, rs, h, oi, opts)
+		},
+		TransitionStorageClass: rt.bucket.TransitionSC,
+		RequireNewObject:       rt.s3.RequireNewErasureObject,
+		QueueObjectHeal: func(bucket, object, versionID string, scan madmin.HealScanMode) {
+			if rt.backgroundHealState != nil {
+				rt.backgroundHealState.QueueHealObject(bucket, object, versionID, scan)
+			}
+		},
+		CleanupTransitionBeforeDelete: rt.bucket.CleanupTransitionBeforeDelete,
+		CheckDeletePreconditions:      rt.s3.CheckObjectDeletePreconditions,
+		CheckListMultipartArgs: func(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, obj types.ObjectLayer) error {
+			return rt.s3.CheckListMultipartArgs(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, obj)
+		},
+		CheckNewMultipartArgs:      rt.s3.CheckNewMultipartArgs,
+		CheckPutObjectPartArgs:     rt.s3.CheckPutObjectPartArgs,
+		CheckListPartsArgs:         rt.s3.CheckListPartsArgs,
+		CheckAbortMultipartArgs:    rt.s3.CheckAbortMultipartArgs,
+		CheckCompleteMultipartArgs: rt.s3.CheckCompleteMultipartArgs,
+		GetAggregatedHealState: func(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, error) {
+			return rt.getAggregatedBackgroundHealState(ctx, o)
+		},
+		DeleteBucketMetadata: func(ctx context.Context, obj xl.ObjectDeleter, bucket string) error {
+			return rt.bucket.DeleteBucketMetadata(ctx, obj, bucket)
+		},
+		SendObjectEvent: func(eventName event.Name, bucket string, obj types.ObjectInfo, host string) {
+			rt.sendEvent(notifypkg.EventArgs{EventName: eventName, BucketName: bucket, Object: obj, Host: host})
+		},
+		CheckListArgs: func(ctx context.Context, bucket, prefix, marker string, obj interface {
+			GetBucketInfo(context.Context, string) (types.BucketInfo, error)
+		}) error {
+			return rt.s3.CheckListObjsArgs(ctx, bucket, prefix, marker, obj)
+		},
+		CheckGetObjArgs: rt.s3.CheckGetObjArgs,
+		CheckDelObjArgs: rt.s3.CheckDelObjArgs,
+		CheckPutObjectArgs: func(ctx context.Context, bucket, object string, obj interface {
+			GetBucketInfo(context.Context, string) (types.BucketInfo, error)
+		}) error {
+			return rt.s3.CheckPutObjectArgs(ctx, bucket, object, obj)
+		},
+		CheckConditionalCopyOptions: rt.s3.CheckConditionalCopyOptions,
+		CheckWritePreconditions:     rt.s3.CheckObjectWritePreconditions,
+		SaveBucketMetadata: func(ctx context.Context, objLayer types.ObjectLayer, bucket string, opts types.BucketOptions) error {
+			meta := bucketpkg.NewBucketMetadata(bucket)
+			if opts.LockEnabled {
+				meta.VersioningConfigXML = bucketpkg.EnabledBucketVersioningConfig()
+				meta.ObjectLockConfigXML = bucketpkg.EnabledBucketObjectLockConfig()
+			}
+			if err := meta.Save(ctx, objLayer); err != nil {
+				return err
+			}
+			rt.bucketMetadataSys.Set(bucket, meta)
+			return nil
+		},
+		BucketCreatedTime: func(bucket string) (time.Time, bool) {
+			meta, err := rt.bucketMetadataSys.Get(bucket)
+			if err != nil {
+				return time.Time{}, false
+			}
+			return meta.Created, true
+		},
+		EnforceFIFOQuota: rt.bucket.EnforceFIFOQuotaBucket,
+		BucketMetadataTransactionKey: func(bucket string) string {
+			return bucketpkg.MetadataTransactionKey(bucket)
+		},
+		UpdateHealingTracker: func(h *types.HealingTracker) {
+			if rt.backgroundHealState != nil {
+				rt.backgroundHealState.UpdateHealStatus(h)
+			}
+		},
+		LookupDiskLoc: func(diskID string) (int, int, int) {
+			if api := rt.newObjectLayerFn(); api != nil {
+				if ep, ok := api.(*xl.ErasureServerPools); ok {
+					if pool, set, disk, err := ep.GetPoolAndSet(diskID); err == nil {
+						return pool, set, disk
+					}
+				}
+			}
+			return -1, -1, -1
+		},
+		GetLocalDiskIDs: func(ctx context.Context) [][]string {
+			return rt.notify.GetLocalDiskIDs(ctx)
+		},
+		GetHealSequence: func(token string) (xl.HealSequenceHooks, bool) {
+			state := rt.cmdBackgroundHealState()
+			if state == nil {
+				return nil, false
+			}
+			seq, ok := state.GetHealSequenceByToken(token)
+			if !ok {
+				return nil, false
+			}
+			return seq, true
+		},
+		QueueHealTask: func(task xl.HealTask) {
+			if rt.backgroundHealRoutine != nil {
+				rt.backgroundHealRoutine.QueueHealTask(task)
+			}
+		},
+		HealErrorDetail: func(ctx context.Context, err error) string {
+			apiErr := rt.toAdminAPIErr(ctx, err)
+			return fmt.Sprintf("%s: %s", apiErr.Code, apiErr.Description)
+		},
+		Peer: rt.cmdPeerHooks(),
+	}
+}
+
+func (rt *App) newStorageAPIForXL(endpoint types.Endpoint, healthcheck bool) (types.StorageAPI, error) {
+	storage, err := xl.NewXLStorage(endpoint, rt.cmdXLRuntime())
+	if err != nil {
+		return nil, err
+	}
+	if !healthcheck {
+		return xl.NewXLStorageDiskIDCheck(storage, rt.cmdXLRuntime()), nil
+	}
+	return xl.NewXLStorageDiskIDCheck(storage, rt.cmdXLRuntime()), nil
+}

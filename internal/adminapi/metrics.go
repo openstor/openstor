@@ -429,7 +429,7 @@ func (a *Handler) storageMetricsPrometheus(ch chan<- prometheus.Metric) {
 		return
 	}
 
-	server := a.getLocalServerProperty(a.proto.Config.Endpoints, &http.Request{
+	server := a.GetLocalServerProperty(a.proto.Config.Endpoints, &http.Request{
 		Host: a.proto.Config.LocalNodeName,
 	})
 

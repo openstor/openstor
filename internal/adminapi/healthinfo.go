@@ -33,7 +33,7 @@ import (
 	"github.com/shirou/gopsutil/v3/process"
 )
 
-func (a *Handler) getLocalCPUInfo(ctx context.Context, r *http.Request) madmin.ServerCPUInfo {
+func (a *Handler) GetLocalCPUInfo(ctx context.Context, r *http.Request) madmin.ServerCPUInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
@@ -63,7 +63,7 @@ func (a *Handler) getLocalCPUInfo(ctx context.Context, r *http.Request) madmin.S
 
 }
 
-func (a *Handler) getLocalDrives(ctx context.Context, parallel bool, endpointServerPools types.EndpointServerPools, r *http.Request) madmin.ServerDrivesInfo {
+func (a *Handler) GetLocalDrives(ctx context.Context, parallel bool, endpointServerPools types.EndpointServerPools, r *http.Request) madmin.ServerDrivesInfo {
 	var drivesPerfInfo []madmin.DrivePerfInfo
 	var wg sync.WaitGroup
 	for _, ep := range endpointServerPools {
@@ -121,7 +121,7 @@ func (a *Handler) getLocalDrives(ctx context.Context, parallel bool, endpointSer
 	}
 }
 
-func (a *Handler) getLocalMemInfo(ctx context.Context, r *http.Request) madmin.ServerMemInfo {
+func (a *Handler) GetLocalMemInfo(ctx context.Context, r *http.Request) madmin.ServerMemInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
@@ -150,7 +150,7 @@ func (a *Handler) getLocalMemInfo(ctx context.Context, r *http.Request) madmin.S
 	}
 }
 
-func (a *Handler) getLocalProcInfo(ctx context.Context, r *http.Request) madmin.ServerProcInfo {
+func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.ServerProcInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName

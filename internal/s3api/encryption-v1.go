@@ -102,14 +102,14 @@ func (s3 *Handler) rotateKey(oldKey []byte, newKey []byte, bucket, object string
 		crypto.SSEC.CreateMetadata(metadata, sealedKey)
 		return nil
 	case crypto.S3.IsEncrypted(metadata):
-		if s3.Crypto.KMS == nil {
+		if s3.kms() == nil {
 			return crypto.ErrKMSNotConfigured
 		}
 		keyID, kmsKey, sealedKey, err := crypto.S3.ParseMetadata(metadata)
 		if err != nil {
 			return err
 		}
-		oldKey, err := s3.Crypto.KMS.DecryptKey(keyID, kmsKey, crypto.ObjectBindingContext(bucket, object))
+		oldKey, err := s3.kms().DecryptKey(keyID, kmsKey, crypto.ObjectBindingContext(bucket, object))
 		if err != nil {
 			return err
 		}
@@ -118,7 +118,7 @@ func (s3 *Handler) rotateKey(oldKey []byte, newKey []byte, bucket, object string
 			return err
 		}
 
-		newKey, err := s3.Crypto.KMS.GenerateKey("", crypto.ObjectBindingContext(bucket, object))
+		newKey, err := s3.kms().GenerateKey("", crypto.ObjectBindingContext(bucket, object))
 		if err != nil {
 			return err
 		}
@@ -131,10 +131,10 @@ func (s3 *Handler) rotateKey(oldKey []byte, newKey []byte, bucket, object string
 func (s3 *Handler) newEncryptMetadata(key []byte, bucket, object string, metadata map[string]string, sseS3 bool) (crypto.ObjectKey, error) {
 	var sealedKey crypto.SealedKey
 	if sseS3 {
-		if s3.Crypto.KMS == nil {
+		if s3.kms() == nil {
 			return crypto.ObjectKey{}, crypto.ErrKMSNotConfigured
 		}
-		key, err := s3.Crypto.KMS.GenerateKey("", crypto.ObjectBindingContext(bucket, object))
+		key, err := s3.kms().GenerateKey("", crypto.ObjectBindingContext(bucket, object))
 		if err != nil {
 			return crypto.ObjectKey{}, err
 		}
@@ -213,10 +213,10 @@ func (s3 *Handler) EncryptRequest(content io.Reader, r *http.Request, bucket, ob
 func (s3 *Handler) decryptObjectInfo(key []byte, bucket, object string, metadata map[string]string) ([]byte, error) {
 	switch kind, _ := crypto.IsEncrypted(metadata); kind {
 	case crypto.S3:
-		if s3.Crypto.KMS == nil {
+		if s3.kms() == nil {
 			return nil, crypto.ErrKMSNotConfigured
 		}
-		objectKey, err := crypto.S3.UnsealObjectKey(s3.Crypto.KMS, metadata, bucket, object)
+		objectKey, err := crypto.S3.UnsealObjectKey(s3.kms(), metadata, bucket, object)
 		if err != nil {
 			return nil, err
 		}
@@ -503,7 +503,7 @@ func (s3 *Handler) DecryptObjectInfo(info *types.ObjectInfo, r *http.Request) (e
 		}
 
 		if _, ok := crypto.IsEncrypted(info.UserDefined); ok && !crypto.IsMultiPart(info.UserDefined) {
-			info.ETag = crypto.GetDecryptedETag(headers, *info, false, s3.Crypto.KMS)
+			info.ETag = crypto.GetDecryptedETag(headers, *info, false, s3.kms())
 		}
 	}
 

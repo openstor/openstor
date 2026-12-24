@@ -1070,7 +1070,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
-	objInfo.ETag = crypto.GetDecryptedETag(r.Header, objInfo, false, api.Crypto.KMS)
+	objInfo.ETag = crypto.GetDecryptedETag(r.Header, objInfo, false, api.kms())
 	response := api.generateCopyObjectResponse(objInfo.ETag, objInfo.ModTime)
 	encodedSuccessResponse := api.encodeResponse(response)
 	if replicate, sync := api.mustReplicate(ctx, r, dstBucket, dstObject, objInfo.UserDefined, objInfo.ReplicationStatus.String()); replicate {

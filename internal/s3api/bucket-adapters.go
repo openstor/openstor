@@ -139,8 +139,6 @@ func (s3 *Handler) getReplicationConfig(ctx context.Context, bucket string) (*re
 }
 func (s3 *Handler) initBackgroundReplication(ctx context.Context, api types.ObjectLayer) {
 	s3.Bucket.InitBackgroundReplication(ctx, api)
-	s3.Bucket.Replication = s3.Bucket.Replication
-	s3.Bucket.ReplicationStats = s3.Bucket.ReplicationStats
 }
 func (s3 *Handler) initBackgroundTransition(ctx context.Context, api types.ObjectLayer) {
 	if s3.Bucket.Transition == nil {
@@ -185,7 +183,7 @@ func (s3 *Handler) publicBucketTarget(t madmin.BucketTarget) madmin.BucketTarget
 	return bucketpkg.PublicBucketTarget(t)
 }
 func (s3 *Handler) parseBucketTargetConfig(bucketName string, cdata, cmetadata []byte) (*madmin.BucketTargets, error) {
-	return bucketpkg.ParseBucketTargetConfig(s3.Crypto.KMS, bucketName, cdata, cmetadata)
+	return bucketpkg.ParseBucketTargetConfig(s3.kms(), bucketName, cdata, cmetadata)
 }
 
 func (s3 *Handler) putTransitionOpts(oi types.ObjectInfo) (openstorgo.PutObjectOptions, error) {

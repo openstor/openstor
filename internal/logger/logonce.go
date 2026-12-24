@@ -60,14 +60,13 @@ func (l *logOnceType) cleanupRoutine() {
 	timer := time.NewTimer(30 * time.Minute)
 	defer timer.Stop()
 	for {
-		l.Lock()
-		l.IDMap = make(map[interface{}]error)
-		l.Unlock()
-
 		select {
 		case <-l.stopCh:
 			return
 		case <-timer.C:
+			l.Lock()
+			l.IDMap = make(map[interface{}]error)
+			l.Unlock()
 			timer.Reset(30 * time.Minute)
 		}
 	}

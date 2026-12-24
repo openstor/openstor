@@ -1,0 +1,99 @@
+/*
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
+ * Licensed under the Apache License, Version 2.0.
+ */
+
+package server
+
+import (
+	"context"
+	notifypkg "github.com/openstor/openstor/internal/notify"
+	"net/http"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
+	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/madmin"
+)
+
+func (rt *App) newBucketSys() (*bucketpkg.Sys, error) {
+	sys, err := bucketpkg.NewSys(rt.ctx, bucketpkg.Deps{
+		ObjectLayerFunc:     rt.newObjectLayerFn,
+		Context:             rt.ctx,
+		Logger:              rt.logger,
+		KMS:                 rt.kms,
+		IsErasure:           rt.isErasure,
+		IsDistErasure:       rt.isDistErasure,
+		DefaultStorageClass: globalOpenStorDefaultStorageClass,
+		ServerRegion:        rt.serverRegion,
+		LocalPort:           rt.openStorPort,
+		ReplicationWorkers:  rt.apiConfig.GetReplicationWorkers(),
+		BandwidthMonitor:    rt.bucketMonitor,
+		OperationTimeout:    rt.operationTimeout,
+		NotifyLoadBucketMetadata: func(ctx context.Context, b string) {
+			if rt.notify != nil {
+				rt.notify.LoadBucketMetadata(ctx, b)
+			}
+		},
+		SendEvent: func(ctx context.Context, eventName event.Name, b string, obj types.ObjectInfo, host string) {
+			rt.sendEvent(notifypkg.EventArgs{EventName: eventName, BucketName: b, Object: obj, Host: host})
+		},
+		EmitRestoreEvent: func(ctx context.Context, b string, obj types.ObjectInfo) {
+			var args notifypkg.EventArgs
+			if v, ok := bucketpkg.RestoreEventFromContext(ctx); ok {
+				if parsed, ok := v.(notifypkg.EventArgs); ok {
+					args = parsed
+				}
+			}
+			if args.ReqParams == nil && args.Host == "" {
+				args = notifypkg.EventArgs{ReqParams: map[string]string{"region": rt.serverRegion}, Host: "Internal: [RESTORE]"}
+			}
+			args.EventName, args.BucketName, args.Object = event.ObjectRestorePostCompleted, b, obj
+			rt.sendEvent(args)
+		},
+		ApplyExpiry:        rt.applyExpiryRule,
+		ExecuteExpiry:      rt.executeExpiry,
+		NewGetObjectReader: rt.s3.NewGetObjectReader,
+		LifecycleTransitionSupported: func(object types.ObjectLayer) bool {
+			backend, ok := object.(*xl.ErasureServerPools)
+			return ok && backend.SinglePool() && !rt.isDistErasure
+		},
+		UpdateReplicationMetadata: func(ctx context.Context, api types.ObjectLayer, b, object string, objInfo types.ObjectInfo, isObjectReplication bool) error {
+			z, ok := api.(*xl.ErasureServerPools)
+			if !ok {
+				return nil
+			}
+			poolIdx, err := z.GetPoolIdx(ctx, b, object, objInfo.Size)
+			if err != nil {
+				return err
+			}
+			fi := types.FileInfo{}
+			fi.VersionID = objInfo.VersionID
+			fi.Metadata = make(map[string]string, len(objInfo.UserDefined))
+			for k, v := range objInfo.UserDefined {
+				fi.Metadata[k] = v
+			}
+			return z.UpdateObjectMetaInPoolSet(ctx, poolIdx, b, object, fi)
+		},
+		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (madmin.DataUsageInfo, error) {
+			return rt.cmdXLRuntime().LoadDataUsageFromBackend(ctx, api)
+		},
+		NewRemoteTargetHTTPTransport: func() http.RoundTripper { return rt.NewRemoteTargetHTTPTransport() },
+		IsLocalHost:                  rt.isLocalHost,
+		TotalNodes: func() int {
+			peers, _ := rt.endpointServerPoolsPeers(rt.endpoints)
+			if len(peers) == 0 {
+				return 1
+			}
+			return len(peers)
+		},
+		BucketConfigSupported:              rt.caps.BucketConfigSupported,
+		BucketMetadataTransactionSupported: func(types.ObjectLayer) bool { return rt.caps.BucketMetadataTransaction() },
+		BucketMetadataErasureBackend:       func(types.ObjectLayer) bool { return rt.caps.BucketMetadataErasureBackend() },
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sys, nil
+}

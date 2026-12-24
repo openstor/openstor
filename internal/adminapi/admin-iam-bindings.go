@@ -96,7 +96,7 @@ func (a *Handler) IAMPolicyBindings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	w.Header().Set(iamBindingCapability, "v1")
@@ -165,7 +165,7 @@ func (a *Handler) IAMCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	w.Header().Set("X-OpenStor-IAM-Create", "v1")
@@ -223,7 +223,7 @@ func (a *Handler) IAMUserSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.proto.IAM.RotateNativeIAMSecret(target, args.NewSecretKey, a.newIAMMutationGuard(r, credential, iampolicy.CreateUserAdminAction)); err != nil {
-		a.proto.WriteErrorResponseJSON(ctx, w, a.toAdminAPIErr(ctx, err), r.URL)
+		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 	w.Header().Set("X-OpenStor-IAM-User-Secret", "v1")
