@@ -29,6 +29,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -361,18 +362,18 @@ func (er erasureObjects) getObjectWithFileInfo(ctx context.Context, bucket, obje
 			checksumInfo := metaArr[index].Erasure.GetChecksumInfo(partNumber)
 			partPath := types.PathJoin(object, metaArr[index].DataDir, fmt.Sprintf("part.%d", partNumber))
 			data := metaArr[index].Data
-			readers[index] = newBitrotReader(disk, data, bucket, partPath, tillOffset,
-				checksumInfo.Algorithm, checksumInfo.Hash, erasure.ShardSize())
+			readers[index] = xl.NewBitrotReader(disk, data, bucket, partPath, tillOffset,
+				checksumInfo.Algorithm, checksumInfo.Hash, erasure.ShardSize(), globalLogger)
 
 			// Prefer local disks
 			prefer[index] = disk.Hostname() == ""
 		}
 
 		written, err := erasure.Decode(ctx, writer, readers, partOffset, partLength, partSize, prefer)
-		// Note: we should not be defer'ing the following closeBitrotReaders() call as
+		// Note: we should not be defer'ing the following xl.CloseBitrotReaders() call as
 		// we are inside a for loop i.e if we use defer, we would accumulate a lot of open files by the time
 		// we return from this function.
-		closeBitrotReaders(readers)
+		xl.CloseBitrotReaders(readers)
 		if err != nil {
 			// If we have successfully written all the content that was asked
 			// by the client, but we still see an error - this would mean
@@ -782,15 +783,15 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 
 		if len(inlineBuffers) > 0 {
 			inlineBuffers[i] = bytes.NewBuffer(make([]byte, 0, shardFileSize))
-			writers[i] = newStreamingBitrotWriterBuffer(inlineBuffers[i], types.DefaultBitrotAlgorithm, erasure.ShardSize())
+			writers[i] = xl.NewStreamingBitrotWriterBuffer(inlineBuffers[i], types.DefaultBitrotAlgorithm, erasure.ShardSize())
 			continue
 		}
-		writers[i] = newBitrotWriter(disk, types.OpenStorMetaTmpBucket, tempErasureObj,
-			shardFileSize, types.DefaultBitrotAlgorithm, erasure.ShardSize(), false)
+		writers[i] = xl.NewBitrotWriter(disk, types.OpenStorMetaTmpBucket, tempErasureObj,
+			shardFileSize, types.DefaultBitrotAlgorithm, erasure.ShardSize(), false, globalLogger)
 	}
 
 	n, erasureErr := erasure.Encode(ctx, data, writers, buffer, writeQuorum)
-	closeBitrotWriters(writers)
+	xl.CloseBitrotWriters(writers)
 	if erasureErr != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(erasureErr, types.OpenStorMetaTmpBucket, tempErasureObj)
 	}
@@ -889,7 +890,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 		partsMetadata[i].Erasure.AddChecksumInfo(types.ChecksumInfo{
 			PartNumber: 1,
 			Algorithm:  types.DefaultBitrotAlgorithm,
-			Hash:       bitrotWriterSum(w),
+			Hash:       xl.BitrotWriterSum(w),
 		})
 	}
 	if opts.UserDefined["etag"] == "" {

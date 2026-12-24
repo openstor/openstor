@@ -31,6 +31,7 @@ import (
 
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 )
 
@@ -1802,7 +1803,7 @@ func TestXLStorageVerifyFile(t *testing.T) {
 	algo = types.HighwayHash256S
 	shardSize := int64(1024 * 1024)
 	shard := make([]byte, shardSize)
-	w := newStreamingBitrotWriter(storage, volName, fileName, size, algo, shardSize, false)
+	w := xl.NewStreamingBitrotWriter(storage, volName, fileName, size, algo, shardSize, false, globalLogger)
 	reader := bytes.NewReader(data)
 	for {
 		// Using io.Copy instead of this loop will not work for us as io.Copy

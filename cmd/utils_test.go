@@ -390,7 +390,7 @@ func TestCeilFrac(t *testing.T) {
 		{3, 0, 0},
 	}
 	for i, testCase := range cases {
-		ceiling := ceilFrac(testCase.numerator, testCase.denominator)
+		ceiling := types.CeilFrac(testCase.numerator, testCase.denominator)
 		if ceiling != testCase.ceiling {
 			t.Errorf("Case %d: Unexpected result: %d", i, ceiling)
 		}

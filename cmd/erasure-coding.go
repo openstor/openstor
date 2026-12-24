@@ -124,7 +124,7 @@ func (e *Erasure) DecodeDataAndParityBlocks(ctx context.Context, data [][]byte) 
 
 // ShardSize - returns actual shared size from erasure blockSize.
 func (e *Erasure) ShardSize() int64 {
-	return ceilFrac(e.blockSize, int64(e.dataBlocks))
+	return types.CeilFrac(e.blockSize, int64(e.dataBlocks))
 }
 
 // ShardFileSize - returns final erasure size from original size.
@@ -137,7 +137,7 @@ func (e *Erasure) ShardFileSize(totalLength int64) int64 {
 	}
 	numShards := totalLength / e.blockSize
 	lastBlockSize := totalLength % e.blockSize
-	lastShardSize := ceilFrac(lastBlockSize, int64(e.dataBlocks))
+	lastShardSize := types.CeilFrac(lastBlockSize, int64(e.dataBlocks))
 	return numShards*e.ShardSize() + lastShardSize
 }
 

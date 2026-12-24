@@ -27,6 +27,7 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 func (a badDisk) ReadFile(_ context.Context, _ string, _ string, _ int64, _ []byte, _ *types.BitrotVerifier) (n int64, err error) {
@@ -109,11 +110,11 @@ func TestErasureDecode(t *testing.T) {
 		buffer := make([]byte, test.blocksize, 2*test.blocksize)
 		writers := make([]io.Writer, len(disks))
 		for i, disk := range disks {
-			writers[i] = newBitrotWriter(disk, "testbucket", "object",
-				erasure.ShardFileSize(test.data), writeAlgorithm, erasure.ShardSize(), false)
+			writers[i] = xl.NewBitrotWriter(disk, "testbucket", "object",
+				erasure.ShardFileSize(test.data), writeAlgorithm, erasure.ShardSize(), false, globalLogger)
 		}
 		n, err := erasure.Encode(context.Background(), bytes.NewReader(data[:]), writers, buffer, erasure.dataBlocks+1)
-		closeBitrotWriters(writers)
+		xl.CloseBitrotWriters(writers)
 		if err != nil {
 			setup.Remove()
 			t.Fatalf("Test %d: failed to create erasure test file: %v", i, err)
@@ -136,12 +137,12 @@ func TestErasureDecode(t *testing.T) {
 			}
 			tillOffset := erasure.ShardFileOffset(test.offset, test.length, test.data)
 
-			bitrotReaders[index] = newBitrotReader(disk, nil, "testbucket", "object", tillOffset, writeAlgorithm, bitrotWriterSum(writers[index]), erasure.ShardSize())
+			bitrotReaders[index] = xl.NewBitrotReader(disk, nil, "testbucket", "object", tillOffset, writeAlgorithm, xl.BitrotWriterSum(writers[index]), erasure.ShardSize(), globalLogger)
 		}
 
 		writer := bytes.NewBuffer(nil)
 		_, err = erasure.Decode(context.Background(), writer, bitrotReaders, test.offset, test.length, test.data, nil)
-		closeBitrotReaders(bitrotReaders)
+		xl.CloseBitrotReaders(bitrotReaders)
 		if err != nil && !test.shouldFail {
 			t.Errorf("Test %d: should pass but failed with: %v", i, err)
 		}
@@ -166,25 +167,20 @@ func TestErasureDecode(t *testing.T) {
 					continue
 				}
 				tillOffset := erasure.ShardFileOffset(test.offset, test.length, test.data)
-				bitrotReaders[index] = newBitrotReader(disk, nil, "testbucket", "object", tillOffset, writeAlgorithm, bitrotWriterSum(writers[index]), erasure.ShardSize())
+				bitrotReaders[index] = xl.NewBitrotReader(disk, nil, "testbucket", "object", tillOffset, writeAlgorithm, xl.BitrotWriterSum(writers[index]), erasure.ShardSize(), globalLogger)
 			}
 			for j := range disks[:test.offDisks] {
 				if bitrotReaders[j] == nil {
 					continue
 				}
-				switch r := bitrotReaders[j].(type) {
-				case *wholeBitrotReader:
-					r.disk = badDisk{nil}
-				case *streamingBitrotReader:
-					r.disk = badDisk{nil}
-				}
+				bitrotReaders[j] = failingReaderAt{}
 			}
 			if test.offDisks > 0 {
 				bitrotReaders[0] = nil
 			}
 			writer.Reset()
 			_, err = erasure.Decode(context.Background(), writer, bitrotReaders, test.offset, test.length, test.data, nil)
-			closeBitrotReaders(bitrotReaders)
+			xl.CloseBitrotReaders(bitrotReaders)
 			if err != nil && !test.shouldFailQuorum {
 				t.Errorf("Test %d: should pass but failed with: %v", i, err)
 			}
@@ -236,8 +232,8 @@ func TestErasureDecodeRandomOffsetLength(t *testing.T) {
 		if disk == nil {
 			continue
 		}
-		writers[i] = newBitrotWriter(disk, "testbucket", "object",
-			erasure.ShardFileSize(length), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false)
+		writers[i] = xl.NewBitrotWriter(disk, "testbucket", "object",
+			erasure.ShardFileSize(length), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false, globalLogger)
 	}
 
 	// 10000 iterations with random offsets and lengths.
@@ -246,7 +242,7 @@ func TestErasureDecodeRandomOffsetLength(t *testing.T) {
 	// Create a test file to read from.
 	buffer := make([]byte, blockSize, 2*blockSize)
 	n, err := erasure.Encode(context.Background(), bytes.NewReader(data), writers, buffer, erasure.dataBlocks+1)
-	closeBitrotWriters(writers)
+	xl.CloseBitrotWriters(writers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,10 +269,10 @@ func TestErasureDecodeRandomOffsetLength(t *testing.T) {
 				continue
 			}
 			tillOffset := erasure.ShardFileOffset(offset, readLen, length)
-			bitrotReaders[index] = newStreamingBitrotReader(disk, nil, "testbucket", "object", tillOffset, types.DefaultBitrotAlgorithm, erasure.ShardSize())
+			bitrotReaders[index] = xl.NewStreamingBitrotReader(disk, nil, "testbucket", "object", tillOffset, types.DefaultBitrotAlgorithm, erasure.ShardSize(), globalLogger)
 		}
 		_, err = erasure.Decode(context.Background(), buf, bitrotReaders, offset, readLen, length, nil)
-		closeBitrotReaders(bitrotReaders)
+		xl.CloseBitrotReaders(bitrotReaders)
 		if err != nil {
 			t.Fatal(err, offset, readLen)
 		}
@@ -307,14 +303,14 @@ func benchmarkErasureDecode(data, parity, dataDown, parityDown int, size int64, 
 		if disk == nil {
 			continue
 		}
-		writers[i] = newBitrotWriter(disk, "testbucket", "object",
-			erasure.ShardFileSize(size), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false)
+		writers[i] = xl.NewBitrotWriter(disk, "testbucket", "object",
+			erasure.ShardFileSize(size), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false, globalLogger)
 	}
 
 	content := make([]byte, size)
 	buffer := make([]byte, types.BlockSizeV2, 2*types.BlockSizeV2)
 	_, err = erasure.Encode(context.Background(), bytes.NewReader(content), writers, buffer, erasure.dataBlocks+1)
-	closeBitrotWriters(writers)
+	xl.CloseBitrotWriters(writers)
 	if err != nil {
 		b.Fatalf("failed to create erasure test file: %v", err)
 	}
@@ -336,12 +332,12 @@ func benchmarkErasureDecode(data, parity, dataDown, parityDown int, size int64, 
 				continue
 			}
 			tillOffset := erasure.ShardFileOffset(0, size, size)
-			bitrotReaders[index] = newStreamingBitrotReader(disk, nil, "testbucket", "object", tillOffset, types.DefaultBitrotAlgorithm, erasure.ShardSize())
+			bitrotReaders[index] = xl.NewStreamingBitrotReader(disk, nil, "testbucket", "object", tillOffset, types.DefaultBitrotAlgorithm, erasure.ShardSize(), globalLogger)
 		}
 		if _, err = erasure.Decode(context.Background(), bytes.NewBuffer(content[:0]), bitrotReaders, 0, size, size, nil); err != nil {
 			panic(err)
 		}
-		closeBitrotReaders(bitrotReaders)
+		xl.CloseBitrotReaders(bitrotReaders)
 	}
 }
 

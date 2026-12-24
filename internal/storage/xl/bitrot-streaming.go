@@ -14,15 +14,18 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
+
+	"github.com/openstor/openstor/internal/logger"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/ioutil"
@@ -45,6 +48,7 @@ type streamingBitrotWriter struct {
 	h            hash.Hash
 	shardSize    int64
 	canClose     chan struct{} // Needed to avoid race explained in Close() call.
+	log          *logger.Runtime
 }
 
 func (b *streamingBitrotWriter) Write(p []byte) (int, error) {
@@ -77,21 +81,23 @@ func (b *streamingBitrotWriter) Close() error {
 }
 
 // Returns streaming bitrot writer implementation.
-func newStreamingBitrotWriterBuffer(w io.Writer, algo types.BitrotAlgorithm, shardSize int64) io.WriteCloser {
-	return &streamingBitrotWriter{iow: ioutil.NopCloser(w), h: algo.New(), shardSize: shardSize, canClose: nil}
+func NewStreamingBitrotWriterBuffer(w io.Writer, algo types.BitrotAlgorithm, shardSize int64) io.WriteCloser {
+	return &streamingBitrotWriter{
+		iow: ioutil.NopCloser(w), h: algo.New(), shardSize: shardSize, canClose: nil}
 }
 
 // Returns streaming bitrot writer implementation.
-func newStreamingBitrotWriter(disk types.StorageAPI, volume, filePath string, length int64, algo types.BitrotAlgorithm, shardSize int64, _ bool) io.Writer {
+func NewStreamingBitrotWriter(disk types.StorageAPI, volume, filePath string, length int64, algo types.BitrotAlgorithm, shardSize int64, _ bool, log *logger.Runtime) io.Writer {
 	r, w := io.Pipe()
 	h := algo.New()
 
-	bw := &streamingBitrotWriter{iow: w, closeWithErr: w.CloseWithError, h: h, shardSize: shardSize, canClose: make(chan struct{})}
+	bw := &streamingBitrotWriter{
+		log: log, iow: w, closeWithErr: w.CloseWithError, h: h, shardSize: shardSize, canClose: make(chan struct{})}
 
 	go func() {
 		totalFileSize := int64(-1) // For compressed objects length will be unknown (represented by length=-1)
 		if length != -1 {
-			bitrotSumsTotalSize := ceilFrac(length, shardSize) * int64(h.Size()) // Size used for storing bitrot checksums.
+			bitrotSumsTotalSize := types.CeilFrac(length, shardSize) * int64(h.Size()) // Size used for storing bitrot checksums.
 			totalFileSize = bitrotSumsTotalSize + length
 		}
 		r.CloseWithError(disk.CreateFile(context.TODO(), volume, filePath, totalFileSize, r))
@@ -112,6 +118,7 @@ type streamingBitrotReader struct {
 	h          hash.Hash
 	shardSize  int64
 	hashBytes  []byte
+	log        *logger.Runtime
 }
 
 func (b *streamingBitrotReader) Close() error {
@@ -161,7 +168,7 @@ func (b *streamingBitrotReader) ReadAt(buf []byte, offset int64) (int, error) {
 	b.h.Write(buf)
 
 	if !bytes.Equal(b.h.Sum(nil), b.hashBytes) {
-		globalLogger.LogIf(GlobalContext, fmt.Errorf("Disk: %s  -> %s/%s - content hash does not match - expected %s, got %s",
+		logIf(b.log, context.Background(), fmt.Errorf("Disk: %s  -> %s/%s - content hash does not match - expected %s, got %s",
 			b.disk, b.volume, b.filePath, hex.EncodeToString(b.hashBytes), hex.EncodeToString(b.h.Sum(nil))))
 		return 0, types.ErrFileCorrupt
 	}
@@ -170,16 +177,27 @@ func (b *streamingBitrotReader) ReadAt(buf []byte, offset int64) (int, error) {
 }
 
 // Returns streaming bitrot reader implementation.
-func newStreamingBitrotReader(disk types.StorageAPI, data []byte, volume, filePath string, tillOffset int64, algo types.BitrotAlgorithm, shardSize int64) *streamingBitrotReader {
+func NewStreamingBitrotReader(disk types.StorageAPI, data []byte, volume, filePath string, tillOffset int64, algo types.BitrotAlgorithm, shardSize int64, log *logger.Runtime) *streamingBitrotReader {
 	h := algo.New()
 	return &streamingBitrotReader{
+		log:        log,
 		disk:       disk,
 		data:       data,
 		volume:     volume,
 		filePath:   filePath,
-		tillOffset: ceilFrac(tillOffset, shardSize)*int64(h.Size()) + tillOffset,
+		tillOffset: types.CeilFrac(tillOffset, shardSize)*int64(h.Size()) + tillOffset,
 		h:          h,
 		shardSize:  shardSize,
 		hashBytes:  make([]byte, h.Size()),
 	}
+}
+
+func logIf(log *logger.Runtime, ctx context.Context, err error) {
+	if log != nil && err != nil {
+		log.LogIf(ctx, err)
+	}
+}
+
+func selfTestFailure() error {
+	return errors.New("self test failed. unsafe to start server")
 }

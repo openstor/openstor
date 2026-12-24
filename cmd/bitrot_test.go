@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 func testBitrotReaderWriterAlgo(t *testing.T, bitrotAlgo types.BitrotAlgorithm) {
@@ -42,7 +43,7 @@ func testBitrotReaderWriterAlgo(t *testing.T, bitrotAlgo types.BitrotAlgorithm) 
 
 	disk.MakeVol(context.Background(), volume)
 
-	writer := newBitrotWriter(disk, volume, filePath, 35, bitrotAlgo, 10, false)
+	writer := xl.NewBitrotWriter(disk, volume, filePath, 35, bitrotAlgo, 10, false, globalLogger)
 
 	_, err = writer.Write([]byte("aaaaaaaaaa"))
 	if err != nil {
@@ -62,7 +63,7 @@ func testBitrotReaderWriterAlgo(t *testing.T, bitrotAlgo types.BitrotAlgorithm) 
 	}
 	writer.(io.Closer).Close()
 
-	reader := newBitrotReader(disk, nil, volume, filePath, 35, bitrotAlgo, bitrotWriterSum(writer), 10)
+	reader := xl.NewBitrotReader(disk, nil, volume, filePath, 35, bitrotAlgo, xl.BitrotWriterSum(writer), 10, globalLogger)
 	b := make([]byte, 10)
 	if _, err = reader.ReadAt(b, 0); err != nil {
 		t.Fatal(err)
@@ -79,7 +80,7 @@ func testBitrotReaderWriterAlgo(t *testing.T, bitrotAlgo types.BitrotAlgorithm) 
 }
 
 func TestAllBitrotAlgorithms(t *testing.T) {
-	for bitrotAlgo := range bitrotAlgorithms {
+	for bitrotAlgo := range xl.BitrotAlgorithms() {
 		testBitrotReaderWriterAlgo(t, bitrotAlgo)
 	}
 }

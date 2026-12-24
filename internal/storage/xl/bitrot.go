@@ -14,40 +14,44 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
 	"encoding/hex"
 	"io"
 
+	"github.com/openstor/openstor/internal/logger"
+
 	"github.com/openstor/openstor/internal/storage/types"
 )
 
-// bitrotAlgorithms maps supported algorithms to their persisted names.
-var bitrotAlgorithms = map[types.BitrotAlgorithm]string{
-	types.SHA256:          "sha256",
-	types.BLAKE2b512:      "blake2b",
-	types.HighwayHash256:  "highwayhash256",
-	types.HighwayHash256S: "highwayhash256S",
+// BitrotAlgorithms returns the supported algorithms and their persisted names.
+func BitrotAlgorithms() map[types.BitrotAlgorithm]string {
+	return map[types.BitrotAlgorithm]string{
+		types.SHA256:          "sha256",
+		types.BLAKE2b512:      "blake2b",
+		types.HighwayHash256:  "highwayhash256",
+		types.HighwayHash256S: "highwayhash256S",
+	}
 }
 
-func newBitrotWriter(disk types.StorageAPI, volume, filePath string, length int64, algo types.BitrotAlgorithm, shardSize int64, heal bool) io.Writer {
+func NewBitrotWriter(disk types.StorageAPI, volume, filePath string, length int64, algo types.BitrotAlgorithm, shardSize int64, heal bool, log *logger.Runtime) io.Writer {
 	if algo == types.HighwayHash256S {
-		return newStreamingBitrotWriter(disk, volume, filePath, length, algo, shardSize, heal)
+		return NewStreamingBitrotWriter(disk, volume, filePath, length, algo, shardSize, heal, log)
 	}
-	return newWholeBitrotWriter(disk, volume, filePath, algo, shardSize)
+	return newWholeBitrotWriter(disk, volume, filePath, algo, shardSize, log)
 }
 
-func newBitrotReader(disk types.StorageAPI, data []byte, bucket string, filePath string, tillOffset int64, algo types.BitrotAlgorithm, sum []byte, shardSize int64) io.ReaderAt {
+func NewBitrotReader(disk types.StorageAPI, data []byte, bucket string, filePath string, tillOffset int64, algo types.BitrotAlgorithm, sum []byte, shardSize int64, log *logger.Runtime) io.ReaderAt {
 	if algo == types.HighwayHash256S {
-		return newStreamingBitrotReader(disk, data, bucket, filePath, tillOffset, algo, shardSize)
+		return NewStreamingBitrotReader(disk, data, bucket, filePath, tillOffset, algo, shardSize, log)
 	}
-	return newWholeBitrotReader(disk, bucket, filePath, algo, tillOffset, sum)
+	return newWholeBitrotReader(disk, bucket, filePath, algo, tillOffset, sum, log)
 }
 
 // Close all the readers.
-func closeBitrotReaders(rs []io.ReaderAt) {
+func CloseBitrotReaders(rs []io.ReaderAt) {
 	for _, r := range rs {
 		if br, ok := r.(io.Closer); ok {
 			br.Close()
@@ -56,7 +60,7 @@ func closeBitrotReaders(rs []io.ReaderAt) {
 }
 
 // Close all the writers.
-func closeBitrotWriters(ws []io.Writer) {
+func CloseBitrotWriters(ws []io.Writer) {
 	for _, w := range ws {
 		if bw, ok := w.(io.Closer); ok {
 			bw.Close()
@@ -65,7 +69,7 @@ func closeBitrotWriters(ws []io.Writer) {
 }
 
 // Returns hash sum for whole-bitrot, nil for streaming-bitrot.
-func bitrotWriterSum(w io.Writer) []byte {
+func BitrotWriterSum(w io.Writer) []byte {
 	if bw, ok := w.(*wholeBitrotWriter); ok {
 		return bw.Sum(nil)
 	}
@@ -73,7 +77,7 @@ func bitrotWriterSum(w io.Writer) []byte {
 }
 
 // Returns the size of the file with bitrot protection
-func bitrotShardFileSize(size int64, shardSize int64, algo types.BitrotAlgorithm) int64 {
+func BitrotShardFileSize(size int64, shardSize int64, algo types.BitrotAlgorithm) int64 {
 	if size < 0 || !algo.Available() {
 		return -1
 	}
@@ -94,8 +98,8 @@ func bitrotShardFileSize(size int64, shardSize int64, algo types.BitrotAlgorithm
 	return n*hashSize + size
 }
 
-// bitrotVerify a single stream of data.
-func bitrotVerify(r io.Reader, wantSize, partSize int64, algo types.BitrotAlgorithm, want []byte, shardSize int64) error {
+// BitrotVerify a single stream of data.
+func BitrotVerify(r io.Reader, wantSize, partSize int64, algo types.BitrotAlgorithm, want []byte, shardSize int64) error {
 	if wantSize < 0 || partSize < 0 || !algo.Available() {
 		return types.ErrFileCorrupt
 	}
@@ -121,7 +125,7 @@ func bitrotVerify(r io.Reader, wantSize, partSize int64, algo types.BitrotAlgori
 
 	// Calculate the size of the bitrot file and compare
 	// it with the actual file size.
-	if left != bitrotShardFileSize(partSize, shardSize, algo) {
+	if left != BitrotShardFileSize(partSize, shardSize, algo) {
 		return types.ErrFileCorrupt
 	}
 
@@ -154,27 +158,27 @@ func bitrotVerify(r io.Reader, wantSize, partSize int64, algo types.BitrotAlgori
 	return nil
 }
 
-// bitrotSelfTest performs a self-test to ensure that bitrot
+// BitrotSelfTest performs a self-test to ensure that bitrot
 // algorithms compute correct checksums. If any algorithm
 // produces an incorrect checksum it fails with a hard error.
 //
-// bitrotSelfTest tries to catch any issue in the bitrot implementation
+// BitrotSelfTest tries to catch any issue in the bitrot implementation
 // early instead of silently corrupting data.
-func bitrotSelfTest() {
+func BitrotSelfTest(log *logger.Runtime) {
 	var checksums = map[types.BitrotAlgorithm]string{
 		types.SHA256:          "a7677ff19e0182e4d52e3a3db727804abc82a5818749336369552e54b838b004",
 		types.BLAKE2b512:      "e519b7d84b1c3c917985f544773a35cf265dcab10948be3550320d156bab612124a5ae2ae5a8c73c0eea360f68b0e28136f26e858756dbfe7375a7389f26c669",
 		types.HighwayHash256:  "39c0407ed3f01b18d22c85db4aeff11e060ca5f43131b0126731ca197cd42313",
 		types.HighwayHash256S: "39c0407ed3f01b18d22c85db4aeff11e060ca5f43131b0126731ca197cd42313",
 	}
-	for algorithm := range bitrotAlgorithms {
+	for algorithm := range BitrotAlgorithms() {
 		if !algorithm.Available() {
 			continue
 		}
 
 		checksum, err := hex.DecodeString(checksums[algorithm])
 		if err != nil {
-			globalLogger.Fatal(errSelfTestFailure, "bitrot: failed to decode %v checksum %s for selftest: %v", algorithm, checksums[algorithm], err)
+			log.Fatal(selfTestFailure(), "bitrot: failed to decode %v checksum %s for selftest: %v", algorithm, checksums[algorithm], err)
 		}
 		var (
 			hash = algorithm.New()
@@ -188,7 +192,7 @@ func bitrotSelfTest() {
 			hash.Reset()
 		}
 		if !bytes.Equal(sum, checksum) {
-			globalLogger.Fatal(errSelfTestFailure, "bitrot: %v selftest checksum mismatch: got %x - want %x", algorithm, sum, checksum)
+			log.Fatal(selfTestFailure(), "bitrot: %v selftest checksum mismatch: got %x - want %x", algorithm, sum, checksum)
 		}
 	}
 }

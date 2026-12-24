@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/osxl"
 )
@@ -246,21 +247,21 @@ func TestStorageSecurityArithmetic(t *testing.T) {
 	if got := (types.ErasureInfo{BlockSize: maxInt64, DataBlocks: 2}).ShardFileSize(maxInt64); got != maxInt64/2+1 {
 		t.Fatal("overflow rounding", got)
 	}
-	if bitrotShardFileSize(maxInt64, 1, types.HighwayHash256S) != -1 {
+	if xl.BitrotShardFileSize(maxInt64, 1, types.HighwayHash256S) != -1 {
 		t.Fatal("bitrot overflow accepted")
 	}
 	for _, test := range []struct {
 		algo types.BitrotAlgorithm
 		size int64
 	}{{0, 4}, {types.HighwayHash256S, 0}, {types.HighwayHash256S, -1}, {types.HighwayHash256S, types.BlockSizeV1 + 1}} {
-		if err := bitrotVerify(strings.NewReader(""), 0, 0, test.algo, nil, test.size); err == nil {
+		if err := xl.BitrotVerify(strings.NewReader(""), 0, 0, test.algo, nil, test.size); err == nil {
 			t.Fatal("invalid bitrot parameters accepted")
 		}
 	}
 	// Whole-file verification intentionally does not require a streaming shard size.
 	h := types.SHA256.New()
 	h.Write([]byte("ok"))
-	if err := bitrotVerify(strings.NewReader("ok"), 2, 2, types.SHA256, h.Sum(nil), 0); err != nil {
+	if err := xl.BitrotVerify(strings.NewReader("ok"), 2, 2, types.SHA256, h.Sum(nil), 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewErasure(context.Background(), 2, 2, 0); err == nil {

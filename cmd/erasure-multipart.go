@@ -31,6 +31,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/mimedb"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
@@ -482,12 +483,12 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 		if disk == nil {
 			continue
 		}
-		writers[i] = newBitrotWriter(disk, types.OpenStorMetaTmpBucket, tmpPartPath,
-			erasure.ShardFileSize(data.Size()), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false)
+		writers[i] = xl.NewBitrotWriter(disk, types.OpenStorMetaTmpBucket, tmpPartPath,
+			erasure.ShardFileSize(data.Size()), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false, globalLogger)
 	}
 
 	n, err := erasure.Encode(ctx, data, writers, buffer, writeQuorum)
-	closeBitrotWriters(writers)
+	xl.CloseBitrotWriters(writers)
 	if err != nil {
 		return pi, types.ToObjectErr(err, bucket, object)
 	}
@@ -560,7 +561,7 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 		partsMetadata[i].Erasure.AddChecksumInfo(types.ChecksumInfo{
 			PartNumber: partID,
 			Algorithm:  types.DefaultBitrotAlgorithm,
-			Hash:       bitrotWriterSum(writers[i]),
+			Hash:       xl.BitrotWriterSum(writers[i]),
 		})
 	}
 

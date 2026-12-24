@@ -37,6 +37,7 @@ import (
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/internal/storage/fs"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
@@ -467,7 +468,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	globalLogger.AddTarget(globalConsoleSys)
 
 	// Perform any self-tests
-	bitrotSelfTest()
+	xl.BitrotSelfTest(globalLogger)
 	erasureSelfTest()
 	compressSelfTest()
 

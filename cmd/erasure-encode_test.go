@@ -25,6 +25,7 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 type badDisk struct{ types.StorageAPI }
@@ -109,10 +110,10 @@ func TestErasureEncode(t *testing.T) {
 			if disk == OfflineDisk {
 				continue
 			}
-			writers[i] = newBitrotWriter(disk, "testbucket", "object", erasure.ShardFileSize(int64(len(data[test.offset:]))), test.algorithm, erasure.ShardSize(), false)
+			writers[i] = xl.NewBitrotWriter(disk, "testbucket", "object", erasure.ShardFileSize(int64(len(data[test.offset:]))), test.algorithm, erasure.ShardSize(), false, globalLogger)
 		}
 		n, err := erasure.Encode(context.Background(), bytes.NewReader(data[test.offset:]), writers, buffer, erasure.dataBlocks+1)
-		closeBitrotWriters(writers)
+		xl.CloseBitrotWriters(writers)
 		if err != nil && !test.shouldFail {
 			t.Errorf("Test %d: should pass but failed with: %v", i, err)
 		}
@@ -133,21 +134,16 @@ func TestErasureEncode(t *testing.T) {
 				if disk == nil {
 					continue
 				}
-				writers[i] = newBitrotWriter(disk, "testbucket", "object2", erasure.ShardFileSize(int64(len(data[test.offset:]))), test.algorithm, erasure.ShardSize(), false)
+				writers[i] = xl.NewBitrotWriter(disk, "testbucket", "object2", erasure.ShardFileSize(int64(len(data[test.offset:]))), test.algorithm, erasure.ShardSize(), false, globalLogger)
 			}
 			for j := range disks[:test.offDisks] {
-				switch w := writers[j].(type) {
-				case *wholeBitrotWriter:
-					w.disk = badDisk{nil}
-				case *streamingBitrotWriter:
-					w.closeWithErr(types.ErrFaultyDisk)
-				}
+				writers[j] = failingBitrotWriter{}
 			}
 			if test.offDisks > 0 {
 				writers[0] = nil
 			}
 			n, err = erasure.Encode(context.Background(), bytes.NewReader(data[test.offset:]), writers, buffer, erasure.dataBlocks+1)
-			closeBitrotWriters(writers)
+			xl.CloseBitrotWriters(writers)
 			if err != nil && !test.shouldFailQuorum {
 				t.Errorf("Test %d: should pass but failed with: %v", i, err)
 			}
@@ -197,11 +193,11 @@ func benchmarkErasureEncode(data, parity, dataDown, parityDown int, size int64, 
 				continue
 			}
 			disk.Delete(context.Background(), "testbucket", "object", false)
-			writers[i] = newBitrotWriter(disk, "testbucket", "object",
-				erasure.ShardFileSize(size), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false)
+			writers[i] = xl.NewBitrotWriter(disk, "testbucket", "object",
+				erasure.ShardFileSize(size), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false, globalLogger)
 		}
 		_, err := erasure.Encode(context.Background(), bytes.NewReader(content), writers, buffer, erasure.dataBlocks+1)
-		closeBitrotWriters(writers)
+		xl.CloseBitrotWriters(writers)
 		if err != nil {
 			panic(err)
 		}
@@ -248,3 +244,12 @@ func BenchmarkErasureEncode_16_40MB(b *testing.B) {
 	b.Run(" 00000000|XXXXXXX0 ", func(b *testing.B) { benchmarkErasureEncode(8, 8, 0, 7, size, b) })
 	b.Run(" XXXXXXX0|00000000 ", func(b *testing.B) { benchmarkErasureEncode(8, 8, 7, 0, size, b) })
 }
+
+type failingBitrotWriter struct{}
+
+func (failingBitrotWriter) Write([]byte) (int, error) { return 0, types.ErrFaultyDisk }
+
+type failingReaderAt struct{}
+
+func (failingReaderAt) ReadAt([]byte, int64) (int, error) { return 0, types.ErrFaultyDisk }
+func (failingReaderAt) Close() error                      { return nil }

@@ -141,3 +141,19 @@ func CheckObjectNameForLengthAndSlash(bucket, object string) error {
 	}
 	return nil
 }
+
+// CeilFrac returns ceiling(numerator/denominator) for non-negative fractions.
+func CeilFrac(numerator, denominator int64) (ceil int64) {
+	if denominator == 0 {
+		return 0
+	}
+	if denominator < 0 {
+		numerator = -numerator
+		denominator = -denominator
+	}
+	ceil = numerator / denominator
+	if numerator > 0 && numerator%denominator != 0 {
+		ceil++
+	}
+	return
+}

@@ -27,6 +27,7 @@ import (
 
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -418,7 +419,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 				}
 				checksumInfo := copyPartsMetadata[i].Erasure.GetChecksumInfo(partNumber)
 				partPath := types.PathJoin(object, srcDataDir, fmt.Sprintf("part.%d", partNumber))
-				readers[i] = newBitrotReader(disk, partsMetadata[i].Data, bucket, partPath, tillOffset, checksumAlgo, checksumInfo.Hash, erasure.ShardSize())
+				readers[i] = xl.NewBitrotReader(disk, partsMetadata[i].Data, bucket, partPath, tillOffset, checksumAlgo, checksumInfo.Hash, erasure.ShardSize(), globalLogger)
 			}
 			writers := make([]io.Writer, len(outDatedDisks))
 			for i, disk := range outDatedDisks {
@@ -428,15 +429,15 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 				partPath := types.PathJoin(tmpID, dstDataDir, fmt.Sprintf("part.%d", partNumber))
 				if len(inlineBuffers) > 0 {
 					inlineBuffers[i] = bytes.NewBuffer(make([]byte, 0, erasure.ShardFileSize(latestMeta.Size)))
-					writers[i] = newStreamingBitrotWriterBuffer(inlineBuffers[i], types.DefaultBitrotAlgorithm, erasure.ShardSize())
+					writers[i] = xl.NewStreamingBitrotWriterBuffer(inlineBuffers[i], types.DefaultBitrotAlgorithm, erasure.ShardSize())
 				} else {
-					writers[i] = newBitrotWriter(disk, types.OpenStorMetaTmpBucket, partPath,
-						tillOffset, types.DefaultBitrotAlgorithm, erasure.ShardSize(), true)
+					writers[i] = xl.NewBitrotWriter(disk, types.OpenStorMetaTmpBucket, partPath,
+						tillOffset, types.DefaultBitrotAlgorithm, erasure.ShardSize(), true, globalLogger)
 				}
 			}
 			err = erasure.Heal(ctx, readers, writers, partSize)
-			closeBitrotReaders(readers)
-			closeBitrotWriters(writers)
+			xl.CloseBitrotReaders(readers)
+			xl.CloseBitrotWriters(writers)
 			if err != nil {
 				return result, types.ToObjectErr(err, bucket, object)
 			}
@@ -460,7 +461,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 				partsMetadata[i].Erasure.AddChecksumInfo(types.ChecksumInfo{
 					PartNumber: partNumber,
 					Algorithm:  checksumAlgo,
-					Hash:       bitrotWriterSum(writers[i]),
+					Hash:       xl.BitrotWriterSum(writers[i]),
 				})
 				if len(inlineBuffers) > 0 && inlineBuffers[i] != nil {
 					partsMetadata[i].Data = inlineBuffers[i].Bytes()
