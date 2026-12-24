@@ -28,7 +28,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	jwtgo "github.com/dgrijalva/jwt-go"
@@ -37,35 +36,22 @@ import (
 
 // SigningMethodHMAC - Implements the HMAC-SHA family of signing methods signing methods
 // Expects key type of []byte for both signing and validation
+
 type SigningMethodHMAC struct {
 	Name string
 	Hash crypto.Hash
 }
 
-// Specific instances for HS256, HS384, HS512
-var (
-	SigningMethodHS256 *SigningMethodHMAC
-	SigningMethodHS384 *SigningMethodHMAC
-	SigningMethodHS512 *SigningMethodHMAC
-)
-
-var (
-	base64BufPool sync.Pool
-	hmacSigners   []*SigningMethodHMAC
-)
-
-func init() {
-	base64BufPool = sync.Pool{
-		New: func() interface{} {
-			buf := make([]byte, 8192)
-			return &buf
-		},
-	}
-
-	hmacSigners = []*SigningMethodHMAC{
-		{"HS256", crypto.SHA256},
-		{"HS384", crypto.SHA384},
-		{"HS512", crypto.SHA512},
+func signingMethod(name string) (*SigningMethodHMAC, bool) {
+	switch name {
+	case "HS256":
+		return &SigningMethodHMAC{Name: "HS256", Hash: crypto.SHA256}, true
+	case "HS384":
+		return &SigningMethodHMAC{Name: "HS384", Hash: crypto.SHA384}, true
+	case "HS512":
+		return &SigningMethodHMAC{Name: "HS512", Hash: crypto.SHA512}, true
+	default:
+		return nil, false
 	}
 }
 
@@ -198,10 +184,9 @@ func ParseWithStandardClaims(tokenStr string, claims *StandardClaims, key []byte
 		return jwtgo.NewValidationError("no key was provided.", jwtgo.ValidationErrorUnverifiable)
 	}
 
-	bufp := base64BufPool.Get().(*[]byte)
-	defer base64BufPool.Put(bufp)
+	buf := make([]byte, base64.RawURLEncoding.DecodedLen(len(tokenStr))+32)
 
-	signer, err := ParseUnverifiedStandardClaims(tokenStr, claims, *bufp)
+	signer, err := ParseUnverifiedStandardClaims(tokenStr, claims, buf)
 	if err != nil {
 		return err
 	}
@@ -211,14 +196,14 @@ func ParseWithStandardClaims(tokenStr string, claims *StandardClaims, key []byte
 		return jwtgo.ErrSignatureInvalid
 	}
 
-	n, err := base64Decode(tokenStr[i+1:], *bufp)
+	n, err := base64Decode(tokenStr[i+1:], buf)
 	if err != nil {
 		return err
 	}
 
 	hasher := hmac.New(signer.Hash.New, key)
 	hasher.Write([]byte(tokenStr[:i]))
-	if !hmac.Equal((*bufp)[:n], hasher.Sum(nil)) {
+	if !hmac.Equal(buf[:n], hasher.Sum(nil)) {
 		return jwtgo.ErrSignatureInvalid
 	}
 
@@ -272,12 +257,10 @@ func ParseUnverifiedStandardClaims(tokenString string, claims *StandardClaims, b
 		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
 	}
 
-	for _, signer := range hmacSigners {
-		if header.Algorithm == signer.Name {
-			return signer, nil
-		}
+	signer, ok := signingMethod(header.Algorithm)
+	if ok {
+		return signer, nil
 	}
-
 	return nil, jwtgo.NewValidationError(fmt.Sprintf("signing method (%s) is unavailable.", header.Algorithm),
 		jwtgo.ValidationErrorUnverifiable)
 }
@@ -290,10 +273,9 @@ func ParseWithClaims(tokenStr string, claims *MapClaims, fn func(*MapClaims) ([]
 		return jwtgo.NewValidationError("no Keyfunc was provided.", jwtgo.ValidationErrorUnverifiable)
 	}
 
-	bufp := base64BufPool.Get().(*[]byte)
-	defer base64BufPool.Put(bufp)
+	buf := make([]byte, base64.RawURLEncoding.DecodedLen(len(tokenStr))+32)
 
-	signer, err := ParseUnverifiedMapClaims(tokenStr, claims, *bufp)
+	signer, err := ParseUnverifiedMapClaims(tokenStr, claims, buf)
 	if err != nil {
 		return err
 	}
@@ -303,7 +285,7 @@ func ParseWithClaims(tokenStr string, claims *MapClaims, fn func(*MapClaims) ([]
 		return jwtgo.ErrSignatureInvalid
 	}
 
-	n, err := base64Decode(tokenStr[i+1:], *bufp)
+	n, err := base64Decode(tokenStr[i+1:], buf)
 	if err != nil {
 		return err
 	}
@@ -327,7 +309,7 @@ func ParseWithClaims(tokenStr string, claims *MapClaims, fn func(*MapClaims) ([]
 
 	hasher := hmac.New(signer.Hash.New, key)
 	hasher.Write([]byte(tokenStr[:i]))
-	if !hmac.Equal((*bufp)[:n], hasher.Sum(nil)) {
+	if !hmac.Equal(buf[:n], hasher.Sum(nil)) {
 		return jwtgo.ErrSignatureInvalid
 	}
 
@@ -375,12 +357,10 @@ func ParseUnverifiedMapClaims(tokenString string, claims *MapClaims, buf []byte)
 		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
 	}
 
-	for _, signer := range hmacSigners {
-		if header.Algorithm == signer.Name {
-			return signer, nil
-		}
+	signer, ok := signingMethod(header.Algorithm)
+	if ok {
+		return signer, nil
 	}
-
 	return nil, jwtgo.NewValidationError(fmt.Sprintf("signing method (%s) is unavailable.", header.Algorithm),
 		jwtgo.ValidationErrorUnverifiable)
 }

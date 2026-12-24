@@ -23,5 +23,10 @@ package http
 import "net"
 
 // Windows, plan9 specific listener.
-var listen = net.Listen
-var fallbackListen = net.Listen
+func listen(network, address string) (net.Listener, error) {
+	return net.Listen(network, address)
+}
+
+func fallbackListen(network, address string) (net.Listener, error) {
+	return net.Listen(network, address)
+}

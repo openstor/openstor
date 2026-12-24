@@ -26,14 +26,17 @@ import (
 	"github.com/valyala/tcplisten"
 )
 
-var cfg = &tcplisten.Config{
-	DeferAccept: true,
-	FastOpen:    true,
-	// Bump up the soMaxConn value from 128 to 4096 to
-	// handle large incoming concurrent requests.
-	Backlog: 4096,
+func listen(network, address string) (net.Listener, error) {
+	cfg := &tcplisten.Config{
+		DeferAccept: true,
+		FastOpen:    true,
+		// Bump up the soMaxConn value from 128 to 4096 to
+		// handle large incoming concurrent requests.
+		Backlog: 4096,
+	}
+	return cfg.NewListener(network, address)
 }
 
-// Unix listener with special TCP options.
-var listen = cfg.NewListener
-var fallbackListen = net.Listen
+func fallbackListen(network, address string) (net.Listener, error) {
+	return net.Listen(network, address)
+}

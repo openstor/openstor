@@ -38,7 +38,9 @@ func setInternalTCPParameters(_ syscall.RawConn) error {
 type DialContext func(ctx context.Context, network, address string) (net.Conn, error)
 
 // NewInternodeDialContext setups a custom dialer for internode communication
-var NewInternodeDialContext = NewCustomDialContext
+func NewInternodeDialContext(dialTimeout time.Duration) DialContext {
+	return NewCustomDialContext(dialTimeout)
+}
 
 // NewCustomDialContext configures a custom dialer for internode communications
 func NewCustomDialContext(dialTimeout time.Duration) DialContext {

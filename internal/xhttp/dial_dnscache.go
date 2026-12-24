@@ -83,7 +83,7 @@ const (
 )
 
 // defaultFreq is default frequency a resolver refreshes DNS cache.
-var (
+const (
 	defaultFreq          = 3 * time.Second
 	defaultLookupTimeout = 10 * time.Second
 )
