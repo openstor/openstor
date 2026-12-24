@@ -58,9 +58,9 @@ openstor server ~/test
 
 #### 3.1 Authenticated Prometheus config
 
-> If OpenStor is configured to expose metrics without authentication, you don't need to use `oc` to generate prometheus config. You can skip reading further and move to 3.2 section.
+> If OpenStor is configured to expose metrics without authentication, you don't need to use `openstor-cli` to generate prometheus config. You can skip reading further and move to 3.2 section.
 
-The Prometheus endpoint in OpenStor requires authentication by default. Prometheus supports a bearer token approach to authenticate prometheus scrape requests, override the default Prometheus config with the one generated using mc. To generate a Prometheus config for an alias, use [mc](https://github.com/openstor/openstor-cli#readme) as follows `mc admin prometheus generate <alias>`.
+The Prometheus endpoint in OpenStor requires authentication by default. Prometheus supports a bearer token approach to authenticate prometheus scrape requests, override the default Prometheus config with the one generated using openstor-cli. To generate a Prometheus config for an alias, use [openstor-cli](https://github.com/openstor/openstor-cli#readme) as follows `openstor-cli admin prometheus generate <alias>`.
 
 The command will generate the `scrape_configs` section of the prometheus.yml as follows:
 

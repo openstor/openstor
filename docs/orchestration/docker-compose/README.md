@@ -33,7 +33,7 @@ docker-compose.exe pull
 docker-compose.exe up
 ```
 
-The example exposes the S3 endpoint at `http://127.0.0.1:9000`, with four OpenStor server instances behind Nginx. Verify access with [OC](https://github.com/openstor/openstor-cli#readme). Browser access uses the standalone [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md), not this S3 port. If your deployment separates Admin traffic with `--console-address`, preserve its proxy mapping and configure OC's actual S3/Admin URLs and independent CA settings.
+The example exposes the S3 endpoint at `http://127.0.0.1:9000`, with four OpenStor server instances behind Nginx. Verify access with [OpenStor CLI](https://github.com/openstor/openstor-cli#readme). Browser access uses the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md), not this S3 port. If your deployment separates Admin traffic with `--console-address`, preserve its proxy mapping and configure OpenStor CLI's actual S3/Admin URLs and independent CA settings.
 
 ### Notes
 

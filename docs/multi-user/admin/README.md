@@ -4,13 +4,13 @@ An IAM user can receive administration permissions through a policy. Administrat
 
 ## Prerequisites
 
-Install [OpenStor](../../../README.md) and the current [OC client](https://github.com/openstor/openstor-cli). Configure a root administrator alias for a single-port deployment:
+Install [OpenStor](../../../README.md) and the current [OpenStor CLI](https://github.com/openstor/openstor-cli). Configure a root administrator alias for a single-port deployment:
 
 ```sh
-openstor-cli alias set myopenstor http://localhost:9000 "$OPENSTOR_ROOT_USER" "$OPENSTOR_ROOT_PASSWORD" --api s3v4 --path on
+openstor-cli alias set myopenstor http://localhost:9000 "$OPENSTOR_ROOT_USER" "$OPENSTOR_ROOT_PASSWORD" --api S3v4 --path on
 ```
 
-If the server has a separate Admin listener on port 9001 via `--console-address`, add `--admin-url http://localhost:9001` to this alias command and the `admin1` alias command below, using the actual deployment address. Management URLs are root URLs without `/openstor/` or `/openstor/admin/v3`. Configure S3/Admin CA trust separately when needed. This is an Admin endpoint; browser access uses the standalone [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md). OC uses the OpenStor `/openstor/admin/v3` API; upstream `mc admin` compatibility is not assumed.
+If the server has a separate Admin listener on port 9001 via `--console-address`, add `--admin-url http://localhost:9001` to this alias command and the `admin1` alias command below, using the actual deployment address. Management URLs are root URLs without `/openstor/` or `/openstor/admin/v3`. Configure S3/Admin CA trust separately when needed. This is an Admin endpoint; browser access uses the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md). OpenStor CLI uses the OpenStor `/openstor/admin/v3` API.
 
 ## Create the administration policy and user
 
@@ -54,7 +54,7 @@ Restore `OPENSTOR_TEST_ADMIN_PASSWORD` from the saved value when using another s
 Create a second alias and a user:
 
 ```sh
-openstor-cli alias set myopenstor-admin1 http://localhost:9000 admin1 "$OPENSTOR_TEST_ADMIN_PASSWORD" --api s3v4 --path on
+openstor-cli alias set myopenstor-admin1 http://localhost:9000 admin1 "$OPENSTOR_TEST_ADMIN_PASSWORD" --api S3v4 --path on
 export OPENSTOR_TEST_USER_PASSWORD="$(openssl rand -hex 32)"
 # Save this password in your secret store before creating the account.
 openstor-cli admin user add myopenstor-admin1 user1 "$OPENSTOR_TEST_USER_PASSWORD"
@@ -141,5 +141,5 @@ Administration permissions can also be granted through policies selected for STS
 ## Explore Further
 
 - [OpenStor multi-user guide](../README.md)
-- [OC administration guide](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
+- [OpenStor CLI administration guide](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
 - [OpenStor configuration guide](../../config/README.md)

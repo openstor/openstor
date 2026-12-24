@@ -33,11 +33,11 @@ SecretKey: X3RKxEeFOI8InuNWoPsbG+XEVoaJVCqbvxe+PTOa
 ...
 ```
 
-The instance's S3 endpoint is `http://127.0.0.1:9000`. Verify access with [OC](https://github.com/openstor/openstor-cli#readme). For browser access, run the standalone [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md); the server does not provide a Web UI.
+The instance's S3 endpoint is `http://127.0.0.1:9000`. Verify access with [OpenStor CLI](https://github.com/openstor/openstor-cli#readme). For browser access, run the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md); the server does not provide a Web UI.
 
 ## Explore Further
 - [OpenStor Erasure Code QuickStart Guide](https://github.com/openstor/openstor/blob/main/docs/erasure/README.md)
-- [Use `oc` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
+- [Use `openstor-cli` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
 - [Use `aws-cli` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
 - [Use `s3cmd` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
 - [Use OpenStor SDK with OpenStor Server](https://github.com/openstor/openstor-sdk#readme)

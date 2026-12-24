@@ -33,11 +33,11 @@ SecretKey: X3RKxEeFOI8InuNWoPsbG+XEVoaJVCqbvxe+PTOa
 ...
 ```
 
-实例的 S3 端点为 `http://127.0.0.1:9000`，使用 [OC](https://github.com/openstor/openstor-cli#readme)验证访问。浏览器访问请运行独立的 [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/console.md)，服务端不再提供 Web UI。
+实例的 S3 端点为 `http://127.0.0.1:9000`，使用 [OpenStor CLI](https://github.com/openstor/openstor-cli#readme)验证访问。浏览器访问请运行独立的 [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/console.md)，服务端不再提供 Web UI。
 
 ## 进一步探索
 - [OpenStor纠删码快速入门](https://github.com/openstor/openstor/blob/main/docs/erasure/README.md)
-- [使用`oc`](https://github.com/openstor/openstor-cli#readme)
+- [使用`openstor-cli`](https://github.com/openstor/openstor-cli#readme)
 - [使用`aws-cli`](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
 - [使用`s3cmd`](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
 - [使用`openstor-go`SDK](https://github.com/openstor/openstor-sdk#readme)

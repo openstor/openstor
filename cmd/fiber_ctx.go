@@ -631,8 +631,7 @@ func guessIsHealthCheckReqFiber(c fiber.Ctx) bool {
 //nolint:unused
 func guessIsMetricsReqFiber(c fiber.Ctx) bool {
 	switch c.Path() {
-	case openstorReservedBucketPath + prometheusMetricsPathLegacy,
-		openstorReservedBucketPath + prometheusMetricsV2ClusterPath,
+	case openstorReservedBucketPath + prometheusMetricsV2ClusterPath,
 		openstorReservedBucketPath + prometheusMetricsV2NodePath:
 	default:
 		return false

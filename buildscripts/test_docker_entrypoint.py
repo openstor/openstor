@@ -22,12 +22,6 @@ class EntrypointTests(unittest.TestCase):
         binary.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("OPENSTOR_")}
         self.env["PATH"] = str(self.root) + os.pathsep + self.env.get("PATH", "")
-        for var, name in (
-            ("ACCESS_KEY", "access_key"), ("SECRET_KEY", "secret_key"),
-            ("ROOT_USER", "access_key"), ("ROOT_PASSWORD", "secret_key"),
-            ("KMS_MASTER_KEY", "kms_master_key"), ("SSE_MASTER_KEY", "sse_master_key"),
-        ):
-            self.env["OPENSTOR_" + var + "_FILE"] = name
 
     def run_entrypoint(self, values=None, args=("server", "/data")):
         return subprocess.run(
@@ -57,9 +51,10 @@ class EntrypointTests(unittest.TestCase):
         result = self.run_entrypoint({"OPENSTOR_ROOT_USER_FILE": self.secret("user", "tester"), "OPENSTOR_ROOT_PASSWORD": "test-only-password"})
         self.assertEqual(self.successful_env(result)["OPENSTOR_ROOT_USER"], "tester")
 
-    def test_legacy_pair(self):
+    def test_legacy_credential_names_are_rejected(self):
         result = self.run_entrypoint({"OPENSTOR_ACCESS_KEY": "tester", "OPENSTOR_SECRET_KEY": "test-only-password"})
-        self.successful_env(result)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("configure OPENSTOR_ROOT_USER", result.stderr)
 
     def test_missing_explicit_file(self):
         result = self.run_entrypoint({"OPENSTOR_ROOT_PASSWORD_FILE": str(self.root / "missing")})
@@ -114,10 +109,10 @@ class EntrypointTests(unittest.TestCase):
     def test_partial_pair_is_never_allowed(self):
         result = self.run_entrypoint({"OPENSTOR_ROOT_USER": "tester", "OPENSTOR_ALLOW_DEFAULT_CREDENTIALS": "1"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("both username and password", result.stderr)
+        self.assertIn("both OPENSTOR_ROOT_USER and OPENSTOR_ROOT_PASSWORD", result.stderr)
 
-    def test_modern_pair_does_not_borrow_legacy_password(self):
-        result = self.run_entrypoint({"OPENSTOR_ROOT_USER": "tester", "OPENSTOR_ACCESS_KEY": "olduser", "OPENSTOR_SECRET_KEY": "old-password"})
+    def test_partial_root_pair_is_rejected(self):
+        result = self.run_entrypoint({"OPENSTOR_ROOT_USER": "tester", "OPENSTOR_SECRET_KEY": "old-password"})
         self.assertNotEqual(result.returncode, 0)
 
     def test_help_and_version_need_no_credentials(self):

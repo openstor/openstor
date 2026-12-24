@@ -90,7 +90,7 @@ Now you have successfully configured Dex IdP with OpenStor.
 export OPENSTOR_IDENTITY_OPENID_CLAIM_NAME=groups
 ```
 
-and add relevant policies on OpenStor using `mc admin policy add myopenstor/ <group_name> group-access.json`
+and add relevant policies on OpenStor using `openstor-cli admin policy add myopenstor/ <group_name> group-access.json`
 
 ## Explore Further
 

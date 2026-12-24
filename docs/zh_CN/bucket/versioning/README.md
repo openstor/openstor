@@ -60,7 +60,7 @@ OpenStor的版本控制，可以让一个存储通里的某个对象具有多个
 
 只有具有相应的权限或者root用户才能配置任何存储桶的版本控制状态。
 
-## 使用 OC 或 OpenStor SDK 配置版本控制
+## 使用 OpenStor CLI 或 OpenStor SDK 配置版本控制
 
 使用已配置的 OC 别名和已存在的存储桶：
 

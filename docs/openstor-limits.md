@@ -55,7 +55,7 @@ Source: [object and part size constants](../cmd/utils.go),
 [response limits](../cmd/api-response.go), [metacache block size](../cmd/metacache.go)
 and [request argument parsing](../cmd/api-resources.go).
 
-Browser uploads are handled by the standalone [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md#upload-semantics),
+Browser uploads are handled by the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md#upload-semantics),
 which has its own upload limits and multipart transfer implementation. Its limits
 also depend on the selected OC version, browser, proxy and backend configuration;
 the server's S3 ceiling is not a verified 5 TiB browser-upload guarantee.

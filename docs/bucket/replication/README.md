@@ -97,7 +97,7 @@ The access key provided for the replication *target* cluster should have these m
 ```
 Please note that the permissions required by the admin user on the target cluster can be more fine grained to exclude permissions like "s3:ReplicateDelete", "s3:GetBucketObjectLockConfiguration" etc depending on whether delete replication rules are set up or if object locking is disabled on `destbucket`. The above policies assume that replication of objects, tags and delete marker replication are all enabled on object lock enabled buckets. A sample script to setup replication is provided [here](https://github.com/openstor/openstor/blob/main/docs/bucket/replication/setup_replication.sh)
 
-Once successfully created and authorized, the `mc admin bucket remote add` command generates a replication target ARN.  This command lists all the currently authorized replication targets:
+Once successfully created and authorized, the `openstor-cli admin bucket remote add` command generates a replication target ARN.  This command lists all the currently authorized replication targets:
 ```
 mc admin bucket remote ls myopenstor/srcbucket --service "replication"
 Role ARN = 'arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
@@ -179,7 +179,7 @@ On the target bucket, `s3:PutObject` event shows `X-Amz-Replication-Status` stat
 
 ### Sync/Async Replication
 By default, replication is completed asynchronously. If synchronous replication is desired, set the --sync flag while adding a
-remote replication target using the `mc admin bucket remote add` command
+remote replication target using the `openstor-cli admin bucket remote add` command
 ```
  mc admin bucket remote add myopenstor/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1 --sync --healthcheck-seconds 100
 ```

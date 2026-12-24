@@ -80,11 +80,11 @@ export OPENSTOR_COMPRESS_MIME_TYPES="application/pdf"
 
 ## 测试设置
 
-要测试设置, 使用`oc`PUT一个文件到服务器，然后在数据目录上使用 `mc ls`查看对象的大小。
+要测试设置, 使用`openstor-cli`PUT一个文件到服务器，然后在数据目录上使用 `openstor-cli ls`查看对象的大小。
 
 ## 进一步探索
 
-- [使用`oc`](https://github.com/openstor/openstor-cli#readme)
+- [使用`openstor-cli`](https://github.com/openstor/openstor-cli#readme)
 - [使用`aws-cli`](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
 - [使用`s3cmd`](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
 - [使用`openstor-go`](https://github.com/openstor/openstor-sdk#readme)

@@ -235,6 +235,6 @@ OpenStor can connect to other servers, including OpenStor nodes or other server 
 
 # Explore Further
 * [TLS Configuration for OpenStor server on Kubernetes](https://github.com/openstor/openstor/tree/main/docs/tls/kubernetes)
-* [OpenStor Client Complete Guide](https://github.com/openstor/openstor-cli/blob/main/docs/commands.md)
+* [OpenStor CLI Command Reference](https://github.com/openstor/openstor-cli/blob/main/docs/commands.md)
 * [Generate Let's Encrypt Certificate](https://certbot.eff.org/)
 * [Setup nginx Proxy with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/orchestration/docker-compose/README.md)

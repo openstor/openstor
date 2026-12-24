@@ -77,7 +77,7 @@ mc mb -l myopenstor/vbo
 - When you create your backup job, choose the backup repository you created above.
 
 ## Test the setup
-The next time the backup job runs, you can use the  `mc admin trace myopenstor` command and verify traffic is flowing to the OpenStor nodes. For Veeam Backup and Replication you will need to wait for the backup to complete to the performance tier before it migrates data to the capacity tier (i.e., OpenStor).
+The next time the backup job runs, you can use the  `openstor-cli admin trace myopenstor` command and verify traffic is flowing to the OpenStor nodes. For Veeam Backup and Replication you will need to wait for the backup to complete to the performance tier before it migrates data to the capacity tier (i.e., OpenStor).
 
 ```
 20:09:10.216 [200 OK] s3.GetObject veeam-openstor01:9000/vbo/Veeam/Backup365/vbotest/Organizations/6571606ecbc4455dbfe23b83f6f45597/Webs/ca2d0986229b4ec88e3a217ef8f04a1d/Items/efaa67764b304e77badb213d131beab6/f4f0cf600f494c3eb702d8eafe0fabcc.aac07493e6cd4c71845d2495a4e1e19b 139.178.68.158    9.789ms      ↑ 90 B ↓ 8.5 KiB

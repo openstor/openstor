@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a release body from the exact tagged notes and migration notice."""
+"""Prepare a release body from the exact tagged release notes."""
 
 import argparse
 from pathlib import Path
@@ -11,12 +11,8 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ('RELEASE_NOTES.md', 'docs/releases/console-migration-announcement.en.md')
+SOURCES = ('RELEASE_NOTES.md',)
 REPOSITORY = 'openstor/openstor'
-PREPARATION_STATUS = '**Status: accelerated migration approved; publication pending.**'
-RELEASE_STATUS = ('**Release notice: accelerated migration selected.** Publication of this approved\n'
-                  'Web-free release containing this notice makes the policy revision effective;\n'
-                  'draft preparation alone does not.')
 
 
 def source_valid(source):
@@ -184,20 +180,11 @@ def build_notes(source, root=ROOT):
     source_valid(source)
     if committed(root, 'rev-parse', 'HEAD').strip() != source:
         raise ValueError('release material must be prepared from the selected source checkout')
-    documents = []
-    for path in SOURCES:
-        text = committed(root, 'show', f'{source}:{path}')
-        if not text.strip():
-            raise ValueError('release notes and migration announcement must be nonempty')
-        if path == SOURCES[1]:
-            # Keep the committed preparation status as history, but render a
-            # truthful conditional status in both the draft and public body.
-            lead = re.match(r'^(# [^\n]+\n\n)' + re.escape(PREPARATION_STATUS), text)
-            if not lead or text.count(PREPARATION_STATUS) != 1:
-                raise ValueError('migration announcement preparation status must be reviewed explicitly')
-            text = text[:lead.start() + len(lead[1])] + RELEASE_STATUS + text[lead.end():]
-        documents.append(rewrite_links(text, path, source).rstrip())
-    return '\n\n---\n\n'.join(documents) + '\n'
+    path = SOURCES[0]
+    text = committed(root, 'show', f'{source}:{path}')
+    if not text.strip():
+        raise ValueError('release notes must be nonempty')
+    return rewrite_links(text, path, source).rstrip() + '\n'
 
 
 def main():

@@ -60,9 +60,9 @@ Similarly to suspend versioning set the configuration with Status set to `Suspen
 
 Only users with explicit permissions or the root credential can configure the versioning state of any bucket.
 
-## Configure versioning with OC or OpenStor SDK
+## Configure versioning with OpenStor CLI or OpenStor SDK
 
-Use your configured OC alias and an existing bucket:
+Use your configured OpenStor CLI alias and an existing bucket:
 
 ```sh
 oc version enable store/my-bucketname
@@ -81,5 +81,5 @@ operations against your OpenStor deployment.
 ## Explore Further
 - [OpenStor Go SDK](https://github.com/openstor/openstor-sdk)
 - [Object retention](../retention/README.md)
-- [OpenStor Admin Complete Guide](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
+- [OpenStor Administration](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
 - [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)

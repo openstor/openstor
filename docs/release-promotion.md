@@ -17,13 +17,11 @@ and stable promotion are separate operations:
    of private distribution.
 5. Run official `openstor/openstor-cli` main `console-release-acceptance.yml` for the actual
    packaged pair. Review the successful run, unchanged asset/program/image
-   identities, accepted runtime/upgrade scope and attestation SHA-256. Approve
-   the explicit [selected migration policy](releases/console-migration-announcement.en.md)
-   and its supported restore boundary before publication. Local execution
-   reports cannot substitute for that official run.
+   identities, current packaged profiles, and attestation SHA-256. Local
+   execution reports cannot substitute for that official run.
 6. Manually run `publish-release.yml` on `main` with the existing `tag`,
    `acceptance_run_id` and `attestation_sha256`. It checks the current bytes
-   against the accepted pair, requires the accepted OC partner to be public,
+   against the accepted pair, requires the accepted OpenStor CLI partner to be public,
    then publishes without rebuilding, replacing assets or moving GitHub latest.
 7. Separately run `Stable release promotion`, under a repository-wide concurrency group.
    It reads all published-release API pages, ignores drafts/prereleases, compares
@@ -35,7 +33,7 @@ and stable promotion are separate operations:
 
 The draft workflow's **release job**, manual publication and the entire
 `Stable release promotion` workflow use the literal concurrency group
-`openstor-stable-promotion`. Promotion holds it before
+`oc-stable-promotion`. Promotion holds it before
 reading the published-release list and keeps it through version-digest checks,
 registry alias writes, and the GitHub latest update. A mere extra read immediately
 before writing would still leave a check-to-use race; the shared lock prevents

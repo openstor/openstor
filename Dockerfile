@@ -30,13 +30,6 @@ LABEL org.opencontainers.image.source="https://github.com/openstor/openstor" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.licenses="Apache-2.0"
 
-ENV OPENSTOR_ACCESS_KEY_FILE=access_key \
-    OPENSTOR_SECRET_KEY_FILE=secret_key \
-    OPENSTOR_ROOT_USER_FILE=access_key \
-    OPENSTOR_ROOT_PASSWORD_FILE=secret_key \
-    OPENSTOR_KMS_MASTER_KEY_FILE=kms_master_key \
-    OPENSTOR_SSE_MASTER_KEY_FILE=sse_master_key
-
 EXPOSE 9000
 COPY --from=builder /out/openstor /usr/bin/openstor
 COPY CREDITS /licenses/CREDITS

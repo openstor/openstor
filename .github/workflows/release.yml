@@ -232,7 +232,7 @@ jobs:
             openstor-linux-amd64 openstor-linux-arm64 \
             openstor-darwin-arm64 openstor-windows-amd64.exe \
             release-manifest.json > "openstor-${RELEASE_TAG}-checksums.txt")
-      - name: Prepare the full tagged migration announcement and commit-bound notes
+      - name: Prepare commit-bound release notes
         run: |
           python3 buildscripts/release-notes.py --source-sha "$RELEASE_SHA" \
             --output "$RUNNER_TEMP/release-notes.md"

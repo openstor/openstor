@@ -23,8 +23,6 @@ const (
 
 // Top level common ENVs
 const (
-	EnvAccessKey    = "OPENSTOR_ACCESS_KEY"
-	EnvSecretKey    = "OPENSTOR_SECRET_KEY"
 	EnvRootUser     = "OPENSTOR_ROOT_USER"
 	EnvRootPassword = "OPENSTOR_ROOT_PASSWORD"
 	EnvDomain       = "OPENSTOR_DOMAIN"

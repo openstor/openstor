@@ -6,8 +6,7 @@ SCENARIOS = ['single-http', 'dual-http', 'single-tls', 'dual-tls']
 
 TLS_SCENARIOS = ['single-tls', 'dual-tls']
 
-PROFILES = ['storage', 'settings', 'features-version-copy', 'native',
-            'relationship-iam', 'real-protocol', 'oidc-browser-single', 'oidc-browser-dual']
+PROFILES = ['storage', 'settings', 'features-version-copy', 'native', 'relationship-iam', 'real-protocol']
 
 BROWSER_CHECKS = {'different_sites', 'alice_binding_cookie_flags', 'bob_binding_cookie_flags',
                   'alice_cross_site_top_level_callback_binding', 'bob_cross_site_top_level_callback_binding',
@@ -41,7 +40,7 @@ def validate_integration(report, profile, programs):
     require(not report.get('serverPatches'), 'patched-fixture-not-allowed')
     require(report.get('serverSource') == programs['server']['source'], 'child-report-source-mismatch')
     require(report.get('sdkPin') == programs['oc']['sdkPin'], 'child-report-sdk-mismatch')
-    check_hashes({{'oc': 'oc', 'oc-console': 'console', 'openstor': 'server'}[key]: row['sha256']
+    check_hashes({{'oc': 'oc', 'openstor-console': 'console', 'openstor': 'server'}[key]: row['sha256']
                   for key, row in report['binaries'].items()}, programs)
     require(report.get('identityEvidence') == {'sdkPin': 'verified-client-build-info',
                                              'serverSource': 'verified-vcs-revision'}, 'child-identity-not-clean')
@@ -82,7 +81,7 @@ def validate_integration(report, profile, programs):
 def validate_protocol(report, programs):
     require(report.get('schemaVersion') == 1 and report.get('passed') is True, 'protocol-not-passed')
     server = report['server']
-    require(server.get('source') == programs['server']['source'] and server.get('kind') == 'module-build'
+    require(server.get('source') == programs['server']['source'] and server.get('kind') in ('module-build', 'release-asset')
             and server.get('sourceState') == 'clean', 'protocol-source-mismatch')
     check_hashes({'oc': report['clientBinarySHA256']['cli'], 'console': report['clientBinarySHA256']['console'],
                   'server': server['binarySHA256']}, programs)

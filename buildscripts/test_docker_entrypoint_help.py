@@ -54,18 +54,14 @@ class EntrypointHelpTests(unittest.TestCase):
                 self.assert_help(args)
 
     def test_environment_endpoints_remain_gated(self):
-        for name in ("OPENSTOR_ARGS", "OPENSTOR_ENDPOINTS"):
-            for args in (("server",), ("server", "help"), ("server", "--address", ":9000")):
-                with self.subTest(name=name, args=args):
-                    self.assert_gated(args, {name: "/data"})
-
-    def test_empty_environment_endpoints_allow_help(self):
-        self.assert_help(("server",), {"OPENSTOR_ARGS": "", "OPENSTOR_ENDPOINTS": ""})
+        for args in (("server",), ("server", "help"), ("server", "--address", ":9000")):
+            with self.subTest(args=args):
+                self.assert_gated(args, {"OPENSTOR_ARGS": "/data"})
 
     def test_explicit_help_and_version(self):
         for args in (
             (), ("--help",), ("--version",), ("server", "-h"),
-            ("server", "--help"), ("gateway",), ("gateway", "s3", "--help"),
+            ("server", "--help"),
         ):
             with self.subTest(args=args):
                 self.assert_help(args, {"OPENSTOR_ARGS": "/data"})
@@ -80,8 +76,7 @@ class EntrypointHelpTests(unittest.TestCase):
         for args in (
             ("server", "/data"), ("server", "./help"), ("server", "/data", "help"),
             ("server", "/data", "--help"), ("server", "--", "--help"),
-            ("--", "server", "/data"), ("gateway", "nas", "/data"),
-            ("gateway", "--", "nas", "/data"),
+            ("--", "server", "/data"),
         ):
             with self.subTest(args=args):
                 self.assert_gated(args)
@@ -127,7 +122,7 @@ class RealCLIHelpTests(unittest.TestCase):
         self.assertIn("version", (result.stdout + result.stderr).lower())
 
     def test_environment_endpoints_cannot_start_without_credentials(self):
-        for name in ("OPENSTOR_ARGS", "OPENSTOR_ENDPOINTS"):
+        for name in ("OPENSTOR_ARGS",):
             for args in (("server", "--address", "127.0.0.1:0"),
                          ("server", "--address", "127.0.0.1:0", "help")):
                 with self.subTest(name=name, args=args):

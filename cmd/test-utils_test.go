@@ -89,8 +89,6 @@ func TestMain(m *testing.M) {
 
 	// disable ENVs which interfere with tests.
 	for _, env := range []string{
-		config.EnvAccessKey,
-		config.EnvSecretKey,
 	} {
 		os.Unsetenv(env)
 	}

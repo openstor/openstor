@@ -11,17 +11,17 @@ OpenStor supports currently two target types
 Console target is on always and cannot be disabled.
 
 ### HTTP Target
-HTTP target logs to a generic HTTP endpoint in JSON format and is not enabled by default. To enable HTTP target logging you would have to update your OpenStor server configuration using `mc admin config set` command.
+HTTP target logs to a generic HTTP endpoint in JSON format and is not enabled by default. To enable HTTP target logging you would have to update your OpenStor server configuration using `openstor-cli admin config set` command.
 
-Assuming `oc` is already [configured](https://github.com/openstor/openstor-cli#readme)
+Assuming `openstor-cli` is already [configured](https://github.com/openstor/openstor-cli#readme)
 ```
-mc admin config get myopenstor/ logger_webhook
+openstor-cli admin config get myopenstor/ logger_webhook
 logger_webhook:name1 auth_token="" endpoint=""
 ```
 
 ```
-mc admin config set myopenstor logger_webhook:name1 auth_token="" endpoint="http://endpoint:port/path"
-mc admin service restart myopenstor
+openstor-cli admin config set myopenstor logger_webhook:name1 auth_token="" endpoint="http://endpoint:port/path"
+openstor-cli admin service restart myopenstor
 ```
 
 NOTE: `http://endpoint:port/path` is a placeholder value to indicate the URL format, please change this accordingly as per your configuration.
@@ -35,15 +35,15 @@ openstor server /mnt/data
 ```
 
 ## Audit Targets
-Assuming `oc` is already [configured](https://github.com/openstor/openstor-cli#readme)
+Assuming `openstor-cli` is already [configured](https://github.com/openstor/openstor-cli#readme)
 ```
-mc admin config get myopenstor/ audit_webhook
+openstor-cli admin config get myopenstor/ audit_webhook
 audit_webhook:name1 enable=off endpoint= auth_token= client_cert= client_key=
 ```
 
 ```
-mc admin config set myopenstor audit_webhook:name1 auth_token="" endpoint="http://endpoint:port/path"
-mc admin service restart myopenstor
+openstor-cli admin config set myopenstor audit_webhook:name1 auth_token="" endpoint="http://endpoint:port/path"
+openstor-cli admin service restart myopenstor
 ```
 
 NOTE: `http://endpoint:port/path` is a placeholder value to indicate the URL format, please change this accordingly as per your configuration.

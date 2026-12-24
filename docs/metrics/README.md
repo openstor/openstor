@@ -21,7 +21,3 @@ The additional node specific metrics which include additional go metrics or proc
 
 To use this endpoint, setup Prometheus to scrape data from this endpoint. Read more on how to configure and use Prometheus to monitor OpenStor server in [How to monitor OpenStor server with Prometheus](https://github.com/openstor/openstor/blob/main/docs/metrics/prometheus/README.md).
 
-**Deprecated metrics monitoring**
-
-- Prometheus' data available at `/openstor/prometheus/metrics` is deprecated
-

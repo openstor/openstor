@@ -61,7 +61,7 @@ docker stack deploy --compose-file=docker-compose-secrets.yaml openstor_stack
 
 This deploys services described in the Compose file as Docker stack `openstor_stack`. Look up the `docker stack` [command reference](https://docs.docker.com/engine/reference/commandline/stack/) for more info.
 
-After the stack is deployed, verify the S3 endpoint at `http://[Node_Public_IP_Address]:[Expose_Port_on_Host]` with [OC](https://github.com/openstor/openstor-cli/blob/main/docs/commands.md). Browser access uses the standalone [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md). Preserve the actual S3/Admin port and proxy mappings, and configure OC's endpoints and independent CA settings accordingly; `--console-address` is an Admin listener, not a browser listener.
+After the stack is deployed, verify the S3 endpoint at `http://[Node_Public_IP_Address]:[Expose_Port_on_Host]` with [OpenStor CLI](https://github.com/openstor/openstor-cli/blob/main/docs/commands.md). Browser access uses the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md). Preserve the actual S3/Admin port and proxy mappings, and configure OpenStor CLI's endpoints and independent CA settings accordingly; `--console-address` is an Admin listener, not a browser listener.
 
 ## 4. Remove distributed OpenStor services
 

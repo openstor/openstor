@@ -15,7 +15,7 @@ cat > "$SMOKE_ROOT/launcher" <<'SH'
 #!/bin/sh
 exec docker run --rm --name "$SMOKE_CONTAINER" --network host \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -e OPENSTOR_ACCESS_KEY -e OPENSTOR_SECRET_KEY \
+  -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   --mount "type=bind,src=$SMOKE_ROOT,dst=$SMOKE_ROOT" \
   "$IMAGE_REF" "$@"
 SH

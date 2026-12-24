@@ -27,7 +27,7 @@ docker-compose.exe pull
 docker-compose.exe up
 ```
 
-示例通过 Nginx 代理四个 OpenStor 实例，在 `http://127.0.0.1:9000` 提供 S3 端点。使用 [OC](https://github.com/openstor/openstor-cli#readme)验证访问。浏览器入口由独立的 [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/console.md)提供，不是这个 S3 端口。如果部署使用 `--console-address` 拆分 Admin 流量，应保留其代理映射，为 OC 配置实际的 S3/Admin URL 和各自的 CA 设置。
+示例通过 Nginx 代理四个 OpenStor 实例，在 `http://127.0.0.1:9000` 提供 S3 端点。使用 [OpenStor CLI](https://github.com/openstor/openstor-cli#readme)验证访问。浏览器入口由独立的 [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/console.md)提供，不是这个 S3 端口。如果部署使用 `--console-address` 拆分 Admin 流量，应保留其代理映射，为 OpenStor CLI 配置实际的 S3/Admin URL 和各自的 CA 设置。
 
 ### 注意事项
 

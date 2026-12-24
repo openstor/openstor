@@ -58,7 +58,7 @@ elif args[:2] == ["release", "download"]:
         (destination / "fixture.bin").write_bytes(b"corrupt")
 elif args[:2] in (["release", "create"], ["release", "edit"]):
     notes = pathlib.Path(args[args.index("--notes-file") + 1]).read_text()
-    if notes != "fixture notes\n\nFull fixture migration announcement\n":
+    if notes != "fixture notes\n":
         raise SystemExit("release must use the full prepared announcement")
     if args[:2] == ["release", "edit"] and any(arg.startswith(("--draft", "--latest")) for arg in args):
         raise SystemExit("draft notes refresh must not publish or promote")
@@ -78,7 +78,7 @@ class ReleaseDraftStateTests(unittest.TestCase):
             (root / "dist").mkdir()
             (root / "dist/fixture.bin").write_bytes(b"verified fixture")
             (root / "RELEASE_NOTES.md").write_text("fixture notes\n")
-            (root / "release-notes.md").write_text("fixture notes\n\nFull fixture migration announcement\n")
+            (root / "release-notes.md").write_text("fixture notes\n")
             stub = root / "gh"
             stub.write_text("#!" + sys.executable + "\n" + STUB)
             stub.chmod(0o755)

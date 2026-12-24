@@ -20,11 +20,8 @@ fail() {
 }
 
 # Names are fixed at the call sites. Values are never evaluated as shell code.
-# Historical image-default filenames remain optional when absent. Every other
-# nonempty _FILE setting is required; an existing default file is validated too.
 file_env() {
     var="$1"
-    default_file="$2"
     eval "value=\${${var}-}"
     eval "file=\${${var}_FILE-}"
     [ -n "$file" ] || return 0
@@ -34,9 +31,6 @@ file_env() {
             if [ -f "$file" ]; then path="$file"; else path="/run/secrets/$file"; fi
             ;;
     esac
-    if [ ! -e "$path" ] && [ "$file" = "$default_file" ]; then
-        return 0
-    fi
     [ -f "$path" ] && [ -r "$path" ] || fail "${var}_FILE must name a readable regular file"
     [ -z "$value" ] || fail "set either $var or ${var}_FILE, not both"
     value="$(cat -- "$path")" || fail "cannot read ${var}_FILE"
@@ -46,18 +40,12 @@ file_env() {
 }
 
 validate_credentials() {
-    # Match cmd/common-main.go: the modern pair wins when either is set.
-    if [ "${OPENSTOR_ROOT_USER+x}" = x ] || [ "${OPENSTOR_ROOT_PASSWORD+x}" = x ]; then
-        root_user="${OPENSTOR_ROOT_USER-}"
-        root_password="${OPENSTOR_ROOT_PASSWORD-}"
-    else
-        root_user="${OPENSTOR_ACCESS_KEY-}"
-        root_password="${OPENSTOR_SECRET_KEY-}"
-    fi
+    root_user="${OPENSTOR_ROOT_USER-}"
+    root_password="${OPENSTOR_ROOT_PASSWORD-}"
     if [ -z "$root_user" ] && [ -z "$root_password" ]; then
         [ "${OPENSTOR_ALLOW_DEFAULT_CREDENTIALS-}" = 1 ] || fail "configure OPENSTOR_ROOT_USER and OPENSTOR_ROOT_PASSWORD (or _FILE); see README_DOCKER_SECURITY.md"
     elif [ -z "$root_user" ] || [ -z "$root_password" ]; then
-        fail "both username and password are required; do not mix incomplete modern and legacy pairs"
+        fail "both OPENSTOR_ROOT_USER and OPENSTOR_ROOT_PASSWORD are required"
     elif [ "$root_password" != openstoradmin ]; then
         return 0
     else
@@ -76,11 +64,7 @@ docker_switch_user() {
             if [ -n "${OPENSTOR_GID-}" ]; then groupadd -g "$OPENSTOR_GID" "$OPENSTOR_GROUPNAME"; else groupadd "$OPENSTOR_GROUPNAME"; fi
         fi
         if ! getent passwd "$OPENSTOR_USERNAME" >/dev/null; then
-            if [ -n "${OPENSTOR_UID-}" ]; then
-                useradd -M -u "$OPENSTOR_UID" -g "$OPENSTOR_GROUPNAME" "$OPENSTOR_USERNAME"
-            else
-                useradd -M -g "$OPENSTOR_GROUPNAME" "$OPENSTOR_USERNAME"
-            fi
+            if [ -n "${OPENSTOR_UID-}" ]; then useradd -M -u "$OPENSTOR_UID" -g "$OPENSTOR_GROUPNAME" "$OPENSTOR_USERNAME"; else useradd -M -g "$OPENSTOR_GROUPNAME" "$OPENSTOR_USERNAME"; fi
         fi
         [ -z "${OPENSTOR_UID-}" ] || [ "$(id -u "$OPENSTOR_USERNAME")" = "$OPENSTOR_UID" ] || fail "existing user has a different UID"
         [ -z "${OPENSTOR_GID-}" ] || [ "$(getent group "$OPENSTOR_GROUPNAME" | cut -d: -f3)" = "$OPENSTOR_GID" ] || fail "existing group has a different GID"
@@ -91,11 +75,9 @@ docker_switch_user() {
 
 # Inspect only leading flags and the command's first positional argument.
 # Never mistake a flag value or a later data path for a request for help.
-# Unknown options remain gated; the Go CLI is authoritative for their validity.
 credential_check_required() (
     shift # executable
     command=
-    backend=
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --help|-h) exit 1 ;;
@@ -107,7 +89,7 @@ credential_check_required() (
                 [ "$#" -ge 2 ] || exit 0
                 shift # consume the value, even if it is "help" or "--help"
                 ;;
-            --config-dir=*|--certs-dir=*|--address=*|--console-address=*|--console-certs-dir=*|--quiet|--anonymous|--json|--compat|--no-compat) ;;
+            --config-dir=*|--certs-dir=*|--address=*|--console-address=*|--console-certs-dir=*|--quiet|--anonymous|--json) ;;
             --)
                 shift
                 if [ -z "$command" ] && [ "$#" -gt 0 ]; then
@@ -121,10 +103,7 @@ credential_check_required() (
             *)
                 if [ -z "$command" ]; then
                     command="$1"
-                    case "$command" in server|gateway) ;; *) exit 1 ;; esac
-                elif [ "$command" = gateway ] && [ -z "$backend" ]; then
-                    backend="$1"
-                    case "$backend" in help|h) exit 1 ;; nas|s3) ;; *) exit 0 ;; esac
+                    case "$command" in server) ;; *) exit 1 ;; esac
                 else
                     break
                 fi
@@ -134,12 +113,8 @@ credential_check_required() (
     done
     case "$command" in
         server)
-            # serverCmdArgs prefers these environment endpoints over CLI args.
-            [ -z "${OPENSTOR_ARGS-}" ] && [ -z "${OPENSTOR_ENDPOINTS-}" ] || exit 0
+            [ -z "${OPENSTOR_ARGS-}" ] || exit 0
             if [ "$#" -eq 0 ] || [ "$1" = help ]; then exit 1; fi
-            ;;
-        gateway)
-            if [ -z "$backend" ] && [ "$#" -eq 0 ]; then exit 1; fi
             ;;
         *) exit 1 ;;
     esac
@@ -149,12 +124,9 @@ credential_check_required() (
 [ "$#" -gt 0 ] || set -- openstor
 if [ "$1" != openstor ]; then set -- openstor "$@"; fi
 
-file_env OPENSTOR_ACCESS_KEY access_key
-file_env OPENSTOR_SECRET_KEY secret_key
-file_env OPENSTOR_ROOT_USER access_key
-file_env OPENSTOR_ROOT_PASSWORD secret_key
-file_env OPENSTOR_KMS_MASTER_KEY kms_master_key
-file_env OPENSTOR_SSE_MASTER_KEY sse_master_key
+file_env OPENSTOR_ROOT_USER
+file_env OPENSTOR_ROOT_PASSWORD
+file_env OPENSTOR_KMS_MASTER_KEY
 
 if credential_check_required "$@"; then validate_credentials; fi
 

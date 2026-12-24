@@ -136,7 +136,7 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "MissingParameter") {
 				t.Errorf("STS route removed: %d %s", rec.Code, rec.Body.String())
 			}
-			for _, path := range []string{prometheusMetricsPathLegacy, prometheusMetricsV2ClusterPath, prometheusMetricsV2NodePath} {
+			for _, path := range []string{prometheusMetricsV2ClusterPath, prometheusMetricsV2NodePath} {
 				rec = httptest.NewRecorder()
 				s3.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, openstorReservedBucketPath+path, nil))
 				if rec.Code != http.StatusForbidden {
@@ -176,7 +176,7 @@ func TestEmbeddedWebRemovalMetricsBearerAuthentication(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := httptest.NewRequest(http.MethodGet, "/openstor/prometheus/metrics", nil)
+			req := httptest.NewRequest(http.MethodGet, "/openstor/v2/metrics/cluster", nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
@@ -187,7 +187,7 @@ func TestEmbeddedWebRemovalMetricsBearerAuthentication(t *testing.T) {
 		})
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/prometheus/metrics", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/v2/metrics/cluster", nil))
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("anonymous metrics changed: %d", rec.Code)
 	}

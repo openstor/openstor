@@ -51,13 +51,13 @@ docker run -d --name openstor `
   openstor/openstor:latest server --console-address ":9001" /data
 ```
 
-S3 端点为 <http://127.0.0.1:9000>，Admin 端点为 <http://127.0.0.1:9001>。使用已配置的凭据，通过 OC [验证上传与下载](../../../README_zh_CN.md#验证部署)，同一别名可保存两个端点。浏览器访问由独立的 [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/console.md)提供，使用自己的监听地址。连接 OC 时保留现有 S3/Admin 端口、代理映射和各自的 CA 设置。
+S3 端点为 <http://127.0.0.1:9000>，Admin 端点为 <http://127.0.0.1:9001>。使用已配置的凭据，通过 OpenStor CLI [验证上传与下载](../../../README_zh_CN.md#验证部署)，同一别名可保存两个端点。浏览器访问由独立的 [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/console.md)提供，使用自己的监听地址。连接时保留现有 S3/Admin 端口、代理映射和各自的 CA 设置。
 
 命名卷不会随容器删除。重新创建容器时，应使用同一数据卷与凭据。临时测试可去掉 `--mount` 和 `-d`，加上 `--rm`；Docker 会在删除该容器时清理匿名数据卷。若已有实例运行，请使用不同容器名和空闲端口。
 
 ## 凭据、密钥文件与非 root 运行
 
-镜像入口脚本会拒绝缺失、不完整或默认的凭据。`OPENSTOR_ROOT_USER` 和 `OPENSTOR_ROOT_PASSWORD` 作为一组优先于旧的 `OPENSTOR_ACCESS_KEY` 和 `OPENSTOR_SECRET_KEY`，不要各取一半混用。
+镜像入口脚本拒绝缺失、不完整、默认或冲突的凭据。必须配置 `OPENSTOR_ROOT_USER` 与 `OPENSTOR_ROOT_PASSWORD`，或对应 `_FILE` 变量；不读取旧凭据变量名。
 
 使用密钥文件时，将 `OPENSTOR_ROOT_USER_FILE` 和／或 `OPENSTOR_ROOT_PASSWORD_FILE` 指向容器内可读、非空的普通文件。绝对路径会强制检查文件是否存在。同一凭据同时设置非空环境值和已存在的 `_FILE` 文件会报错。这些变量由容器入口脚本读取，裸金属二进制不读取它们。
 
@@ -107,8 +107,8 @@ docker build --build-arg VCS_REF="$(git rev-parse HEAD)" -t openstor:local .
 
 ## 继续阅读
 
-- [容器凭据迁移与安全 Compose 配置](../../../README_DOCKER_SECURITY.md)
+- [容器凭据与安全 Compose 配置](../../../README_DOCKER_SECURITY.md)
 - [分布式部署](../distributed/README.md)与[纠删码](../erasure/README.md)
 - [TLS](../tls/README.md)，包括证书挂载
-- [OC 配置与独立管理端点](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/configuration.md)
+- [OpenStor CLI 配置与独立管理端点](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/configuration.md)
 - [历史编排示例](../orchestration/README.md)：使用前应按当前服务核对镜像、凭据和拓扑

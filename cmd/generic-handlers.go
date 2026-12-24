@@ -222,7 +222,6 @@ func guessIsMetricsReq(req *http.Request) bool {
 	}
 	aType := getRequestAuthType(req)
 	return (aType == authTypeAnonymous || aType == authTypeJWT) &&
-		req.URL.Path == openstorReservedBucketPath+prometheusMetricsPathLegacy ||
 		req.URL.Path == openstorReservedBucketPath+prometheusMetricsV2ClusterPath ||
 		req.URL.Path == openstorReservedBucketPath+prometheusMetricsV2NodePath
 }

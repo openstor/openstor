@@ -4,7 +4,7 @@
 
 ## Prerequisites and images
 
-Install [Docker Engine](https://docs.docker.com/engine/install/) or Docker Desktop with Linux containers enabled. OpenStor's published container images are Linux images, including when run from macOS or Windows. The release workflow builds Linux amd64, arm64 and ppc64le images.
+Install [Docker Engine](https://docs.docker.com/engine/install/) or Docker Desktop with Linux containers enabled. OpenStor's published container images are Linux images, including when run from macOS or Windows. The release workflow builds Linux amd64 and arm64 images.
 
 Choose Docker Hub or the GitHub Container Registry (GHCR):
 
@@ -51,13 +51,13 @@ docker run -d --name openstor `
   openstor/openstor:latest server --console-address ":9001" /data
 ```
 
-The S3 endpoint is <http://127.0.0.1:9000> and the Admin endpoint is <http://127.0.0.1:9001>. [Verify an upload and download](../../README.md#verify) with OC using the configured credentials; its alias can store both endpoints. Browser access uses the standalone [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md), with its own listener. Preserve existing S3/Admin ports, proxy mappings and separate CA settings when connecting OC.
+The S3 endpoint is <http://127.0.0.1:9000> and the Admin endpoint is <http://127.0.0.1:9001>. [Verify an upload and download](../../README.md#verify) with OpenStor CLI using the configured credentials; its alias can store both endpoints. Browser access uses the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md), with its own listener. Preserve S3/Admin ports, proxy mappings, and separate CA settings when connecting.
 
 The named volume survives container removal. Recreating the container requires the same volume and credentials. For disposable testing, omit `--mount` and use `--rm` without `-d`; Docker removes the anonymous data volume when that container is removed. Use a separate container name and free ports if another instance is running.
 
 ## Credentials, secret files and non-root operation
 
-The image entrypoint rejects missing, incomplete or default credential pairs. `OPENSTOR_ROOT_USER` and `OPENSTOR_ROOT_PASSWORD` take precedence as a pair over legacy `OPENSTOR_ACCESS_KEY` and `OPENSTOR_SECRET_KEY`. Do not mix half of each pair.
+The image entrypoint rejects missing, incomplete, default, or conflicting credential pairs. Configure `OPENSTOR_ROOT_USER` and `OPENSTOR_ROOT_PASSWORD`, or their `_FILE` variants. Legacy credential names are not read.
 
 For secret files, set `OPENSTOR_ROOT_USER_FILE` and/or `OPENSTOR_ROOT_PASSWORD_FILE` to readable, nonempty regular files inside the container. An absolute path enforces presence. A nonempty environment value and an existing `_FILE` value for the same credential are an error. These variables are read by the container entrypoint, not by a bare-metal server binary.
 
@@ -107,8 +107,8 @@ Replace the image name in the startup example with `openstor:local`. By comparis
 
 ## Further reading
 
-- [Container credential migration and secure Compose profile](../../README_DOCKER_SECURITY.md)
+- [Container credentials and secure Compose profile](../../README_DOCKER_SECURITY.md)
 - [Distributed deployment](../distributed/README.md) and [erasure coding](../erasure/README.md)
 - [TLS](../tls/README.md), including certificate mounts
-- [OC configuration and separate management endpoints](https://github.com/openstor/openstor-cli/blob/main/docs/configuration.md)
+- [OpenStor CLI configuration and separate management endpoints](https://github.com/openstor/openstor-cli/blob/main/docs/configuration.md)
 - [Historical orchestration examples](../orchestration/README.md): review their images, credentials and topology against the current server before use

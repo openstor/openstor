@@ -119,12 +119,12 @@ even if compression is enabled for all types.
 
 ## To test the setup
 
-To test this setup, practice put calls to the server using `oc` and use `mc ls` on
+To test this setup, practice put calls to the server using `openstor-cli` and use `openstor-cli ls` on
 the data directory to view the size of the object.
 
 ## Explore Further
 
-- [Use `oc` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
+- [Use `openstor-cli` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
 - [Use `aws-cli` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
 - [Use `s3cmd` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
 - [Use OpenStor SDK with OpenStor Server](https://github.com/openstor/openstor-sdk#readme)

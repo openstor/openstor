@@ -14,7 +14,7 @@
 - [Sample Response](#sample-response)
 - [Using WebIdentity API](#using-webidentity-api)
 - [Authorization Flow](#authorization-flow)
-- [Browser access with OC OIDC](#browser-access-with-oc-oidc)
+- [Browser access with OpenStor CLI OIDC](#browser-access-with-oc-oidc)
 - [Explore Further](#explore-further)
 
 ## Introduction
@@ -141,9 +141,9 @@ $ go run web-identity.go -cid 204367807228-ok7601k6gj1pgge7m09h7d79co8p35xx.apps
 - Once obtained the JWT id_token is further sent to STS endpoint i.e OpenStor to retrieve temporary credentials.
 - Temporary credentials are displayed on the browser upon successful retrieval.
 
-## Browser access with OC OIDC
+## Browser access with OpenStor CLI OIDC
 
-The server does not provide an embedded OpenID login page. Browser access uses the standalone [OC Web Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) from source or a release containing `--auth-mode oidc`. The administrator configures OC's fixed issuer/client ID, browser HTTPS origin and callback, and actual S3/Admin HTTPS URLs with independent CA trust. Register OC's callback with the IdP and validate its profile against the selected OC version. Each browser session uses that user's STS credentials and server policy, without a shared administrator identity. See [removal scope and release gates](../web-console-removal.md); older releases do not acquire OIDC browser login automatically.
+The server does not provide an embedded OpenID login page. Browser access uses the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) from source or a release containing `--auth-mode oidc`. The administrator configures OC's fixed issuer/client ID, browser HTTPS origin and callback, and actual S3/Admin HTTPS URLs with independent CA trust. Register OC's callback with the IdP and validate its profile against the selected OC version. Each browser session uses that user's STS credentials and server policy, without a shared administrator identity. See [removal scope and release gates](../web-console-removal.md); older releases do not acquire OIDC browser login automatically.
 
 The server's STS endpoint still needs OpenID configuration. Use an OC alias authorized for administration, with its separate `--admin-url` if the server uses `--console-address`, then restart OpenStor after applying the configuration:
 

@@ -37,7 +37,7 @@ const (
 	fail             = "FAIL" // Indicate that a test failed
 	livenessPath     = "/openstor/health/live"
 	readinessPath    = "/openstor/health/ready"
-	prometheusPath   = "/openstor/prometheus/metrics"
+	prometheusPath   = "/openstor/v2/metrics/cluster"
 	prometheusPathV2 = "/openstor/v2/metrics/cluster"
 	timeout          = time.Duration(30 * time.Second)
 )

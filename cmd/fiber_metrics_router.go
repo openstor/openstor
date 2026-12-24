@@ -29,11 +29,9 @@ func registerMetricsRouterFiber(app *fiber.App) {
 	}
 	switch getPrometheusAuthType() {
 	case prometheusPublic:
-		register(prometheusMetricsPathLegacy, adaptor.HTTPHandler(metricsHandler()))
 		register(prometheusMetricsV2ClusterPath, adaptor.HTTPHandler(metricsServerHandler()))
 		register(prometheusMetricsV2NodePath, adaptor.HTTPHandler(metricsNodeHandler()))
 	default:
-		register(prometheusMetricsPathLegacy, adaptor.HTTPHandler(AuthMiddleware(metricsHandler())))
 		register(prometheusMetricsV2ClusterPath, adaptor.HTTPHandler(AuthMiddleware(metricsServerHandler())))
 		register(prometheusMetricsV2NodePath, adaptor.HTTPHandler(AuthMiddleware(metricsNodeHandler())))
 	}

@@ -8,8 +8,6 @@ services:
       OPENSTOR_ROOT_USER: ${OPENSTOR_ROOT_USER:?Set a non-default administrator name}
       OPENSTOR_ROOT_USER_FILE: ''
       OPENSTOR_ROOT_PASSWORD_FILE: /run/secrets/openstor_root_password
-      OPENSTOR_ACCESS_KEY_FILE: ''
-      OPENSTOR_SECRET_KEY_FILE: ''
     secrets:
       - openstor_root_password
     volumes:
