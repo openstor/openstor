@@ -678,16 +678,16 @@ func (a adminAPIHandlers) HealHandler(w http.ResponseWriter, r *http.Request) {
 
 	healPath := types.PathJoin(hip.bucket, hip.objPrefix)
 	if hip.clientToken == "" && !hip.forceStart && !hip.forceStop {
-		nh, exists := globalAllHealState.getHealSequence(healPath)
-		if exists && !nh.hasEnded() && len(nh.currentStatus.Items) > 0 {
-			clientToken := nh.clientToken
+		nh, exists := globalAllHealState.GetHealSequence(healPath)
+		if exists && !nh.HasEnded() && nh.HasPendingItems() {
+			clientToken := nh.ClientToken()
 			if globalIsDistErasure {
-				clientToken = fmt.Sprintf("%s@%d", nh.clientToken, GetProxyEndpointLocalIndex(globalProxyEndpoints))
+				clientToken = fmt.Sprintf("%s@%d", nh.ClientToken(), GetProxyEndpointLocalIndex(globalProxyEndpoints))
 			}
 			b, err := json.Marshal(madmin.HealStartSuccess{
 				ClientToken:   clientToken,
-				ClientAddress: nh.clientAddress,
-				StartTime:     nh.startTime,
+				ClientAddress: nh.ClientAddress(),
+				StartTime:     nh.StartTime(),
 			})
 			if err != nil {
 				writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
@@ -703,7 +703,7 @@ func (a adminAPIHandlers) HealHandler(w http.ResponseWriter, r *http.Request) {
 	if hip.clientToken != "" && !hip.forceStart && !hip.forceStop {
 		// Since clientToken is given, fetch heal status from running
 		// heal sequence.
-		respBytes, errCode := globalAllHealState.PopHealStatusJSON(
+		respBytes, errCode := popHealStatusJSON(
 			healPath, hip.clientToken)
 		if errCode != ErrNone {
 			writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(errCode), r.URL)
@@ -719,14 +719,14 @@ func (a adminAPIHandlers) HealHandler(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case hip.forceStop:
 		go func() {
-			respBytes, apiErr := globalAllHealState.stopHealSequence(healPath)
+			respBytes, apiErr := stopHealSequence(healPath)
 			hr := healResp{respBytes: respBytes, apiErr: apiErr}
 			respCh <- hr
 		}()
 	case hip.clientToken == "":
-		nh := newHealSequence(GlobalContext, hip.bucket, hip.objPrefix, handlers.GetSourceIP(r), hip.hs, hip.forceStart)
+		nh := xl.NewHealSequence(GlobalContext, hip.bucket, hip.objPrefix, handlers.GetSourceIP(r), hip.hs, hip.forceStart, cmdXLRuntime())
 		go func() {
-			respBytes, apiErr, errMsg := globalAllHealState.LaunchNewHealSequence(nh, objectAPI)
+			respBytes, apiErr, errMsg := launchNewHealSequence(nh, objectAPI)
 			hr := healResp{respBytes, apiErr, errMsg}
 			respCh <- hr
 		}()
@@ -742,7 +742,7 @@ func (a adminAPIHandlers) HealHandler(w http.ResponseWriter, r *http.Request) {
 // If no ObjectLayer is provided no set status is returned.
 func getAggregatedBackgroundHealState(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, error) {
 	// Get local heal status first
-	bgHealStates, ok := getBackgroundHealStatus(ctx, o)
+	bgHealStates, ok := cmdGetBackgroundHealStatus(ctx, o)
 	if !ok {
 		return bgHealStates, types.ErrServerNotInitialized
 	}

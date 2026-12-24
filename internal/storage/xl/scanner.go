@@ -42,7 +42,8 @@ import (
 )
 
 const (
-	bgHealingUUID = "0000-0000-0000-0000"
+	BgHealingUUID = "0000-0000-0000-0000"
+	NopHeal       = ""
 
 	dataScannerSleepPerFolder = time.Millisecond // Time to wait between folders.
 	DataUsageUpdateDirCycles  = 16               // Visit all folders every n cycles.
@@ -510,7 +511,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 			continue
 		}
 
-		bgSeq, found := f.rt.getHealSequence(bgHealingUUID)
+		bgSeq, found := f.rt.getHealSequence(BgHealingUUID)
 		if !found {
 			continue
 		}

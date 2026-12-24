@@ -55,8 +55,13 @@ func (z *ErasureServerPools) SinglePool() bool {
 	return len(z.ServerPools) == 1
 }
 
-// Initialize new pool of erasure sets.
-func (rt *Runtime) NewErasureServerPools(ctx context.Context, endpointServerPools types.EndpointServerPools) (types.ObjectLayer, error) {
+// NewServerPools initializes a static server pool of erasure sets using explicit configuration and dependencies.
+func NewServerPools(ctx context.Context, endpointServerPools types.EndpointServerPools, cfg Config, deps Deps) (types.ObjectLayer, error) {
+	return NewRuntime(cfg, deps).newErasureServerPools(ctx, endpointServerPools)
+}
+
+// initialize new pool of erasure sets.
+func (rt *Runtime) newErasureServerPools(ctx context.Context, endpointServerPools types.EndpointServerPools) (types.ObjectLayer, error) {
 	var (
 		deploymentID       string
 		distributionAlgo   string

@@ -127,14 +127,14 @@ func healingMetricsPrometheus(ch chan<- prometheus.Metric) {
 	if !globalIsErasure {
 		return
 	}
-	bgSeq, exists := globalBackgroundHealState.getHealSequenceByToken(bgHealingUUID)
+	bgSeq, exists := globalBackgroundHealState.GetHealSequenceByToken(xl.BgHealingUUID)
 	if !exists {
 		return
 	}
 
 	var dur time.Duration
-	if !bgSeq.lastHealActivity.IsZero() {
-		dur = time.Since(bgSeq.lastHealActivity)
+	if !bgSeq.LastHealActivity().IsZero() {
+		dur = time.Since(bgSeq.LastHealActivity())
 	}
 
 	ch <- prometheus.MustNewConstMetric(
@@ -145,7 +145,7 @@ func healingMetricsPrometheus(ch chan<- prometheus.Metric) {
 		prometheus.GaugeValue,
 		float64(dur),
 	)
-	for k, v := range bgSeq.getScannedItemsMap() {
+	for k, v := range bgSeq.ScannedItemsMap() {
 		ch <- prometheus.MustNewConstMetric(
 			prometheus.NewDesc(
 				prometheus.BuildFQName(healMetricsNamespace, "objects", "scanned"),
@@ -155,7 +155,7 @@ func healingMetricsPrometheus(ch chan<- prometheus.Metric) {
 			float64(v), string(k),
 		)
 	}
-	for k, v := range bgSeq.getHealedItemsMap() {
+	for k, v := range bgSeq.HealedItemsMap() {
 		ch <- prometheus.MustNewConstMetric(
 			prometheus.NewDesc(
 				prometheus.BuildFQName(healMetricsNamespace, "objects", "healed"),
@@ -165,7 +165,7 @@ func healingMetricsPrometheus(ch chan<- prometheus.Metric) {
 			float64(v), string(k),
 		)
 	}
-	for k, v := range bgSeq.gethealFailedItemsMap() {
+	for k, v := range bgSeq.HealFailedItemsMap() {
 		// healFailedItemsMap stores the endpoint and volume state separated by comma,
 		// split the fields and pass to channel at correct index
 		s := strings.Split(k, ",")

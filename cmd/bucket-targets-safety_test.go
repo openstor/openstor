@@ -38,7 +38,7 @@ func targetTestSetup(t *testing.T) (types.ObjectLayer, *BucketTargetSys, string)
 		cancel()
 		t.Fatal(err)
 	}
-	obj, err := cmdXLRuntime().NewErasureServerPools(ctx, mustGetPoolEndpoints(disks...))
+	obj, err := xl.NewServerPools(ctx, mustGetPoolEndpoints(disks...), cmdXLConfig(), cmdXLDeps())
 	if err != nil {
 		cancel()
 		removeRoots(disks)

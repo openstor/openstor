@@ -990,18 +990,18 @@ func getOpenStorHealingMetrics() MetricsGroup {
 			if !globalIsErasure {
 				return
 			}
-			bgSeq, exists := globalBackgroundHealState.getHealSequenceByToken(bgHealingUUID)
+			bgSeq, exists := globalBackgroundHealState.GetHealSequenceByToken(xl.BgHealingUUID)
 			if !exists {
 				return
 			}
 
-			if bgSeq.lastHealActivity.IsZero() {
+			if bgSeq.LastHealActivity().IsZero() {
 				return
 			}
 
 			metrics = append(metrics, xl.Metric{
 				Description: getHealLastActivityTimeMD(),
-				Value:       float64(time.Since(bgSeq.lastHealActivity)),
+				Value:       float64(time.Since(bgSeq.LastHealActivity())),
 			})
 			metrics = append(metrics, getObjectsScanned(bgSeq)...)
 			metrics = append(metrics, getScannedItems(bgSeq)...)
@@ -1011,9 +1011,9 @@ func getOpenStorHealingMetrics() MetricsGroup {
 	}
 }
 
-func getFailedItems(seq *healSequence) (m []xl.Metric) {
+func getFailedItems(seq *xl.HealSequence) (m []xl.Metric) {
 	m = make([]xl.Metric, 0, 1)
-	for k, v := range seq.gethealFailedItemsMap() {
+	for k, v := range seq.HealFailedItemsMap() {
 		s := strings.Split(k, ",")
 		m = append(m, xl.Metric{
 			Description: getHealObjectsFailTotalMD(),
@@ -1027,8 +1027,8 @@ func getFailedItems(seq *healSequence) (m []xl.Metric) {
 	return
 }
 
-func getScannedItems(seq *healSequence) (m []xl.Metric) {
-	items := seq.getHealedItemsMap()
+func getScannedItems(seq *xl.HealSequence) (m []xl.Metric) {
+	items := seq.HealedItemsMap()
 	m = make([]xl.Metric, 0, len(items))
 	for k, v := range items {
 		m = append(m, xl.Metric{
@@ -1040,10 +1040,10 @@ func getScannedItems(seq *healSequence) (m []xl.Metric) {
 	return
 }
 
-func getObjectsScanned(seq *healSequence) (m []xl.Metric) {
-	items := seq.getHealedItemsMap()
+func getObjectsScanned(seq *xl.HealSequence) (m []xl.Metric) {
+	items := seq.HealedItemsMap()
 	m = make([]xl.Metric, 0, len(items))
-	for k, v := range seq.getScannedItemsMap() {
+	for k, v := range seq.ScannedItemsMap() {
 		m = append(m, xl.Metric{
 			Description:    getHealObjectsTotalMD(),
 			VariableLabels: map[string]string{"type": string(k)},

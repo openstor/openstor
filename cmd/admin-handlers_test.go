@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -118,7 +119,7 @@ func initTestErasureObjLayer(ctx context.Context) (types.ObjectLayer, []string, 
 	}
 	endpoints := mustGetPoolEndpoints(erasureDirs...)
 	globalPolicySys = NewPolicySys()
-	objLayer, err := cmdXLRuntime().NewErasureServerPools(ctx, endpoints)
+	objLayer, err := xl.NewServerPools(ctx, endpoints, cmdXLConfig(), cmdXLDeps())
 	if err != nil {
 		return nil, nil, err
 	}

@@ -27,6 +27,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
@@ -249,11 +250,11 @@ var (
 	// Deployment ID - unique per deployment
 	globalDeploymentID string
 
-	globalAllHealState *allHealState
+	globalAllHealState *xl.AllHealState
 
 	// The always present healing routine ready to heal objects
-	globalBackgroundHealRoutine *healRoutine
-	globalBackgroundHealState   *allHealState
+	globalBackgroundHealRoutine *xl.HealRoutine
+	globalBackgroundHealState   *xl.AllHealState
 
 	// If writes to FS backend should be O_SYNC.
 	globalFSOSync bool

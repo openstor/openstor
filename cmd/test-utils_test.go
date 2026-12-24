@@ -517,28 +517,16 @@ func resetGlobalIsErasure() {
 func resetGlobalHealState() {
 	// Init global heal state
 	if globalAllHealState == nil {
-		globalAllHealState = newHealState(GlobalContext, false)
+		globalAllHealState = xl.NewHealState(GlobalContext, false, cmdXLRuntime())
 	} else {
-		globalAllHealState.Lock()
-		for _, v := range globalAllHealState.healSeqMap {
-			if !v.hasEnded() {
-				v.stop()
-			}
-		}
-		globalAllHealState.Unlock()
+		globalAllHealState.StopAllSequences()
 	}
 
 	// Init background heal state
 	if globalBackgroundHealState == nil {
-		globalBackgroundHealState = newHealState(GlobalContext, false)
+		globalBackgroundHealState = xl.NewHealState(GlobalContext, false, cmdXLRuntime())
 	} else {
-		globalBackgroundHealState.Lock()
-		for _, v := range globalBackgroundHealState.healSeqMap {
-			if !v.hasEnded() {
-				v.stop()
-			}
-		}
-		globalBackgroundHealState.Unlock()
+		globalBackgroundHealState.StopAllSequences()
 	}
 }
 
@@ -1495,7 +1483,7 @@ func newTestObjectLayer(ctx context.Context, endpointServerPools types.EndpointS
 		return fs.New(ctx, endpointServerPools[0].Endpoints[0].Path, newFSConfig())
 	}
 
-	z, err := cmdXLRuntime().NewErasureServerPools(ctx, endpointServerPools)
+	z, err := xl.NewServerPools(ctx, endpointServerPools, cmdXLConfig(), cmdXLDeps())
 	if err != nil {
 		return nil, err
 	}

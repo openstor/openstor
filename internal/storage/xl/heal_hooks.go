@@ -28,7 +28,7 @@ func healOptsValue(opts *madmin.HealOpts) madmin.HealOpts {
 
 func (rt *Runtime) mustGetHealSequence(ctx context.Context) HealSequenceHooks {
 	for {
-		if seq, ok := rt.getHealSequence(bgHealingUUID); ok {
+		if seq, ok := rt.getHealSequence(BgHealingUUID); ok {
 			return seq
 		}
 		select {

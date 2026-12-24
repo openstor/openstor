@@ -8,6 +8,7 @@ package cmd
 import (
 	"context"
 	"crypto/x509"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -79,7 +80,11 @@ func cmdHealConfig() heal.Config {
 }
 
 func cmdXLRuntime() *xl.Runtime {
-	return xl.NewRuntime(xl.Config{
+	return xl.NewRuntime(cmdXLConfig(), cmdXLDeps())
+}
+
+func cmdXLConfig() xl.Config {
+	return xl.Config{
 		Logger:                 globalLogger,
 		OperationTimeout:       globalOperationTimeout,
 		DeleteOperationTimeout: globalDeleteOperationTimeout,
@@ -131,7 +136,7 @@ func cmdXLRuntime() *xl.Runtime {
 		DataUpdateTracker: intDataUpdateTracker,
 		ScannerSleeper:    scannerSleeper,
 		ScannerCycle:      scannerCycle,
-	}, cmdXLDeps())
+	}
 }
 
 func cmdXLDeps() xl.Deps {
@@ -231,7 +236,9 @@ func cmdXLDeps() xl.Deps {
 		TransitionStorageClass: transitionSC,
 		RequireNewObject:       requireNewErasureObject,
 		QueueObjectHeal: func(bucket, object, versionID string, scan madmin.HealScanMode) {
-			healObject(bucket, object, versionID, scan)
+			if globalBackgroundHealState != nil {
+				globalBackgroundHealState.QueueHealObject(bucket, object, versionID, scan)
+			}
 		},
 		CleanupTransitionBeforeDelete: cleanupTransitionBeforeDelete,
 		CheckDeletePreconditions:      checkObjectDeletePreconditions,
@@ -290,7 +297,9 @@ func cmdXLDeps() xl.Deps {
 			return bucketMetadataTransactionKey(bucket)
 		},
 		UpdateHealingTracker: func(h *types.HealingTracker) {
-			globalBackgroundHealState.updateHealStatus(h)
+			if globalBackgroundHealState != nil {
+				globalBackgroundHealState.UpdateHealStatus(h)
+			}
 		},
 		LookupDiskLoc: func(diskID string) (int, int, int) {
 			if api := newObjectLayerFn(); api != nil {
@@ -304,6 +313,26 @@ func cmdXLDeps() xl.Deps {
 		},
 		GetLocalDiskIDs: func(ctx context.Context) [][]string {
 			return globalNotificationSys.GetLocalDiskIDs(ctx)
+		},
+		GetHealSequence: func(token string) (xl.HealSequenceHooks, bool) {
+			state := cmdBackgroundHealState()
+			if state == nil {
+				return nil, false
+			}
+			seq, ok := state.GetHealSequenceByToken(token)
+			if !ok {
+				return nil, false
+			}
+			return seq, true
+		},
+		QueueHealTask: func(task xl.HealTask) {
+			if globalBackgroundHealRoutine != nil {
+				globalBackgroundHealRoutine.QueueHealTask(task)
+			}
+		},
+		HealErrorDetail: func(ctx context.Context, err error) string {
+			apiErr := toAdminAPIErr(ctx, err)
+			return fmt.Sprintf("%s: %s", apiErr.Code, apiErr.Description)
 		},
 		Peer: cmdPeerHooks(),
 	}

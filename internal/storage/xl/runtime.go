@@ -156,6 +156,8 @@ type Deps struct {
 	BucketMetadataTransactionKey func(string) string
 	GetLocalDiskIDs              func(context.Context) [][]string
 	Peer                         PeerHooks
+	QueueHealTask                func(HealTask)
+	HealErrorDetail              func(context.Context, error) string
 }
 
 // Runtime combines configuration and explicit collaborators for XL instances.
@@ -362,6 +364,13 @@ func (rt *Runtime) isErasure() bool {
 	return rt.IsErasure()
 }
 
+func (rt *Runtime) localProxyIndex() int {
+	if rt == nil || rt.LocalProxyIndex == nil {
+		return -1
+	}
+	return rt.LocalProxyIndex()
+}
+
 func (rt *Runtime) isDistErasure() bool {
 	if rt == nil || rt.IsDistErasure == nil {
 		return false
@@ -407,6 +416,19 @@ func (rt *Runtime) scannerCycle() *SafeDuration {
 		return &SafeDuration{}
 	}
 	return rt.ScannerCycle
+}
+
+func (rt *Runtime) queueHealTask(task HealTask) {
+	if rt != nil && rt.QueueHealTask != nil {
+		rt.QueueHealTask(task)
+	}
+}
+
+func (rt *Runtime) healErrorDetail(ctx context.Context, err error) string {
+	if rt != nil && rt.HealErrorDetail != nil {
+		return rt.HealErrorDetail(ctx, err)
+	}
+	return err.Error()
 }
 
 func (rt *Runtime) getHealSequence(token string) (HealSequenceHooks, bool) {

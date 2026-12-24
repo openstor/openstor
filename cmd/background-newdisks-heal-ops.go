@@ -106,7 +106,7 @@ func saveHealingTracker(ctx context.Context, h *types.HealingTracker) error {
 	if err != nil {
 		return err
 	}
-	globalBackgroundHealState.updateHealStatus(h)
+	globalBackgroundHealState.UpdateHealStatus(h)
 	return h.Disk.WriteAll(ctx, types.OpenStorMetaBucket,
 		types.PathJoin(types.BucketMetaPrefix, types.SlashSeparator, types.HealingTrackerFilename),
 		htrackerBytes)
@@ -120,33 +120,33 @@ func initAutoHeal(ctx context.Context, objAPI types.ObjectLayer) {
 
 	initBackgroundHealing(ctx, objAPI) // start quick background healing
 
-	bgSeq := mustGetHealSequence(ctx)
+	bgSeq := xl.MustGetHealSequence(ctx, cmdBackgroundHealState)
 	if bgSeq == nil {
 		return
 	}
 
-	globalBackgroundHealState.pushHealLocalDisks(getLocalDisksToHeal()...)
+	globalBackgroundHealState.PushHealLocalDisks(getLocalDisksToHeal()...)
 
-	if drivesToHeal := globalBackgroundHealState.healDriveCount(); drivesToHeal > 0 {
+	if drivesToHeal := globalBackgroundHealState.HealDriveCount(); drivesToHeal > 0 {
 		globalLogger.Info(fmt.Sprintf("Found drives to heal %d, waiting until %s to heal the content...",
 			drivesToHeal, defaultMonitorNewDiskInterval))
 
 		// Heal any disk format and metadata early, if possible.
 		// Start with format healing
-		if err := bgSeq.healDiskFormat(); err != nil {
+		if err := bgSeq.HealDiskFormat(); err != nil {
 			if newObjectLayerFn() != nil {
 				// log only in situations, when object layer
 				// has fully initialized.
-				globalLogger.LogIf(bgSeq.ctx, err)
+				globalLogger.LogIf(bgSeq.Context(), err)
 			}
 		}
 	}
 
-	if err := bgSeq.healDiskMeta(objAPI); err != nil {
+	if err := bgSeq.HealDiskMeta(objAPI); err != nil {
 		if newObjectLayerFn() != nil {
 			// log only in situations, when object layer
 			// has fully initialized.
-			globalLogger.LogIf(bgSeq.ctx, err)
+			globalLogger.LogIf(bgSeq.Context(), err)
 		}
 	}
 
@@ -175,16 +175,16 @@ func getLocalDisksToHeal() (disksToHeal types.Endpoints) {
 
 func initBackgroundHealing(ctx context.Context, objAPI types.ObjectLayer) {
 	// Run the background healer
-	globalBackgroundHealRoutine = newHealRoutine()
-	go globalBackgroundHealRoutine.run(ctx, objAPI)
+	globalBackgroundHealRoutine = xl.NewHealRoutine()
+	go globalBackgroundHealRoutine.Run(ctx, objAPI)
 
-	globalBackgroundHealState.LaunchNewHealSequence(newBgHealSequence(), objAPI)
+	globalBackgroundHealState.LaunchNewHealSequence(xl.NewBackgroundHealSequence(ctx, cmdXLRuntime()), objAPI)
 }
 
 // monitorLocalDisksAndHeal - ensures that detected new disks are healed
 //  1. Only the concerned erasure set will be listed and healed
 //  2. Only the node hosting the disk is responsible to perform the heal
-func monitorLocalDisksAndHeal(ctx context.Context, z *xl.ErasureServerPools, bgSeq *healSequence) {
+func monitorLocalDisksAndHeal(ctx context.Context, z *xl.ErasureServerPools, bgSeq *xl.HealSequence) {
 	// Perform automatic disk healing when a disk is replaced locally.
 	diskCheckTimer := time.NewTimer(defaultMonitorNewDiskInterval)
 	defer diskCheckTimer.Stop()
@@ -199,13 +199,13 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *xl.ErasureServerPools, bgS
 
 			var erasureSetInPoolDisksToHeal []map[int][]types.StorageAPI
 
-			healDisks := globalBackgroundHealState.getHealLocalDiskEndpoints()
+			healDisks := globalBackgroundHealState.GetHealLocalDiskEndpoints()
 			if len(healDisks) > 0 {
 				// Reformat disks
-				bgSeq.sourceCh <- healSource{bucket: types.SlashSeparator}
+				bgSeq.EnqueueBucket(types.SlashSeparator)
 
 				// Ensure that reformatting disks is finished
-				bgSeq.sourceCh <- healSource{bucket: nopHeal}
+				bgSeq.EnqueueBucket(xl.NopHeal)
 
 				globalLogger.Info(fmt.Sprintf("Found drives to heal %d, proceeding to heal content...",
 					len(healDisks)))
@@ -310,7 +310,7 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *xl.ErasureServerPools, bgS
 							globalLogger.LogIf(ctx, tracker.Delete(ctx))
 
 							// Only upon success pop the healed disk.
-							globalBackgroundHealState.popHealLocalDisks(disk.Endpoint())
+							globalBackgroundHealState.PopHealLocalDisks(disk.Endpoint())
 						}
 					}(setIndex, disks)
 				}

@@ -4645,6 +4645,42 @@
         "file": "internal/storage/xl/rest_auth.go",
         "name": "ErrDiskStale",
         "reason": "static disk error sentinel value"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/admin_heal_ops.go",
+        "name": "errHealIdleTimeout",
+        "reason": "static heal error sentinel value"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/admin_heal_ops.go",
+        "name": "errHealStopSignalled",
+        "reason": "static heal error sentinel compared by identity"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/admin_heal_ops.go",
+        "name": "ErrHealAlreadyRunning",
+        "reason": "static heal error sentinel mapped to admin API error"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/admin_heal_ops.go",
+        "name": "ErrHealOverlappingPaths",
+        "reason": "static heal error sentinel mapped to admin API error"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/admin_heal_ops.go",
+        "name": "ErrHealInvalidClientToken",
+        "reason": "static heal error sentinel mapped to admin API error"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/admin_heal_ops.go",
+        "name": "ErrInternalHealState",
+        "reason": "static heal error sentinel mapped to admin API error"
       }
     ],
     "serviceLocatorAllowlist": []

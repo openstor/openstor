@@ -237,8 +237,8 @@ func newAllSubsystems() {
 	if globalIsErasure {
 		globalHealStateLK.Lock()
 		// New global heal state
-		globalAllHealState = newHealState(GlobalContext, true)
-		globalBackgroundHealState = newHealState(GlobalContext, false)
+		globalAllHealState = xl.NewHealState(GlobalContext, true, cmdXLRuntime())
+		globalBackgroundHealState = xl.NewHealState(GlobalContext, false, cmdXLRuntime())
 		globalHealStateLK.Unlock()
 	}
 
@@ -635,5 +635,5 @@ func newObjectLayer(ctx context.Context, endpointServerPools types.EndpointServe
 		return fs.New(ctx, endpointServerPools[0].Endpoints[0].Path, newFSConfig())
 	}
 
-	return cmdXLRuntime().NewErasureServerPools(ctx, endpointServerPools)
+	return xl.NewServerPools(ctx, endpointServerPools, cmdXLConfig(), cmdXLDeps())
 }

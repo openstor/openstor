@@ -149,7 +149,7 @@ func cmdPeerHooks() xl.PeerHooks {
 		SubscribeConsoleLog: func(ch chan interface{}, doneCh <-chan struct{}) {
 			globalConsoleSys.Subscribe(ch, doneCh, "", 0, string(logger.All), nil)
 		},
-		BackgroundHealStatus: getBackgroundHealStatus,
+		BackgroundHealStatus: cmdGetBackgroundHealStatus,
 		BandwidthReport: func(selectBuckets bucketBandwidth.SelectionFunction) *bandwidth.Report {
 			return globalBucketMonitor.GetReport(selectBuckets)
 		},
