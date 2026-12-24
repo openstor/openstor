@@ -1,6 +1,6 @@
 // Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
 
-package cmd
+package bucket
 
 import (
 	"bytes"
@@ -20,10 +20,10 @@ import (
 )
 
 const lifecycleTargetRegistryFile = ".transition-targets.json"
-const lifecycleTargetRegistryMaxSize = 4 << 20
-const lifecycleTargetRegistryMaxJobs = 10000
+const LifecycleTargetRegistryMaxSize = 4 << 20
+const LifecycleTargetRegistryMaxJobs = 10000
 
-type lifecycleTargetPin struct {
+type LifecycleTargetPin struct {
 	SourceKey       string    `json:"sourceKey"`
 	SourceVersionID string    `json:"sourceVersionID"`
 	ModTime         time.Time `json:"modTime"`
@@ -32,22 +32,22 @@ type lifecycleTargetPin struct {
 	RemoteKey       string    `json:"remoteKey"`
 }
 
-type lifecycleTargetRegistry struct {
+type LifecycleTargetRegistry struct {
 	Version    int                           `json:"version"`
 	LegacyARNs []string                      `json:"legacyARNs,omitempty"`
-	Jobs       map[string]lifecycleTargetPin `json:"jobs"`
+	Jobs       map[string]LifecycleTargetPin `json:"jobs"`
 }
 
-func lifecycleRegistryKey(bucket string) string {
-	return types.PathJoin(bucketConfigPrefix, bucket, lifecycleTargetRegistryFile)
+func LifecycleRegistryKey(bucket string) string {
+	return types.PathJoin(BucketConfigPrefix, bucket, lifecycleTargetRegistryFile)
 }
 
 // Callers own lifecycleTargetLock. The registry precedes each pending reference
 // and permits target removal to check exact source versions without relying on
 // a possibly stale listing cache. Legacy targets are conservatively retained.
-func readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucket string, targets *madmin.BucketTargets) (lifecycleTargetRegistry, bool, error) {
-	registry := lifecycleTargetRegistry{Version: 1, Jobs: make(map[string]lifecycleTargetPin)}
-	r, err := obj.GetObjectNInfo(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
+func ReadLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucket string, targets *madmin.BucketTargets) (LifecycleTargetRegistry, bool, error) {
+	registry := LifecycleTargetRegistry{Version: 1, Jobs: make(map[string]LifecycleTargetPin)}
+	r, err := obj.GetObjectNInfo(ctx, types.OpenStorMetaBucket, LifecycleRegistryKey(bucket), nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
 		if !types.IsErrObjectNotFound(err) {
 			return registry, false, err
@@ -62,23 +62,23 @@ func readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 		return registry, false, nil
 	}
 	defer r.Close()
-	if r.ObjInfo.Size < 0 || r.ObjInfo.Size > lifecycleTargetRegistryMaxSize {
+	if r.ObjInfo.Size < 0 || r.ObjInfo.Size > LifecycleTargetRegistryMaxSize {
 		return registry, false, types.ErrInvalidArgument
 	}
-	data, err := io.ReadAll(io.LimitReader(r, lifecycleTargetRegistryMaxSize+1))
+	data, err := io.ReadAll(io.LimitReader(r, LifecycleTargetRegistryMaxSize+1))
 	if err != nil {
 		return registry, false, err
 	}
-	if len(data) > lifecycleTargetRegistryMaxSize || !types.ValidConfigurationJSONEncoding(data) {
+	if len(data) > LifecycleTargetRegistryMaxSize || !types.ValidConfigurationJSONEncoding(data) {
 		return registry, false, types.ErrInvalidArgument
 	}
 	unique := json.NewDecoder(bytes.NewReader(data))
-	value, err := decodeUniqueBucketJSON(unique, 0)
+	value, err := DecodeUniqueBucketJSON(unique, 0)
 	if err != nil {
 		return registry, false, err
 	}
 	root, ok := value.(map[string]interface{})
-	if !ok || !bucketJSONKeys(root, "version", "legacyARNs", "jobs") {
+	if !ok || !BucketJSONKeys(root, "version", "legacyARNs", "jobs") {
 		return registry, false, types.ErrInvalidArgument
 	}
 	jobs, ok := root["jobs"].(map[string]interface{})
@@ -87,7 +87,7 @@ func readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 	}
 	for _, value := range jobs {
 		pin, ok := value.(map[string]interface{})
-		if !ok || !bucketJSONKeys(pin, "sourceKey", "sourceVersionID", "modTime", "etag", "arn", "remoteKey") {
+		if !ok || !BucketJSONKeys(pin, "sourceKey", "sourceVersionID", "modTime", "etag", "arn", "remoteKey") {
 			return registry, false, types.ErrInvalidArgument
 		}
 	}
@@ -99,7 +99,7 @@ func readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 	if err := decoder.Decode(&registry); err != nil {
 		return registry, false, err
 	}
-	if decoder.Decode(new(interface{})) != io.EOF || registry.Version != 1 || registry.Jobs == nil || len(registry.Jobs) > lifecycleTargetRegistryMaxJobs {
+	if decoder.Decode(new(interface{})) != io.EOF || registry.Version != 1 || registry.Jobs == nil || len(registry.Jobs) > LifecycleTargetRegistryMaxJobs {
 		return registry, false, types.ErrInvalidArgument
 	}
 	seen := make(map[string]bool)
@@ -127,26 +127,26 @@ func readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 	return registry, true, nil
 }
 
-func saveLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucket string, registry lifecycleTargetRegistry) error {
-	if len(registry.Jobs) > lifecycleTargetRegistryMaxJobs {
+func SaveLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucket string, registry LifecycleTargetRegistry) error {
+	if len(registry.Jobs) > LifecycleTargetRegistryMaxJobs {
 		return types.ErrInvalidArgument
 	}
 	data, err := json.Marshal(registry)
 	if err != nil {
 		return err
 	}
-	if len(data) > lifecycleTargetRegistryMaxSize {
+	if len(data) > LifecycleTargetRegistryMaxSize {
 		return types.ErrInvalidArgument
 	}
-	return types.SaveConfig(ctx, obj, lifecycleRegistryKey(bucket), data)
+	return types.SaveConfig(ctx, obj, LifecycleRegistryKey(bucket), data)
 }
 
-func freshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucket string) (BucketMetadata, *madmin.BucketTargets, error) {
-	meta, err := loadBucketMetadata(ctx, obj, bucket)
+func (s *Sys) FreshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucket string) (BucketMetadata, *madmin.BucketTargets, error) {
+	meta, err := s.loadBucketMetadata(ctx, obj, bucket)
 	if err != nil {
 		return meta, nil, err
 	}
-	targets, err := parseBucketTargetConfig(bucket, meta.BucketTargetsConfigJSON, meta.BucketTargetsConfigMetaJSON)
+	targets, err := ParseBucketTargetConfig(s.deps.KMS, bucket, meta.BucketTargetsConfigJSON, meta.BucketTargetsConfigMetaJSON)
 	if err != nil {
 		return meta, nil, err
 	}
@@ -161,18 +161,18 @@ func freshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucket strin
 		}
 		seen[target.Arn] = true
 		target.SourceBucket = bucket
-		targets.Targets[i] = cloneBucketTarget(target)
+		targets.Targets[i] = CloneBucketTarget(target)
 	}
 	return meta, targets, nil
 }
 
-func pinLifecycleTarget(ctx context.Context, obj types.ObjectLayer, bucket string, oi types.ObjectInfo, ref *types.TransitionedObject) error {
+func (s *Sys) PinLifecycleTarget(ctx context.Context, obj types.ObjectLayer, bucket string, oi types.ObjectInfo, ref *types.TransitionedObject) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if !ref.Validate() || oi.Name == "" || oi.Bucket != bucket || oi.ModTime.IsZero() || oi.ETag == "" {
 		return types.ErrInvalidArgument
 	}
-	_, targets, err := freshBucketTargets(ctx, obj, bucket)
+	_, targets, err := s.FreshBucketTargets(ctx, obj, bucket)
 	if err != nil {
 		return err
 	}
@@ -185,11 +185,11 @@ func pinLifecycleTarget(ctx context.Context, obj types.ObjectLayer, bucket strin
 	if !found {
 		return types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
-	registry, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, targets)
+	registry, _, err := ReadLifecycleTargetRegistry(ctx, obj, bucket, targets)
 	if err != nil {
 		return err
 	}
-	pin := lifecycleTargetPin{SourceKey: oi.Name, SourceVersionID: oi.VersionID, ModTime: oi.ModTime, ETag: oi.ETag, ARN: ref.ARN, RemoteKey: ref.Key}
+	pin := LifecycleTargetPin{SourceKey: oi.Name, SourceVersionID: oi.VersionID, ModTime: oi.ModTime, ETag: oi.ETag, ARN: ref.ARN, RemoteKey: ref.Key}
 	identity, err := json.Marshal(pin)
 	if err != nil {
 		return err
@@ -201,18 +201,18 @@ func pinLifecycleTarget(ctx context.Context, obj types.ObjectLayer, bucket strin
 	if err != nil {
 		return err
 	}
-	if len(registry.Jobs) >= lifecycleTargetRegistryMaxJobs*3/4 || len(data) >= lifecycleTargetRegistryMaxSize*3/4 {
-		if err := reclaimLifecycleTargetPins(ctx, obj, bucket, &registry, oi.Name, identityKey); err != nil {
+	if len(registry.Jobs) >= LifecycleTargetRegistryMaxJobs*3/4 || len(data) >= LifecycleTargetRegistryMaxSize*3/4 {
+		if err := ReclaimLifecycleTargetPins(ctx, obj, bucket, &registry, oi.Name, identityKey); err != nil {
 			return err
 		}
 	}
-	return saveLifecycleTargetRegistry(ctx, obj, bucket, registry)
+	return SaveLifecycleTargetRegistry(ctx, obj, bucket, registry)
 }
 
 // Caller owns target lock and its current source object's write lock. Read
 // that key without recursively taking its object lock, including other versions
 // of the same key. Other keys use normal read locks and fresh exact versions.
-func reclaimLifecycleTargetPins(ctx context.Context, obj types.ObjectLayer, bucket string, registry *lifecycleTargetRegistry, lockedKey, keepIdentity string) error {
+func ReclaimLifecycleTargetPins(ctx context.Context, obj types.ObjectLayer, bucket string, registry *LifecycleTargetRegistry, lockedKey, keepIdentity string) error {
 	processed := 0
 	for identity, pin := range registry.Jobs {
 		if processed >= 1000 {
@@ -251,7 +251,7 @@ func reclaimLifecycleTargetPins(ctx context.Context, obj types.ObjectLayer, buck
 
 // Matching jobs retain the physical destination. Missing/replaced source
 // identities can be reclaimed under the same target lock that gates prepare.
-func lifecycleTargetReferenced(ctx context.Context, obj types.ObjectLayer, bucket, arn string, registry *lifecycleTargetRegistry) (bool, error) {
+func LifecycleTargetReferenced(ctx context.Context, obj types.ObjectLayer, bucket, arn string, registry *LifecycleTargetRegistry) (bool, error) {
 	for _, legacy := range registry.LegacyARNs {
 		if legacy == arn {
 			return true, nil
@@ -290,13 +290,17 @@ func lifecycleTargetReferenced(ctx context.Context, obj types.ObjectLayer, bucke
 	return referenced, nil
 }
 
-func lifecycleTargetMutationContext(ctx context.Context, obj types.ObjectLayer, bucket string) (context.Context, func(), error) {
+func LifecycleTargetMutationContext(ctx context.Context, obj types.ObjectLayer, bucket string) (context.Context, func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	lock := lifecycleTargetLock(obj, bucket)
+	lock := LifecycleTargetLock(obj, bucket)
 	locked, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		cancel()
 		return ctx, func() {}, err
 	}
 	return locked, func() { lock.Unlock(); cancel() }, nil
+}
+
+func LifecycleTargetLock(objAPI types.ObjectLayer, bucket string) storagelock.RWLocker {
+	return objAPI.NewNSLock(types.OpenStorMetaBucket, types.PathJoin(BucketConfigPrefix, bucket, ".targets.lock"))
 }

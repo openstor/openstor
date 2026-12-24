@@ -5,6 +5,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -123,7 +124,7 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			if mode != "expiry-null" {
-				if err := globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, enabledBucketVersioningConfig); err != nil {
+				if err := globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, bucketpkg.EnabledBucketVersioningConfig()); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -171,7 +172,7 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 			if _, err = obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionComplete, TransitionExpected: &oi, TransitionedObject: ref}); err != nil {
 				t.Fatal(err)
 			}
-			if err = globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, enabledBucketVersioningConfig); err != nil {
+			if err = globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, bucketpkg.EnabledBucketVersioningConfig()); err != nil {
 				t.Fatal(err)
 			}
 			newData := []byte("newer version must survive")
@@ -232,28 +233,28 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			savedTargets := globalBucketTargetSys
-			globalBucketTargetSys = NewBucketTargetSys()
+			globalBucketTargetSys = newTestBucketSys().Targets
 			defer func() { globalBucketTargetSys = savedTargets }()
 			fresh, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: version})
 			if err != nil {
 				t.Fatal(err)
 			}
 			savedExpiry := globalExpiryState
-			globalExpiryState = &expiryState{expiryCh: make(chan expiryTask, 1)}
+			globalExpiryState = &bucketpkg.ExpiryState{ExpiryCh: make(chan bucketpkg.ExpiryTask, 1)}
 			item := scannerItem{bucket: bucket, objectName: key}
 			applied, size := item.applyLifecycle(ctx, obj, actionMeta{oi: fresh})
-			var task expiryTask
+			var task bucketpkg.ExpiryTask
 			select {
-			case task = <-globalExpiryState.expiryCh:
+			case task = <-globalExpiryState.ExpiryCh:
 			default:
 				globalExpiryState = savedExpiry
 				t.Fatal("restart scanner stranded durable deletion after rule removal")
 			}
 			globalExpiryState = savedExpiry
-			if !applied || size != fresh.Size || !task.versionExpiry || task.objInfo.VersionID != fresh.VersionID {
+			if !applied || size != fresh.Size || !task.VersionExpiry || task.ObjInfo.VersionID != fresh.VersionID {
 				t.Fatalf("restart scanner queued wrong permanent identity/accounting: applied=%v size=%d task=%+v", applied, size, task)
 			}
-			if !applyExpiryRule(ctx, obj, task.objInfo, false, task.versionExpiry) {
+			if !applyExpiryRule(ctx, obj, task.ObjInfo, false, task.VersionExpiry) {
 				t.Fatal("durable deletion did not finish without its removed rule")
 			}
 			if _, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: version}); !types.IsErrVersionNotFound(err) {

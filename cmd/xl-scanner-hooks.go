@@ -8,6 +8,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"os"
 	"path"
 	"strings"
@@ -161,7 +162,7 @@ func (i *scannerItem) applyLifecycle(ctx context.Context, o types.ObjectLayer, m
 		return false, size
 	}
 	if deletionPending {
-		globalExpiryState.queueExpiryTask(obj, true)
+		globalExpiryState.QueueExpiryTask(obj, true)
 		// Enqueueing does not remove the source. Keep accounting for its bytes
 		// until a later scan observes the worker's successful local commit.
 		return true, size
@@ -264,7 +265,7 @@ func applyTransitionAction(ctx context.Context, _ lifecycle.Action, objLayer typ
 	if obj.TransitionStatus == lifecycle.TransitionComplete && obj.RestoreOngoing && !obj.DeleteMarker {
 		// The persisted restore request also survives rule removal and process
 		// restart. The worker rechecks the request under the object lock.
-		globalTransitionState.queueTransitionTask(obj)
+		globalTransitionState.QueueTransitionTask(obj)
 		return true
 	}
 	queued, err := prepareTransition(ctx, objLayer, obj)
@@ -277,7 +278,7 @@ func applyTransitionAction(ctx context.Context, _ lifecycle.Action, objLayer typ
 	if queued.TransitionStatus != lifecycle.TransitionPending {
 		return false
 	}
-	globalTransitionState.queueTransitionTask(queued)
+	globalTransitionState.QueueTransitionTask(queued)
 	return true
 
 }
@@ -288,7 +289,7 @@ func applyTransitionAction(ctx context.Context, _ lifecycle.Action, objLayer typ
 func executeExpiry(ctx context.Context, objLayer types.ObjectLayer, queued types.ObjectInfo, restoredObject, applyOnVersion bool, expected *types.ObjectInfo) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	targetLock := lifecycleTargetLock(objLayer, queued.Bucket)
+	targetLock := bucketpkg.LifecycleTargetLock(objLayer, queued.Bucket)
 	ctx, err := targetLock.GetRLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return false, err
@@ -342,14 +343,14 @@ func executeExpiry(ctx context.Context, objLayer types.ObjectLayer, queued types
 		if lerr != nil {
 			return false, lerr
 		}
-		if meta.lifecycleConfig == nil {
+		if meta.GetLifecycleConfig() == nil {
 			return false, types.BucketLifecycleNotFound{Bucket: queued.Bucket}
 		}
 		want := lifecycle.DeleteAction
 		if applyOnVersion {
 			want = lifecycle.DeleteVersionAction
 		}
-		if meta.lifecycleConfig.Select(lifecycleObjectOpts(fresh)).Action != want {
+		if meta.GetLifecycleConfig().Select(bucketpkg.LifecycleObjectOpts(fresh)).Action != want {
 			return false, types.PreConditionFailed{}
 		}
 		if applyOnVersion {
@@ -358,7 +359,7 @@ func executeExpiry(ctx context.Context, objLayer types.ObjectLayer, queued types
 			}
 			opts.VersionID = fresh.VersionID
 		} else {
-			opts.Versioned, opts.VersionSuspended = meta.versioningConfig.Enabled(), meta.versioningConfig.Suspended()
+			opts.Versioned, opts.VersionSuspended = meta.GetVersioningConfig().Enabled(), meta.GetVersioningConfig().Suspended()
 		}
 		// A current version in an enabled bucket gains a marker. Suspended
 		// buckets retain named versions but replace their null version.
@@ -420,11 +421,11 @@ func (i *scannerItem) healReplication(ctx context.Context, o types.ObjectLayer, 
 	case replication.Pending:
 		sizeS.PendingCount++
 		sizeS.PendingSize += oi.Size
-		globalReplicationPool.queueReplicaTask(ctx, types.ReplicateObjectInfo{ObjectInfo: oi, OpType: replication.HealReplicationType})
+		globalReplicationPool.QueueReplicaTask(ctx, types.ReplicateObjectInfo{ObjectInfo: oi, OpType: replication.HealReplicationType})
 	case replication.Failed:
 		sizeS.FailedSize += oi.Size
 		sizeS.FailedCount++
-		globalReplicationPool.queueReplicaTask(ctx, types.ReplicateObjectInfo{ObjectInfo: oi, OpType: replication.HealReplicationType})
+		globalReplicationPool.QueueReplicaTask(ctx, types.ReplicateObjectInfo{ObjectInfo: oi, OpType: replication.HealReplicationType})
 	case replication.Completed, "COMPLETE":
 		sizeS.ReplicatedSize += oi.Size
 	case replication.Replica:
@@ -443,7 +444,7 @@ func (i *scannerItem) healReplicationDeletes(ctx context.Context, _ types.Object
 		} else {
 			versionID = oi.VersionID
 		}
-		globalReplicationPool.queueReplicaDeleteTask(ctx, types.DeletedObjectVersionInfo{
+		globalReplicationPool.QueueReplicaDeleteTask(ctx, types.DeletedObjectVersionInfo{
 			DeletedObject: types.DeletedObject{
 				ObjectName:                    oi.Name,
 				DeleteMarkerVersionID:         dmVersionID,

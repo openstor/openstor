@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"net/http"
 	"net/url"
 	"time"
@@ -42,7 +43,7 @@ func configurationRequestLimit(header *fasthttp.RequestHeader) int {
 	}
 	method := string(header.Method())
 	if method == http.MethodPost && u.Query().Has("restore") {
-		return maxRestoreObjectRequestSize
+		return bucketpkg.MaxRestoreObjectRequestSize
 	}
 	if (method != http.MethodPut && method != http.MethodDelete) || len(header.PeekAll(bucketConfigIfMatchHeader)) == 0 {
 		return 0

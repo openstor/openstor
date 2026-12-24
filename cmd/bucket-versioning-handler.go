@@ -19,6 +19,7 @@ package cmd
 
 import (
 	"encoding/xml"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net/http"
 
@@ -62,7 +63,7 @@ func (api objectAPIHandlers) PutBucketVersioningHandler(w http.ResponseWriter, r
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 		return
 	}
-	targetLock := lifecycleTargetLock(objectAPI, bucket)
+	targetLock := bucketpkg.LifecycleTargetLock(objectAPI, bucket)
 	ctx, err = targetLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)

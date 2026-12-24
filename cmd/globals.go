@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
@@ -149,13 +150,13 @@ var (
 	// globalEnvTargetList has list of targets configured via env.
 	globalEnvTargetList *event.TargetList
 
-	globalBucketMetadataSys *BucketMetadataSys
+	globalBucketMetadataSys *bucketpkg.BucketMetadataSys
 	globalBucketMonitor     *bandwidth.Monitor
-	globalPolicySys         *PolicySys
+	globalPolicySys         *bucketpkg.PolicySys
 
-	globalLifecycleSys       *LifecycleSys
-	globalBucketSSEConfigSys *BucketSSEConfigSys
-	globalBucketTargetSys    *BucketTargetSys
+	globalLifecycleSys       *bucketpkg.LifecycleSys
+	globalBucketSSEConfigSys *bucketpkg.BucketSSEConfigSys
+	globalBucketTargetSys    *bucketpkg.BucketTargetSys
 	// globalAPIConfig controls S3 API requests throttling,
 	// healthcheck readiness deadlines and cors settings.
 	globalAPIConfig = apiConfig{listQuorum: 3}
@@ -218,9 +219,13 @@ var (
 	globalOperationTimeout       = storagelock.NewDynamicTimeout(10*time.Minute, 5*time.Minute) // default timeout for general ops
 	globalDeleteOperationTimeout = storagelock.NewDynamicTimeout(5*time.Minute, 1*time.Minute)  // default time for delete ops
 
-	globalBucketObjectLockSys *BucketObjectLockSys
-	globalBucketQuotaSys      *BucketQuotaSys
-	globalBucketVersioningSys *BucketVersioningSys
+	globalBucketObjectLockSys *bucketpkg.BucketObjectLockSys
+	globalBucketQuotaSys      *bucketpkg.BucketQuotaSys
+	globalBucketVersioningSys *bucketpkg.BucketVersioningSys
+	globalReplicationPool     *bucketpkg.ReplicationPool
+	globalReplicationStats    *bucketpkg.ReplicationStats
+	globalExpiryState         *bucketpkg.ExpiryState
+	globalTransitionState     *bucketpkg.TransitionState
 
 	// Disk cache drives
 	// GlobalKMS initialized KMS configuration

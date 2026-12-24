@@ -1,4 +1,4 @@
-package cmd
+package bucket
 
 import (
 	"context"
@@ -7,9 +7,7 @@ import (
 	"strings"
 	"time"
 
-	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -18,15 +16,15 @@ import (
 
 // transitionDeletionPending binds an irreversible delete to the exact durable
 // destination. A malformed or mismatched record must never authorize deletion.
-func transitionDeletionPending(oi types.ObjectInfo) (bool, error) {
+func TransitionDeletionPending(oi types.ObjectInfo) (bool, error) {
 	raw := oi.UserDefined[types.TransitionDeleteIntentKey]
 	if raw == "" {
 		return false, nil
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
-	value, err := decodeUniqueBucketJSON(decoder, 0)
+	value, err := DecodeUniqueBucketJSON(decoder, 0)
 	fields, ok := value.(map[string]interface{})
-	if err != nil || !ok || !bucketJSONKeys(fields, "arn", "key", "versionId", "storageClass") {
+	if err != nil || !ok || !BucketJSONKeys(fields, "arn", "key", "versionId", "storageClass") {
 		return false, fmt.Errorf("invalid persisted transition deletion intent")
 	}
 	var intent types.TransitionedObject
@@ -38,18 +36,7 @@ func transitionDeletionPending(oi types.ObjectInfo) (bool, error) {
 	return true, nil
 }
 
-// lifecycleTransitionSupported bounds the durable target protocol to backends
-// that share the bucket metadata transaction used by conditional settings.
-func lifecycleTransitionSupported(object types.ObjectLayer) bool {
-	backend, ok := object.(*xl.ErasureServerPools)
-	return ok && backend.SinglePool() && !globalIsDistErasure
-}
-
-func lifecycleTargetLock(objAPI types.ObjectLayer, bucket string) storagelock.RWLocker {
-	return objAPI.NewNSLock(types.OpenStorMetaBucket, types.PathJoin(bucketConfigPrefix, bucket, ".targets.lock"))
-}
-
-func lifecycleObjectOpts(oi types.ObjectInfo) lifecycle.ObjectOpts {
+func LifecycleObjectOpts(oi types.ObjectInfo) lifecycle.ObjectOpts {
 	return lifecycle.ObjectOpts{
 		Name: oi.Name, UserTags: oi.UserTags, ModTime: oi.ModTime,
 		VersionID: oi.VersionID, IsLatest: oi.IsLatest, DeleteMarker: oi.DeleteMarker,
@@ -62,7 +49,7 @@ func lifecycleObjectOpts(oi types.ObjectInfo) lifecycle.ObjectOpts {
 // Legacy records have no durable destination. Only an unambiguous matching
 // current-transition target can be used; a missing or ambiguous configuration
 // fails without changing source metadata or guessing another destination.
-func transitionReference(ctx context.Context, bucket, object string, oi types.ObjectInfo) (*types.TransitionedObject, error) {
+func (s *Sys) transitionReference(ctx context.Context, bucket, object string, oi types.ObjectInfo) (*types.TransitionedObject, error) {
 	if oi.TransitionedObject != nil {
 		if !oi.TransitionedObject.Validate() {
 			return nil, fmt.Errorf("invalid persisted transition reference")
@@ -73,16 +60,16 @@ func transitionReference(ctx context.Context, bucket, object string, oi types.Ob
 	if oi.UserDefined[types.TransitionReferenceKey] != "" {
 		return nil, fmt.Errorf("corrupt persisted transition reference")
 	}
-	lc, err := globalLifecycleSys.Get(bucket)
+	lc, err := s.Lifecycle.Get(bucket)
 	if err != nil {
 		return nil, err
 	}
 	var ref *types.TransitionedObject
-	for _, rule := range lc.FilterActionableRules(lifecycleObjectOpts(oi)) {
+	for _, rule := range lc.FilterActionableRules(LifecycleObjectOpts(oi)) {
 		if rule.Transition.StorageClass == "" {
 			continue
 		}
-		arn := globalBucketTargetSys.GetRemoteArnWithLabel(ctx, bucket, rule.Transition.StorageClass)
+		arn := s.Targets.GetRemoteArnWithLabel(ctx, bucket, rule.Transition.StorageClass)
 		if arn == nil || arn.Type != madmin.ILMService {
 			return nil, types.BucketRemoteTargetNotFound{Bucket: bucket}
 		}
@@ -97,12 +84,12 @@ func transitionReference(ctx context.Context, bucket, object string, oi types.Ob
 	return ref, nil
 }
 
-func transitionClient(ctx context.Context, sourceBucket string, ref *types.TransitionedObject) (*TargetClient, string, error) {
+func (s *Sys) transitionClient(ctx context.Context, sourceBucket string, ref *types.TransitionedObject) (*TargetClient, string, error) {
 	if !ref.Validate() {
 		return nil, "", fmt.Errorf("invalid transition reference")
 	}
 	arn, _ := madmin.ParseARN(ref.ARN)
-	clnt := globalBucketTargetSys.GetRemoteTargetClientForBucket(ctx, sourceBucket, ref.ARN)
+	clnt := s.Targets.GetRemoteTargetClientForBucket(ctx, sourceBucket, ref.ARN)
 	if clnt == nil {
 		return nil, "", types.BucketRemoteTargetNotFound{Bucket: arn.Bucket}
 	}
@@ -118,7 +105,7 @@ func isRemoteObjectMissing(err error) bool {
 // before removing its metadata. A failed remote operation leaves the durable
 // reference available for a retry. Creating a source delete marker retains the
 // old version and therefore must not delete its remote data.
-func cleanupTransitionBeforeDelete(ctx context.Context, oi types.ObjectInfo, opts types.ObjectOptions) error {
+func (s *Sys) CleanupTransitionBeforeDelete(ctx context.Context, oi types.ObjectInfo, opts types.ObjectOptions) error {
 	if opts.TransitionStatus != "" || oi.TransitionStatus == "" || oi.DeleteMarker ||
 		(!opts.VersionPurgeStatus.Empty() && opts.VersionPurgeStatus != types.Complete) ||
 		(opts.VersionID == "" && (opts.Versioned || opts.VersionSuspended && types.NormalizeTransitionVersion(oi.VersionID) != "")) {
@@ -126,15 +113,15 @@ func cleanupTransitionBeforeDelete(ctx context.Context, oi types.ObjectInfo, opt
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	ref, err := transitionReference(ctx, oi.Bucket, oi.Name, oi)
+	ref, err := s.transitionReference(ctx, oi.Bucket, oi.Name, oi)
 	if err != nil {
 		return err
 	}
-	pending, err := transitionDeletionPending(oi)
+	pending, err := TransitionDeletionPending(oi)
 	if err != nil {
 		return err
 	}
-	clnt, bucket, err := transitionClient(ctx, oi.Bucket, ref)
+	clnt, bucket, err := s.transitionClient(ctx, oi.Bucket, ref)
 	if err != nil {
 		return err
 	}
@@ -160,7 +147,7 @@ func cleanupTransitionBeforeDelete(ctx context.Context, oi types.ObjectInfo, opt
 		// Persist the irreversible operation before touching the tier. If the
 		// subsequent local commit fails, scanning can finish without relying on
 		// the continued existence of the lifecycle rule or a remote HEAD guess.
-		obj := newObjectLayerFn()
+		obj := s.deps.objectLayer()
 		if obj == nil {
 			return types.ErrServerNotInitialized
 		}

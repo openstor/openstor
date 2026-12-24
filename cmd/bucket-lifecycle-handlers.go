@@ -19,6 +19,7 @@ package cmd
 
 import (
 	"encoding/xml"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net/http"
 
@@ -80,7 +81,7 @@ func (api objectAPIHandlers) PutBucketLifecycleHandler(w http.ResponseWriter, r 
 	}
 
 	// Validate the transition storage ARNs
-	targetLock := lifecycleTargetLock(objAPI, bucket)
+	targetLock := bucketpkg.LifecycleTargetLock(objAPI, bucket)
 	ctx, err = targetLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
@@ -179,7 +180,7 @@ func (api objectAPIHandlers) DeleteBucketLifecycleHandler(w http.ResponseWriter,
 	if !prepareConditionalBucketConfiguration(ctx, w, r, bucketLifecycleConfig) {
 		return
 	}
-	targetLock := lifecycleTargetLock(objAPI, bucket)
+	targetLock := bucketpkg.LifecycleTargetLock(objAPI, bucket)
 	ctx, err := targetLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)

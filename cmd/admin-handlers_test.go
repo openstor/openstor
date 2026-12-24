@@ -118,7 +118,7 @@ func initTestErasureObjLayer(ctx context.Context) (types.ObjectLayer, []string, 
 		return nil, nil, err
 	}
 	endpoints := mustGetPoolEndpoints(erasureDirs...)
-	globalPolicySys = NewPolicySys()
+	globalPolicySys = newTestBucketSys().Policy
 	objLayer, err := xl.NewServerPools(ctx, endpoints, cmdXLConfig(), cmdXLDeps())
 	if err != nil {
 		return nil, nil, err

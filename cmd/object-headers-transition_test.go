@@ -12,7 +12,8 @@ import (
 
 func TestTransitionStorageClassHeaderSurvivesRuleRemoval(t *testing.T) {
 	previousLifecycle, previousMetadata := globalLifecycleSys, globalBucketMetadataSys
-	globalLifecycleSys, globalBucketMetadataSys = NewLifecycleSys(), NewBucketMetadataSys()
+	bucketSys := newTestBucketSys()
+	globalLifecycleSys, globalBucketMetadataSys = bucketSys.Lifecycle, bucketSys.Metadata
 	t.Cleanup(func() { globalLifecycleSys, globalBucketMetadataSys = previousLifecycle, previousMetadata })
 	oi := types.ObjectInfo{Bucket: "removed-lifecycle", Name: "old-version", VersionID: "specific-version", Size: 21,
 		TransitionStatus: lifecycle.TransitionComplete, StorageClass: "ARCHIVE"}

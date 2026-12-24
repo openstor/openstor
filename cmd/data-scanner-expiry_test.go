@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 
@@ -50,10 +51,11 @@ func (o *expiryFreshObjectLayer) GetObjectNInfo(_ context.Context, bucket, key s
 	return NewGetObjectReaderFromReader(bytes.NewReader(o.metadata), types.ObjectInfo{}, types.ObjectOptions{})
 }
 
-func expiryTestMetadata(t *testing.T, lc *lifecycle.Lifecycle, status versioning.State) BucketMetadata {
+func expiryTestMetadata(t *testing.T, lc *lifecycle.Lifecycle, status versioning.State) bucketpkg.BucketMetadata {
 	t.Helper()
 	meta := newBucketMetadata("expiry-bucket")
-	meta.lifecycleConfig, meta.versioningConfig.Status = lc, status
+	*testBucketField[*lifecycle.Lifecycle](&meta, "lifecycleConfig") = lc
+	(*testBucketField[*versioning.Versioning](&meta, "versioningConfig")).Status = status
 	var err error
 	if lc != nil {
 		encoded := *lc
@@ -80,7 +82,7 @@ func expiryTestMetadata(t *testing.T, lc *lifecycle.Lifecycle, status versioning
 		}
 	}
 	if status != "" {
-		meta.VersioningConfigXML, err = xml.Marshal(meta.versioningConfig)
+		meta.VersioningConfigXML, err = xml.Marshal(*testBucketField[*versioning.Versioning](&meta, "versioningConfig"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +90,7 @@ func expiryTestMetadata(t *testing.T, lc *lifecycle.Lifecycle, status versioning
 	return meta
 }
 
-func expiryTestMockMetadata(t *testing.T, obj *expiryFreshObjectLayer, meta BucketMetadata) {
+func expiryTestMockMetadata(t *testing.T, obj *expiryFreshObjectLayer, meta bucketpkg.BucketMetadata) {
 	t.Helper()
 	data := make([]byte, 4)
 	binary.LittleEndian.PutUint16(data[:2], bucketMetadataFormat)
@@ -210,14 +212,14 @@ func TestExpiryPendingDeletionLocalFailureRemainsQueuedWithoutRules(t *testing.T
 	}
 	savedExpiry := globalExpiryState
 	t.Cleanup(func() { globalExpiryState = savedExpiry })
-	globalExpiryState = &expiryState{expiryCh: make(chan expiryTask, 1)}
+	globalExpiryState = &bucketpkg.ExpiryState{ExpiryCh: make(chan bucketpkg.ExpiryTask, 1)}
 	item := scannerItem{bucket: oi.Bucket, prefix: "logs", objectName: "item"}
 	if applied, size := item.applyLifecycle(context.Background(), obj, actionMeta{oi: obj.fresh}); !applied || size != oi.Size || obj.deletes != 1 {
 		t.Fatalf("failed permanent deletion lost its recovery work or accounting: applied=%v size=%d deletes=%d", applied, size, obj.deletes)
 	}
 	select {
-	case queued := <-globalExpiryState.expiryCh:
-		if !queued.versionExpiry || queued.objInfo.VersionID != oi.VersionID || queued.objInfo.UserDefined[types.TransitionDeleteIntentKey] != oi.UserDefined[types.TransitionDeleteIntentKey] {
+	case queued := <-globalExpiryState.ExpiryCh:
+		if !queued.VersionExpiry || queued.ObjInfo.VersionID != oi.VersionID || queued.ObjInfo.UserDefined[types.TransitionDeleteIntentKey] != oi.UserDefined[types.TransitionDeleteIntentKey] {
 			t.Fatalf("retry queue lost permanent deletion identity: %+v", queued)
 		}
 	default:
@@ -233,8 +235,9 @@ func expiryTestGlobals(t *testing.T, obj types.ObjectLayer, lc *lifecycle.Lifecy
 		globalBucketMetadataSys, globalLifecycleSys = savedMetadata, savedLifecycle
 	})
 	setObjectLayer(obj)
-	globalLifecycleSys = NewLifecycleSys()
-	globalBucketMetadataSys = NewBucketMetadataSys()
+	bucketSys := newTestBucketSys()
+	globalLifecycleSys = bucketSys.Lifecycle
+	globalBucketMetadataSys = bucketSys.Metadata
 	meta := expiryTestMetadata(t, lc, status)
 	globalBucketMetadataSys.Set(meta.Name, meta)
 	if mock, ok := obj.(*expiryFreshObjectLayer); ok {
@@ -340,7 +343,7 @@ func TestExpiryWaitsForRuleCommitBeforeSourceLock(t *testing.T) {
 	obj := &expiryFreshObjectLayer{fresh: oi, locks: storagelock.NewNSLockMap(false), targetReadEntered: make(chan struct{}, 1)}
 	lc := &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 1}}}}
 	expiryTestGlobals(t, obj, lc, versioning.Enabled)
-	target := lifecycleTargetLock(obj, oi.Bucket)
+	target := bucketpkg.LifecycleTargetLock(obj, oi.Bucket)
 	ctx, err := target.GetLock(context.Background(), globalOperationTimeout)
 	if err != nil {
 		t.Fatal(err)

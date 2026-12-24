@@ -30,44 +30,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/replication"
 )
 
-// BucketObjectLockSys - map of bucket and retention configuration.
-type BucketObjectLockSys struct{}
-
-// Get - Get retention configuration.
-func (sys *BucketObjectLockSys) Get(bucketName string) (r objectlock.Retention, err error) {
-	config, err := globalBucketMetadataSys.GetObjectLockConfig(bucketName)
-	if err != nil {
-		if _, ok := err.(types.BucketObjectLockConfigNotFound); ok {
-			return r, nil
-		}
-		return r, err
-
-	}
-	return config.ToRetention(), nil
-}
-
-// enforceRetentionForDeletion checks if it is appropriate to remove an
-// object according to locking configuration when this is lifecycle/ bucket quota asking.
-func enforceRetentionForDeletion(ctx context.Context, objInfo types.ObjectInfo) (locked bool) {
-	lhold := objectlock.GetObjectLegalHoldMeta(objInfo.UserDefined)
-	if lhold.Status.Valid() && lhold.Status == objectlock.LegalHoldOn {
-		return true
-	}
-
-	ret := objectlock.GetObjectRetentionMeta(objInfo.UserDefined)
-	if ret.Mode.Valid() && (ret.Mode == objectlock.RetCompliance || ret.Mode == objectlock.RetGovernance) {
-		t, err := objectlock.UTCNowNTP()
-		if err != nil {
-			globalLogger.LogIf(ctx, err)
-			return true
-		}
-		if ret.RetainUntilDate.After(t) {
-			return true
-		}
-	}
-	return false
-}
-
 // enforceRetentionBypassForDelete enforces whether an existing object under governance can be deleted
 // with governance bypass headers set in the request.
 // Objects under site wide WORM can never be overwritten.
@@ -339,9 +301,4 @@ func checkPutObjectLockAllowed(ctx context.Context, rq *http.Request, bucket, ob
 		return "", objectlock.RetentionDate{}, legalHold, ErrNone
 	}
 	return mode, retainDate, legalHold, ErrNone
-}
-
-// NewBucketObjectLockSys returns initialized BucketObjectLockSys
-func NewBucketObjectLockSys() *BucketObjectLockSys {
-	return &BucketObjectLockSys{}
 }

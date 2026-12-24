@@ -5,6 +5,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,10 +52,13 @@ func TestPutObjectExpiryHeadersRefreshExactVersionHistory(t *testing.T) {
 		setObjectLayer(savedObject)
 		globalBucketMetadataSys, globalLifecycleSys = savedMetadata, savedLifecycle
 	})
-	globalLifecycleSys = NewLifecycleSys()
-	globalBucketMetadataSys = NewBucketMetadataSys()
+	bucketSys := newTestBucketSys()
+	globalLifecycleSys = bucketSys.Lifecycle
+	globalBucketMetadataSys = bucketSys.Metadata
 	lc := lifecycle.Lifecycle{Rules: []lifecycle.Rule{{ID: "current-rule", Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 30}}, {ID: "old-version-rule", Status: lifecycle.Enabled, NoncurrentVersionExpiration: lifecycle.NoncurrentVersionExpiration{NoncurrentDays: 7}}}}
-	globalBucketMetadataSys.metadataMap["bucket"] = BucketMetadata{lifecycleConfig: &lc}
+	lifecycleMeta := bucketpkg.BucketMetadata{}
+	*testBucketField[*lifecycle.Lifecycle](&lifecycleMeta, "lifecycleConfig") = &lc
+	testBucketMetadataMap(globalBucketMetadataSys)["bucket"] = lifecycleMeta
 	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 	written := types.ObjectInfo{Bucket: "bucket", Name: "item", VersionID: "committed-version", ModTime: now.Add(-30 * 24 * time.Hour), ETag: "committed-etag", Size: 23}
 	for _, latest := range []bool{true, false} {

@@ -10,6 +10,7 @@ import (
 	"math/rand"
 	"time"
 
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/iam"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
@@ -21,6 +22,7 @@ import (
 // server instances.
 type serverRuntimeState struct {
 	iam             *iam.Sys
+	bucket          *bucketpkg.Sys
 	activeCred      auth.Credentials
 	configEncrypted bool
 }

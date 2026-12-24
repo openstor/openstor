@@ -79,8 +79,6 @@ func init() {
 		},
 	})
 
-	globalTransitionState = newTransitionState()
-
 	console.SetColor("Debug", color.New())
 
 	gob.Register(types.StorageErr(""))

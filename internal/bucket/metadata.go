@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package bucket
 
 import (
 	"bytes"
@@ -28,12 +28,12 @@ import (
 	"path"
 	"time"
 
-	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 
 	"github.com/openstor/openstor-kits/sio"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/logger"
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -49,16 +49,17 @@ import (
 const (
 	legacyBucketObjectLockEnabledConfigFile = "object-lock-enabled.json"
 	legacyBucketObjectLockEnabledConfig     = `{"x-amz-bucket-object-lock-enabled":true}`
-
-	bucketMetadataFile    = ".metadata.bin"
-	bucketMetadataFormat  = 1
-	bucketMetadataVersion = 1
 )
 
-var (
-	enabledBucketObjectLockConfig = []byte(`<ObjectLockConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>`)
-	enabledBucketVersioningConfig = []byte(`<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>`)
-)
+// EnabledBucketObjectLockConfig returns the object-lock configuration document.
+func EnabledBucketObjectLockConfig() []byte {
+	return []byte(`<ObjectLockConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>`)
+}
+
+// EnabledBucketVersioningConfig returns the enabled versioning configuration document.
+func EnabledBucketVersioningConfig() []byte {
+	return []byte(`<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>`)
+}
 
 //go:generate msgp -file $GOFILE
 
@@ -87,7 +88,7 @@ type BucketMetadata struct {
 	policyConfig           *policy.Policy
 	notificationConfig     *event.Config
 	lifecycleConfig        *lifecycle.Lifecycle
-	objectLockConfig       *objectlock.Config
+	ObjectLockConfig       *objectlock.Config
 	versioningConfig       *versioning.Versioning
 	sseConfig              *bucketsse.BucketSSEConfig
 	taggingConfig          *tags.Tags
@@ -98,7 +99,7 @@ type BucketMetadata struct {
 }
 
 // newBucketMetadata creates BucketMetadata with the supplied name and Created to Now.
-func newBucketMetadata(name string) BucketMetadata {
+func NewBucketMetadata(name string) BucketMetadata {
 	return BucketMetadata{
 		Name:    name,
 		Created: types.UTCNow(),
@@ -116,12 +117,14 @@ func newBucketMetadata(name string) BucketMetadata {
 
 // Load - loads the metadata of bucket by name from ObjectLayer api.
 // If an error is returned the returned metadata will be default initialized.
-func (b *BucketMetadata) Load(ctx context.Context, api types.ObjectLayer, name string) error {
+func (b *BucketMetadata) Load(ctx context.Context, api types.ObjectLayer, name string, log *logger.Runtime) error {
 	if name == "" {
-		globalLogger.LogIf(ctx, errors.New("bucket name cannot be empty"))
+		if log != nil {
+			log.LogIf(ctx, errors.New("bucket name cannot be empty"))
+		}
 		return errors.New("bucket name cannot be empty")
 	}
-	configFile := path.Join(bucketConfigPrefix, name, bucketMetadataFile)
+	configFile := path.Join(BucketConfigPrefix, name, bucketMetadataFile)
 	data, err := types.ReadConfig(ctx, api, configFile)
 	if err != nil {
 		return err
@@ -147,43 +150,43 @@ func (b *BucketMetadata) Load(ctx context.Context, api types.ObjectLayer, name s
 }
 
 // loadBucketMetadata loads and migrates to bucket metadata.
-func loadBucketMetadata(ctx context.Context, objectAPI types.ObjectLayer, bucket string) (BucketMetadata, error) {
+func (s *Sys) loadBucketMetadata(ctx context.Context, objectAPI types.ObjectLayer, bucket string) (BucketMetadata, error) {
 	// Loading can migrate legacy files and encrypt targets, both of which
 	// persist the complete metadata object. Serialize those writes with CAS.
-	if bucketMetadataTransactionSupported(objectAPI) {
+	if s.deps.BucketMetadataTransactionSupported != nil && s.deps.BucketMetadataTransactionSupported(objectAPI) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		lock := objectAPI.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
-		ctx, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
+		lock := objectAPI.NewNSLock(types.OpenStorMetaBucket, MetadataTransactionKey(bucket))
+		ctx, err := lock.GetLock(ctx, newMetadataLockTimeout())
 		if err != nil {
-			return newBucketMetadata(bucket), err
+			return NewBucketMetadata(bucket), err
 		}
 		defer lock.Unlock()
-		return loadBucketMetadataUnlocked(ctx, objectAPI, bucket)
+		return s.loadBucketMetadataUnlocked(ctx, objectAPI, bucket)
 	}
-	return loadBucketMetadataUnlocked(ctx, objectAPI, bucket)
+	return s.loadBucketMetadataUnlocked(ctx, objectAPI, bucket)
 }
 
 // Caller owns the transaction lock for native FS/erasure. Gateway loads retain
 // their existing backend-specific behavior and never advertise CAS.
-func loadBucketMetadataUnlocked(ctx context.Context, objectAPI types.ObjectLayer, bucket string) (BucketMetadata, error) {
-	b := newBucketMetadata(bucket)
-	err := b.Load(ctx, objectAPI, b.Name)
+func (s *Sys) loadBucketMetadataUnlocked(ctx context.Context, objectAPI types.ObjectLayer, bucket string) (BucketMetadata, error) {
+	b := NewBucketMetadata(bucket)
+	err := b.Load(ctx, objectAPI, b.Name, s.deps.logger())
 	if err != nil && !errors.Is(err, types.ErrConfigNotFound) {
 		return b, err
 	}
 
 	// Old bucket without bucket metadata. Hence we migrate existing settings.
-	if err := b.convertLegacyConfigs(ctx, objectAPI); err != nil {
+	if err := b.convertLegacyConfigs(ctx, objectAPI, s.deps.KMS); err != nil {
 		return b, err
 	}
 	// migrate unencrypted remote targets
-	return b, b.migrateTargetConfig(ctx, objectAPI)
+	return b, b.migrateTargetConfig(ctx, objectAPI, s.deps.KMS)
 }
 
 // parseAllConfigs will parse all configs and populate the private fields.
 // The first error encountered is returned.
-func (b *BucketMetadata) parseAllConfigs(_ context.Context, _ types.ObjectLayer) (err error) {
+func (b *BucketMetadata) parseAllConfigs(kmsConfig kms.KMS) (err error) {
 	if len(b.PolicyConfigJSON) != 0 {
 		b.policyConfig, err = policy.ParseConfig(bytes.NewReader(b.PolicyConfigJSON), b.Name)
 		if err != nil {
@@ -226,17 +229,17 @@ func (b *BucketMetadata) parseAllConfigs(_ context.Context, _ types.ObjectLayer)
 		b.taggingConfig = nil
 	}
 
-	if bytes.Equal(b.ObjectLockConfigXML, enabledBucketObjectLockConfig) {
-		b.VersioningConfigXML = enabledBucketVersioningConfig
+	if bytes.Equal(b.ObjectLockConfigXML, EnabledBucketObjectLockConfig()) {
+		b.VersioningConfigXML = EnabledBucketVersioningConfig()
 	}
 
 	if len(b.ObjectLockConfigXML) != 0 {
-		b.objectLockConfig, err = objectlock.ParseObjectLockConfig(bytes.NewReader(b.ObjectLockConfigXML))
+		b.ObjectLockConfig, err = objectlock.ParseObjectLockConfig(bytes.NewReader(b.ObjectLockConfigXML))
 		if err != nil {
 			return err
 		}
 	} else {
-		b.objectLockConfig = nil
+		b.ObjectLockConfig = nil
 	}
 
 	if len(b.VersioningConfigXML) != 0 {
@@ -247,7 +250,7 @@ func (b *BucketMetadata) parseAllConfigs(_ context.Context, _ types.ObjectLayer)
 	}
 
 	if len(b.QuotaConfigJSON) != 0 {
-		b.quotaConfig, err = parseBucketQuota(b.Name, b.QuotaConfigJSON)
+		b.quotaConfig, err = ParseBucketQuota(b.Name, b.QuotaConfigJSON)
 		if err != nil {
 			return err
 		}
@@ -263,7 +266,7 @@ func (b *BucketMetadata) parseAllConfigs(_ context.Context, _ types.ObjectLayer)
 	}
 
 	if len(b.BucketTargetsConfigJSON) != 0 {
-		b.bucketTargetConfig, err = parseBucketTargetConfig(b.Name, b.BucketTargetsConfigJSON, b.BucketTargetsConfigMetaJSON)
+		b.bucketTargetConfig, err = ParseBucketTargetConfig(kmsConfig, b.Name, b.BucketTargetsConfigJSON, b.BucketTargetsConfigMetaJSON)
 		if err != nil {
 			return err
 		}
@@ -273,31 +276,31 @@ func (b *BucketMetadata) parseAllConfigs(_ context.Context, _ types.ObjectLayer)
 	return nil
 }
 
-func (b *BucketMetadata) convertLegacyConfigs(ctx context.Context, objectAPI types.ObjectLayer) error {
+func (b *BucketMetadata) convertLegacyConfigs(ctx context.Context, objectAPI types.ObjectLayer, kmsConfig kms.KMS) error {
 	legacyConfigs := []string{
 		legacyBucketObjectLockEnabledConfigFile,
-		bucketPolicyConfig,
-		bucketNotificationConfig,
-		bucketLifecycleConfig,
-		bucketQuotaConfigFile,
-		bucketSSEConfig,
-		bucketTaggingConfig,
-		bucketReplicationConfig,
-		bucketTargetsFile,
-		objectLockConfig,
+		BucketPolicyConfig,
+		BucketNotificationConfig,
+		BucketLifecycleConfig,
+		BucketQuotaConfigFile,
+		BucketSSEConfig,
+		BucketTaggingConfig,
+		BucketReplicationConfig,
+		BucketTargetsFile,
+		ObjectLockConfig,
 	}
 
 	configs := make(map[string][]byte)
 
 	// Handle migration from lockEnabled to newer format.
 	if b.LockEnabled {
-		configs[objectLockConfig] = enabledBucketObjectLockConfig
+		configs[ObjectLockConfig] = EnabledBucketObjectLockConfig()
 		b.LockEnabled = false // legacy value unset it
-		// we are only interested in b.ObjectLockConfigXML or objectLockConfig value
+		// we are only interested in b.ObjectLockConfigXML or ObjectLockConfig value
 	}
 
 	for _, legacyFile := range legacyConfigs {
-		configFile := path.Join(bucketConfigPrefix, b.Name, legacyFile)
+		configFile := path.Join(BucketConfigPrefix, b.Name, legacyFile)
 
 		configData, err := types.ReadConfig(ctx, objectAPI, configFile)
 		if err != nil {
@@ -319,46 +322,46 @@ func (b *BucketMetadata) convertLegacyConfigs(ctx context.Context, objectAPI typ
 
 	if len(configs) == 0 {
 		// nothing to update, return right away.
-		return b.parseAllConfigs(ctx, objectAPI)
+		return b.parseAllConfigs(nil)
 	}
 
 	for legacyFile, configData := range configs {
 		switch legacyFile {
 		case legacyBucketObjectLockEnabledConfigFile:
 			if string(configData) == legacyBucketObjectLockEnabledConfig {
-				b.ObjectLockConfigXML = enabledBucketObjectLockConfig
-				b.VersioningConfigXML = enabledBucketVersioningConfig
+				b.ObjectLockConfigXML = EnabledBucketObjectLockConfig()
+				b.VersioningConfigXML = EnabledBucketVersioningConfig()
 				b.LockEnabled = false // legacy value unset it
 				// we are only interested in b.ObjectLockConfigXML
 			}
-		case bucketPolicyConfig:
+		case BucketPolicyConfig:
 			b.PolicyConfigJSON = configData
-		case bucketNotificationConfig:
+		case BucketNotificationConfig:
 			b.NotificationConfigXML = configData
-		case bucketLifecycleConfig:
+		case BucketLifecycleConfig:
 			b.LifecycleConfigXML = configData
-		case bucketSSEConfig:
+		case BucketSSEConfig:
 			b.EncryptionConfigXML = configData
-		case bucketTaggingConfig:
+		case BucketTaggingConfig:
 			b.TaggingConfigXML = configData
-		case objectLockConfig:
+		case ObjectLockConfig:
 			b.ObjectLockConfigXML = configData
-			b.VersioningConfigXML = enabledBucketVersioningConfig
-		case bucketQuotaConfigFile:
+			b.VersioningConfigXML = EnabledBucketVersioningConfig()
+		case BucketQuotaConfigFile:
 			b.QuotaConfigJSON = configData
-		case bucketReplicationConfig:
+		case BucketReplicationConfig:
 			b.ReplicationConfigXML = configData
-		case bucketTargetsFile:
+		case BucketTargetsFile:
 			b.BucketTargetsConfigJSON = configData
 		}
 	}
 
-	if err := b.Save(ctx, objectAPI); err != nil {
+	if err := b.Save(ctx, objectAPI, kmsConfig); err != nil {
 		return err
 	}
 
 	for legacyFile := range configs {
-		configFile := path.Join(bucketConfigPrefix, b.Name, legacyFile)
+		configFile := path.Join(BucketConfigPrefix, b.Name, legacyFile)
 		if err := types.DeleteConfig(ctx, objectAPI, configFile); err != nil && !errors.Is(err, types.ErrConfigNotFound) {
 			// A future load would import this leftover legacy file again.
 			// Do not let a following RMW commit acknowledge settings that the
@@ -371,8 +374,12 @@ func (b *BucketMetadata) convertLegacyConfigs(ctx context.Context, objectAPI typ
 }
 
 // Save config to supplied ObjectLayer api.
-func (b *BucketMetadata) Save(ctx context.Context, api types.ObjectLayer) error {
-	if err := b.parseAllConfigs(ctx, api); err != nil {
+func (b *BucketMetadata) Save(ctx context.Context, api types.ObjectLayer, kmsConfigs ...kms.KMS) error {
+	var kmsConfig kms.KMS
+	if len(kmsConfigs) > 0 {
+		kmsConfig = kmsConfigs[0]
+	}
+	if err := b.parseAllConfigs(kmsConfig); err != nil {
 		return err
 	}
 
@@ -388,20 +395,20 @@ func (b *BucketMetadata) Save(ctx context.Context, api types.ObjectLayer) error 
 		return err
 	}
 
-	configFile := path.Join(bucketConfigPrefix, b.Name, bucketMetadataFile)
+	configFile := path.Join(BucketConfigPrefix, b.Name, bucketMetadataFile)
 	return types.SaveConfig(ctx, api, configFile, data)
 }
 
 // deleteBucketMetadata deletes bucket metadata
 // If config does not exist no error is returned.
-func deleteBucketMetadata(ctx context.Context, obj types.ObjectDeleter, bucket string) error {
+func (s *Sys) DeleteBucketMetadata(ctx context.Context, obj types.ObjectDeleter, bucket string) error {
 	metadataFiles := []string{
 		types.DataUsageCacheName,
 		lifecycleTargetRegistryFile,
 		bucketMetadataFile,
 	}
 	for _, metaFile := range metadataFiles {
-		configFile := path.Join(bucketConfigPrefix, bucket, metaFile)
+		configFile := path.Join(BucketConfigPrefix, bucket, metaFile)
 		if err := types.DeleteConfig(ctx, obj, configFile); err != nil && err != types.ErrConfigNotFound {
 			return err
 		}
@@ -410,21 +417,21 @@ func deleteBucketMetadata(ctx context.Context, obj types.ObjectDeleter, bucket s
 }
 
 // migrate config for remote targets by encrypting data if currently unencrypted and kms is configured.
-func (b *BucketMetadata) migrateTargetConfig(ctx context.Context, objectAPI types.ObjectLayer) error {
+func (b *BucketMetadata) migrateTargetConfig(ctx context.Context, objectAPI types.ObjectLayer, kmsConfig kms.KMS) error {
 	var err error
 	// early return if no targets or already encrypted
-	if len(b.BucketTargetsConfigJSON) == 0 || GlobalKMS == nil || len(b.BucketTargetsConfigMetaJSON) != 0 {
+	if len(b.BucketTargetsConfigJSON) == 0 || kmsConfig == nil || len(b.BucketTargetsConfigMetaJSON) != 0 {
 		return nil
 	}
 
-	encBytes, metaBytes, err := encryptBucketMetadata(b.Name, b.BucketTargetsConfigJSON, bucketTargetsCtx(b.Name))
+	encBytes, metaBytes, err := encryptBucketMetadata(kmsConfig, b.Name, b.BucketTargetsConfigJSON, bucketTargetsCtx(b.Name))
 	if err != nil {
 		return err
 	}
 
 	b.BucketTargetsConfigJSON = encBytes
 	b.BucketTargetsConfigMetaJSON = metaBytes
-	return b.Save(ctx, objectAPI)
+	return b.Save(ctx, objectAPI, kmsConfig)
 }
 
 // bucketTargetsCtx returns the canonical KMS binding context used to
@@ -441,19 +448,19 @@ func (b *BucketMetadata) migrateTargetConfig(ctx context.Context, objectAPI type
 func bucketTargetsCtx(bucket string) kms.Context {
 	return kms.Context{
 		bucket:            bucket,
-		bucketTargetsFile: bucketTargetsFile,
+		BucketTargetsFile: BucketTargetsFile,
 	}
 }
 
 // encrypt bucket metadata if kms is configured.
-func encryptBucketMetadata(bucket string, input []byte, kmsContext kms.Context) (output, metabytes []byte, err error) {
-	if GlobalKMS == nil {
+func encryptBucketMetadata(kmsConfig kms.KMS, bucket string, input []byte, kmsContext kms.Context) (output, metabytes []byte, err error) {
+	if kmsConfig == nil {
 		output = input
 		return
 	}
 
 	metadata := make(map[string]string)
-	key, err := GlobalKMS.GenerateKey("", kmsContext)
+	key, err := kmsConfig.GenerateKey("", kmsContext)
 	if err != nil {
 		return
 	}
@@ -474,15 +481,15 @@ func encryptBucketMetadata(bucket string, input []byte, kmsContext kms.Context) 
 }
 
 // decrypt bucket metadata if kms is configured.
-func decryptBucketMetadata(input []byte, bucket string, meta map[string]string, kmsContext kms.Context) ([]byte, error) {
-	if GlobalKMS == nil {
+func decryptBucketMetadata(kmsConfig kms.KMS, input []byte, bucket string, meta map[string]string, kmsContext kms.Context) ([]byte, error) {
+	if kmsConfig == nil {
 		return nil, crypto.ErrKMSNotConfigured
 	}
 	keyID, kmsKey, sealedKey, err := crypto.S3.ParseMetadata(meta)
 	if err != nil {
 		return nil, err
 	}
-	extKey, err := GlobalKMS.DecryptKey(keyID, kmsKey, kmsContext)
+	extKey, err := kmsConfig.DecryptKey(keyID, kmsKey, kmsContext)
 	if err != nil {
 		return nil, err
 	}
@@ -495,3 +502,14 @@ func decryptBucketMetadata(input []byte, bucket string, meta map[string]string, 
 	_, err = sio.Decrypt(outbuf, bytes.NewBuffer(input), sio.Config{Key: objectKey[:], MinVersion: sio.Version20, CipherSuites: fips.CipherSuitesDARE()})
 	return outbuf.Bytes(), err
 }
+
+// LoadBucketMetadata loads and migrates bucket metadata.
+func (s *Sys) LoadBucketMetadata(ctx context.Context, objectAPI types.ObjectLayer, bucket string) (BucketMetadata, error) {
+	return s.loadBucketMetadata(ctx, objectAPI, bucket)
+}
+
+func (b BucketMetadata) GetLifecycleConfig() *lifecycle.Lifecycle       { return b.lifecycleConfig }
+func (b BucketMetadata) GetVersioningConfig() *versioning.Versioning    { return b.versioningConfig }
+func (b BucketMetadata) GetNotificationConfig() *event.Config           { return b.notificationConfig }
+func (b BucketMetadata) GetBucketTargetsConfig() *madmin.BucketTargets  { return b.bucketTargetConfig }
+func (b BucketMetadata) GetReplicationConfigValue() *replication.Config { return b.replicationConfig }

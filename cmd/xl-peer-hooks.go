@@ -98,18 +98,18 @@ func cmdPeerHooks() xl.PeerHooks {
 			}
 		},
 		GetBucketStats: func(bucketName string) xl.BucketStats {
-			return xl.BucketStats{ReplicationStats: globalReplicationStats.Get(bucketName)}
+			return xl.BucketStats{ReplicationStats: toXLReplicationStats(globalReplicationStats.Get(bucketName))}
 		},
 		LoadBucketMetadata: func(ctx context.Context, objAPI types.ObjectLayer, bucketName string) error {
-			meta, err := globalBucketMetadataSys.loadConfig(ctx, objAPI, bucketName)
+			meta, err := globalBucketMetadataSys.LoadConfig(ctx, objAPI, bucketName)
 			if err != nil {
 				return err
 			}
-			if meta.notificationConfig != nil {
-				globalNotificationSys.AddRulesMap(bucketName, meta.notificationConfig.ToRulesMap())
+			if meta.GetNotificationConfig() != nil {
+				globalNotificationSys.AddRulesMap(bucketName, meta.GetNotificationConfig().ToRulesMap())
 			}
-			if meta.bucketTargetConfig != nil {
-				globalBucketTargetSys.UpdateAllTargets(bucketName, meta.bucketTargetConfig)
+			if meta.GetBucketTargetsConfig() != nil {
+				globalBucketTargetSys.UpdateAllTargets(bucketName, meta.GetBucketTargetsConfig())
 			}
 			return nil
 		},

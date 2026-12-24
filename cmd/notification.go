@@ -727,7 +727,7 @@ func (sys *NotificationSys) GetClusterBucketStats(ctx context.Context, bucketNam
 		}
 	}
 	bucketStats = append(bucketStats, xl.BucketStats{
-		ReplicationStats: globalReplicationStats.Get(bucketName),
+		ReplicationStats: toXLReplicationStats(globalReplicationStats.Get(bucketName)),
 	})
 	return bucketStats
 }

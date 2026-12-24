@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
@@ -61,9 +62,10 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 		globalBucketTargetSys = savedTargets
 	}()
 	setObjectLayer(obj)
-	globalBucketMetadataSys, globalNotificationSys = NewBucketMetadataSys(), &NotificationSys{}
+	bucketSys := newTestBucketSys()
+	globalBucketMetadataSys, globalNotificationSys = bucketSys.Metadata, &NotificationSys{}
 	serverState.iam = newTestIAMSystem()
-	globalBucketTargetSys = NewBucketTargetSys()
+	globalBucketTargetSys = bucketSys.Targets
 	serverState.iam.InitStore(obj)
 	testIAMEnsureLoaded(serverState.iam)
 	ctx := context.Background()
@@ -414,7 +416,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 		if rec.Code != 412 {
 			t.Fatalf("stale versioning PUT=%d %s", rec.Code, rec.Body.String())
 		}
-		if err := globalBucketMetadataSys.Update(bucket, objectLockConfig, enabledBucketObjectLockConfig); err != nil {
+		if err := globalBucketMetadataSys.Update(bucket, objectLockConfig, bucketpkg.EnabledBucketObjectLockConfig()); err != nil {
 			t.Fatal(err)
 		}
 		_, currentV, err := globalBucketMetadataSys.ReadConfigWithRevision(ctx, bucket, bucketVersioningConfig)
@@ -437,9 +439,9 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 			t.Fatal(err)
 		}
 		globalBucketMetadataSys.Lock()
-		delete(globalBucketMetadataSys.metadataMap, bucket)
+		delete(testBucketMetadataMap(globalBucketMetadataSys), bucket)
 		globalBucketMetadataSys.Unlock()
-		transaction := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+		transaction := obj.NewNSLock(types.OpenStorMetaBucket, bucketpkg.MetadataTransactionKey(bucket))
 		if _, err := transaction.GetLock(ctx, storagelock.NewDynamicTimeout(time.Second, time.Second)); err != nil {
 			t.Fatal(err)
 		}
@@ -450,10 +452,10 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 				_, err := globalBucketMetadataSys.GetConfig(bucket)
 				loaded <- err
 			case "background":
-				globalBucketMetadataSys.concurrentLoad(ctx, []types.BucketInfo{{Name: bucket}}, obj)
+				globalBucketMetadataSys.ConcurrentLoad(ctx, []types.BucketInfo{{Name: bucket}}, obj)
 				loaded <- nil
 			default:
-				_, err := globalBucketMetadataSys.loadConfig(ctx, obj, bucket)
+				_, err := globalBucketMetadataSys.LoadConfig(ctx, obj, bucket)
 				loaded <- err
 			}
 		}()
@@ -500,7 +502,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 		t.Fatalf("failed legacy cleanup allowed a later commit: %v", err)
 	}
 	meta = newBucketMetadata(bucket)
-	if err := meta.Load(ctx, obj, bucket); err != nil || !bytes.Equal(meta.PolicyConfigJSON, legacy) {
+	if err := meta.Load(ctx, obj, bucket, globalLogger); err != nil || !bytes.Equal(meta.PolicyConfigJSON, legacy) {
 		t.Fatalf("failed cleanup committed a later edit: %v", err)
 	}
 	if _, err := loadBucketMetadata(ctx, obj, bucket); err != nil {
@@ -523,7 +525,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 	}
 	peerReloaded := make(chan struct{}, 1)
 	peerTransport := p3PeerRoundTripper(func(r *http.Request) (*http.Response, error) {
-		lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+		lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketpkg.MetadataTransactionKey(bucket))
 		if _, err := lock.GetLock(r.Context(), storagelock.NewDynamicTimeout(100*time.Millisecond, time.Millisecond)); err != nil {
 			return nil, err
 		}
@@ -549,7 +551,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 		t.Fatal("peer could not acquire shared transaction during reload")
 	}
 	// Cancellation interrupts waiting for the transaction lock without saving.
-	lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+	lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketpkg.MetadataTransactionKey(bucket))
 	if _, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(time.Second, time.Second)); err != nil {
 		t.Fatal(err)
 	}

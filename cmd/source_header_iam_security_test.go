@@ -32,8 +32,9 @@ func withAnonymousPolicySys(t *testing.T) {
 	t.Helper()
 	prevPolicy := globalPolicySys
 	prevMeta := globalBucketMetadataSys
-	globalPolicySys = NewPolicySys()
-	globalBucketMetadataSys = NewBucketMetadataSys()
+	bucketSys := newTestBucketSys()
+	globalPolicySys = bucketSys.Policy
+	globalBucketMetadataSys = bucketSys.Metadata
 	t.Cleanup(func() {
 		globalPolicySys = prevPolicy
 		globalBucketMetadataSys = prevMeta

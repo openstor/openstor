@@ -5,6 +5,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"testing"
 	"time"
 
@@ -138,7 +139,7 @@ func TestScannerLifecycleNoActionSkipsFreshLookup(t *testing.T) {
 func TestScannerLifecycleQueuesPersistedWorkWithoutRules(t *testing.T) {
 	savedState := globalTransitionState
 	t.Cleanup(func() { globalTransitionState = savedState })
-	globalTransitionState = &transitionState{transitionCh: make(chan types.ObjectInfo, 2)}
+	globalTransitionState = &bucketpkg.TransitionState{TransitionCh: make(chan types.ObjectInfo, 2)}
 	for _, status := range []string{lifecycle.TransitionPending, lifecycle.TransitionComplete} {
 		oi := types.ObjectInfo{Bucket: "bucket", Name: "logs/item", ModTime: time.Now().Add(-30 * 24 * time.Hour), VersionID: "old", Size: 23,
 			TransitionStatus: status, RestoreOngoing: status == lifecycle.TransitionComplete,
@@ -156,7 +157,7 @@ func TestScannerLifecycleQueuesPersistedWorkWithoutRules(t *testing.T) {
 			t.Fatalf("persisted %s operation stranded without rules: applied=%v size=%d", status, applied, size)
 		}
 		select {
-		case queued := <-globalTransitionState.transitionCh:
+		case queued := <-globalTransitionState.TransitionCh:
 			if queued.VersionID != oi.VersionID || queued.TransitionStatus != status || queued.TransitionedObject != oi.TransitionedObject || queued.RestoreOngoing != oi.RestoreOngoing {
 				t.Fatalf("queue lost persisted identity or restore state: %+v", queued)
 			}
@@ -187,8 +188,8 @@ func TestScannerLifecycleQueuesPendingDeletionDespitePolicyChanges(t *testing.T)
 			{"restored-cache-expired", &lifecycle.Lifecycle{}},
 		} {
 			t.Run(version+"-"+policy.name, func(t *testing.T) {
-				globalExpiryState = &expiryState{expiryCh: make(chan expiryTask, 1)}
-				globalTransitionState = &transitionState{transitionCh: make(chan types.ObjectInfo, 1)}
+				globalExpiryState = &bucketpkg.ExpiryState{ExpiryCh: make(chan bucketpkg.ExpiryTask, 1)}
+				globalTransitionState = &bucketpkg.TransitionState{TransitionCh: make(chan types.ObjectInfo, 1)}
 				oi := expiryTestObject()
 				oi.VersionID = version
 				oi = expiryTestDeletionIntent(t, oi)
@@ -204,12 +205,12 @@ func TestScannerLifecycleQueuesPendingDeletionDespitePolicyChanges(t *testing.T)
 				if wantVersion == "" {
 					wantVersion = types.NullVersionID
 				}
-				if obj.reads != 1 || obj.versionID != wantVersion || len(globalTransitionState.transitionCh) != 0 {
+				if obj.reads != 1 || obj.versionID != wantVersion || len(globalTransitionState.TransitionCh) != 0 {
 					t.Fatalf("pending deletion selected a transition/latest-version instead of exact source: reads=%d version=%q", obj.reads, obj.versionID)
 				}
 				select {
-				case queued := <-globalExpiryState.expiryCh:
-					if !queued.versionExpiry || queued.objInfo.VersionID != oi.VersionID || queued.objInfo.UserDefined[types.TransitionDeleteIntentKey] != oi.UserDefined[types.TransitionDeleteIntentKey] {
+				case queued := <-globalExpiryState.ExpiryCh:
+					if !queued.VersionExpiry || queued.ObjInfo.VersionID != oi.VersionID || queued.ObjInfo.UserDefined[types.TransitionDeleteIntentKey] != oi.UserDefined[types.TransitionDeleteIntentKey] {
 						t.Fatalf("pending deletion lost permanent/exact identity in its queue: %+v", queued)
 					}
 				default:
@@ -239,7 +240,7 @@ func TestScannerLifecycleRetainsInvalidDeletionIntent(t *testing.T) {
 		{"intent-cleared-after-scan", false, func(oi *types.ObjectInfo) { delete(oi.UserDefined, types.TransitionDeleteIntentKey) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			globalExpiryState = &expiryState{expiryCh: make(chan expiryTask, 1)}
+			globalExpiryState = &bucketpkg.ExpiryState{ExpiryCh: make(chan bucketpkg.ExpiryTask, 1)}
 			scanned := expiryTestDeletionIntent(t, expiryTestObject())
 			fresh := scanned
 			fresh.UserDefined = types.CloneMSS(scanned.UserDefined)
@@ -250,7 +251,7 @@ func TestScannerLifecycleRetainsInvalidDeletionIntent(t *testing.T) {
 			}
 			obj := &scannerLifecycleFreshObjectLayer{fresh: fresh}
 			item := scannerItem{bucket: scanned.Bucket, prefix: "logs", objectName: "item"}
-			if applied, size := item.applyLifecycle(context.Background(), obj, actionMeta{oi: scanned}); applied || size != scanned.Size || obj.deletes != 0 || len(globalExpiryState.expiryCh) != 0 {
+			if applied, size := item.applyLifecycle(context.Background(), obj, actionMeta{oi: scanned}); applied || size != scanned.Size || obj.deletes != 0 || len(globalExpiryState.ExpiryCh) != 0 {
 				t.Fatalf("invalid intent was erased or replayed: applied=%v size=%d deletes=%d", applied, size, obj.deletes)
 			}
 			wantReads := 1

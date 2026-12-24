@@ -19,6 +19,7 @@ package cmd
 
 import (
 	"context"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"time"
 
@@ -68,7 +69,7 @@ func (fsBucketMetadataHooks) CreatedTime(bucket string) (time.Time, bool) {
 }
 
 func (fsBucketMetadataHooks) TransactionKey(bucket string) string {
-	return bucketMetadataTransactionKey(bucket)
+	return bucketpkg.MetadataTransactionKey(bucket)
 }
 
 type fsRuntimeHooks struct{}

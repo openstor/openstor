@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -110,7 +111,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 	if err := targets.SetTarget(ctx, bucket, &target, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, enabledBucketVersioningConfig); err != nil {
+	if err := globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, bucketpkg.EnabledBucketVersioningConfig()); err != nil {
 		t.Fatal(err)
 	}
 	savedListen := globalHTTPListen
@@ -153,7 +154,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 			expiry := lifecycle.ExpectedExpiryTime(time.Now(), 1)
 			if mode == "put-failure" {
 				layer.putErr = errors.New("injected restore persistence failure")
-				if err := restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &RestoreObjectRequest{Days: 1}, expiry); !errors.Is(err, layer.putErr) {
+				if err := restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &bucketpkg.RestoreObjectRequest{Days: 1}, expiry); !errors.Is(err, layer.putErr) {
 					t.Fatalf("restore failure was not retained: %v", err)
 				}
 				fresh, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID})
@@ -167,13 +168,13 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 						t.Fatal(err)
 					}
 				case "request-snapshot":
-					if err := restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &RestoreObjectRequest{Days: 1}, expiry); err != nil {
+					if err := restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &bucketpkg.RestoreObjectRequest{Days: 1}, expiry); err != nil {
 						t.Fatal(err)
 					}
 				case "api-scanner-race":
 					results := make(chan error, 2)
 					go func() {
-						results <- restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &RestoreObjectRequest{Days: 1}, expiry)
+						results <- restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &bucketpkg.RestoreObjectRequest{Days: 1}, expiry)
 					}()
 					go func() { results <- transitionObject(ctx, layer, reserved) }()
 					for range 2 {
@@ -206,7 +207,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 				if err := transitionObject(ctx, layer, reserved); err != nil {
 					t.Fatal(err)
 				}
-				if err := restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &RestoreObjectRequest{Days: 1}, expiry); err != nil {
+				if err := restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &bucketpkg.RestoreObjectRequest{Days: 1}, expiry); err != nil {
 					t.Fatal(err)
 				}
 			}

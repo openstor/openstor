@@ -252,14 +252,6 @@ func newAllSubsystems() {
 	// Create new notification system and initialize notification targets
 	globalNotificationSys = NewNotificationSys(globalEndpoints)
 
-	// Create new bucket metadata system.
-	if globalBucketMetadataSys == nil {
-		globalBucketMetadataSys = NewBucketMetadataSys()
-	} else {
-		// Reinitialize safely when testing.
-		globalBucketMetadataSys.Reset()
-	}
-
 	// Stop the previous bucket bandwidth monitor (if any) before replacing it,
 	// to avoid leaking trackEWMA goroutines across repeated test setups.
 	if globalBucketMonitor != nil {
@@ -268,6 +260,21 @@ func newAllSubsystems() {
 
 	// Create the bucket bandwidth monitor
 	globalBucketMonitor = bandwidth.NewMonitor(GlobalContext, GlobalServiceDoneCh)
+
+	// Create the bucket control-plane system.
+	serverState.bucket = newBucketSys()
+	globalBucketMetadataSys = serverState.bucket.Metadata
+	globalPolicySys = serverState.bucket.Policy
+	globalLifecycleSys = serverState.bucket.Lifecycle
+	globalBucketSSEConfigSys = serverState.bucket.SSEConfig
+	globalBucketObjectLockSys = serverState.bucket.ObjectLock
+	globalBucketQuotaSys = serverState.bucket.Quota
+	globalBucketVersioningSys = serverState.bucket.Versioning
+	globalBucketTargetSys = serverState.bucket.Targets
+	globalReplicationPool = serverState.bucket.Replication
+	globalReplicationStats = serverState.bucket.ReplicationStats
+	globalExpiryState = serverState.bucket.Expiry
+	globalTransitionState = serverState.bucket.Transition
 
 	// Create a new config system.
 	globalConfigSys = NewConfigSys()
@@ -279,30 +286,6 @@ func newAllSubsystems() {
 	}
 	serverState.iam = sys
 
-	// Create new policy system.
-	globalPolicySys = NewPolicySys()
-
-	// Create new lifecycle system.
-	globalLifecycleSys = NewLifecycleSys()
-
-	// Create new bucket encryption subsystem
-	globalBucketSSEConfigSys = NewBucketSSEConfigSys()
-
-	// Create new bucket object lock subsystem
-	globalBucketObjectLockSys = NewBucketObjectLockSys()
-
-	// Create new bucket quota subsystem
-	globalBucketQuotaSys = NewBucketQuotaSys()
-
-	// Create new bucket versioning subsystem
-	if globalBucketVersioningSys == nil {
-		globalBucketVersioningSys = NewBucketVersioningSys()
-	} else {
-		globalBucketVersioningSys.Reset()
-	}
-
-	// Create new bucket replication subsystem
-	globalBucketTargetSys = NewBucketTargetSys()
 }
 
 func configRetriableErrors(err error) bool {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -395,7 +396,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		if err := transitionObject(ctx, source, nullPending); !types.IsErrPreconditionFailed(err) {
 			t.Fatal("stale null worker was not fenced", err)
 		}
-		if err := deleteTransitionedObject(ctx, source, bucket, nullOld.Name, lifecycleObjectOpts(nullPending), false, false, nullPending); !types.IsErrPreconditionFailed(err) {
+		if err := deleteTransitionedObject(ctx, source, bucket, nullOld.Name, bucketpkg.LifecycleObjectOpts(nullPending), false, false, nullPending); !types.IsErrPreconditionFailed(err) {
 			t.Fatal("stale null delete was not fenced", err)
 		}
 		lifecycleTestRead(t, source, bucket, nullNew.Name, "", []byte("null-after!"))
@@ -490,15 +491,9 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 			t.Fatal(err)
 		}
 		savedSys := globalBucketTargetSys
-		globalBucketTargetSys = NewBucketTargetSys()
+		globalBucketTargetSys = newTestBucketSys().Targets
 		defer func() {
-			globalBucketTargetSys.Lock()
-			for _, clients := range globalBucketTargetSys.bucketRemotes {
-				for _, client := range clients {
-					client.stopHealthCheck()
-				}
-			}
-			globalBucketTargetSys.Unlock()
+			globalBucketTargetSys.StopHealthChecks()
 			globalBucketTargetSys = savedSys
 		}()
 		lifecycleTestRead(t, source, bucket, oi.Name, oi.VersionID, original)
@@ -529,7 +524,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 			t.Fatal("bad digest created restore reservation", err)
 		}
 		expiry := time.Now().Add(24 * time.Hour).UTC()
-		if err := restoreTransitionedObject(ctx, bucket, oi.Name, source, complete, &RestoreObjectRequest{Days: 1}, expiry); err != nil {
+		if err := restoreTransitionedObject(ctx, bucket, oi.Name, source, complete, &bucketpkg.RestoreObjectRequest{Days: 1}, expiry); err != nil {
 			t.Fatal("restore", err)
 		}
 		restored, err := source.GetObjectInfo(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID})
@@ -565,7 +560,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		if err != nil {
 			t.Fatal("expire restored metadata", err)
 		}
-		if err := deleteTransitionedObject(ctx, source, bucket, oi.Name, lifecycleObjectOpts(expired), true, false, expired); err != nil {
+		if err := deleteTransitionedObject(ctx, source, bucket, oi.Name, bucketpkg.LifecycleObjectOpts(expired), true, false, expired); err != nil {
 			t.Fatalf("expire local restored copy: %v expired=%+v", err, expired)
 		}
 		retained, err := source.GetObjectInfo(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID})

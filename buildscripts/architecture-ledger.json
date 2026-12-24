@@ -4723,6 +4723,24 @@
         "file": "internal/storage/types/config.go",
         "name": "ErrConfigNotFound",
         "reason": "static config-not-found sentinel compared by identity"
+      },
+      {
+        "package": "internal/bucket",
+        "file": "internal/bucket/conditional.go",
+        "name": "ErrBucketConfigInvalidState",
+        "reason": "static bucket config state error sentinel compared by identity"
+      },
+      {
+        "package": "internal/bucket",
+        "file": "internal/bucket/lifecycle.go",
+        "name": "ErrRestoreSelectNotSupported",
+        "reason": "static restore XML error sentinel compared by identity"
+      },
+      {
+        "package": "internal/bucket",
+        "file": "internal/bucket/lifecycle.go",
+        "name": "ErrTransitionRestoreInProgress",
+        "reason": "static transition restore error sentinel compared by identity"
       }
     ],
     "serviceLocatorAllowlist": []
@@ -5109,7 +5127,8 @@
           "internal/config",
           "internal/logger",
           "internal/xhttp",
-          "internal/rest"
+          "internal/rest",
+          "internal/storage/lock"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/",

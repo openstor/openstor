@@ -432,7 +432,7 @@ func TestTransitionStorageCanceledDiskCommitKeepsData(t *testing.T) {
 
 func TestTransitionStorageFSRejectsTransitionWithoutDeleting(t *testing.T) {
 	previousMetadata := globalBucketMetadataSys
-	globalBucketMetadataSys = NewBucketMetadataSys()
+	globalBucketMetadataSys = newTestBucketSys().Metadata
 	defer func() { globalBucketMetadataSys = previousMetadata }()
 	obj := initFSObjects(t.TempDir(), t)
 	ctx := context.Background()

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net"
 	"net/http"
@@ -50,7 +51,7 @@ func configurationTestReadTimeout(t *testing.T, app *fiber.App) {
 	var restoreHeader fasthttp.RequestHeader
 	restoreHeader.SetMethod(http.MethodPost)
 	restoreHeader.SetRequestURI("/bucket/object?restore&versionId=owned-version")
-	if cfg := installed(&restoreHeader); cfg.ReadTimeout != 15*time.Second || cfg.MaxRequestBodySize != maxRestoreObjectRequestSize {
+	if cfg := installed(&restoreHeader); cfg.ReadTimeout != 15*time.Second || cfg.MaxRequestBodySize != bucketpkg.MaxRestoreObjectRequestSize {
 		t.Fatalf("production restore body limits missing: %+v", cfg)
 	}
 	app.Server().HeaderReceived = func(header *fasthttp.RequestHeader) fasthttp.RequestConfig {

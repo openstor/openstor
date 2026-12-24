@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
@@ -28,7 +29,7 @@ import (
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func targetTestSetup(t *testing.T) (types.ObjectLayer, *BucketTargetSys, string) {
+func targetTestSetup(t *testing.T) (types.ObjectLayer, *bucketpkg.BucketTargetSys, string) {
 	t.Helper()
 	savedObj, savedMeta, savedNotify, savedTargets := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys
 	savedVersioning := globalBucketVersioningSys
@@ -44,15 +45,10 @@ func targetTestSetup(t *testing.T) (types.ObjectLayer, *BucketTargetSys, string)
 		removeRoots(disks)
 		t.Fatal(err)
 	}
-	sys := NewBucketTargetSys()
+	bucketSys := newTestBucketSys()
+	sys := bucketSys.Targets
 	t.Cleanup(func() {
-		sys.Lock()
-		for _, clients := range sys.bucketRemotes {
-			for _, client := range clients {
-				client.stopHealthCheck()
-			}
-		}
-		sys.Unlock()
+		sys.StopHealthChecks()
 		obj.Shutdown(context.Background())
 		cancel()
 		removeRoots(disks)
@@ -61,8 +57,10 @@ func targetTestSetup(t *testing.T) (types.ObjectLayer, *BucketTargetSys, string)
 		globalBucketVersioningSys = savedVersioning
 	})
 	setObjectLayer(obj)
-	globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys = NewBucketMetadataSys(), nil, sys
-	globalBucketVersioningSys = NewBucketVersioningSys()
+	bucketSys = newTestBucketSys()
+	sys = bucketSys.Targets
+	globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys = bucketSys.Metadata, nil, sys
+	globalBucketVersioningSys = bucketSys.Versioning
 	const bucket = "target-safety"
 	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
@@ -143,20 +141,20 @@ func TestBucketTargetMultipleDestinationsAndImmutableClients(t *testing.T) {
 	if oldClient == nil {
 		t.Fatal("missing old client")
 	}
-	oldSecret := oldClient.config.Credentials.SecretKey
+	oldSecret := oldClient.Config().Credentials.SecretKey
 	first.Credentials.SecretKey = "rotated-secret"
 	if err := sys.SetTarget(ctx, bucket, &first, true); err != nil {
 		t.Fatal(err)
 	}
 	newClient := sys.GetRemoteTargetClientForBucket(ctx, bucket, first.Arn)
-	if newClient == nil || newClient == oldClient || oldClient.config.Credentials.SecretKey != oldSecret || newClient.config.Credentials.SecretKey != first.Credentials.SecretKey {
+	if newClient == nil || newClient == oldClient || oldClient.Config().Credentials.SecretKey != oldSecret || newClient.Config().Credentials.SecretKey != first.Credentials.SecretKey {
 		t.Fatal("credential rotation mutated an in-flight client")
 	}
 	listed, _ := sys.ListBucketTargets(ctx, bucket)
 	listed.Targets[0].Credentials.SecretKey = "caller-mutation"
 	listed.Targets[0].Label = "caller-mutation"
 	_, persisted, err := freshBucketTargets(ctx, obj, bucket)
-	if err != nil || !strings.EqualFold(persisted.Targets[0].Label, "Cold") || sys.GetRemoteTargetClientForBucket(ctx, bucket, first.Arn).config.Credentials.SecretKey != first.Credentials.SecretKey {
+	if err != nil || !strings.EqualFold(persisted.Targets[0].Label, "Cold") || sys.GetRemoteTargetClientForBucket(ctx, bucket, first.Arn).Config().Credentials.SecretKey != first.Credentials.SecretKey {
 		t.Fatal("list caller changed target state")
 	}
 	if err := sys.RemoveTarget(ctx, bucket, second.Arn); err != nil {
@@ -222,7 +220,7 @@ func TestBucketTargetPersistenceBeforePublication(t *testing.T) {
 		t.Fatal("failed endpoint update succeeded")
 	}
 	got := sys.GetRemoteTargetClientForBucket(context.Background(), bucket, before.Arn)
-	if got == nil || got.config.Endpoint != before.Endpoint {
+	if got == nil || got.Config().Endpoint != before.Endpoint {
 		t.Fatal("failed update published changed destination")
 	}
 }
@@ -243,7 +241,7 @@ func TestBucketTargetDurableReferencesAndLegacyProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pinLifecycleTarget(ctx, obj, bucket, oi, ref); err != nil {
+	if err := serverState.bucket.PinLifecycleTarget(ctx, obj, bucket, oi, ref); err != nil {
 		t.Fatal(err)
 	}
 
@@ -305,18 +303,18 @@ func TestBucketTargetRegistryCorruptionAndBounds(t *testing.T) {
 		if err := types.SaveConfig(ctx, obj, lifecycleRegistryKey(bucket), []byte(raw)); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil); err == nil {
+		if _, _, err := bucketpkg.ReadLifecycleTargetRegistry(ctx, obj, bucket, nil); err == nil {
 			t.Fatal("corrupt registry accepted", raw)
 		}
 	}
-	registry := lifecycleTargetRegistry{Version: 1, Jobs: make(map[string]lifecycleTargetPin)}
-	for i := 0; i <= lifecycleTargetRegistryMaxJobs; i++ {
-		registry.Jobs[strconv.Itoa(i)] = lifecycleTargetPin{}
+	registry := bucketpkg.LifecycleTargetRegistry{Version: 1, Jobs: make(map[string]bucketpkg.LifecycleTargetPin)}
+	for i := 0; i <= bucketpkg.LifecycleTargetRegistryMaxJobs; i++ {
+		registry.Jobs[strconv.Itoa(i)] = bucketpkg.LifecycleTargetPin{}
 	}
 	if err := saveLifecycleTargetRegistry(ctx, obj, bucket, registry); err == nil {
 		t.Fatal("unbounded registry accepted")
 	}
-	oversized := bytes.Repeat([]byte("x"), lifecycleTargetRegistryMaxSize+1)
+	oversized := bytes.Repeat([]byte("x"), bucketpkg.LifecycleTargetRegistryMaxSize+1)
 	reader, err := hash.NewReader(bytes.NewReader(oversized), int64(len(oversized)), "", "", int64(len(oversized)))
 	if err != nil {
 		t.Fatal(err)
@@ -324,7 +322,7 @@ func TestBucketTargetRegistryCorruptionAndBounds(t *testing.T) {
 	if _, err := obj.PutObject(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), types.NewPutObjReader(reader), types.ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil); err == nil {
+	if _, _, err := bucketpkg.ReadLifecycleTargetRegistry(ctx, obj, bucket, nil); err == nil {
 		t.Fatal("oversized registry accepted")
 	}
 }
@@ -353,16 +351,16 @@ func TestBucketTargetLegacyARNCollisionUsesSourceBucket(t *testing.T) {
 		sys.UpdateAllTargets(entry.bucket, targets)
 	}
 	one, two := sys.GetRemoteTargetClientForBucket(ctx, bucket, first.Arn), sys.GetRemoteTargetClientForBucket(ctx, other, second.Arn)
-	if one == nil || two == nil || one == two || one.config.Endpoint != first.Endpoint || two.config.Endpoint != second.Endpoint {
+	if one == nil || two == nil || one == two || one.Config().Endpoint != first.Endpoint || two.Config().Endpoint != second.Endpoint {
 		t.Fatal("legacy ARN collision crossed source buckets")
 	}
 	// Delayed peer publication must not win over the durable physical address.
 	sys.UpdateAllTargets(bucket, &madmin.BucketTargets{Targets: []madmin.BucketTarget{second}})
-	if got := sys.GetRemoteTargetClientForBucket(ctx, bucket, first.Arn); got == nil || got.config.Endpoint != first.Endpoint {
+	if got := sys.GetRemoteTargetClientForBucket(ctx, bucket, first.Arn); got == nil || got.Config().Endpoint != first.Endpoint {
 		t.Fatal("stale cache publication routed to another destination")
 	}
 	sys.UpdateAllTargets(bucket, nil)
-	if got := sys.GetRemoteTargetClientForBucket(ctx, other, second.Arn); got == nil || got.config.Endpoint != second.Endpoint {
+	if got := sys.GetRemoteTargetClientForBucket(ctx, other, second.Arn); got == nil || got.Config().Endpoint != second.Endpoint {
 		t.Fatal("cache removal removed another source's client")
 	}
 }
@@ -395,7 +393,7 @@ func (o *targetGCReadLayer) GetObjectInfo(_ context.Context, bucket, key string,
 	return types.ObjectInfo{}, types.VersionNotFound{Bucket: bucket, Object: key, VersionID: opts.VersionID}
 }
 
-func targetRegistryTestIdentity(pin lifecycleTargetPin) string {
+func targetRegistryTestIdentity(pin bucketpkg.LifecycleTargetPin) string {
 	raw, _ := json.Marshal(pin)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
@@ -410,15 +408,15 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 	}
 	oi := types.ObjectInfo{Bucket: bucket, Name: "held-key", VersionID: types.MustGetUUID(), ETag: "current-etag", ModTime: time.Now().UTC()}
 	ref := &types.TransitionedObject{ARN: target.Arn, Key: "new-job", VersionID: types.MustGetUUID()}
-	registry := lifecycleTargetRegistry{Version: 1, Jobs: make(map[string]lifecycleTargetPin)}
-	for i := 0; i < lifecycleTargetRegistryMaxJobs*3/4; i++ {
-		pin := lifecycleTargetPin{SourceKey: "deleted/" + strconv.Itoa(i), SourceVersionID: types.MustGetUUID(), ModTime: oi.ModTime, ETag: "old", ARN: target.Arn, RemoteKey: "old/" + strconv.Itoa(i)}
+	registry := bucketpkg.LifecycleTargetRegistry{Version: 1, Jobs: make(map[string]bucketpkg.LifecycleTargetPin)}
+	for i := 0; i < bucketpkg.LifecycleTargetRegistryMaxJobs*3/4; i++ {
+		pin := bucketpkg.LifecycleTargetPin{SourceKey: "deleted/" + strconv.Itoa(i), SourceVersionID: types.MustGetUUID(), ModTime: oi.ModTime, ETag: "old", ARN: target.Arn, RemoteKey: "old/" + strconv.Itoa(i)}
 		registry.Jobs[targetRegistryTestIdentity(pin)] = pin
 	}
 	if err := saveLifecycleTargetRegistry(ctx, obj, bucket, registry); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil); err != nil {
+	if _, _, err := bucketpkg.ReadLifecycleTargetRegistry(ctx, obj, bucket, nil); err != nil {
 		r, rerr := obj.GetObjectNInfo(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 		if rerr != nil {
 			t.Fatal("raw registry open", rerr)
@@ -434,16 +432,16 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pinLifecycleTarget(locked, wrapped, bucket, oi, ref); err != nil {
+	if err := serverState.bucket.PinLifecycleTarget(locked, wrapped, bucket, oi, ref); err != nil {
 		lock.Unlock()
 		t.Fatal("full historical index blocked a new job", err)
 	}
 	lock.Unlock()
-	after, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil)
+	after, _, err := bucketpkg.ReadLifecycleTargetRegistry(ctx, obj, bucket, nil)
 	if err != nil || len(after.Jobs) >= len(registry.Jobs) || len(after.Jobs) == 0 {
 		t.Fatal("historical jobs were not reclaimed", err, len(after.Jobs))
 	}
-	current := lifecycleTargetPin{SourceKey: oi.Name, SourceVersionID: oi.VersionID, ModTime: oi.ModTime, ETag: oi.ETag, ARN: ref.ARN, RemoteKey: ref.Key}
+	current := bucketpkg.LifecycleTargetPin{SourceKey: oi.Name, SourceVersionID: oi.VersionID, ModTime: oi.ModTime, ETag: oi.ETag, ARN: ref.ARN, RemoteKey: ref.Key}
 	if _, ok := after.Jobs[targetRegistryTestIdentity(current)]; !ok {
 		t.Fatal("GC removed the job registered before its pending write")
 	}
@@ -455,8 +453,8 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 	other := old
 	other.SourceKey = "another-key"
 	other.RemoteKey = "other-job"
-	small := lifecycleTargetRegistry{Version: 1, Jobs: map[string]lifecycleTargetPin{targetRegistryTestIdentity(old): old, targetRegistryTestIdentity(other): other}}
-	if err := reclaimLifecycleTargetPins(ctx, wrapped, bucket, &small, oi.Name, ""); err != nil {
+	small := bucketpkg.LifecycleTargetRegistry{Version: 1, Jobs: map[string]bucketpkg.LifecycleTargetPin{targetRegistryTestIdentity(old): old, targetRegistryTestIdentity(other): other}}
+	if err := bucketpkg.ReclaimLifecycleTargetPins(ctx, wrapped, bucket, &small, oi.Name, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !wrapped.ownNoLock || !wrapped.otherReadLock || len(small.Jobs) != 0 {
@@ -464,8 +462,8 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 	}
 	// An unavailable source is uncertainty, never proof that its pin is stale.
 	wrapped.failure = errors.New("injected read quorum failure")
-	unknown := lifecycleTargetRegistry{Version: 1, Jobs: map[string]lifecycleTargetPin{targetRegistryTestIdentity(other): other}}
-	if err := reclaimLifecycleTargetPins(ctx, wrapped, bucket, &unknown, oi.Name, ""); err == nil || len(unknown.Jobs) != 1 {
+	unknown := bucketpkg.LifecycleTargetRegistry{Version: 1, Jobs: map[string]bucketpkg.LifecycleTargetPin{targetRegistryTestIdentity(other): other}}
+	if err := bucketpkg.ReclaimLifecycleTargetPins(ctx, wrapped, bucket, &unknown, oi.Name, ""); err == nil || len(unknown.Jobs) != 1 {
 		t.Fatal("GC removed a job on uncertain source read")
 	}
 }
@@ -516,7 +514,7 @@ func TestBucketTargetUnsupportedTopologyAndCanceledMutation(t *testing.T) {
 	if err != nil || len(targets.Targets) != 0 {
 		t.Fatal("rejected topology/cancellation changed target config", err)
 	}
-	if _, _, err := readLifecycleTargetRegistry(context.Background(), obj, bucket, nil); err != nil {
+	if _, _, err := bucketpkg.ReadLifecycleTargetRegistry(context.Background(), obj, bucket, nil); err != nil {
 		t.Fatal(err)
 	}
 }

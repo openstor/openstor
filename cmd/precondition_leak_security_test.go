@@ -189,7 +189,7 @@ func objectMetadataHeadersAbsent(t *testing.T, rec *httptest.ResponseRecorder) {
 }
 
 func TestGetObjectPreconditionDoesNotLeakOnAuthDeny(t *testing.T) {
-	globalPolicySys = NewPolicySys()
+	globalPolicySys = newTestBucketSys().Policy
 	defer func() { globalPolicySys = nil }()
 
 	defer DetectTestLeak(t)()
@@ -225,7 +225,7 @@ func testGetObjectPreconditionDoesNotLeakOnAuthDeny(obj types.ObjectLayer, insta
 }
 
 func TestHeadObjectPreconditionDoesNotLeakOnAuthDeny(t *testing.T) {
-	globalPolicySys = NewPolicySys()
+	globalPolicySys = newTestBucketSys().Policy
 	defer func() { globalPolicySys = nil }()
 
 	defer DetectTestLeak(t)()
@@ -258,7 +258,7 @@ func testHeadObjectPreconditionDoesNotLeakOnAuthDeny(obj types.ObjectLayer, inst
 }
 
 func TestGetObjectPreconditionStillWorksOnAuthAllow(t *testing.T) {
-	globalPolicySys = NewPolicySys()
+	globalPolicySys = newTestBucketSys().Policy
 	defer func() { globalPolicySys = nil }()
 
 	defer DetectTestLeak(t)()

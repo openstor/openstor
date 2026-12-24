@@ -368,7 +368,7 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 			}
 			defer globalBucketMetadataSys.Set(bucket, meta)
 			configured := meta
-			configured.replicationConfig = &replication.Config{}
+			*testBucketField[*replication.Config](&configured, "replicationConfig") = &replication.Config{}
 			globalBucketMetadataSys.Set(bucket, configured)
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, "http://openstor.test/"+bucket+"/replicated", "", credentials, http.Header{xhttp.IfMatch: {info.ETag}}))

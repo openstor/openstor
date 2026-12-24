@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"testing"
 
 	"github.com/openstor/openstor/internal/storage/types"
@@ -23,7 +24,8 @@ func TestBucketConfigReplicationVersioningTransaction(t *testing.T) {
 			globalBucketMetadataSys, globalNotificationSys = savedMetadata, savedNotify
 		}()
 		setObjectLayer(obj)
-		globalBucketMetadataSys, globalNotificationSys = NewBucketMetadataSys(), &NotificationSys{}
+		bucketSys := newTestBucketSys()
+		globalBucketMetadataSys, globalNotificationSys = bucketSys.Metadata, &NotificationSys{}
 		ctx := context.Background()
 		const bucket = "replication-transaction"
 		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
@@ -56,7 +58,7 @@ func TestBucketConfigReplicationVersioningTransaction(t *testing.T) {
 			t.Fatal(err)
 		}
 		close(allowCommit)
-		if err := <-finished; !errors.Is(err, errBucketConfigInvalidState) {
+		if err := <-finished; !errors.Is(err, bucketpkg.ErrBucketConfigInvalidState) {
 			t.Fatalf("replication committed after CAS suspension: %v", err)
 		}
 		meta, err := loadBucketMetadata(ctx, obj, bucket)
@@ -72,7 +74,7 @@ func TestBucketConfigReplicationVersioningTransaction(t *testing.T) {
 		if err := globalBucketMetadataSys.Update(bucket, bucketReplicationConfig, replicationData); err != nil {
 			t.Fatalf("replication rejected with Enabled: %v", err)
 		}
-		if err := globalBucketMetadataSys.UpdateWithContext(ctx, bucket, bucketVersioningConfig, suspended, bucketConfigRevision(bucketVersioningConfig, enabled)); !errors.Is(err, errBucketConfigInvalidState) {
+		if err := globalBucketMetadataSys.UpdateWithContext(ctx, bucket, bucketVersioningConfig, suspended, bucketConfigRevision(bucketVersioningConfig, enabled)); !errors.Is(err, bucketpkg.ErrBucketConfigInvalidState) {
 			t.Fatalf("suspension bypassed persisted replication: %v", err)
 		}
 		meta, err = loadBucketMetadata(ctx, obj, bucket)

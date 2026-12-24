@@ -4,26 +4,16 @@ package cmd
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"path"
 	"strings"
-	"time"
 
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/storage/fs"
-	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 )
-
-type bucketConfigCommit struct {
-	revision string
-	exists   bool
-}
-
-var errBucketConfigInvalidState = errors.New("versioning cannot be suspended while object lock or replication is configured")
 
 const (
 	bucketConfigCapabilityHeader = "X-OpenStor-Bucket-Config"
@@ -31,10 +21,6 @@ const (
 	bucketConfigIfMatchHeader    = "X-OpenStor-Config-If-Match"
 	bucketConfigExistsHeader     = "X-OpenStor-Config-Exists"
 )
-
-func bucketMetadataTransactionKey(bucket string) string {
-	return path.Join(bucketConfigPrefix, bucket, ".transaction.lock")
-}
 
 func bucketMetadataTransactionSupported(object types.ObjectLayer) bool {
 	switch object.(type) {
@@ -59,40 +45,6 @@ func bucketConfigSupported(file string) bool {
 	default:
 		return false
 	}
-}
-
-func bucketConfigKind(file string) string {
-	switch file {
-	case bucketPolicyConfig:
-		return "policy"
-	case bucketLifecycleConfig:
-		return "lifecycle"
-	case bucketVersioningConfig:
-		return "versioning"
-	default:
-		return file
-	}
-}
-
-func bucketConfigBytes(meta BucketMetadata, file string) []byte {
-	switch file {
-	case bucketPolicyConfig:
-		return meta.PolicyConfigJSON
-	case bucketLifecycleConfig:
-		return meta.LifecycleConfigXML
-	case bucketVersioningConfig:
-		return meta.VersioningConfigXML
-	default:
-		return nil
-	}
-}
-
-func bucketConfigRevision(file string, data []byte) string {
-	h := sha256.New()
-	h.Write([]byte(bucketConfigKind(file)))
-	h.Write([]byte{0})
-	h.Write(data)
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Called after authentication. Vendor headers are covered by SigV4's mandatory
@@ -123,30 +75,6 @@ func bucketConfigCondition(r *http.Request, file string) (string, APIErrorCode) 
 
 // ReadConfigWithRevision protects a fresh persistent read against legacy migration and
 // updates too. Never calculate a revision from a possibly stale peer cache.
-func (sys *BucketMetadataSys) ReadConfigWithRevision(ctx context.Context, bucket, file string) ([]byte, string, error) {
-	if !bucketConfigSupported(file) {
-		return nil, "", types.NotImplemented{}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	obj := newObjectLayerFn()
-	lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
-	ctx, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
-	if err != nil {
-		return nil, "", err
-	}
-	defer lock.Unlock()
-	if _, err := obj.GetBucketInfo(ctx, bucket); err != nil {
-		return nil, "", err
-	}
-	meta, err := loadBucketMetadataUnlocked(ctx, obj, bucket)
-	if err != nil {
-		return nil, "", err
-	}
-	sys.Set(bucket, meta)
-	data := append([]byte(nil), bucketConfigBytes(meta, file)...)
-	return data, bucketConfigRevision(file, data), nil
-}
 
 func bucketConfigResponse(w http.ResponseWriter, revision string, exists bool) {
 	w.Header().Set(bucketConfigCapabilityHeader, "v1")
@@ -196,17 +124,17 @@ func updateBucketConfiguration(ctx context.Context, w http.ResponseWriter, r *ht
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(code), r.URL)
 		return false
 	}
-	var commit bucketConfigCommit
-	if err := globalBucketMetadataSys.update(ctx, bucket, file, data, expected, &commit); err != nil {
-		if errors.Is(err, errBucketConfigInvalidState) {
-			writeErrorResponse(ctx, w, APIError{Code: "InvalidBucketState", Description: errBucketConfigInvalidState.Error(), HTTPStatusCode: http.StatusConflict}, r.URL)
+	commit, err := globalBucketMetadataSys.UpdateConditional(ctx, bucket, file, data, expected)
+	if err != nil {
+		if errors.Is(err, bucketpkg.ErrBucketConfigInvalidState) {
+			writeErrorResponse(ctx, w, APIError{Code: "InvalidBucketState", Description: bucketpkg.ErrBucketConfigInvalidState.Error(), HTTPStatusCode: http.StatusConflict}, r.URL)
 		} else {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 		}
 		return false
 	}
 	if bucketConfigSupported(file) {
-		bucketConfigResponse(w, commit.revision, commit.exists)
+		bucketConfigResponse(w, commit.Revision, commit.Exists)
 	}
 
 	return true

@@ -14,23 +14,34 @@
  * limitations under the License.
  */
 
-package cmd
+package bucket
 
 import (
-	"context"
-	"github.com/openstor/openstor/internal/storage/xl"
 	"sync"
 	"sync/atomic"
 
-	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 )
+
+// BucketReplicationStats represents inline replication statistics.
+type BucketReplicationStats struct {
+	PendingSize    uint64 `json:"pendingReplicationSize"`
+	ReplicatedSize uint64 `json:"completedReplicationSize"`
+	ReplicaSize    uint64 `json:"replicaSize"`
+	FailedSize     uint64 `json:"failedReplicationSize"`
+	PendingCount   uint64 `json:"pendingReplicationCount"`
+	FailedCount    uint64 `json:"failedReplicationCount"`
+}
+
+func (b *BucketReplicationStats) HasReplicationUsage() bool {
+	return b.PendingSize > 0 || b.FailedSize > 0 || b.ReplicatedSize > 0 || b.ReplicaSize > 0 || b.PendingCount > 0 || b.FailedCount > 0
+}
 
 // ReplicationStats holds the global in-memory replication stats
 type ReplicationStats struct {
 	sync.RWMutex
-	Cache      map[string]*xl.BucketReplicationStats
-	UsageCache map[string]*xl.BucketReplicationStats // initial usage
+	Cache      map[string]*BucketReplicationStats
+	UsageCache map[string]*BucketReplicationStats // initial usage
 }
 
 // Delete deletes in-memory replication statistics for a bucket.
@@ -55,7 +66,7 @@ func (r *ReplicationStats) Update(bucket string, n int64, status, prevStatus rep
 	r.RLock()
 	b, ok := r.Cache[bucket]
 	if !ok {
-		b = &xl.BucketReplicationStats{}
+		b = &BucketReplicationStats{}
 	}
 	r.RUnlock()
 	switch status {
@@ -104,9 +115,9 @@ func (r *ReplicationStats) Update(bucket string, n int64, status, prevStatus rep
 }
 
 // GetInitialUsage get replication metrics available at the time of cluster initialization
-func (r *ReplicationStats) GetInitialUsage(bucket string) xl.BucketReplicationStats {
+func (r *ReplicationStats) GetInitialUsage(bucket string) BucketReplicationStats {
 	if r == nil {
-		return xl.BucketReplicationStats{}
+		return BucketReplicationStats{}
 	}
 
 	r.RLock()
@@ -114,9 +125,9 @@ func (r *ReplicationStats) GetInitialUsage(bucket string) xl.BucketReplicationSt
 
 	st, ok := r.UsageCache[bucket]
 	if !ok {
-		return xl.BucketReplicationStats{}
+		return BucketReplicationStats{}
 	}
-	return xl.BucketReplicationStats{
+	return BucketReplicationStats{
 		PendingSize:    atomic.LoadUint64(&st.PendingSize),
 		FailedSize:     atomic.LoadUint64(&st.FailedSize),
 		ReplicatedSize: atomic.LoadUint64(&st.ReplicatedSize),
@@ -127,9 +138,9 @@ func (r *ReplicationStats) GetInitialUsage(bucket string) xl.BucketReplicationSt
 }
 
 // Get replication metrics for a bucket from this node since this node came up.
-func (r *ReplicationStats) Get(bucket string) xl.BucketReplicationStats {
+func (r *ReplicationStats) Get(bucket string) BucketReplicationStats {
 	if r == nil {
-		return xl.BucketReplicationStats{}
+		return BucketReplicationStats{}
 	}
 
 	r.RLock()
@@ -137,10 +148,10 @@ func (r *ReplicationStats) Get(bucket string) xl.BucketReplicationStats {
 
 	st, ok := r.Cache[bucket]
 	if !ok {
-		return xl.BucketReplicationStats{}
+		return BucketReplicationStats{}
 	}
 
-	return xl.BucketReplicationStats{
+	return BucketReplicationStats{
 		PendingSize:    atomic.LoadUint64(&st.PendingSize),
 		FailedSize:     atomic.LoadUint64(&st.FailedSize),
 		ReplicatedSize: atomic.LoadUint64(&st.ReplicatedSize),
@@ -150,25 +161,24 @@ func (r *ReplicationStats) Get(bucket string) xl.BucketReplicationStats {
 	}
 }
 
-// NewReplicationStats initialize in-memory replication statistics
-func NewReplicationStats(ctx context.Context, objectAPI types.ObjectLayer) *ReplicationStats {
+// newReplicationStats initializes in-memory replication statistics.
+func newReplicationStats(deps Deps) *ReplicationStats {
 	st := &ReplicationStats{
-		Cache:      make(map[string]*xl.BucketReplicationStats),
-		UsageCache: make(map[string]*xl.BucketReplicationStats),
+		Cache:      make(map[string]*BucketReplicationStats),
+		UsageCache: make(map[string]*BucketReplicationStats),
 	}
-
-	dataUsageInfo, err := cmdXLRuntime().LoadDataUsageFromBackend(ctx, objectAPI)
+	if deps.LoadDataUsage == nil || deps.objectLayer() == nil {
+		return st
+	}
+	dataUsageInfo, err := deps.LoadDataUsage(deps.context(), deps.objectLayer())
 	if err != nil {
 		return st
 	}
-
-	// data usage has not captured any data yet.
 	if dataUsageInfo.LastUpdate.IsZero() {
 		return st
 	}
-
 	for bucket, usage := range dataUsageInfo.BucketsUsage {
-		b := &xl.BucketReplicationStats{
+		b := &BucketReplicationStats{
 			PendingSize:    usage.ReplicationPendingSize,
 			FailedSize:     usage.ReplicationFailedSize,
 			ReplicatedSize: usage.ReplicatedSize,
@@ -180,6 +190,5 @@ func NewReplicationStats(ctx context.Context, objectAPI types.ObjectLayer) *Repl
 			st.UsageCache[bucket] = b
 		}
 	}
-
 	return st
 }

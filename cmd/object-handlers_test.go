@@ -186,7 +186,7 @@ func testAPIHeadObjectHandler(obj types.ObjectLayer, instanceType, bucketName st
 }
 
 func TestAPIHeadObjectHandlerWithEncryption(t *testing.T) {
-	globalPolicySys = NewPolicySys()
+	globalPolicySys = newTestBucketSys().Policy
 	defer func() { globalPolicySys = nil }()
 
 	defer DetectTestLeak(t)()
@@ -308,7 +308,7 @@ func testAPIHeadObjectHandlerWithEncryption(_ types.ObjectLayer, instanceType, b
 
 // Wrapper for calling GetObject API handler tests for both Erasure multiple disks and FS single drive setup.
 func TestAPIGetObjectHandler(t *testing.T) {
-	globalPolicySys = NewPolicySys()
+	globalPolicySys = newTestBucketSys().Policy
 	defer func() { globalPolicySys = nil }()
 
 	defer DetectTestLeak(t)()
@@ -584,7 +584,7 @@ func testAPIGetObjectHandler(obj types.ObjectLayer, instanceType, bucketName str
 
 // Wrapper for calling GetObject API handler tests for both Erasure multiple disks and FS single drive setup.
 func TestAPIGetObjectWithMPHandler(t *testing.T) {
-	globalPolicySys = NewPolicySys()
+	globalPolicySys = newTestBucketSys().Policy
 	defer func() { globalPolicySys = nil }()
 
 	defer DetectTestLeak(t)()
@@ -782,7 +782,7 @@ func testAPIGetObjectWithMPHandler(_ types.ObjectLayer, instanceType, bucketName
 
 // Wrapper for calling GetObject API handler tests for both Erasure multiple disks and FS single drive setup.
 func TestAPIGetObjectWithPartNumberHandler(t *testing.T) {
-	globalPolicySys = NewPolicySys()
+	globalPolicySys = newTestBucketSys().Policy
 	defer func() { globalPolicySys = nil }()
 
 	defer DetectTestLeak(t)()

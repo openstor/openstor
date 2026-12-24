@@ -5,6 +5,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"strings"
 	"sync"
@@ -45,28 +46,28 @@ func TestParseRestoreRequestAuthenticatesWholeBody(t *testing.T) {
 		strings.Replace(runtimeRestoreDocument, `<Days>2</Days>`, `<Days>1</Days><Days>2</Days>`, 1),
 		strings.Replace(runtimeRestoreDocument, `<Days>2</Days>`, `<Days>2</Days><Type>SELECT</Type><Type/>`, 1),
 		strings.ReplaceAll(runtimeRestoreDocument, "RestoreRequest", "UnexpectedRequest"),
-		runtimeRestoreDocument + strings.Repeat(" ", maxRestoreObjectRequestSize),
+		runtimeRestoreDocument + strings.Repeat(" ", bucketpkg.MaxRestoreObjectRequestSize),
 	} {
 		if _, err := parseRestoreRequest(strings.NewReader(doc)); err == nil {
 			t.Fatalf("invalid or oversized restore envelope accepted: %.150s", doc)
 		}
 	}
-	for _, doc := range []string{runtimeRestoreDocument, `<?xml version="1.0"?>` + runtimeRestoreDocument + ` <!-- complete --> `, runtimeRestoreDocument + strings.Repeat(" ", maxRestoreObjectRequestSize-len(runtimeRestoreDocument))} {
+	for _, doc := range []string{runtimeRestoreDocument, `<?xml version="1.0"?>` + runtimeRestoreDocument + ` <!-- complete --> `, runtimeRestoreDocument + strings.Repeat(" ", bucketpkg.MaxRestoreObjectRequestSize-len(runtimeRestoreDocument))} {
 		req, err := parseRestoreRequest(strings.NewReader(doc))
-		if err != nil || req.Days != 2 || req.validate(context.Background(), nil) != nil {
+		if err != nil || req.Days != 2 || req.Validate(context.Background(), nil) != nil {
 			t.Fatalf("supported bounded restore envelope rejected: %v %#v", err, req)
 		}
 	}
 }
 
 func TestRestoreRequestRejectsUnknownTypeAndNegativeDays(t *testing.T) {
-	for _, req := range []RestoreObjectRequest{{Days: -1}, {Days: 0}} {
-		if err := req.validate(context.Background(), nil); err == nil {
+	for _, req := range []bucketpkg.RestoreObjectRequest{{Days: -1}, {Days: 0}} {
+		if err := req.Validate(context.Background(), nil); err == nil {
 			t.Fatalf("unsupported restore request accepted: %#v", req)
 		}
 	}
 	selectDoc := strings.Replace(runtimeRestoreDocument, `<Days>2</Days>`, `<Days>2</Days><Type>SELECT</Type>`, 1)
-	if _, err := parseRestoreRequest(strings.NewReader(selectDoc)); !errors.Is(err, errRestoreSelectNotSupported) {
+	if _, err := parseRestoreRequest(strings.NewReader(selectDoc)); !errors.Is(err, bucketpkg.ErrRestoreSelectNotSupported) {
 		t.Fatalf("SELECT restore request did not fail explicitly: %v", err)
 	}
 	for _, field := range []string{
@@ -112,7 +113,7 @@ func TestBeginRestoreUsesFreshExactVersionAndRejectsDuplicateWork(t *testing.T) 
 		change func(*types.ObjectInfo)
 		want   error
 	}{
-		{"already-pending", func(o *types.ObjectInfo) { o.RestoreOngoing = true }, errTransitionRestoreInProgress},
+		{"already-pending", func(o *types.ObjectInfo) { o.RestoreOngoing = true }, bucketpkg.ErrTransitionRestoreInProgress},
 		{"transition-incomplete", func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending }, types.PreConditionFailed{}},
 		{"source-replaced", func(o *types.ObjectInfo) { o.ETag = "replacement" }, types.PreConditionFailed{}},
 	} {
@@ -169,7 +170,7 @@ func TestTransitionExpiryRejectsReplacedNullVersion(t *testing.T) {
 		}
 		fresh.TransitionedObject = &types.TransitionedObject{ARN: expected.TransitionedObject.ARN, Key: "replacement-key", VersionID: "replacement-remote-version"}
 		obj := &scannerLifecycleFreshObjectLayer{fresh: fresh, locks: storagelock.NewNSLockMap(false)}
-		err := deleteTransitionedObject(context.Background(), obj, expected.Bucket, expected.Name, lifecycleObjectOpts(expected), false, false, expected)
+		err := deleteTransitionedObject(context.Background(), obj, expected.Bucket, expected.Name, bucketpkg.LifecycleObjectOpts(expected), false, false, expected)
 		if _, ok := err.(types.PreConditionFailed); !ok || obj.deletes != 0 {
 			t.Fatalf("old expiration verdict reached replacement null-version deletion: sameModTime=%v err=%v deletes=%d", sameModTime, err, obj.deletes)
 		}
@@ -182,8 +183,8 @@ func TestLifecycleQueuesConcurrentShutdownKeepChannelsOpen(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	GlobalContext = ctx
 	cancel()
-	transitions := &transitionState{transitionCh: make(chan types.ObjectInfo, 1)}
-	expirations := &expiryState{expiryCh: make(chan expiryTask, 1)}
+	transitions := &bucketpkg.TransitionState{TransitionCh: make(chan types.ObjectInfo, 1)}
+	expirations := &bucketpkg.ExpiryState{ExpiryCh: make(chan bucketpkg.ExpiryTask, 1)}
 	var wg sync.WaitGroup
 	panics := make(chan any, 32)
 	for range 32 {
@@ -196,8 +197,8 @@ func TestLifecycleQueuesConcurrentShutdownKeepChannelsOpen(t *testing.T) {
 				}
 			}()
 			for range 100 {
-				transitions.queueTransitionTask(types.ObjectInfo{Name: "pending"})
-				expirations.queueExpiryTask(types.ObjectInfo{Name: "expired"}, true)
+				transitions.QueueTransitionTask(types.ObjectInfo{Name: "pending"})
+				expirations.QueueExpiryTask(types.ObjectInfo{Name: "expired"}, true)
 			}
 		}()
 	}
@@ -207,23 +208,23 @@ func TestLifecycleQueuesConcurrentShutdownKeepChannelsOpen(t *testing.T) {
 		t.Errorf("concurrent queue submission after shutdown panicked: %v", value)
 	}
 	select {
-	case _, ok := <-transitions.transitionCh:
+	case _, ok := <-transitions.TransitionCh:
 		if !ok {
 			t.Fatal("a producer closed the shared transition channel")
 		}
 	default:
 	}
 	select {
-	case _, ok := <-expirations.expiryCh:
+	case _, ok := <-expirations.ExpiryCh:
 		if !ok {
 			t.Fatal("a producer closed the shared expiry channel")
 		}
 	default:
 	}
 	GlobalContext = context.Background()
-	transitions.queueTransitionTask(types.ObjectInfo{Name: "resumed"})
-	expirations.queueExpiryTask(types.ObjectInfo{Name: "resumed"}, true)
-	if (<-transitions.transitionCh).Name != "resumed" || !(<-expirations.expiryCh).versionExpiry {
+	transitions.QueueTransitionTask(types.ObjectInfo{Name: "resumed"})
+	expirations.QueueExpiryTask(types.ObjectInfo{Name: "resumed"}, true)
+	if (<-transitions.TransitionCh).Name != "resumed" || !(<-expirations.ExpiryCh).VersionExpiry {
 		t.Fatal("shutdown corrupted the shared queues")
 	}
 }

@@ -1,20 +1,4 @@
-/*
- * MinIO Cloud Storage, (C) 2020 MinIO, Inc.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
-package cmd
+package bucket
 
 import (
 	"context"
@@ -27,23 +11,21 @@ import (
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
+// moved from cmd/bucket-quota.go
+
 // BucketQuotaSys - map of bucket and quota configuration.
 type BucketQuotaSys struct {
 	bucketStorageCache types.TimedValue
+	owner              *Sys
 }
 
 // Get - Get quota configuration.
 func (sys *BucketQuotaSys) Get(bucketName string) (*madmin.BucketQuota, error) {
-	return globalBucketMetadataSys.GetQuotaConfig(bucketName)
-}
-
-// NewBucketQuotaSys returns initialized BucketQuotaSys
-func NewBucketQuotaSys() *BucketQuotaSys {
-	return &BucketQuotaSys{}
+	return sys.owner.Metadata.GetQuotaConfig(bucketName)
 }
 
 // parseBucketQuota parses BucketQuota from json
-func parseBucketQuota(_ string, data []byte) (quotaCfg *madmin.BucketQuota, err error) {
+func ParseBucketQuota(_ string, data []byte) (quotaCfg *madmin.BucketQuota, err error) {
 	quotaCfg = &madmin.BucketQuota{}
 	if err = json.Unmarshal(data, quotaCfg); err != nil {
 		return quotaCfg, err
@@ -54,8 +36,8 @@ func parseBucketQuota(_ string, data []byte) (quotaCfg *madmin.BucketQuota, err 
 	return
 }
 
-func (sys *BucketQuotaSys) check(_ context.Context, bucket string, size int64) error {
-	objAPI := newObjectLayerFn()
+func (sys *BucketQuotaSys) check(ctx context.Context, bucket string, size int64) error {
+	objAPI := sys.owner.deps.objectLayer()
 	if objAPI == nil {
 		return types.ErrServerNotInitialized
 	}
@@ -65,7 +47,10 @@ func (sys *BucketQuotaSys) check(_ context.Context, bucket string, size int64) e
 		sys.bucketStorageCache.Update = func() (interface{}, error) {
 			ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
 			defer done()
-			return cmdXLRuntime().LoadDataUsageFromBackend(ctx, objAPI)
+			if sys.owner.deps.LoadDataUsage == nil {
+				return madmin.DataUsageInfo{}, nil
+			}
+			return sys.owner.deps.LoadDataUsage(ctx, objAPI)
 		}
 	})
 
@@ -97,19 +82,18 @@ func (sys *BucketQuotaSys) check(_ context.Context, bucket string, size int64) e
 	return nil
 }
 
-func enforceBucketQuota(ctx context.Context, bucket string, size int64) error {
+func (s *Sys) EnforceBucketQuota(ctx context.Context, bucket string, size int64) error {
 	if size < 0 {
 		return nil
 	}
-
-	return globalBucketQuotaSys.check(ctx, bucket, size)
+	return s.Quota.check(ctx, bucket, size)
 }
 
 // enforceFIFOQuota deletes objects in FIFO order until sufficient objects
 // have been deleted so as to bring bucket usage within quota.
-func enforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bucket string, bui madmin.BucketUsageInfo) {
+func (s *Sys) EnforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bucket string, bui madmin.BucketUsageInfo) {
 	// Check if the current bucket has quota restrictions, if not skip it
-	cfg, err := globalBucketQuotaSys.Get(bucket)
+	cfg, err := s.Quota.Get(bucket)
 	if err != nil {
 		return
 	}
@@ -130,11 +114,11 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bu
 	// Allocate new results channel to receive ObjectInfo.
 	objInfoCh := make(chan types.ObjectInfo)
 
-	versioned := globalBucketVersioningSys.Enabled(bucket)
+	versioned := s.Versioning.Enabled(bucket)
 
 	// Walk through all objects
 	if err := objectAPI.Walk(ctx, bucket, "", objInfoCh, types.ObjectOptions{WalkVersions: versioned}); err != nil {
-		globalLogger.LogIf(ctx, err)
+		s.deps.logger().LogIf(ctx, err)
 		return
 	}
 
@@ -144,11 +128,11 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bu
 	// irrelevant.
 	scorer, err := newQuotaObjectScorer(toFree, time.Now().Unix(), 1)
 	if err != nil {
-		globalLogger.LogIf(ctx, err)
+		s.deps.logger().LogIf(ctx, err)
 		return
 	}
 
-	rcfg, _ := globalBucketObjectLockSys.Get(bucket)
+	rcfg, _ := s.ObjectLock.Get(bucket)
 	for obj := range objInfoCh {
 		if obj.DeleteMarker {
 			// Delete markers are automatically added for FIFO purge.
@@ -156,7 +140,7 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bu
 			continue
 		}
 		// skip objects currently under retention
-		if rcfg.LockEnabled && enforceRetentionForDeletion(ctx, obj) {
+		if rcfg.LockEnabled && s.EnforceRetentionForDeletion(ctx, obj) {
 			continue
 		}
 		scorer.addFileWithObjInfo(obj, 1)
@@ -184,8 +168,8 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bu
 			ObjectName: obj.Name,
 			VersionID:  obj.VersionID,
 		})
-		if len(objects) < maxDeleteList && (i < numKeys-1) {
-			// skip deletion until maxDeleteList or end of slice
+		if len(objects) < MaxDeleteList && (i < numKeys-1) {
+			// skip deletion until MaxDeleteList or end of slice
 			continue
 		}
 
@@ -199,17 +183,14 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bu
 		})
 		for i := range deleteErrs {
 			if deleteErrs[i] != nil {
-				globalLogger.LogIf(ctx, deleteErrs[i])
+				s.deps.logger().LogIf(ctx, deleteErrs[i])
 				continue
 			}
 
 			// Notify object deleted event.
-			sendEvent(eventArgs{
-				EventName:  event.ObjectRemovedDelete,
-				BucketName: bucket,
-				Object:     obj,
-				Host:       "Internal: [FIFO-QUOTA-EXPIRY]",
-			})
+			if s.deps.SendEvent != nil {
+				s.deps.SendEvent(ctx, event.ObjectRemovedDelete, bucket, obj, "Internal: [FIFO-QUOTA-EXPIRY]")
+			}
 		}
 		objects = nil
 	}

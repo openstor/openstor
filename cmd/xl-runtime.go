@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net/http"
 	"sync"
@@ -197,23 +198,23 @@ func cmdXLDeps() xl.Deps {
 			if queued.TransitionStatus != lifecycle.TransitionPending {
 				return false
 			}
-			globalTransitionState.queueTransitionTask(queued)
+			globalTransitionState.QueueTransitionTask(queued)
 			return true
 		},
 		ExecuteExpiry: func(ctx context.Context, objLayer types.ObjectLayer, queued types.ObjectInfo, restored, applyOnVersion bool, expected *types.ObjectInfo) (bool, error) {
 			return executeExpiry(ctx, objLayer, queued, restored, applyOnVersion, expected)
 		},
 		QueueExpiryTask: func(obj types.ObjectInfo, rmVersion bool) {
-			globalExpiryState.queueExpiryTask(obj, rmVersion)
+			globalExpiryState.QueueExpiryTask(obj, rmVersion)
 		},
 		QueueTransitionTask: func(obj types.ObjectInfo) {
-			globalTransitionState.queueTransitionTask(obj)
+			globalTransitionState.QueueTransitionTask(obj)
 		},
 		QueueReplicaTask: func(ctx context.Context, ri types.ReplicateObjectInfo) {
-			globalReplicationPool.queueReplicaTask(ctx, ri)
+			globalReplicationPool.QueueReplicaTask(ctx, ri)
 		},
 		QueueReplicaDeleteTask: func(ctx context.Context, doi types.DeletedObjectVersionInfo) {
-			globalReplicationPool.queueReplicaDeleteTask(ctx, doi)
+			globalReplicationPool.QueueReplicaDeleteTask(ctx, doi)
 		},
 		UpdateBloomFilter: func(ctx context.Context, current uint64) (*types.BloomFilter, error) {
 			return globalNotificationSys.updateBloomFilter(ctx, current)
@@ -276,8 +277,8 @@ func cmdXLDeps() xl.Deps {
 		SaveBucketMetadata: func(ctx context.Context, objLayer types.ObjectLayer, bucket string, opts types.BucketOptions) error {
 			meta := newBucketMetadata(bucket)
 			if opts.LockEnabled {
-				meta.VersioningConfigXML = enabledBucketVersioningConfig
-				meta.ObjectLockConfigXML = enabledBucketObjectLockConfig
+				meta.VersioningConfigXML = bucketpkg.EnabledBucketVersioningConfig()
+				meta.ObjectLockConfigXML = bucketpkg.EnabledBucketObjectLockConfig()
 			}
 			if err := meta.Save(ctx, objLayer); err != nil {
 				return err
@@ -294,7 +295,7 @@ func cmdXLDeps() xl.Deps {
 		},
 		EnforceFIFOQuota: enforceFIFOQuotaBucket,
 		BucketMetadataTransactionKey: func(bucket string) string {
-			return bucketMetadataTransactionKey(bucket)
+			return bucketpkg.MetadataTransactionKey(bucket)
 		},
 		UpdateHealingTracker: func(h *types.HealingTracker) {
 			if globalBackgroundHealState != nil {
