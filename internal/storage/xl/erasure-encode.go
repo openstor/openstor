@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -66,7 +66,7 @@ func (p *parallelWriter) Write(ctx context.Context, blocks [][]byte) error {
 	if nilCount >= p.writeQuorum {
 		return nil
 	}
-	return types.ReduceWriteQuorumErrs(ctx, p.errs, objectOpIgnoredErrs, p.writeQuorum)
+	return types.ReduceWriteQuorumErrs(ctx, p.errs, objectOpIgnoredErrs(), p.writeQuorum)
 }
 
 // Encode reads from the reader, erasure-encodes the data and writes to the writers.
@@ -81,7 +81,6 @@ func (e *Erasure) Encode(ctx context.Context, src io.Reader, writers []io.Writer
 		var blocks [][]byte
 		n, err := io.ReadFull(src, buf)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			globalLogger.LogIf(ctx, err)
 			return 0, err
 		}
 		eof := err == io.EOF || err == io.ErrUnexpectedEOF
@@ -92,12 +91,10 @@ func (e *Erasure) Encode(ctx context.Context, src io.Reader, writers []io.Writer
 		// We take care of the situation where if n == 0 and total == 0 by creating empty data and parity files.
 		blocks, err = e.EncodeData(ctx, buf[:n])
 		if err != nil {
-			globalLogger.LogIf(ctx, err)
 			return 0, err
 		}
 
 		if err = writer.Write(ctx, blocks); err != nil {
-			globalLogger.LogIf(ctx, err)
 			return 0, err
 		}
 		total += int64(n)

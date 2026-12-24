@@ -13,6 +13,7 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/replication"
@@ -40,11 +41,11 @@ func TestConditionalDeleteCapabilities(t *testing.T) {
 		t.Fatal("distributed deletion must fail closed")
 	}
 	globalIsDistErasure = false
-	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}}})
+	setObjectLayer(&xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}}})
 	if !conditionalDeleteSupported() {
 		t.Fatal("local single-pool conditional deletion is missing")
 	}
-	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}, {}}})
+	setObjectLayer(&xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}, {}}})
 	if conditionalDeleteSupported() {
 		t.Fatal("multiple pools must fail closed")
 	}

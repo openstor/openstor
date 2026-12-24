@@ -28,6 +28,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor/pkg/dsync"
 )
@@ -250,7 +251,7 @@ func lockMaintenance(ctx context.Context) {
 		break
 	}
 
-	if _, ok := objAPI.(*erasureServerPools); !ok {
+	if _, ok := objAPI.(*xl.ErasureServerPools); !ok {
 		return
 	}
 

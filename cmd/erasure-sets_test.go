@@ -43,14 +43,14 @@ func (d *monitorAccessDisk) IsOnline() bool {
 
 func TestMonitorAndConnectEndpointsCanceled(t *testing.T) {
 	disk := &monitorAccessDisk{}
-	sets := &erasureSets{
-		setCount:      1,
-		setDriveCount: 1,
-		erasureDisks:  [][]types.StorageAPI{{disk}},
+	sets := &xl.ErasureSets{
+		SetCount:     1,
+		DriveCount:   1,
+		ErasureDisks: [][]types.StorageAPI{{disk}},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	sets.monitorAndConnectEndpoints(ctx, time.Second)
+	sets.MonitorAndConnectEndpoints(ctx, time.Second)
 	if disk.accesses != 0 {
 		t.Fatalf("Canceled monitor accessed disks %d times", disk.accesses)
 	}
@@ -75,7 +75,7 @@ func BenchmarkCrcHash(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				crcHashMod(key, 16)
+				xl.CrcHashMod(key, 16)
 			}
 		})
 	}
@@ -100,7 +100,7 @@ func BenchmarkSipHash(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				sipHashMod(key, 16, testUUID)
+				xl.SipHashMod(key, 16, testUUID)
 			}
 		})
 	}
@@ -127,20 +127,20 @@ func TestSipHashMod(t *testing.T) {
 
 	// Tests hashing order to be consistent.
 	for i, testCase := range testCases {
-		if sipHashElement := hashKey("SIPMOD", testCase.objectName, 200, testUUID); sipHashElement != testCase.sipHash {
+		if sipHashElement := xl.HashKey("SIPMOD", testCase.objectName, 200, testUUID); sipHashElement != testCase.sipHash {
 			t.Errorf("Test case %d: Expected \"%v\" but failed \"%v\"", i+1, testCase.sipHash, sipHashElement)
 		}
 	}
 
-	if sipHashElement := hashKey("SIPMOD", "This will fail", -1, testUUID); sipHashElement != -1 {
+	if sipHashElement := xl.HashKey("SIPMOD", "This will fail", -1, testUUID); sipHashElement != -1 {
 		t.Errorf("Test: Expected \"-1\" but got \"%v\"", sipHashElement)
 	}
 
-	if sipHashElement := hashKey("SIPMOD", "This will fail", 0, testUUID); sipHashElement != -1 {
+	if sipHashElement := xl.HashKey("SIPMOD", "This will fail", 0, testUUID); sipHashElement != -1 {
 		t.Errorf("Test: Expected \"-1\" but got \"%v\"", sipHashElement)
 	}
 
-	if sipHashElement := hashKey("UNKNOWN", "This will fail", 0, testUUID); sipHashElement != -1 {
+	if sipHashElement := xl.HashKey("UNKNOWN", "This will fail", 0, testUUID); sipHashElement != -1 {
 		t.Errorf("Test: Expected \"-1\" but got \"%v\"", sipHashElement)
 	}
 }
@@ -166,20 +166,20 @@ func TestCrcHashMod(t *testing.T) {
 
 	// Tests hashing order to be consistent.
 	for i, testCase := range testCases {
-		if crcHashElement := hashKey("CRCMOD", testCase.objectName, 200, testUUID); crcHashElement != testCase.crcHash {
+		if crcHashElement := xl.HashKey("CRCMOD", testCase.objectName, 200, testUUID); crcHashElement != testCase.crcHash {
 			t.Errorf("Test case %d: Expected \"%v\" but failed \"%v\"", i+1, testCase.crcHash, crcHashElement)
 		}
 	}
 
-	if crcHashElement := hashKey("CRCMOD", "This will fail", -1, testUUID); crcHashElement != -1 {
+	if crcHashElement := xl.HashKey("CRCMOD", "This will fail", -1, testUUID); crcHashElement != -1 {
 		t.Errorf("Test: Expected \"-1\" but got \"%v\"", crcHashElement)
 	}
 
-	if crcHashElement := hashKey("CRCMOD", "This will fail", 0, testUUID); crcHashElement != -1 {
+	if crcHashElement := xl.HashKey("CRCMOD", "This will fail", 0, testUUID); crcHashElement != -1 {
 		t.Errorf("Test: Expected \"-1\" but got \"%v\"", crcHashElement)
 	}
 
-	if crcHashElement := hashKey("UNKNOWN", "This will fail", 0, testUUID); crcHashElement != -1 {
+	if crcHashElement := xl.HashKey("UNKNOWN", "This will fail", 0, testUUID); crcHashElement != -1 {
 		t.Errorf("Test: Expected \"-1\" but got \"%v\"", crcHashElement)
 	}
 }
@@ -218,7 +218,7 @@ func TestNewErasureSets(t *testing.T) {
 		t.Fatalf("Unable to format disks for erasure, %s", err)
 	}
 
-	if _, err := newErasureSets(ctx, endpoints, storageDisks, format, xl.ECDrivesNoConfig(16), 0); err != nil {
+	if _, err := cmdXLRuntime().NewErasureSets(ctx, endpoints, storageDisks, format, xl.ECDrivesNoConfig(16), 0); err != nil {
 		t.Fatalf("Unable to initialize erasure")
 	}
 }
@@ -227,16 +227,16 @@ func TestNewErasureSets(t *testing.T) {
 // consistently for a given object name.
 func TestHashedLayer(t *testing.T) {
 	// Test distribution with 16 sets.
-	var objs [16]*erasureObjects
+	var objs [16]*xl.ErasureObjects
 	for i := range objs {
-		objs[i] = &erasureObjects{}
+		objs[i] = &xl.ErasureObjects{}
 	}
 
-	sets := &erasureSets{sets: objs[:], distributionAlgo: "CRCMOD"}
+	sets := &xl.ErasureSets{Sets: objs[:], DistributionAlgo: "CRCMOD"}
 
 	testCases := []struct {
 		objectName  string
-		expectedObj *erasureObjects
+		expectedObj *xl.ErasureObjects
 	}{
 		// cases which should pass the test.
 		// passing in valid object name.
@@ -253,7 +253,7 @@ func TestHashedLayer(t *testing.T) {
 
 	// Tests hashing order to be consistent.
 	for i, testCase := range testCases {
-		gotObj := sets.getHashedSet(testCase.objectName)
+		gotObj := sets.GetHashedSet(testCase.objectName)
 		if gotObj != testCase.expectedObj {
 			t.Errorf("Test case %d: Expected \"%#v\" but failed \"%#v\"", i+1, testCase.expectedObj, gotObj)
 		}

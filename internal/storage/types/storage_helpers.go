@@ -169,3 +169,11 @@ func RetainSlash(s string) string {
 	}
 	return strings.TrimSuffix(s, SlashSeparator) + SlashSeparator
 }
+
+// NormalizeTransitionVersion maps the null version sentinel to the empty version.
+func NormalizeTransitionVersion(version string) string {
+	if version == NullVersionID {
+		return ""
+	}
+	return version
+}

@@ -14,12 +14,11 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
@@ -33,13 +32,13 @@ import (
 
 // Returns an empty int slice for cardinality < 0.
 
-// Reads all `xl.meta` metadata as a FileInfo slice.
+// Reads all `meta` metadata as a FileInfo slice.
 // Returns error slice indicating the failed metadata reads.
-func readAllFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, object, versionID string, readData bool) ([]types.FileInfo, []error) {
+func ReadAllFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, object, versionID string, readData bool) ([]types.FileInfo, []error) {
 	metadataArray := make([]types.FileInfo, len(disks))
 
 	g := errgroup.WithNErrs(len(disks))
-	// Read `xl.meta` in parallel across disks.
+	// Read `meta` in parallel across disks.
 	for index := range disks {
 		index := index
 		g.Go(func() (err error) {
@@ -49,9 +48,6 @@ func readAllFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, obje
 			metadataArray[index], err = disks[index].ReadVersion(ctx, bucket, object, versionID, readData)
 			if err != nil {
 				if !types.IsErr(err, []error{types.ErrFileNotFound, types.ErrVolumeNotFound, types.ErrFileVersionNotFound, types.ErrDiskNotFound}...) {
-					globalLogger.LogOnceIf(ctx, fmt.Errorf("Drive %s, path (%s/%s) returned an error (%w)",
-						disks[index], bucket, object, err),
-						disks[index].String())
 				}
 			}
 			return err
@@ -157,10 +153,10 @@ func shufflePartsMetadata(partsMetadata []types.FileInfo, distribution []int) (s
 	return shuffledPartsMetadata
 }
 
-// shuffleDisks - shuffle input disks slice depending on the
+// ShuffleDisks - shuffle input disks slice depending on the
 // erasure distribution. Return shuffled slice of disks with
 // their expected distribution.
-func shuffleDisks(disks []types.StorageAPI, distribution []int) (shuffledDisks []types.StorageAPI) {
+func ShuffleDisks(disks []types.StorageAPI, distribution []int) (shuffledDisks []types.StorageAPI) {
 	if distribution == nil {
 		return disks
 	}
@@ -177,7 +173,6 @@ func shuffleDisks(disks []types.StorageAPI, distribution []int) (shuffledDisks [
 // the corresponding error in errs slice is not nil
 func evalDisks(disks []types.StorageAPI, errs []error) []types.StorageAPI {
 	if len(errs) != len(disks) {
-		globalLogger.LogIf(GlobalContext, errors.New("unexpected disks/errors slice length"))
 		return nil
 	}
 	newDisks := make([]types.StorageAPI, len(disks))
@@ -201,15 +196,12 @@ var (
 // returns error if totalSize is -1, partSize is 0, partIndex is 0.
 func calculatePartSizeFromIdx(ctx context.Context, totalSize int64, partSize int64, partIndex int) (currPartSize int64, err error) {
 	if totalSize < -1 {
-		globalLogger.LogIf(ctx, types.ErrInvalidArgument)
 		return 0, types.ErrInvalidArgument
 	}
 	if partSize == 0 {
-		globalLogger.LogIf(ctx, errPartSizeZero)
 		return 0, errPartSizeZero
 	}
 	if partIndex < 1 {
-		globalLogger.LogIf(ctx, errPartSizeIndex)
 		return 0, errPartSizeIndex
 	}
 	if totalSize == -1 {

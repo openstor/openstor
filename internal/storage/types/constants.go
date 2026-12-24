@@ -110,3 +110,9 @@ const (
 	ReadAheadBuffers   = 4
 	ReadAheadBufSize   = 1 << 20
 )
+
+// MaxPartsList limits list-parts responses.
+const MaxPartsList = 10000
+
+// MaxUploadsList limits list-multipart-uploads responses.
+const MaxUploadsList = 10000

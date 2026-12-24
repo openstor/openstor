@@ -8,6 +8,7 @@ package cmd
 import (
 	"context"
 	"crypto/x509"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/event"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 var (
@@ -98,9 +100,12 @@ func cmdXLRuntime() *xl.Runtime {
 		BucketVersioned:        func(bucket string) bool { return globalBucketVersioningSys.Enabled(bucket) },
 		BucketVersionSuspended: func(bucket string) bool { return globalBucketVersioningSys.Suspended(bucket) },
 		DefaultStorageClass:    globalOpenStorDefaultStorageClass,
-		DataUpdateTracker:      intDataUpdateTracker,
-		ScannerSleeper:         scannerSleeper,
-		ScannerCycle:           scannerCycle,
+		ListQuorum: func() int {
+			return globalAPIConfig.getListQuorum()
+		},
+		DataUpdateTracker: intDataUpdateTracker,
+		ScannerSleeper:    scannerSleeper,
+		ScannerCycle:      scannerCycle,
 	}, cmdXLDeps())
 }
 
@@ -186,6 +191,39 @@ func cmdXLDeps() xl.Deps {
 		FindEarliestCleanBloomFilter: func(ctx context.Context, dir string) uint64 {
 			return globalNotificationSys.findEarliestCleanBloomFilter(ctx, dir)
 		},
+		ObjectPathUpdated: func(path string) {
+			ObjectPathUpdated(path)
+		},
+		NewGetObjectReader: func(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {
+			return NewGetObjectReader(rs, oi, opts, cleanUpFns...)
+		},
+		NewGetObjectReaderFromReader: func(r io.Reader, oi types.ObjectInfo, opts types.ObjectOptions, cleanupFns ...func()) (*types.GetObjectReader, error) {
+			return NewGetObjectReaderFromReader(r, oi, opts, cleanupFns...)
+		},
+		TransitionedObjectReader: func(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, oi types.ObjectInfo, opts types.ObjectOptions) (*types.GetObjectReader, error) {
+			return getTransitionedObjectReader(ctx, bucket, object, rs, h, oi, opts)
+		},
+		TransitionStorageClass: transitionSC,
+		RequireNewObject:       requireNewErasureObject,
+		QueueObjectHeal: func(bucket, object, versionID string, scan madmin.HealScanMode) {
+			healObject(bucket, object, versionID, scan)
+		},
+		CleanupTransitionBeforeDelete: cleanupTransitionBeforeDelete,
+		CheckDeletePreconditions:      checkObjectDeletePreconditions,
+		CheckListMultipartArgs: func(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, obj types.ObjectLayer) error {
+			return checkListMultipartArgs(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, obj)
+		},
+		CheckNewMultipartArgs:      checkNewMultipartArgs,
+		CheckPutObjectPartArgs:     checkPutObjectPartArgs,
+		CheckListPartsArgs:         checkListPartsArgs,
+		CheckAbortMultipartArgs:    checkAbortMultipartArgs,
+		CheckCompleteMultipartArgs: checkCompleteMultipartArgs,
+		GetAggregatedHealState: func(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, error) {
+			return getAggregatedBackgroundHealState(ctx, o)
+		},
+		DeleteBucketMetadata: func(ctx context.Context, obj xl.ObjectDeleter, bucket string) error {
+			return deleteBucketMetadata(ctx, obj, bucket)
+		},
 		SendObjectEvent: func(eventName event.Name, bucket string, obj types.ObjectInfo, host string) {
 			sendEvent(eventArgs{EventName: eventName, BucketName: bucket, Object: obj, Host: host})
 		},
@@ -215,20 +253,24 @@ func cmdXLDeps() xl.Deps {
 			globalBucketMetadataSys.Set(bucket, meta)
 			return nil
 		},
-		BucketCreatedTime: func(bucket string) (int64, bool) {
+		BucketCreatedTime: func(bucket string) (time.Time, bool) {
 			meta, err := globalBucketMetadataSys.Get(bucket)
 			if err != nil {
-				return 0, false
+				return time.Time{}, false
 			}
-			return meta.Created.UnixNano(), true
+			return meta.Created, true
+		},
+		EnforceFIFOQuota: enforceFIFOQuotaBucket,
+		BucketMetadataTransactionKey: func(bucket string) string {
+			return bucketMetadataTransactionKey(bucket)
 		},
 		UpdateHealingTracker: func(h *types.HealingTracker) {
 			globalBackgroundHealState.updateHealStatus(h)
 		},
 		LookupDiskLoc: func(diskID string) (int, int, int) {
 			if api := newObjectLayerFn(); api != nil {
-				if ep, ok := api.(*erasureServerPools); ok {
-					if pool, set, disk, err := ep.getPoolAndSet(diskID); err == nil {
+				if ep, ok := api.(*xl.ErasureServerPools); ok {
+					if pool, set, disk, err := ep.GetPoolAndSet(diskID); err == nil {
 						return pool, set, disk
 					}
 				}

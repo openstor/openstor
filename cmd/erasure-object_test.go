@@ -28,6 +28,7 @@ import (
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 func TestRepeatPutObjectPart(t *testing.T) {
@@ -92,30 +93,30 @@ func TestErasureDeleteObjectBasic(t *testing.T) {
 	defer cancel()
 
 	// Create an instance of xl backend
-	xl, fsDirs, err := prepareErasure16(ctx)
+	obj, fsDirs, err := prepareErasure16(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer xl.Shutdown(context.Background())
+	defer obj.Shutdown(context.Background())
 
-	err = xl.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Create object "dir/obj" under bucket "bucket" for Test 7 to pass
-	_, err = xl.PutObject(ctx, "bucket", "dir/obj", mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
+	_, err = obj.PutObject(ctx, "bucket", "dir/obj", mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("Erasure Object upload failed: <ERROR> %s", err)
 	}
 	for _, test := range testCases {
 		test := test
 		t.Run("", func(t *testing.T) {
-			_, err := xl.GetObjectInfo(ctx, "bucket", "dir/obj", types.ObjectOptions{})
+			_, err := obj.GetObjectInfo(ctx, "bucket", "dir/obj", types.ObjectOptions{})
 			if err != nil {
 				t.Fatal("dir/obj not found before last test")
 			}
-			_, actualErr := xl.DeleteObject(ctx, test.bucket, test.object, types.ObjectOptions{})
+			_, actualErr := obj.DeleteObject(ctx, test.bucket, test.object, types.ObjectOptions{})
 			if test.expectedErr != nil && actualErr != test.expectedErr {
 				t.Errorf("Expected to fail with %s, but failed with %s", test.expectedErr, actualErr)
 			}
@@ -132,7 +133,7 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 	skipIfWindowsErasureExec(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var objs []*erasureObjects
+	var objs []*xl.ErasureObjects
 	for i := 0; i < 32; i++ {
 		obj, fsDirs, err := prepareErasure(ctx, 16)
 		if err != nil {
@@ -144,12 +145,12 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 			}
 			removeRoots(fsDirs)
 		})
-		z := obj.(*erasureServerPools)
-		xl := z.serverPools[0].sets[0]
-		objs = append(objs, xl)
+		z := obj.(*xl.ErasureServerPools)
+		set := z.ServerPools[0].Sets[0]
+		objs = append(objs, set)
 	}
 
-	erasureSets := &erasureSets{sets: objs, distributionAlgo: "CRCMOD"}
+	es := &xl.ErasureSets{Sets: objs, DistributionAlgo: "CRCMOD"}
 
 	type testCaseType struct {
 		bucket string
@@ -164,13 +165,13 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 		{bucketName, "obj_4"},
 	}
 
-	err := erasureSets.MakeBucketWithLocation(ctx, bucketName, types.BucketOptions{})
+	err := es.MakeBucketWithLocation(ctx, bucketName, types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, testCase := range testCases {
-		_, err = erasureSets.PutObject(ctx, testCase.bucket, testCase.object,
+		_, err = es.PutObject(ctx, testCase.bucket, testCase.object,
 			mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
 		if err != nil {
 			t.Fatalf("Erasure Object upload failed: <ERROR> %s", err)
@@ -186,7 +187,7 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 	}
 
 	objectNames := toObjectNames(testCases)
-	_, delErrs := erasureSets.DeleteObjects(ctx, bucketName, objectNames, types.ObjectOptions{})
+	_, delErrs := es.DeleteObjects(ctx, bucketName, objectNames, types.ObjectOptions{})
 
 	for i := range delErrs {
 		if delErrs[i] != nil {
@@ -195,7 +196,7 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 	}
 
 	for _, test := range testCases {
-		_, statErr := erasureSets.GetObjectInfo(ctx, test.bucket, test.object, types.ObjectOptions{})
+		_, statErr := es.GetObjectInfo(ctx, test.bucket, test.object, types.ObjectOptions{})
 		switch statErr.(type) {
 		case types.ObjectNotFound:
 		default:
@@ -229,8 +230,8 @@ func TestErasureDeleteObjectDiskNotFound(t *testing.T) {
 		removeRoots(fsDirs)
 	}()
 
-	z := obj.(*erasureServerPools)
-	xl := z.serverPools[0].sets[0]
+	z := obj.(*xl.ErasureServerPools)
+	set := z.ServerPools[0].Sets[0]
 
 	// Create "bucket"
 	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
@@ -248,16 +249,16 @@ func TestErasureDeleteObjectDiskNotFound(t *testing.T) {
 	}
 	// for a 16 disk setup, quorum is 9. To simulate disks not found yet
 	// quorum is available, we remove disks leaving quorum disks behind.
-	erasureDisks := xl.getDisks()
-	z.serverPools[0].erasureDisksMu.Lock()
-	xl.getDisks = func() []types.StorageAPI {
+	erasureDisks := set.GetDisks()
+	z.ServerPools[0].ErasureDisksMu.Lock()
+	set.DisksFn = func() []types.StorageAPI {
 		for i := range erasureDisks[:4] {
 			erasureDisks[i] = newNaughtyDisk(erasureDisks[i], nil, types.ErrFaultyDisk)
 		}
 		return erasureDisks
 	}
 
-	z.serverPools[0].erasureDisksMu.Unlock()
+	z.ServerPools[0].ErasureDisksMu.Unlock()
 	_, err = obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -270,15 +271,15 @@ func TestErasureDeleteObjectDiskNotFound(t *testing.T) {
 	}
 
 	// Remove one more disk to 'lose' quorum, by setting it to nil.
-	erasureDisks = xl.getDisks()
-	z.serverPools[0].erasureDisksMu.Lock()
-	xl.getDisks = func() []types.StorageAPI {
+	erasureDisks = set.GetDisks()
+	z.ServerPools[0].ErasureDisksMu.Lock()
+	set.DisksFn = func() []types.StorageAPI {
 		erasureDisks[7] = nil
 		erasureDisks[8] = nil
 		return erasureDisks
 	}
 
-	z.serverPools[0].erasureDisksMu.Unlock()
+	z.ServerPools[0].ErasureDisksMu.Unlock()
 	_, err = obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{})
 	// since majority of disks are not available, metaquorum is not achieved and hence errErasureWriteQuorum error
 	if !errors.Is(err, types.ErrErasureWriteQuorum) {
@@ -300,8 +301,8 @@ func TestGetObjectNoQuorum(t *testing.T) {
 	defer obj.Shutdown(context.Background())
 	defer removeRoots(fsDirs)
 
-	z := obj.(*erasureServerPools)
-	xl := z.serverPools[0].sets[0]
+	z := obj.(*xl.ErasureServerPools)
+	set := z.ServerPools[0].Sets[0]
 
 	// Create "bucket"
 	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
@@ -323,7 +324,7 @@ func TestGetObjectNoQuorum(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, disk := range xl.getDisks() {
+	for _, disk := range set.GetDisks() {
 		files, _ := disk.ListDir(ctx, bucket, object, -1)
 		for _, file := range files {
 			if file != "xl.meta" {
@@ -332,7 +333,7 @@ func TestGetObjectNoQuorum(t *testing.T) {
 		}
 	}
 
-	err = xl.GetObject(ctx, bucket, object, 0, int64(len(buf)), io.Discard, "", opts)
+	err = set.GetObject(ctx, bucket, object, 0, int64(len(buf)), io.Discard, "", opts)
 	if err != types.ToObjectErr(types.ErrFileNotFound, bucket, object) {
 		t.Errorf("Expected GetObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 	}
@@ -353,7 +354,7 @@ func TestGetObjectNoQuorum(t *testing.T) {
 		for i := 0; i <= f; i++ {
 			diskErrors[i] = nil
 		}
-		erasureDisks := xl.getDisks()
+		erasureDisks := set.GetDisks()
 		for i := range erasureDisks[:9] {
 			switch diskType := erasureDisks[i].(type) {
 			case *naughtyDisk:
@@ -362,13 +363,13 @@ func TestGetObjectNoQuorum(t *testing.T) {
 				erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, types.ErrFaultyDisk)
 			}
 		}
-		z.serverPools[0].erasureDisksMu.Lock()
-		xl.getDisks = func() []types.StorageAPI {
+		z.ServerPools[0].ErasureDisksMu.Lock()
+		set.DisksFn = func() []types.StorageAPI {
 			return erasureDisks
 		}
-		z.serverPools[0].erasureDisksMu.Unlock()
+		z.ServerPools[0].ErasureDisksMu.Unlock()
 		// Fetch object from store.
-		err = xl.GetObject(ctx, bucket, object, 0, int64(len("abcd")), io.Discard, "", opts)
+		err = set.GetObject(ctx, bucket, object, 0, int64(len("abcd")), io.Discard, "", opts)
 		if err != types.ToObjectErr(types.ErrErasureReadQuorum, bucket, object) {
 			t.Errorf("Expected GetObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 		}
@@ -390,8 +391,8 @@ func TestHeadObjectNoQuorum(t *testing.T) {
 	defer obj.Shutdown(context.Background())
 	defer removeRoots(fsDirs)
 
-	z := obj.(*erasureServerPools)
-	xl := z.serverPools[0].sets[0]
+	z := obj.(*xl.ErasureServerPools)
+	set := z.ServerPools[0].Sets[0]
 
 	// Create "bucket"
 	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
@@ -408,7 +409,7 @@ func TestHeadObjectNoQuorum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, disk := range xl.getDisks() {
+	for _, disk := range set.GetDisks() {
 		files, _ := disk.ListDir(ctx, bucket, object, -1)
 		for _, file := range files {
 			if file != "xl.meta" {
@@ -417,7 +418,7 @@ func TestHeadObjectNoQuorum(t *testing.T) {
 		}
 	}
 
-	_, err = xl.GetObjectInfo(ctx, bucket, object, opts)
+	_, err = set.GetObjectInfo(ctx, bucket, object, opts)
 	if err != nil {
 		t.Errorf("Expected StatObject to succeed if data dir are not found, but failed with %v", err)
 	}
@@ -433,19 +434,19 @@ func TestHeadObjectNoQuorum(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	erasureDisks := xl.getDisks()
+	erasureDisks := set.GetDisks()
 	for i := range erasureDisks[:10] {
 		erasureDisks[i] = nil
 	}
 
-	z.serverPools[0].erasureDisksMu.Lock()
-	xl.getDisks = func() []types.StorageAPI {
+	z.ServerPools[0].ErasureDisksMu.Lock()
+	set.DisksFn = func() []types.StorageAPI {
 		return erasureDisks
 	}
-	z.serverPools[0].erasureDisksMu.Unlock()
+	z.ServerPools[0].ErasureDisksMu.Unlock()
 
 	// Fetch object from store.
-	_, err = xl.GetObjectInfo(ctx, bucket, object, opts)
+	_, err = set.GetObjectInfo(ctx, bucket, object, opts)
 	if err != types.ToObjectErr(types.ErrErasureReadQuorum, bucket, object) {
 		t.Errorf("Expected getObjectInfo to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 	}
@@ -466,8 +467,8 @@ func TestPutObjectNoQuorum(t *testing.T) {
 	defer obj.Shutdown(context.Background())
 	defer removeRoots(fsDirs)
 
-	z := obj.(*erasureServerPools)
-	xl := z.serverPools[0].sets[0]
+	z := obj.(*xl.ErasureServerPools)
+	set := z.ServerPools[0].Sets[0]
 
 	// Create "bucket"
 	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
@@ -493,7 +494,7 @@ func TestPutObjectNoQuorum(t *testing.T) {
 		for i := 0; i <= f; i++ {
 			diskErrors[i] = nil
 		}
-		erasureDisks := xl.getDisks()
+		erasureDisks := set.GetDisks()
 		for i := range erasureDisks[:9] {
 			switch diskType := erasureDisks[i].(type) {
 			case *naughtyDisk:
@@ -502,11 +503,11 @@ func TestPutObjectNoQuorum(t *testing.T) {
 				erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, types.ErrFaultyDisk)
 			}
 		}
-		z.serverPools[0].erasureDisksMu.Lock()
-		xl.getDisks = func() []types.StorageAPI {
+		z.ServerPools[0].ErasureDisksMu.Lock()
+		set.DisksFn = func() []types.StorageAPI {
 			return erasureDisks
 		}
-		z.serverPools[0].erasureDisksMu.Unlock()
+		z.ServerPools[0].ErasureDisksMu.Unlock()
 		// Upload new content to same object "object"
 		_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{byte(f)}, types.SmallFileThreshold*16)), types.SmallFileThreshold*16, "", ""), opts)
 		if !errors.Is(err, types.ErrErasureWriteQuorum) {
@@ -530,8 +531,8 @@ func TestPutObjectNoQuorumSmall(t *testing.T) {
 	defer obj.Shutdown(context.Background())
 	defer removeRoots(fsDirs)
 
-	z := obj.(*erasureServerPools)
-	xl := z.serverPools[0].sets[0]
+	z := obj.(*xl.ErasureServerPools)
+	set := z.ServerPools[0].Sets[0]
 
 	// Create "bucket"
 	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
@@ -558,7 +559,7 @@ func TestPutObjectNoQuorumSmall(t *testing.T) {
 			for i := 0; i <= f; i++ {
 				diskErrors[i] = nil
 			}
-			erasureDisks := xl.getDisks()
+			erasureDisks := set.GetDisks()
 			for i := range erasureDisks[:9] {
 				switch diskType := erasureDisks[i].(type) {
 				case *naughtyDisk:
@@ -567,11 +568,11 @@ func TestPutObjectNoQuorumSmall(t *testing.T) {
 					erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, types.ErrFaultyDisk)
 				}
 			}
-			z.serverPools[0].erasureDisksMu.Lock()
-			xl.getDisks = func() []types.StorageAPI {
+			z.ServerPools[0].ErasureDisksMu.Lock()
+			set.DisksFn = func() []types.StorageAPI {
 				return erasureDisks
 			}
-			z.serverPools[0].erasureDisksMu.Unlock()
+			z.ServerPools[0].ErasureDisksMu.Unlock()
 			// Upload new content to same object "object"
 			_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{byte(f)}, types.SmallFileThreshold/2)), types.SmallFileThreshold/2, "", ""), opts)
 			if !errors.Is(err, types.ErrErasureWriteQuorum) {
@@ -600,9 +601,9 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 	partCount := 3
 	data := bytes.Repeat([]byte("a"), 6*1024*1024*partCount)
 
-	z := obj.(*erasureServerPools)
-	xl := z.serverPools[0].sets[0]
-	erasureDisks := xl.getDisks()
+	z := obj.(*xl.ErasureServerPools)
+	set := z.ServerPools[0].Sets[0]
+	erasureDisks := set.GetDisks()
 
 	ctx, cancel := context.WithCancel(GlobalContext)
 	defer cancel()
@@ -619,7 +620,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		t.Fatalf("Failed to putObject %v", err)
 	}
 
-	parts1, errs1 := readAllFileInfo(ctx, erasureDisks, bucket, object1, "", false)
+	parts1, errs1 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object1, "", false)
 	parts1SC := globalStorageClass.Snapshot()
 
 	// Object for test case 2 - No StorageClass defined, MetaData in PutObject requesting RRS Class
@@ -631,7 +632,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		t.Fatalf("Failed to putObject %v", err)
 	}
 
-	parts2, errs2 := readAllFileInfo(ctx, erasureDisks, bucket, object2, "", false)
+	parts2, errs2 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object2, "", false)
 	parts2SC := globalStorageClass.Snapshot()
 
 	// Object for test case 3 - No StorageClass defined, MetaData in PutObject requesting Standard Storage Class
@@ -643,7 +644,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		t.Fatalf("Failed to putObject %v", err)
 	}
 
-	parts3, errs3 := readAllFileInfo(ctx, erasureDisks, bucket, object3, "", false)
+	parts3, errs3 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object3, "", false)
 	parts3SC := globalStorageClass.Snapshot()
 
 	// Object for test case 4 - Standard StorageClass defined as Parity 6, MetaData in PutObject requesting Standard Storage Class
@@ -661,7 +662,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		t.Fatalf("Failed to putObject %v", err)
 	}
 
-	parts4, errs4 := readAllFileInfo(ctx, erasureDisks, bucket, object4, "", false)
+	parts4, errs4 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object4, "", false)
 	parts4SC := storageclass.Config{
 		Standard: storageclass.StorageClass{
 			Parity: 6,
@@ -684,7 +685,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		t.Fatalf("Failed to putObject %v", err)
 	}
 
-	parts5, errs5 := readAllFileInfo(ctx, erasureDisks, bucket, object5, "", false)
+	parts5, errs5 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object5, "", false)
 	parts5SC := storageclass.Config{
 		RRS: storageclass.StorageClass{
 			Parity: 2,
@@ -706,7 +707,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		t.Fatalf("Failed to putObject %v", err)
 	}
 
-	parts6, errs6 := readAllFileInfo(ctx, erasureDisks, bucket, object6, "", false)
+	parts6, errs6 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object6, "", false)
 	parts6SC := storageclass.Config{
 		RRS: storageclass.StorageClass{
 			Parity: 2,
@@ -729,7 +730,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		t.Fatalf("Failed to putObject %v", err)
 	}
 
-	parts7, errs7 := readAllFileInfo(ctx, erasureDisks, bucket, object7, "", false)
+	parts7, errs7 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object7, "", false)
 	parts7SC := storageclass.Config{
 		Standard: storageclass.StorageClass{
 			Parity: 5,
@@ -756,7 +757,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		tt := tt
 		t.(*testing.T).Run("", func(t *testing.T) {
 			globalStorageClass.Update(tt.storageClassCfg)
-			actualReadQuorum, actualWriteQuorum, err := objectQuorumFromMeta(ctx, tt.parts, tt.errs, types.GetDefaultParityBlocks(len(erasureDisks)))
+			actualReadQuorum, actualWriteQuorum, err := xl.NewRuntime(xl.Config{StorageClass: &globalStorageClass}, xl.Deps{}).ObjectQuorumFromMeta(ctx, tt.parts, tt.errs, types.GetDefaultParityBlocks(len(erasureDisks)))
 			if tt.expectedError != nil && err == nil {
 				t.Errorf("Expected %s, got %s", tt.expectedError, err)
 			}

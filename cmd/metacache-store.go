@@ -27,6 +27,7 @@ import (
 
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
@@ -84,20 +85,20 @@ func (metacacheStore) SaveIndex(ctx context.Context, bucket string, data []byte)
 }
 
 func (metacacheStore) DeleteCache(ctx context.Context, bucket, id string) error {
-	ez, ok := newObjectLayerFn().(*erasureServerPools)
+	ez, ok := newObjectLayerFn().(*xl.ErasureServerPools)
 	if !ok {
-		return errors.New("metacache store: expected object layer to be *erasureServerPools")
+		return errors.New("metacache store: expected object layer to be *xl.ErasureServerPools")
 	}
-	ez.deleteAll(ctx, types.OpenStorMetaBucket, metacache.PrefixForID(bucket, id))
+	ez.DeleteAll(ctx, types.OpenStorMetaBucket, metacache.PrefixForID(bucket, id))
 	return nil
 }
 
 func (metacacheStore) ResetBucket(ctx context.Context, bucket string) error {
-	ez, ok := newObjectLayerFn().(*erasureServerPools)
+	ez, ok := newObjectLayerFn().(*xl.ErasureServerPools)
 	if !ok {
-		return errors.New("metacache store: expected object layer to be *erasureServerPools")
+		return errors.New("metacache store: expected object layer to be *xl.ErasureServerPools")
 	}
-	ez.renameAll(ctx, types.OpenStorMetaBucket, metacache.PrefixForID(bucket, slashSeparator))
+	ez.RenameAll(ctx, types.OpenStorMetaBucket, metacache.PrefixForID(bucket, slashSeparator))
 	return nil
 }
 

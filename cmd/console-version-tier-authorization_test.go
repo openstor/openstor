@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -64,7 +65,7 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 				}
 			}
 			if corruptReference {
-				for _, disk := range obj.(*erasureServerPools).serverPools[0].sets[0].getDisks() {
+				for _, disk := range obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0].GetDisks() {
 					fi, readErr := disk.ReadVersion(ctx, bucket, object, source.VersionID, false)
 					if readErr != nil {
 						t.Fatal(readErr)

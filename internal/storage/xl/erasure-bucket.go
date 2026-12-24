@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -26,15 +26,19 @@ import (
 )
 
 // list all errors that can be ignore in a bucket operation.
-var bucketOpIgnoredErrs = append(types.BaseIgnoredErrs, types.ErrDiskAccessDenied, types.ErrUnformattedDisk)
+func bucketOpIgnoredErrs() []error {
+	return append(append([]error(nil), types.BaseIgnoredErrs...), types.ErrDiskAccessDenied, types.ErrUnformattedDisk)
+}
 
 // list all errors that can be ignored in a bucket metadata operation.
-var bucketMetadataOpIgnoredErrs = append(bucketOpIgnoredErrs, types.ErrVolumeNotFound)
+func bucketMetadataOpIgnoredErrs() []error {
+	return append(bucketOpIgnoredErrs(), types.ErrVolumeNotFound)
+}
 
 /// Bucket operations
 
 // MakeBucket - make a bucket.
-func (er erasureObjects) MakeBucketWithLocation(ctx context.Context, bucket string, _ types.BucketOptions) error {
+func (er ErasureObjects) MakeBucketWithLocation(ctx context.Context, bucket string, _ types.BucketOptions) error {
 	// Verify if bucket is valid.
 	if err := s3utils.CheckValidBucketNameStrict(bucket); err != nil {
 		return types.BucketNameInvalid{Bucket: bucket}
@@ -51,7 +55,6 @@ func (er erasureObjects) MakeBucketWithLocation(ctx context.Context, bucket stri
 			if storageDisks[index] != nil {
 				if err := storageDisks[index].MakeVol(ctx, bucket); err != nil {
 					if !errors.Is(err, types.ErrVolumeExists) {
-						globalLogger.LogIf(ctx, err)
 					}
 					return err
 				}
@@ -62,7 +65,7 @@ func (er erasureObjects) MakeBucketWithLocation(ctx context.Context, bucket stri
 	}
 
 	writeQuorum := types.GetWriteQuorum(len(storageDisks))
-	err := types.ReduceWriteQuorumErrs(ctx, g.Wait(), bucketOpIgnoredErrs, writeQuorum)
+	err := types.ReduceWriteQuorumErrs(ctx, g.Wait(), bucketOpIgnoredErrs(), writeQuorum)
 	return types.ToObjectErr(err, bucket)
 }
 
@@ -85,7 +88,7 @@ func undoDeleteBucket(storageDisks []types.StorageAPI, bucket string) {
 }
 
 // getBucketInfo - returns the BucketInfo from one of the load balanced disks.
-func (er erasureObjects) getBucketInfo(ctx context.Context, bucketName string) (bucketInfo types.BucketInfo, err error) {
+func (er ErasureObjects) getBucketInfo(ctx context.Context, bucketName string) (bucketInfo types.BucketInfo, err error) {
 	storageDisks := er.getDisks()
 
 	g := errgroup.WithNErrs(len(storageDisks))
@@ -123,7 +126,7 @@ func (er erasureObjects) getBucketInfo(ctx context.Context, bucketName string) (
 }
 
 // GetBucketInfo - returns BucketInfo for a bucket.
-func (er erasureObjects) GetBucketInfo(ctx context.Context, bucket string) (bi types.BucketInfo, e error) {
+func (er ErasureObjects) GetBucketInfo(ctx context.Context, bucket string) (bi types.BucketInfo, e error) {
 	bucketInfo, err := er.getBucketInfo(ctx, bucket)
 	if err != nil {
 		return bi, types.ToObjectErr(err, bucket)
@@ -156,9 +159,9 @@ func deleteDanglingBucket(ctx context.Context, storageDisks []types.StorageAPI, 
 }
 
 // DeleteBucket - deletes a bucket.
-func (er erasureObjects) DeleteBucket(ctx context.Context, bucket string, forceDelete bool) error {
+func (er ErasureObjects) DeleteBucket(ctx context.Context, bucket string, forceDelete bool) error {
 	// Collect if all disks report volume not found.
-	defer ObjectPathUpdated(bucket + slashSeparator)
+	defer er.rt.depsObjectPathUpdated(bucket + types.SlashSeparator)
 	storageDisks := er.getDisks()
 
 	g := errgroup.WithNErrs(len(storageDisks))
@@ -194,7 +197,7 @@ func (er erasureObjects) DeleteBucket(ctx context.Context, bucket string, forceD
 	}
 
 	writeQuorum := types.GetWriteQuorum(len(storageDisks))
-	err := types.ReduceWriteQuorumErrs(ctx, dErrs, bucketOpIgnoredErrs, writeQuorum)
+	err := types.ReduceWriteQuorumErrs(ctx, dErrs, bucketOpIgnoredErrs(), writeQuorum)
 	if err == types.ErrErasureWriteQuorum {
 		undoDeleteBucket(storageDisks, bucket)
 	}
@@ -214,26 +217,26 @@ func (er erasureObjects) DeleteBucket(ctx context.Context, bucket string, forceD
 }
 
 // IsNotificationSupported returns whether bucket notification is applicable for this layer.
-func (er erasureObjects) IsNotificationSupported() bool {
+func (er ErasureObjects) IsNotificationSupported() bool {
 	return true
 }
 
 // IsListenSupported returns whether listen bucket notification is applicable for this layer.
-func (er erasureObjects) IsListenSupported() bool {
+func (er ErasureObjects) IsListenSupported() bool {
 	return true
 }
 
 // IsEncryptionSupported returns whether server side encryption is implemented for this layer.
-func (er erasureObjects) IsEncryptionSupported() bool {
+func (er ErasureObjects) IsEncryptionSupported() bool {
 	return true
 }
 
 // IsCompressionSupported returns whether compression is applicable for this layer.
-func (er erasureObjects) IsCompressionSupported() bool {
+func (er ErasureObjects) IsCompressionSupported() bool {
 	return true
 }
 
-// IsTaggingSupported indicates whether erasureObjects implements tagging support.
-func (er erasureObjects) IsTaggingSupported() bool {
+// IsTaggingSupported indicates whether ErasureObjects implements tagging support.
+func (er ErasureObjects) IsTaggingSupported() bool {
 	return true
 }

@@ -469,7 +469,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 
 	// Perform any self-tests
 	xl.BitrotSelfTest(globalLogger)
-	erasureSelfTest()
+	xl.ErasureSelfTest()
 	compressSelfTest()
 
 	// Handle all server command args.
@@ -635,5 +635,5 @@ func newObjectLayer(ctx context.Context, endpointServerPools types.EndpointServe
 		return fs.New(ctx, endpointServerPools[0].Endpoints[0].Path, newFSConfig())
 	}
 
-	return newErasureServerPools(ctx, endpointServerPools)
+	return cmdXLRuntime().NewErasureServerPools(ctx, endpointServerPools)
 }

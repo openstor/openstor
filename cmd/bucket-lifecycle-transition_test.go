@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -63,24 +64,24 @@ func (f lifecycleCommitFailDisk) UpdateMetadata(ctx context.Context, bucket, key
 }
 
 func lifecycleFailCompletion(source types.ObjectLayer, bucket, key string) (*atomic.Bool, func()) {
-	backend := source.(*erasureServerPools).serverPools[0]
+	backend := source.(*xl.ErasureServerPools).ServerPools[0]
 	fail := &atomic.Bool{}
 	fail.Store(true)
-	backend.erasureDisksMu.Lock()
-	original := make([][]types.StorageAPI, len(backend.erasureDisks))
-	for set, disks := range backend.erasureDisks {
+	backend.ErasureDisksMu.Lock()
+	original := make([][]types.StorageAPI, len(backend.ErasureDisks))
+	for set, disks := range backend.ErasureDisks {
 		original[set] = append([]types.StorageAPI(nil), disks...)
 		for disk, storage := range disks {
-			backend.erasureDisks[set][disk] = lifecycleCommitFailDisk{StorageAPI: storage, bucket: bucket, key: key, fail: fail}
+			backend.ErasureDisks[set][disk] = lifecycleCommitFailDisk{StorageAPI: storage, bucket: bucket, key: key, fail: fail}
 		}
 	}
-	backend.erasureDisksMu.Unlock()
+	backend.ErasureDisksMu.Unlock()
 	return fail, func() {
-		backend.erasureDisksMu.Lock()
+		backend.ErasureDisksMu.Lock()
 		for set, disks := range original {
-			copy(backend.erasureDisks[set], disks)
+			copy(backend.ErasureDisks[set], disks)
 		}
-		backend.erasureDisksMu.Unlock()
+		backend.ErasureDisksMu.Unlock()
 	}
 }
 

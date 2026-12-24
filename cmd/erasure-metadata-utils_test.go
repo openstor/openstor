@@ -138,15 +138,15 @@ func TestShuffleDisks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer removeRoots(disks)
-	z := objLayer.(*erasureServerPools)
+	z := objLayer.(*xl.ErasureServerPools)
 	testShuffleDisks(t, z)
 }
 
 // Test shuffleDisks which returns shuffled slice of disks for their actual distribution.
-func testShuffleDisks(t *testing.T, z *erasureServerPools) {
-	disks := z.serverPools[0].GetDisks(0)()
+func testShuffleDisks(t *testing.T, z *xl.ErasureServerPools) {
+	disks := z.ServerPools[0].GetDisks(0)()
 	distribution := []int{16, 14, 12, 10, 8, 6, 4, 2, 1, 3, 5, 7, 9, 11, 13, 15}
-	shuffledDisks := shuffleDisks(disks, distribution)
+	shuffledDisks := xl.ShuffleDisks(disks, distribution)
 	// From the "distribution" above you can notice that:
 	// 1st data block is in the 9th disk (i.e distribution index 8)
 	// 2nd data block is in the 8th disk (i.e distribution index 7) and so on.
@@ -187,7 +187,7 @@ func TestEvalDisks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer removeRoots(disks)
-	z := objLayer.(*erasureServerPools)
+	z := objLayer.(*xl.ErasureServerPools)
 	testShuffleDisks(t, z)
 }
 

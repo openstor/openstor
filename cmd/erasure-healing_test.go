@@ -45,8 +45,8 @@ func TestHealing(t *testing.T) {
 	defer obj.Shutdown(context.Background())
 	defer removeRoots(fsDirs)
 
-	z := obj.(*erasureServerPools)
-	er := z.serverPools[0].sets[0]
+	z := obj.(*xl.ErasureServerPools)
+	er := z.ServerPools[0].Sets[0]
 
 	// Create "bucket"
 	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
@@ -69,7 +69,7 @@ func TestHealing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	disk := er.getDisks()[0]
+	disk := er.GetDisks()[0]
 	fileInfoPreHeal, err := disk.ReadVersion(context.Background(), bucket, object, "", false)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestHealing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Stat the bucket to make sure that it was created.
-	_, err = er.getDisks()[0].StatVol(context.Background(), bucket)
+	_, err = er.GetDisks()[0].StatVol(context.Background(), bucket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,9 +204,9 @@ func TestHealObjectCorrupted(t *testing.T) {
 	}
 
 	// Test 1: Remove the object backend files from the first disk.
-	z := objLayer.(*erasureServerPools)
-	er := z.serverPools[0].sets[0]
-	erasureDisks := er.getDisks()
+	z := objLayer.(*xl.ErasureServerPools)
+	er := z.ServerPools[0].Sets[0]
+	erasureDisks := er.GetDisks()
 	firstDisk := erasureDisks[0]
 	err = firstDisk.Delete(context.Background(), bucket, types.PathJoin(object, xl.XLStorageFormatFile), false)
 	if err != nil {
@@ -218,8 +218,8 @@ func TestHealObjectCorrupted(t *testing.T) {
 		t.Fatalf("Failed to heal object - %v", err)
 	}
 
-	fileInfos, errs := readAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
-	fi, err := getLatestFileInfo(ctx, fileInfos, errs)
+	fileInfos, errs := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
+	fi, err := xl.GetLatestFileInfo(ctx, fileInfos, errs)
 	if err != nil {
 		t.Fatalf("Failed to getLatestFileInfo - %v", err)
 	}
@@ -243,8 +243,8 @@ func TestHealObjectCorrupted(t *testing.T) {
 		t.Errorf("Expected nil but received %v", err)
 	}
 
-	fileInfos, errs = readAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
-	nfi, err := getLatestFileInfo(ctx, fileInfos, errs)
+	fileInfos, errs = xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
+	nfi, err := xl.GetLatestFileInfo(ctx, fileInfos, errs)
 	if err != nil {
 		t.Fatalf("Failed to getLatestFileInfo - %v", err)
 	}
@@ -269,8 +269,8 @@ func TestHealObjectCorrupted(t *testing.T) {
 		t.Errorf("Expected nil but received %v", err)
 	}
 
-	fileInfos, errs = readAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
-	nfi, err = getLatestFileInfo(ctx, fileInfos, errs)
+	fileInfos, errs = xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
+	nfi, err = xl.GetLatestFileInfo(ctx, fileInfos, errs)
 	if err != nil {
 		t.Fatalf("Failed to getLatestFileInfo - %v", err)
 	}
@@ -350,9 +350,9 @@ func TestHealObjectErasure(t *testing.T) {
 	}
 
 	// Remove the object backend files from the first disk.
-	z := obj.(*erasureServerPools)
-	er := z.serverPools[0].sets[0]
-	firstDisk := er.getDisks()[0]
+	z := obj.(*xl.ErasureServerPools)
+	er := z.ServerPools[0].Sets[0]
+	firstDisk := er.GetDisks()[0]
 
 	_, err = obj.CompleteMultipartUpload(ctx, bucket, object, uploadID, uploadedParts, types.ObjectOptions{})
 	if err != nil {
@@ -373,16 +373,16 @@ func TestHealObjectErasure(t *testing.T) {
 		t.Errorf("Expected er.meta file to be present but stat failed - %v", err)
 	}
 
-	erasureDisks := er.getDisks()
-	z.serverPools[0].erasureDisksMu.Lock()
-	er.getDisks = func() []types.StorageAPI {
+	erasureDisks := er.GetDisks()
+	z.ServerPools[0].ErasureDisksMu.Lock()
+	er.DisksFn = func() []types.StorageAPI {
 		// Nil more than half the disks, to remove write quorum.
 		for i := 0; i <= len(erasureDisks)/2; i++ {
 			erasureDisks[i] = nil
 		}
 		return erasureDisks
 	}
-	z.serverPools[0].erasureDisksMu.Unlock()
+	z.ServerPools[0].ErasureDisksMu.Unlock()
 
 	// Try healing now, expect to receive errDiskNotFound.
 	_, err = obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{ScanMode: madmin.HealDeepScan})
@@ -428,9 +428,9 @@ func TestHealEmptyDirectoryErasure(t *testing.T) {
 	}
 
 	// Remove the object backend files from the first disk.
-	z := obj.(*erasureServerPools)
-	er := z.serverPools[0].sets[0]
-	firstDisk := er.getDisks()[0]
+	z := obj.(*xl.ErasureServerPools)
+	er := z.ServerPools[0].Sets[0]
+	firstDisk := er.GetDisks()[0]
 	err = firstDisk.DeleteVol(context.Background(), types.PathJoin(bucket, types.EncodeDirObject(object)), true)
 	if err != nil {
 		t.Fatalf("Failed to delete a file - %v", err)

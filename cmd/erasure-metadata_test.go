@@ -24,6 +24,7 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 const ActualSize = 1000
@@ -61,14 +62,14 @@ func TestAddObjectPart(t *testing.T) {
 			fi.AddObjectPart(testCase.partNum, "etag."+partNumString, int64(testCase.partNum+humanize.MiByte), ActualSize)
 		}
 
-		if index := objectPartIndex(fi.Parts, testCase.partNum); index != testCase.expectedIndex {
+		if index := xl.ObjectPartIndex(fi.Parts, testCase.partNum); index != testCase.expectedIndex {
 			t.Fatalf("%+v: expected = %d, got: %d", testCase, testCase.expectedIndex, index)
 		}
 	}
 }
 
-// Test objectPartIndex(). generates a sample FileInfo data and asserts
-// the output of objectPartIndex() with the expected value.
+// Test xl.ObjectPartIndex(). generates a sample FileInfo data and asserts
+// the output of xl.ObjectPartIndex() with the expected value.
 func TestObjectPartIndex(t *testing.T) {
 	testCases := []struct {
 		partNum       int
@@ -102,7 +103,7 @@ func TestObjectPartIndex(t *testing.T) {
 
 	// Test them.
 	for _, testCase := range testCases {
-		if index := objectPartIndex(fi.Parts, testCase.partNum); index != testCase.expectedIndex {
+		if index := xl.ObjectPartIndex(fi.Parts, testCase.partNum); index != testCase.expectedIndex {
 			t.Fatalf("%+v: expected = %d, got: %d", testCase, testCase.expectedIndex, index)
 		}
 	}
@@ -198,7 +199,7 @@ func TestFindFileInfoInQuorum(t *testing.T) {
 	for _, test := range tests {
 		test := test
 		t.Run("", func(t *testing.T) {
-			_, err := findFileInfoInQuorum(context.Background(), test.fis, test.modTime, test.dataDir, 8)
+			_, err := xl.FindFileInfoInQuorum(context.Background(), test.fis, test.modTime, test.dataDir, 8)
 			if err != test.expectedErr {
 				t.Errorf("Expected %s, got %s", test.expectedErr, err)
 			}

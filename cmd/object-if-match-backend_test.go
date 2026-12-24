@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
@@ -292,7 +293,7 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				}
 			})
 
-			if _, ok := obj.(*erasureServerPools); ok {
+			if _, ok := obj.(*xl.ErasureServerPools); ok {
 				t.Run("versioned-current-and-delete-marker", func(t *testing.T) {
 					const versionedBucket = "if-match-versions"
 					if err := obj.MakeBucketWithLocation(ctx, versionedBucket, types.BucketOptions{VersioningEnabled: true}); err != nil {

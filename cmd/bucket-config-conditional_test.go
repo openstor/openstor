@@ -18,6 +18,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/internal/storage/fs"
@@ -568,7 +569,7 @@ func TestBucketConfigCapabilityAndCondition(t *testing.T) {
 	if !bucketConfigSupported(bucketPolicyConfig) || bucketConfigSupported(bucketVersioningConfig) {
 		t.Fatal("incorrect FS capability")
 	}
-	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}, {}}})
+	setObjectLayer(&xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}, {}}})
 	if bucketConfigSupported(bucketPolicyConfig) {
 		t.Fatal("multi-pool advertised CAS")
 	}

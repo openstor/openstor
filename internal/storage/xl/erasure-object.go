@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -27,9 +27,7 @@ import (
 	"sync"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -40,7 +38,9 @@ import (
 )
 
 // list all errors which can be ignored in object operations.
-var objectOpIgnoredErrs = append(types.BaseIgnoredErrs, types.ErrDiskAccessDenied, types.ErrUnformattedDisk)
+func objectOpIgnoredErrs() []error {
+	return append(append([]error(nil), types.BaseIgnoredErrs...), types.ErrDiskAccessDenied, types.ErrUnformattedDisk)
+}
 
 /// Object Operations
 
@@ -56,8 +56,8 @@ func countOnlineDisks(onlineDisks []types.StorageAPI) (online int) {
 // CopyObject - copy object source object to destination object.
 // if source object and destination object are same we only
 // update metadata.
-func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo types.ObjectInfo, srcOpts, dstOpts types.ObjectOptions) (oi types.ObjectInfo, err error) {
-	if err = checkConditionalCopyOptions(dstOpts); err != nil {
+func (er ErasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo types.ObjectInfo, srcOpts, dstOpts types.ObjectOptions) (oi types.ObjectInfo, err error) {
+	if err = er.rt.CheckConditionalCopyOptions(dstOpts); err != nil {
 		return oi, err
 	}
 	// This call shouldn't be used for anything other than metadata updates or adding self referential versions.
@@ -65,40 +65,40 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 		return oi, types.NotImplemented{}
 	}
 
-	defer ObjectPathUpdated(types.PathJoin(dstBucket, dstObject))
+	defer er.rt.depsObjectPathUpdated(types.PathJoin(dstBucket, dstObject))
 
 	if !dstOpts.NoLock {
 		lk := er.NewNSLock(dstBucket, dstObject)
-		ctx, err = lk.GetLock(ctx, globalOperationTimeout)
+		ctx, err = lk.GetLock(ctx, er.rt.operationTimeout())
 		if err != nil {
 			return oi, err
 		}
 		defer lk.Unlock()
 	}
 	if dstOpts.RequireNewObject {
-		if err = requireNewErasureObject(ctx, dstBucket, dstObject, dstOpts, er.getObjectInfo); err != nil {
+		if err = er.rt.RequireNewObject(ctx, dstBucket, dstObject, dstOpts, er.getObjectInfo); err != nil {
 			return oi, err
 		}
 	}
 
 	// Read metadata associated with the object from all disks.
 	storageDisks := er.getDisks()
-	metaArr, errs := readAllFileInfo(ctx, storageDisks, srcBucket, srcObject, srcOpts.VersionID, true)
+	metaArr, errs := ReadAllFileInfo(ctx, storageDisks, srcBucket, srcObject, srcOpts.VersionID, true)
 	if (dstOpts.TransitionExpected != nil || dstOpts.CopySourceExpected != nil) && types.IsAllNotFound(errs) {
 		return oi, types.PreConditionFailed{}
 	}
 
 	// get Quorum for this object
-	readQuorum, writeQuorum, err := objectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
+	readQuorum, writeQuorum, err := er.rt.ObjectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
 	if err != nil {
 		return oi, types.ToObjectErr(err, srcBucket, srcObject)
 	}
 
 	// List all online disks.
-	onlineDisks, modTime, dataDir := listOnlineDisks(storageDisks, metaArr, errs)
+	onlineDisks, modTime, dataDir := ListOnlineDisks(storageDisks, metaArr, errs)
 
 	// Pick latest valid metadata.
-	fi, err := pickValidFileInfo(ctx, metaArr, modTime, dataDir, readQuorum)
+	fi, err := PickValidFileInfo(ctx, metaArr, modTime, dataDir, readQuorum)
 	if err != nil {
 		return oi, types.ToObjectErr(err, srcBucket, srcObject)
 	}
@@ -106,9 +106,9 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 		if srcOpts.VersionID == "" {
 			return oi, types.ToObjectErr(types.ErrFileNotFound, srcBucket, srcObject)
 		}
-		return fileInfoToObjectInfo(fi, srcBucket, srcObject), types.ToObjectErr(types.ErrMethodNotAllowed, srcBucket, srcObject)
+		return er.rt.objectInfo(fi, srcBucket, srcObject), types.ToObjectErr(types.ErrMethodNotAllowed, srcBucket, srcObject)
 	}
-	if !types.SameTransitionSource(fileInfoToObjectInfo(fi, srcBucket, srcObject), dstOpts.TransitionExpected) {
+	if !types.SameTransitionSource(er.rt.objectInfo(fi, srcBucket, srcObject), dstOpts.TransitionExpected) {
 		return oi, types.PreConditionFailed{}
 	}
 	expected := dstOpts.CopySourceExpected
@@ -117,7 +117,7 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 		expected = &srcInfo
 		identityOnly = true
 	}
-	currentCopySource := fileInfoToObjectInfo(fi, srcBucket, srcObject)
+	currentCopySource := er.rt.objectInfo(fi, srcBucket, srcObject)
 	if !types.SameCopySource(currentCopySource, expected, identityOnly) {
 		return oi, types.PreConditionFailed{}
 	}
@@ -167,7 +167,7 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 	}
 	fi.Metadata = metadata
 
-	// Update `xl.meta` content on each disks.
+	// Update `meta` content on each disks.
 	for index := range metaArr {
 		if metaArr[index].IsValid() {
 			metaArr[index].ModTime = modTime
@@ -176,17 +176,17 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 		}
 	}
 
-	// Write unique `xl.meta` for each disk.
-	if _, err = writeUniqueFileInfo(ctx, onlineDisks, srcBucket, srcObject, metaArr, writeQuorum); err != nil {
+	// Write unique `meta` for each disk.
+	if _, err = WriteUniqueFileInfo(ctx, onlineDisks, srcBucket, srcObject, metaArr, writeQuorum); err != nil {
 		return oi, types.ToObjectErr(err, srcBucket, srcObject)
 	}
 
-	return fileInfoToObjectInfo(fi, srcBucket, srcObject), nil
+	return er.rt.objectInfo(fi, srcBucket, srcObject), nil
 }
 
 // GetObjectNInfo - returns object info and an object
 // Read(Closer). When err != nil, the returned reader is always nil.
-func (er erasureObjects) GetObjectNInfo(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, lockType types.LockType, opts types.ObjectOptions) (gr *types.GetObjectReader, err error) {
+func (er ErasureObjects) GetObjectNInfo(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, lockType types.LockType, opts types.ObjectOptions) (gr *types.GetObjectReader, err error) {
 	var unlockOnDefer bool
 	var nsUnlocker = func() {}
 	defer func() {
@@ -200,13 +200,13 @@ func (er erasureObjects) GetObjectNInfo(ctx context.Context, bucket, object stri
 		lock := er.NewNSLock(bucket, object)
 		switch lockType {
 		case types.WriteLock:
-			ctx, err = lock.GetLock(ctx, globalOperationTimeout)
+			ctx, err = lock.GetLock(ctx, er.rt.operationTimeout())
 			if err != nil {
 				return nil, err
 			}
 			nsUnlocker = lock.Unlock
 		case types.ReadLock:
-			ctx, err = lock.GetRLock(ctx, globalOperationTimeout)
+			ctx, err = lock.GetRLock(ctx, er.rt.operationTimeout())
 			if err != nil {
 				return nil, err
 			}
@@ -220,7 +220,7 @@ func (er erasureObjects) GetObjectNInfo(ctx context.Context, bucket, object stri
 		return nil, types.ToObjectErr(err, bucket, object)
 	}
 
-	objInfo := fileInfoToObjectInfo(fi, bucket, object)
+	objInfo := er.rt.objectInfo(fi, bucket, object)
 	// Tier references and delete-marker errors can precede reader creation.
 	// Authorize the selected metadata before either path returns information.
 	if opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(objInfo) {
@@ -240,11 +240,11 @@ func (er erasureObjects) GetObjectNInfo(ctx context.Context, bucket, object stri
 	if objInfo.TransitionStatus == lifecycle.TransitionComplete {
 		// Use the same validated local-copy state as metadata quorum selection.
 		if !xlmeta.TransitionHasLocalData(fi) {
-			return getTransitionedObjectReader(ctx, bucket, object, rs, h, objInfo, opts)
+			return er.rt.TransitionedObjectReader(ctx, bucket, object, rs, h, objInfo, opts)
 		}
 	}
 	unlockOnDefer = false
-	fn, off, length, nErr := NewGetObjectReader(rs, objInfo, opts, nsUnlocker)
+	fn, off, length, nErr := er.rt.NewGetObjectReader(rs, objInfo, opts, nsUnlocker)
 	if nErr != nil {
 		return nil, nErr
 	}
@@ -267,10 +267,10 @@ func (er erasureObjects) GetObjectNInfo(ctx context.Context, bucket, object stri
 //
 // startOffset indicates the starting read location of the object.
 // length indicates the total length of the object.
-func (er erasureObjects) GetObject(ctx context.Context, bucket, object string, startOffset int64, length int64, writer io.Writer, _ string, opts types.ObjectOptions) (err error) {
+func (er ErasureObjects) GetObject(ctx context.Context, bucket, object string, startOffset int64, length int64, writer io.Writer, _ string, opts types.ObjectOptions) (err error) {
 	// Lock the object before reading.
 	lk := er.NewNSLock(bucket, object)
-	ctx, err = lk.GetRLock(ctx, globalOperationTimeout)
+	ctx, err = lk.GetRLock(ctx, er.rt.operationTimeout())
 	if err != nil {
 		return err
 	}
@@ -278,20 +278,18 @@ func (er erasureObjects) GetObject(ctx context.Context, bucket, object string, s
 
 	// Start offset cannot be negative.
 	if startOffset < 0 {
-		globalLogger.LogIf(ctx, types.ErrUnexpected, logger.Application)
 		return types.ErrUnexpected
 	}
 
 	// Writer cannot be nil.
 	if writer == nil {
-		globalLogger.LogIf(ctx, types.ErrUnexpected)
 		return types.ErrUnexpected
 	}
 
 	return er.getObject(ctx, bucket, object, startOffset, length, writer, opts)
 }
 
-func (er erasureObjects) getObjectWithFileInfo(ctx context.Context, bucket, object string, startOffset int64, length int64, writer io.Writer, fi types.FileInfo, metaArr []types.FileInfo, onlineDisks []types.StorageAPI) error {
+func (er ErasureObjects) getObjectWithFileInfo(ctx context.Context, bucket, object string, startOffset int64, length int64, writer io.Writer, fi types.FileInfo, metaArr []types.FileInfo, onlineDisks []types.StorageAPI) error {
 	// Reorder online disks based on erasure distribution order.
 	// Reorder parts metadata based on erasure distribution order.
 	onlineDisks, metaArr = shuffleDisksAndPartsMetadataByIndex(onlineDisks, metaArr, fi)
@@ -303,7 +301,6 @@ func (er erasureObjects) getObjectWithFileInfo(ctx context.Context, bucket, obje
 
 	// Reply back invalid range if the input offset and length fall out of range.
 	if startOffset > fi.Size || startOffset+length > fi.Size {
-		globalLogger.LogIf(ctx, types.InvalidRange{OffsetBegin: startOffset, OffsetEnd: length, ResourceSize: fi.Size}, logger.Application)
 		return types.InvalidRange{OffsetBegin: startOffset, OffsetEnd: length, ResourceSize: fi.Size}
 	}
 
@@ -362,18 +359,18 @@ func (er erasureObjects) getObjectWithFileInfo(ctx context.Context, bucket, obje
 			checksumInfo := metaArr[index].Erasure.GetChecksumInfo(partNumber)
 			partPath := types.PathJoin(object, metaArr[index].DataDir, fmt.Sprintf("part.%d", partNumber))
 			data := metaArr[index].Data
-			readers[index] = xl.NewBitrotReader(disk, data, bucket, partPath, tillOffset,
-				checksumInfo.Algorithm, checksumInfo.Hash, erasure.ShardSize(), globalLogger)
+			readers[index] = NewBitrotReader(disk, data, bucket, partPath, tillOffset,
+				checksumInfo.Algorithm, checksumInfo.Hash, erasure.ShardSize(), er.rt.logger())
 
 			// Prefer local disks
 			prefer[index] = disk.Hostname() == ""
 		}
 
 		written, err := erasure.Decode(ctx, writer, readers, partOffset, partLength, partSize, prefer)
-		// Note: we should not be defer'ing the following xl.CloseBitrotReaders() call as
+		// Note: we should not be defer'ing the following CloseBitrotReaders() call as
 		// we are inside a for loop i.e if we use defer, we would accumulate a lot of open files by the time
 		// we return from this function.
-		xl.CloseBitrotReaders(readers)
+		CloseBitrotReaders(readers)
 		if err != nil {
 			// If we have successfully written all the content that was asked
 			// by the client, but we still see an error - this would mean
@@ -389,7 +386,7 @@ func (er erasureObjects) getObjectWithFileInfo(ctx context.Context, bucket, obje
 				if scan != madmin.HealUnknownScan {
 					healOnce.Do(func() {
 						if _, healing := er.getOnlineDisksWithHealing(); !healing {
-							go healObject(bucket, object, fi.VersionID, scan)
+							go er.rt.QueueObjectHeal(bucket, object, fi.VersionID, scan)
 						}
 					})
 				}
@@ -414,7 +411,7 @@ func (er erasureObjects) getObjectWithFileInfo(ctx context.Context, bucket, obje
 }
 
 // getObject wrapper for erasure GetObject
-func (er erasureObjects) getObject(ctx context.Context, bucket, object string, startOffset, length int64, writer io.Writer, opts types.ObjectOptions) error {
+func (er ErasureObjects) getObject(ctx context.Context, bucket, object string, startOffset, length int64, writer io.Writer, opts types.ObjectOptions) error {
 	fi, metaArr, onlineDisks, err := er.getObjectFileInfo(ctx, bucket, object, opts, true)
 	if err != nil {
 		return types.ToObjectErr(err, bucket, object)
@@ -431,11 +428,11 @@ func (er erasureObjects) getObject(ctx context.Context, bucket, object string, s
 }
 
 // GetObjectInfo - reads object metadata and replies back ObjectInfo.
-func (er erasureObjects) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (info types.ObjectInfo, err error) {
+func (er ErasureObjects) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (info types.ObjectInfo, err error) {
 	if !opts.NoLock {
 		// Lock the object before reading.
 		lk := er.NewNSLock(bucket, object)
-		ctx, err = lk.GetRLock(ctx, globalOperationTimeout)
+		ctx, err = lk.GetRLock(ctx, er.rt.operationTimeout())
 		if err != nil {
 			return types.ObjectInfo{}, err
 		}
@@ -445,20 +442,20 @@ func (er erasureObjects) GetObjectInfo(ctx context.Context, bucket, object strin
 	return er.getObjectInfo(ctx, bucket, object, opts)
 }
 
-func (er erasureObjects) getObjectFileInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions, readData bool) (fi types.FileInfo, metaArr []types.FileInfo, onlineDisks []types.StorageAPI, err error) {
+func (er ErasureObjects) getObjectFileInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions, readData bool) (fi types.FileInfo, metaArr []types.FileInfo, onlineDisks []types.StorageAPI, err error) {
 	disks := er.getDisks()
 
 	// Read metadata associated with the object from all disks.
-	metaArr, errs := readAllFileInfo(ctx, disks, bucket, object, opts.VersionID, readData)
+	metaArr, errs := ReadAllFileInfo(ctx, disks, bucket, object, opts.VersionID, readData)
 
-	readQuorum, _, err := objectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
+	readQuorum, _, err := er.rt.ObjectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
 	if err != nil {
 		return fi, nil, nil, err
 	}
 
-	if reducedErr := types.ReduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
+	if reducedErr := types.ReduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs(), readQuorum); reducedErr != nil {
 		if reducedErr == types.ErrErasureReadQuorum && bucket != types.OpenStorMetaBucket {
-			if _, ok := isObjectDangling(metaArr, errs, nil); ok {
+			if _, ok := IsObjectDangling(metaArr, errs, nil); ok {
 				reducedErr = types.ErrFileNotFound
 				if opts.VersionID != "" {
 					reducedErr = types.ErrFileVersionNotFound
@@ -466,7 +463,7 @@ func (er erasureObjects) getObjectFileInfo(ctx context.Context, bucket, object s
 				// Remove the dangling object only when:
 				//  - This is a non versioned bucket
 				//  - This is a versioned bucket and the version ID is passed, the reason
-				//    is that we cannot fetch the ID of the latest version when we don't trust xl.meta
+				//    is that we cannot fetch the ID of the latest version when we don't trust meta
 				if !opts.Versioned || opts.VersionID != "" {
 					er.deleteObjectVersion(ctx, bucket, object, 1, types.FileInfo{
 						Name:      object,
@@ -479,10 +476,10 @@ func (er erasureObjects) getObjectFileInfo(ctx context.Context, bucket, object s
 	}
 
 	// List all online disks.
-	onlineDisks, modTime, dataDir := listOnlineDisks(disks, metaArr, errs)
+	onlineDisks, modTime, dataDir := ListOnlineDisks(disks, metaArr, errs)
 
 	// Pick latest valid metadata.
-	fi, err = pickValidFileInfo(ctx, metaArr, modTime, dataDir, readQuorum)
+	fi, err = PickValidFileInfo(ctx, metaArr, modTime, dataDir, readQuorum)
 	if err != nil {
 		return fi, nil, nil, err
 	}
@@ -502,7 +499,7 @@ func (er erasureObjects) getObjectFileInfo(ctx context.Context, bucket, object s
 	// if missing metadata can be reconstructed, attempt to reconstruct.
 	if missingBlocks > 0 && missingBlocks < readQuorum {
 		if _, healing := er.getOnlineDisksWithHealing(); !healing {
-			go healObject(bucket, object, fi.VersionID, madmin.HealNormalScan)
+			go er.rt.QueueObjectHeal(bucket, object, fi.VersionID, madmin.HealNormalScan)
 		}
 	}
 
@@ -510,16 +507,16 @@ func (er erasureObjects) getObjectFileInfo(ctx context.Context, bucket, object s
 }
 
 // getObjectInfo - wrapper for reading object metadata and constructs ObjectInfo.
-func (er erasureObjects) getObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
+func (er ErasureObjects) getObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	fi, _, _, err := er.getObjectFileInfo(ctx, bucket, object, opts, false)
 	if err != nil {
 		return objInfo, types.ToObjectErr(err, bucket, object)
 
 	}
-	objInfo = fileInfoToObjectInfo(fi, bucket, object)
+	objInfo = er.rt.objectInfo(fi, bucket, object)
 	if objInfo.TransitionStatus == lifecycle.TransitionComplete && (objInfo.TransitionedObject == nil || objInfo.TransitionedObject.StorageClass == "") {
 		// Legacy metadata has no durable storage class; use its existing rule.
-		if sc := transitionSC(ctx, bucket); sc != "" {
+		if sc := er.rt.TransitionStorageClass(ctx, bucket); sc != "" {
 			objInfo.StorageClass = sc
 		}
 	}
@@ -565,9 +562,9 @@ func undoRename(disks []types.StorageAPI, srcBucket, srcEntry, dstBucket, dstEnt
 }
 
 // Similar to rename but renames data from srcEntry to dstEntry at dataDir
-func renameData(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEntry string, metadata []types.FileInfo, dstBucket, dstEntry string, writeQuorum int) ([]types.StorageAPI, error) {
-	defer ObjectPathUpdated(types.PathJoin(srcBucket, srcEntry))
-	defer ObjectPathUpdated(types.PathJoin(dstBucket, dstEntry))
+func renameData(ctx context.Context, rt *Runtime, disks []types.StorageAPI, srcBucket, srcEntry string, metadata []types.FileInfo, dstBucket, dstEntry string, writeQuorum int) ([]types.StorageAPI, error) {
+	defer rt.depsObjectPathUpdated(types.PathJoin(srcBucket, srcEntry))
+	defer rt.depsObjectPathUpdated(types.PathJoin(dstBucket, dstEntry))
 
 	g := errgroup.WithNErrs(len(disks))
 
@@ -596,19 +593,19 @@ func renameData(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEnt
 
 	// We can safely allow RenameFile errors up to len(er.getDisks()) - writeQuorum
 	// otherwise return failure. Cleanup successful renames.
-	err := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
+	err := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs(), writeQuorum)
 	return evalDisks(disks, errs), err
 }
 
 // rename - common function that renamePart and renameObject use to rename
 // the respective underlying storage layer representations.
-func rename(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEntry, dstBucket, dstEntry string, isDir bool, writeQuorum int, ignoredErr []error) ([]types.StorageAPI, error) {
+func rename(ctx context.Context, rt *Runtime, disks []types.StorageAPI, srcBucket, srcEntry, dstBucket, dstEntry string, isDir bool, writeQuorum int, ignoredErr []error) ([]types.StorageAPI, error) {
 	if isDir {
 		dstEntry = types.RetainSlash(dstEntry)
 		srcEntry = types.RetainSlash(srcEntry)
 	}
-	defer ObjectPathUpdated(types.PathJoin(srcBucket, srcEntry))
-	defer ObjectPathUpdated(types.PathJoin(dstBucket, dstEntry))
+	defer rt.depsObjectPathUpdated(types.PathJoin(srcBucket, srcEntry))
+	defer rt.depsObjectPathUpdated(types.PathJoin(dstBucket, dstEntry))
 
 	g := errgroup.WithNErrs(len(disks))
 
@@ -633,7 +630,7 @@ func rename(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEntry, 
 
 	// We can safely allow RenameFile errors up to len(er.getDisks()) - writeQuorum
 	// otherwise return failure. Cleanup successful renames.
-	err := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
+	err := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs(), writeQuorum)
 	if err == types.ErrErasureWriteQuorum {
 		// Undo all the partial rename operations.
 		undoRename(disks, srcBucket, srcEntry, dstBucket, dstEntry, isDir, errs)
@@ -643,16 +640,16 @@ func rename(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEntry, 
 
 // PutObject - creates an object upon reading from the input stream
 // until EOF, erasure codes the data across all disk and additionally
-// writes `xl.meta` which carries the necessary metadata for future
+// writes `meta` which carries the necessary metadata for future
 // object operations.
-func (er erasureObjects) PutObject(ctx context.Context, bucket string, object string, data *types.PutObjReader, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
+func (er ErasureObjects) PutObject(ctx context.Context, bucket string, object string, data *types.PutObjReader, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	return er.putObject(ctx, bucket, object, data, opts)
 }
 
-// putObject wrapper for erasureObjects PutObject
-func (er erasureObjects) putObject(ctx context.Context, bucket string, object string, r *types.PutObjReader, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
+// putObject wrapper for ErasureObjects PutObject
+func (er ErasureObjects) putObject(ctx context.Context, bucket string, object string, r *types.PutObjReader, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	defer func() {
-		ObjectPathUpdated(types.PathJoin(bucket, object))
+		er.rt.depsObjectPathUpdated(types.PathJoin(bucket, object))
 	}()
 
 	data := r.Reader
@@ -675,7 +672,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	parityDrives := len(storageDisks) / 2
 	if !opts.MaxParity {
 		// Get parity and data drive count based on storage class metadata
-		parityDrives = globalStorageClass.GetParityForSC(opts.UserDefined[xhttp.AmzStorageClass])
+		parityDrives = er.rt.storageClass().GetParityForSC(opts.UserDefined[xhttp.AmzStorageClass])
 		if parityDrives <= 0 {
 			parityDrives = er.defaultParityCount
 		}
@@ -683,7 +680,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	dataDrives := len(storageDisks) - parityDrives
 
 	// we now know the number of blocks this object needs for data and parity.
-	// writeQuorum is dataBlocks + 1
+	// writeQuorum is DataBlocks + 1
 	writeQuorum := dataDrives
 	if dataDrives == parityDrives {
 		writeQuorum++
@@ -691,7 +688,6 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 
 	// Validate input data size and it can never be less than zero.
 	if data.Size() < -1 {
-		globalLogger.LogIf(ctx, types.ErrInvalidArgument, logger.Application)
 		return types.ObjectInfo{}, types.ToObjectErr(types.ErrInvalidArgument)
 	}
 
@@ -783,15 +779,15 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 
 		if len(inlineBuffers) > 0 {
 			inlineBuffers[i] = bytes.NewBuffer(make([]byte, 0, shardFileSize))
-			writers[i] = xl.NewStreamingBitrotWriterBuffer(inlineBuffers[i], types.DefaultBitrotAlgorithm, erasure.ShardSize())
+			writers[i] = NewStreamingBitrotWriterBuffer(inlineBuffers[i], types.DefaultBitrotAlgorithm, erasure.ShardSize())
 			continue
 		}
-		writers[i] = xl.NewBitrotWriter(disk, types.OpenStorMetaTmpBucket, tempErasureObj,
-			shardFileSize, types.DefaultBitrotAlgorithm, erasure.ShardSize(), false, globalLogger)
+		writers[i] = NewBitrotWriter(disk, types.OpenStorMetaTmpBucket, tempErasureObj,
+			shardFileSize, types.DefaultBitrotAlgorithm, erasure.ShardSize(), false, er.rt.logger())
 	}
 
 	n, erasureErr := erasure.Encode(ctx, data, writers, buffer, writeQuorum)
-	xl.CloseBitrotWriters(writers)
+	CloseBitrotWriters(writers)
 	if erasureErr != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(erasureErr, types.OpenStorMetaTmpBucket, tempErasureObj)
 	}
@@ -805,14 +801,14 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	if !opts.NoLock {
 		var err error
 		lk := er.NewNSLock(bucket, object)
-		ctx, err = lk.GetLock(ctx, globalOperationTimeout)
+		ctx, err = lk.GetLock(ctx, er.rt.operationTimeout())
 		if err != nil {
 			return types.ObjectInfo{}, err
 		}
 		defer lk.Unlock()
 	}
 	if opts.RequireNewObject || opts.IfMatch != nil {
-		if err := checkObjectWritePreconditions(ctx, bucket, object, opts, er.getObjectInfo); err != nil {
+		if err := er.rt.CheckWritePreconditions(ctx, bucket, object, opts, er.getObjectInfo); err != nil {
 			return types.ObjectInfo{}, err
 		}
 	}
@@ -868,7 +864,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 		if opts.VersionSuspended && versionID == "" {
 			versionID = types.NullVersionID
 		}
-		current, readErrs := readAllFileInfo(ctx, storageDisks, bucket, object, versionID, false)
+		current, readErrs := ReadAllFileInfo(ctx, storageDisks, bucket, object, versionID, false)
 		for i, fi := range current {
 			if readErrs[i] == nil && !fi.Deleted && fi.TransitionStatus != "" {
 				return types.ObjectInfo{}, types.NotImplemented{}
@@ -890,7 +886,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 		partsMetadata[i].Erasure.AddChecksumInfo(types.ChecksumInfo{
 			PartNumber: 1,
 			Algorithm:  types.DefaultBitrotAlgorithm,
-			Hash:       xl.BitrotWriterSum(w),
+			Hash:       BitrotWriterSum(w),
 		})
 	}
 	if opts.UserDefined["etag"] == "" {
@@ -908,7 +904,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	}
 
 	// Fill all the necessary metadata.
-	// Update `xl.meta` content on each disks.
+	// Update `meta` content on each disks.
 	for index := range partsMetadata {
 		partsMetadata[index].Metadata = opts.UserDefined
 		partsMetadata[index].Size = n
@@ -916,8 +912,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	}
 
 	// Rename the successfully written temporary object to final location.
-	if onlineDisks, err = renameData(ctx, onlineDisks, types.OpenStorMetaTmpBucket, tempObj, partsMetadata, bucket, object, writeQuorum); err != nil {
-		globalLogger.LogIf(ctx, err)
+	if onlineDisks, err = renameData(ctx, er.rt, onlineDisks, types.OpenStorMetaTmpBucket, tempObj, partsMetadata, bucket, object, writeQuorum); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
@@ -941,11 +936,11 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	}
 	online = countOnlineDisks(onlineDisks)
 
-	return fileInfoToObjectInfo(fi, bucket, object), nil
+	return er.rt.objectInfo(fi, bucket, object), nil
 }
 
-func (er erasureObjects) deleteObjectVersion(ctx context.Context, bucket, object string, writeQuorum int, fi types.FileInfo, forceDelMarker bool) error {
-	defer ObjectPathUpdated(types.PathJoin(bucket, object))
+func (er ErasureObjects) deleteObjectVersion(ctx context.Context, bucket, object string, writeQuorum int, fi types.FileInfo, forceDelMarker bool) error {
+	defer er.rt.depsObjectPathUpdated(types.PathJoin(bucket, object))
 	disks := er.getDisks()
 	g := errgroup.WithNErrs(len(disks))
 	for index := range disks {
@@ -958,15 +953,15 @@ func (er erasureObjects) deleteObjectVersion(ctx context.Context, bucket, object
 		}, index)
 	}
 	// return errors if any during deletion
-	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, writeQuorum)
+	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs(), writeQuorum)
 }
 
 // deleteEmptyDir knows only how to remove an empty directory (not the empty object with a
 // trailing slash), this is called for the healing code to remove such directories.
 //
 //nolint:unused
-func (er erasureObjects) deleteEmptyDir(ctx context.Context, bucket, object string) error {
-	defer ObjectPathUpdated(types.PathJoin(bucket, object))
+func (er ErasureObjects) deleteEmptyDir(ctx context.Context, bucket, object string) error {
+	defer er.rt.depsObjectPathUpdated(types.PathJoin(bucket, object))
 
 	if bucket == types.OpenStorMetaTmpBucket {
 		return nil
@@ -985,15 +980,15 @@ func (er erasureObjects) deleteEmptyDir(ctx context.Context, bucket, object stri
 	}
 
 	// return errors if any during deletion
-	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, len(disks)/2+1)
+	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs(), len(disks)/2+1)
 }
 
 // deleteObject - wrapper for delete object, deletes an object from
-// all the disks in parallel, including `xl.meta` associated with the
+// all the disks in parallel, including `meta` associated with the
 // object.
-func (er erasureObjects) deleteObject(ctx context.Context, bucket, object string, writeQuorum int) error {
+func (er ErasureObjects) deleteObject(ctx context.Context, bucket, object string, writeQuorum int) error {
 	var err error
-	defer ObjectPathUpdated(types.PathJoin(bucket, object))
+	defer er.rt.depsObjectPathUpdated(types.PathJoin(bucket, object))
 
 	disks := er.getDisks()
 	tmpObj := types.MustGetUUID()
@@ -1003,7 +998,7 @@ func (er erasureObjects) deleteObject(ctx context.Context, bucket, object string
 		// Rename the current object while requiring write quorum, but also consider
 		// that a non found object in a given disk as a success since it already
 		// confirms that the object doesn't have a part in that disk (already removed)
-		disks, err = rename(ctx, disks, bucket, object, types.OpenStorMetaTmpBucket, tmpObj, true, writeQuorum,
+		disks, err = rename(ctx, er.rt, disks, bucket, object, types.OpenStorMetaTmpBucket, tmpObj, true, writeQuorum,
 			[]error{types.ErrFileNotFound})
 		if err != nil {
 			return types.ToObjectErr(err, bucket, object)
@@ -1022,13 +1017,13 @@ func (er erasureObjects) deleteObject(ctx context.Context, bucket, object string
 	}
 
 	// return errors if any during deletion
-	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, writeQuorum)
+	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs(), writeQuorum)
 }
 
 // DeleteObjects deletes objects/versions in bulk, this function will still automatically split objects list
 // into smaller bulks if some object names are found to be duplicated in the delete list, splitting
 // into smaller bulks will avoid holding twice the write lock of the duplicated object names.
-func (er erasureObjects) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
+func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
 	errs := make([]error, len(objects))
 	dobjects := make([]types.DeletedObject, len(objects))
 	writeQuorums := make([]int, len(objects))
@@ -1095,7 +1090,7 @@ func (er erasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 				continue
 			}
 			if readErr == nil {
-				if err := cleanupTransitionBeforeDelete(ctx, current, itemOpts); err != nil {
+				if err := er.rt.CleanupTransitionBeforeDelete(ctx, current, itemOpts); err != nil {
 					errs[i] = err
 					continue
 				}
@@ -1141,7 +1136,7 @@ func (er erasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 				diskErrs[i] = delObjErrs[i][versionIndexes[objIndex]]
 			}
 		}
-		err := types.ReduceWriteQuorumErrs(ctx, diskErrs, objectOpIgnoredErrs, writeQuorums[objIndex])
+		err := types.ReduceWriteQuorumErrs(ctx, diskErrs, objectOpIgnoredErrs(), writeQuorums[objIndex])
 		if objects[objIndex].VersionID != "" {
 			errs[objIndex] = types.ToObjectErr(err, bucket, objects[objIndex].ObjectName, objects[objIndex].VersionID)
 		} else {
@@ -1149,7 +1144,7 @@ func (er erasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 		}
 
 		if errs[objIndex] == nil {
-			ObjectPathUpdated(types.PathJoin(bucket, objects[objIndex].ObjectName))
+			er.rt.depsObjectPathUpdated(types.PathJoin(bucket, objects[objIndex].ObjectName))
 		}
 
 		if versions[objIndex].Deleted {
@@ -1195,10 +1190,10 @@ func (er erasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 // DeleteObject - deletes an object, this call doesn't necessary reply
 // any error as it is not necessary for the handler to reply back a
 // response to the client request.
-func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
+func (er ErasureObjects) DeleteObject(ctx context.Context, bucket, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	if !opts.NoLock {
 		lk := er.NewNSLock(bucket, object)
-		ctx, err = lk.GetLock(ctx, globalDeleteOperationTimeout)
+		ctx, err = lk.GetLock(ctx, er.rt.deleteOperationTimeout())
 		if err != nil {
 			return types.ObjectInfo{}, err
 		}
@@ -1207,7 +1202,7 @@ func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string
 	versionFound := true
 	objInfo = types.ObjectInfo{VersionID: opts.VersionID} // version id needed in Delete API response.
 	goi, gerr := er.getObjectInfo(ctx, bucket, object, opts)
-	if err = checkObjectDeletePreconditions(ctx, bucket, object, opts, func(context.Context, string, string, types.ObjectOptions) (types.ObjectInfo, error) {
+	if err = er.rt.CheckDeletePreconditions(ctx, bucket, object, opts, func(context.Context, string, string, types.ObjectOptions) (types.ObjectInfo, error) {
 		return goi, gerr
 	}); err != nil {
 		return objInfo, types.ToObjectErr(err, bucket, object)
@@ -1230,8 +1225,8 @@ func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string
 	if !types.SameTransitionSource(goi, opts.TransitionExpected) {
 		return objInfo, types.PreConditionFailed{}
 	}
-	if opts.TransitionStatus == "" && (opts.VersionID != "" || !opts.Versioned && (!opts.VersionSuspended || normalizeTransitionVersion(goi.VersionID) == "")) {
-		if err := cleanupTransitionBeforeDelete(ctx, goi, opts); err != nil {
+	if opts.TransitionStatus == "" && (opts.VersionID != "" || !opts.Versioned && (!opts.VersionSuspended || types.NormalizeTransitionVersion(goi.VersionID) == "")) {
+		if err := er.rt.CleanupTransitionBeforeDelete(ctx, goi, opts); err != nil {
 			return objInfo, err
 		}
 	}
@@ -1246,14 +1241,14 @@ func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string
 		// Commit the destination at the source object's real quorum before
 		// removing any shard. Per-disk cleanup may fail after this commit;
 		// the quorum metadata will still route reads to the remote object.
-		metaArr, metaErrs := readAllFileInfo(ctx, storageDisks, bucket, object, opts.VersionID, false)
+		metaArr, metaErrs := ReadAllFileInfo(ctx, storageDisks, bucket, object, opts.VersionID, false)
 		var readQuorum int
-		readQuorum, _, err = objectQuorumFromMeta(ctx, metaArr, metaErrs, er.defaultParityCount)
+		readQuorum, _, err = er.rt.ObjectQuorumFromMeta(ctx, metaArr, metaErrs, er.defaultParityCount)
 		if err != nil {
 			return objInfo, types.ToObjectErr(err, bucket, object)
 		}
-		_, sourceTime, sourceDir := listOnlineDisks(storageDisks, metaArr, metaErrs)
-		source, pickErr := pickValidFileInfo(ctx, metaArr, sourceTime, sourceDir, readQuorum)
+		_, sourceTime, sourceDir := ListOnlineDisks(storageDisks, metaArr, metaErrs)
+		source, pickErr := PickValidFileInfo(ctx, metaArr, sourceTime, sourceDir, readQuorum)
 		if pickErr != nil {
 			return objInfo, types.ToObjectErr(pickErr, bucket, object)
 		}
@@ -1326,7 +1321,7 @@ func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string
 			if err = er.deleteObjectVersion(ctx, bucket, object, writeQuorum, fi, opts.DeleteMarker); err != nil {
 				return objInfo, types.ToObjectErr(err, bucket, object)
 			}
-			return fileInfoToObjectInfo(fi, bucket, object), nil
+			return er.rt.objectInfo(fi, bucket, object), nil
 		}
 	}
 
@@ -1366,19 +1361,19 @@ func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string
 
 // Send the successful but partial upload/delete, however ignore
 // if the channel is blocked by other items.
-func (er erasureObjects) addPartial(bucket, object, versionID string) {
+func (er ErasureObjects) addPartial(bucket, object, versionID string) {
 	select {
-	case er.mrfOpCh <- partialOperation{bucket: bucket, object: object, versionID: versionID}:
+	case er.MRFOpCh <- partialOperation{bucket: bucket, object: object, versionID: versionID}:
 	default:
 	}
 }
 
-func (er erasureObjects) PutObjectMetadata(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+func (er ErasureObjects) PutObjectMetadata(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	var err error
 	// Lock the object before updating tags.
 	if !opts.NoLock {
 		lk := er.NewNSLock(bucket, object)
-		ctx, err = lk.GetLock(ctx, globalOperationTimeout)
+		ctx, err = lk.GetLock(ctx, er.rt.operationTimeout())
 		if err != nil {
 			return types.ObjectInfo{}, err
 		}
@@ -1388,21 +1383,21 @@ func (er erasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 	disks := er.getDisks()
 
 	// Read metadata associated with the object from all disks.
-	metaArr, errs := readAllFileInfo(ctx, disks, bucket, object, opts.VersionID, false)
+	metaArr, errs := ReadAllFileInfo(ctx, disks, bucket, object, opts.VersionID, false)
 	if opts.TransitionExpected != nil && types.IsAllNotFound(errs) {
 		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 
-	readQuorum, _, err := objectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
+	readQuorum, _, err := er.rt.ObjectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
 	if err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
 	// List all online disks.
-	_, modTime, dataDir := listOnlineDisks(disks, metaArr, errs)
+	_, modTime, dataDir := ListOnlineDisks(disks, metaArr, errs)
 
 	// Pick latest valid metadata.
-	fi, err := pickValidFileInfo(ctx, metaArr, modTime, dataDir, readQuorum)
+	fi, err := PickValidFileInfo(ctx, metaArr, modTime, dataDir, readQuorum)
 	if err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
@@ -1412,7 +1407,7 @@ func (er erasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 		}
 		return types.ObjectInfo{}, types.ToObjectErr(types.ErrMethodNotAllowed, bucket, object)
 	}
-	if !types.SameTransitionSource(fileInfoToObjectInfo(fi, bucket, object), opts.TransitionExpected) {
+	if !types.SameTransitionSource(er.rt.objectInfo(fi, bucket, object), opts.TransitionExpected) {
 		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 
@@ -1437,17 +1432,17 @@ func (er erasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
-	objInfo := fileInfoToObjectInfo(fi, bucket, object)
+	objInfo := er.rt.objectInfo(fi, bucket, object)
 	return objInfo, nil
 
 }
 
 // PutObjectTags - replace or add tags to an existing object
-func (er erasureObjects) PutObjectTags(ctx context.Context, bucket, object string, tags string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+func (er ErasureObjects) PutObjectTags(ctx context.Context, bucket, object string, tags string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	var err error
 	// Lock the object before updating tags.
 	lk := er.NewNSLock(bucket, object)
-	ctx, err = lk.GetLock(ctx, globalOperationTimeout)
+	ctx, err = lk.GetLock(ctx, er.rt.operationTimeout())
 	if err != nil {
 		return types.ObjectInfo{}, err
 	}
@@ -1456,22 +1451,22 @@ func (er erasureObjects) PutObjectTags(ctx context.Context, bucket, object strin
 	disks := er.getDisks()
 
 	// Read metadata associated with the object from all disks.
-	metaArr, errs := readAllFileInfo(ctx, disks, bucket, object, opts.VersionID, false)
+	metaArr, errs := ReadAllFileInfo(ctx, disks, bucket, object, opts.VersionID, false)
 
-	readQuorum, _, err := objectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
+	readQuorum, _, err := er.rt.ObjectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
 	if err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
 	// List all online disks.
-	_, modTime, dataDir := listOnlineDisks(disks, metaArr, errs)
+	_, modTime, dataDir := ListOnlineDisks(disks, metaArr, errs)
 
 	// Pick latest valid metadata.
-	fi, err := pickValidFileInfo(ctx, metaArr, modTime, dataDir, readQuorum)
+	fi, err := PickValidFileInfo(ctx, metaArr, modTime, dataDir, readQuorum)
 	if err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
-	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(fileInfoToObjectInfo(fi, bucket, object)) {
+	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(er.rt.objectInfo(fi, bucket, object)) {
 		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 	if fi.Deleted {
@@ -1490,12 +1485,12 @@ func (er erasureObjects) PutObjectTags(ctx context.Context, bucket, object strin
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
-	return fileInfoToObjectInfo(fi, bucket, object), nil
+	return er.rt.objectInfo(fi, bucket, object), nil
 }
 
 // updateObjectMeta will update the metadata of a file.
-func (er erasureObjects) updateObjectMeta(ctx context.Context, bucket, object string, fi types.FileInfo) error {
-	defer ObjectPathUpdated(types.PathJoin(bucket, object))
+func (er ErasureObjects) updateObjectMeta(ctx context.Context, bucket, object string, fi types.FileInfo) error {
+	defer er.rt.depsObjectPathUpdated(types.PathJoin(bucket, object))
 	if len(fi.Metadata) == 0 {
 		return nil
 	}
@@ -1504,7 +1499,7 @@ func (er erasureObjects) updateObjectMeta(ctx context.Context, bucket, object st
 
 	g := errgroup.WithNErrs(len(disks))
 
-	// Start writing `xl.meta` to all disks in parallel.
+	// Start writing `meta` to all disks in parallel.
 	for index := range disks {
 		index := index
 		g.Go(func() error {
@@ -1518,7 +1513,7 @@ func (er erasureObjects) updateObjectMeta(ctx context.Context, bucket, object st
 	// Wait for all the routines.
 	mErrs := g.Wait()
 
-	return types.ReduceWriteQuorumErrs(ctx, mErrs, objectOpIgnoredErrs, objectMetadataWriteQuorum(fi, len(disks)))
+	return types.ReduceWriteQuorumErrs(ctx, mErrs, objectOpIgnoredErrs(), objectMetadataWriteQuorum(fi, len(disks)))
 }
 
 func objectMetadataWriteQuorum(fi types.FileInfo, diskCount int) int {
@@ -1533,12 +1528,12 @@ func objectMetadataWriteQuorum(fi types.FileInfo, diskCount int) int {
 }
 
 // DeleteObjectTags - delete object tags from an existing object
-func (er erasureObjects) DeleteObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+func (er ErasureObjects) DeleteObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	return er.PutObjectTags(ctx, bucket, object, "", opts)
 }
 
 // GetObjectTags - get object tags from an existing object
-func (er erasureObjects) GetObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (*tags.Tags, error) {
+func (er ErasureObjects) GetObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (*tags.Tags, error) {
 	// GetObjectInfo will return tag value as well
 	oi, err := er.GetObjectInfo(ctx, bucket, object, opts)
 	if err != nil {
@@ -1546,4 +1541,12 @@ func (er erasureObjects) GetObjectTags(ctx context.Context, bucket, object strin
 	}
 
 	return tags.ParseObjectTags(oi.UserTags)
+}
+
+// ObjectOpIgnoredErrs returns ignored errors for object operations.
+func ObjectOpIgnoredErrs() []error { return objectOpIgnoredErrs() }
+
+// GetObjectFileInfo reads object metadata and online disks from storage.
+func (er ErasureObjects) GetObjectFileInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions, readData bool) (types.FileInfo, []types.FileInfo, []types.StorageAPI, error) {
+	return er.getObjectFileInfo(ctx, bucket, object, opts, readData)
 }

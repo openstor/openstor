@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -52,7 +53,7 @@ func (d transitionIntentFaultDisk) DeleteVersions(ctx context.Context, bucket st
 type transitionIntentFaultLayer struct {
 	types.ObjectLayer
 
-	backend *erasureObjects
+	backend *xl.ErasureObjects
 }
 
 func (o transitionIntentFaultLayer) PutObjectMetadata(ctx context.Context, bucket, key string, opts types.ObjectOptions) (types.ObjectInfo, error) {
@@ -137,15 +138,15 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 			}
 			// Failed intent persistence must keep the inline source intact and
 			// must not dispatch even one irreversible remote DELETE.
-			original := obj.(*erasureServerPools).serverPools[0].sets[0]
+			original := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0]
 			faulty := *original
 			wrap := func(failIntent bool) {
-				disks := original.getDisks()
+				disks := original.GetDisks()
 				wrapped := append([]types.StorageAPI(nil), disks...)
 				for i := 0; i < 3; i++ {
 					wrapped[i] = transitionIntentFaultDisk{StorageAPI: disks[i], key: key, failIntent: failIntent}
 				}
-				faulty.getDisks = func() []types.StorageAPI { return wrapped }
+				faulty.DisksFn = func() []types.StorageAPI { return wrapped }
 			}
 			wrap(true)
 			faultLayer := transitionIntentFaultLayer{ObjectLayer: obj, backend: &faulty}

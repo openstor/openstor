@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -28,7 +28,6 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor/pkg/bpool"
 	"github.com/openstor/openstor/pkg/color"
@@ -49,8 +48,9 @@ type partialOperation struct {
 	failedSet int
 }
 
-// erasureObjects - Implements ER object layer.
-type erasureObjects struct {
+// ErasureObjects - Implements ER object layer.
+type ErasureObjects struct {
+	rt                 *Runtime
 	setDriveCount      int
 	defaultParityCount int
 
@@ -58,7 +58,7 @@ type erasureObjects struct {
 	poolIndex int
 
 	// getDisks returns list of storageAPIs.
-	getDisks func() []types.StorageAPI
+	DisksFn func() []types.StorageAPI
 
 	// getLockers returns list of remote and local lockers.
 	getLockers func() ([]dsync.NetLocker, string)
@@ -73,20 +73,20 @@ type erasureObjects struct {
 	// Byte pools used for temporary i/o buffers.
 	bp *bpool.BytePoolCap
 
-	mrfOpCh chan partialOperation
+	MRFOpCh chan partialOperation
 
-	deletedCleanupSleeper *xl.DynamicSleeper
+	deletedCleanupSleeper *DynamicSleeper
 }
 
 // NewNSLock - initialize a new namespace storagelock.RWLocker instance.
-func (er erasureObjects) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
+func (er ErasureObjects) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
 	return er.nsMutex.NewNSLock(er.getLockers, bucket, objects...)
 }
 
 // Shutdown function for object storage interface.
-func (er erasureObjects) Shutdown(_ context.Context) error {
+func (er ErasureObjects) Shutdown(_ context.Context) error {
 	// Add any object layer shutdown activities here.
-	xl.CloseStorageDisks(er.getDisks())
+	CloseStorageDisks(er.getDisks())
 	return nil
 }
 
@@ -118,7 +118,7 @@ func diskErrToDriveState(err error) (state string) {
 	return
 }
 
-func getOnlineOfflineDisksStats(disksInfo []madmin.Disk) (onlineDisks, offlineDisks madmin.BackendDisks) {
+func GetOnlineOfflineDisksStats(disksInfo []madmin.Disk) (onlineDisks, offlineDisks madmin.BackendDisks) {
 	onlineDisks = make(madmin.BackendDisks)
 	offlineDisks = make(madmin.BackendDisks)
 
@@ -178,7 +178,6 @@ func getDisksInfo(disks []types.StorageAPI, endpoints []string) (disksInfo []mad
 		index := index
 		g.Go(func() error {
 			if disks[index] == OfflineDisk {
-				globalLogger.LogIf(GlobalContext, fmt.Errorf("%s: %s", types.ErrDiskNotFound, endpoints[index]))
 				disksInfo[index] = madmin.Disk{
 					State:    diskErrToDriveState(types.ErrDiskNotFound),
 					Endpoint: endpoints[index],
@@ -242,14 +241,14 @@ func getStorageInfo(disks []types.StorageAPI, endpoints []string) (types.Storage
 }
 
 // StorageInfo - returns underlying storage statistics.
-func (er erasureObjects) StorageInfo(_ context.Context) (types.StorageInfo, []error) {
+func (er ErasureObjects) StorageInfo(_ context.Context) (types.StorageInfo, []error) {
 	disks := er.getDisks()
 	endpoints := er.getEndpoints()
 	return getStorageInfo(disks, endpoints)
 }
 
 // LocalStorageInfo - returns underlying local storage statistics.
-func (er erasureObjects) LocalStorageInfo(_ context.Context) (types.StorageInfo, []error) {
+func (er ErasureObjects) LocalStorageInfo(_ context.Context) (types.StorageInfo, []error) {
 	disks := er.getLocalDisks()
 	endpoints := make([]string, len(disks))
 	for i, disk := range disks {
@@ -260,7 +259,7 @@ func (er erasureObjects) LocalStorageInfo(_ context.Context) (types.StorageInfo,
 	return getStorageInfo(disks, endpoints)
 }
 
-func (er erasureObjects) getOnlineDisksWithHealing() (newDisks []types.StorageAPI, healing bool) {
+func (er ErasureObjects) getOnlineDisksWithHealing() (newDisks []types.StorageAPI, healing bool) {
 	var wg sync.WaitGroup
 	disks := er.getDisks()
 	infos := make([]types.DiskInfo, len(disks))
@@ -308,7 +307,7 @@ func (er erasureObjects) getOnlineDisksWithHealing() (newDisks []types.StorageAP
 }
 
 // Clean-up previously deleted objects. from .openstor.sys/tmp/.trash/
-func (er erasureObjects) cleanupDeletedObjects(ctx context.Context) {
+func (er ErasureObjects) cleanupDeletedObjects(ctx context.Context) {
 	// run multiple cleanup's local to this server.
 	var wg sync.WaitGroup
 	for _, disk := range er.getLoadBalancedLocalDisks() {
@@ -331,7 +330,7 @@ func (er erasureObjects) cleanupDeletedObjects(ctx context.Context) {
 
 // nsScanner will start scanning buckets and send updated totals as they are traversed.
 // Updates are sent on a regular basis and the caller *must* consume them.
-func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketInfo, bf *types.BloomFilter, updates chan<- types.DataUsageCache) error {
+func (er ErasureObjects) nsScanner(ctx context.Context, buckets []types.BucketInfo, bf *types.BloomFilter, updates chan<- types.DataUsageCache) error {
 	if len(buckets) == 0 {
 		return nil
 	}
@@ -339,7 +338,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 	// Collect disks we can use.
 	disks, healing := er.getOnlineDisksWithHealing()
 	if len(disks) == 0 {
-		globalLogger.Info(color.Green("data-scanner:") + " all disks are offline or being healed, skipping scanner")
+		er.rt.info(color.Green("data-scanner:") + " all disks are offline or being healed, skipping scanner")
 		return nil
 	}
 
@@ -418,7 +417,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 				if cache.Info.LastUpdate.Equal(lastSave) {
 					continue
 				}
-				globalLogger.LogIf(ctx, cache.Save(ctx, er, types.DataUsageCacheName))
+				er.rt.logIf(ctx, cache.Save(ctx, er, types.DataUsageCacheName))
 				updates <- cache.Clone()
 				lastSave = cache.Info.LastUpdate
 			case v, ok := <-bucketResults:
@@ -426,7 +425,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 					// Save final state...
 					cache.Info.NextCycle++
 					cache.Info.LastUpdate = time.Now()
-					globalLogger.LogIf(ctx, cache.Save(ctx, er, types.DataUsageCacheName))
+					er.rt.logIf(ctx, cache.Save(ctx, er, types.DataUsageCacheName))
 					updates <- cache
 					return
 				}
@@ -459,7 +458,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 				// Load cache for bucket
 				cacheName := types.PathJoin(bucket.Name, types.DataUsageCacheName)
 				cache := types.DataUsageCache{}
-				globalLogger.LogIf(ctx, cache.Load(ctx, er, cacheName))
+				er.rt.logIf(ctx, cache.Load(ctx, er, cacheName))
 				if cache.Info.Name == "" {
 					cache.Info.Name = bucket.Name
 				}
@@ -467,7 +466,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 				cache.Info.SkipHealing = healing
 				cache.Disks = allDiskIDs
 				if cache.Info.Name != bucket.Name {
-					globalLogger.LogIf(ctx, fmt.Errorf("cache name mismatch: %s != %s", cache.Info.Name, bucket.Name))
+					er.rt.logIf(ctx, fmt.Errorf("cache name mismatch: %s != %s", cache.Info.Name, bucket.Name))
 					cache.Info = types.DataUsageCacheInfo{
 						Name:       bucket.Name,
 						LastUpdate: time.Time{},
@@ -482,9 +481,9 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 				cache.Info.BloomFilter = nil
 				if err != nil {
 					if !cache.Info.LastUpdate.IsZero() && cache.Info.LastUpdate.After(before) {
-						globalLogger.LogIf(ctx, cache.Save(ctx, er, cacheName))
+						er.rt.logIf(ctx, cache.Save(ctx, er, cacheName))
 					} else {
-						globalLogger.LogIf(ctx, err)
+						er.rt.logIf(ctx, err)
 					}
 					continue
 				}
@@ -503,7 +502,7 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 				// the results are piled up.
 				time.Sleep(time.Duration(float64(time.Since(t)) * rand.Float64()))
 				// Save cache
-				globalLogger.LogIf(ctx, cache.Save(ctx, er, cacheName))
+				er.rt.logIf(ctx, cache.Save(ctx, er, cacheName))
 			}
 		}(i)
 	}
@@ -512,4 +511,19 @@ func (er erasureObjects) nsScanner(ctx context.Context, buckets []types.BucketIn
 	saverWg.Wait()
 
 	return nil
+}
+
+// GetDisks returns the current storage disks for this erasure set.
+func (er ErasureObjects) GetDisks() []types.StorageAPI {
+	if er.DisksFn != nil {
+		return er.DisksFn()
+	}
+	return nil
+}
+
+func (er ErasureObjects) getDisks() []types.StorageAPI {
+	if er.DisksFn == nil {
+		return nil
+	}
+	return er.DisksFn()
 }

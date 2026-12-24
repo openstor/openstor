@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -30,7 +30,7 @@ import (
 type parallelReader struct {
 	readers       []io.ReaderAt
 	orgReaders    []io.ReaderAt
-	dataBlocks    int
+	DataBlocks    int
 	errs          []error
 	offset        int64
 	shardSize     int64
@@ -49,8 +49,8 @@ func newParallelReader(readers []io.ReaderAt, e Erasure, offset, totalLength int
 		readers:       readers,
 		orgReaders:    readers,
 		errs:          make([]error, len(readers)),
-		dataBlocks:    e.dataBlocks,
-		offset:        (offset / e.blockSize) * e.ShardSize(),
+		DataBlocks:    e.DataBlocks,
+		offset:        (offset / e.BlockSize) * e.ShardSize(),
 		shardSize:     e.ShardSize(),
 		shardFileSize: e.ShardFileSize(totalLength),
 		buf:           make([][]byte, len(readers)),
@@ -95,10 +95,10 @@ func (p *parallelReader) canDecode(buf [][]byte) bool {
 			bufCount++
 		}
 	}
-	return bufCount >= p.dataBlocks
+	return bufCount >= p.DataBlocks
 }
 
-// Read reads from readers in parallel. Returns p.dataBlocks number of bufs.
+// Read reads from readers in parallel. Returns p.DataBlocks number of bufs.
 func (p *parallelReader) Read(dst [][]byte) ([][]byte, error) {
 	newBuf := dst
 	if len(dst) != len(p.readers) {
@@ -118,8 +118,8 @@ func (p *parallelReader) Read(dst [][]byte) ([][]byte, error) {
 	}
 
 	readTriggerCh := make(chan bool, len(p.readers))
-	for i := 0; i < p.dataBlocks; i++ {
-		// Setup read triggers for p.dataBlocks number of reads so that it reads in parallel.
+	for i := 0; i < p.DataBlocks; i++ {
+		// Setup read triggers for p.DataBlocks number of reads so that it reads in parallel.
 		readTriggerCh <- true
 	}
 
@@ -197,18 +197,16 @@ func (p *parallelReader) Read(dst [][]byte) ([][]byte, error) {
 		return newBuf, nil
 	}
 
-	return nil, types.ReduceReadQuorumErrs(context.Background(), p.errs, objectOpIgnoredErrs, p.dataBlocks)
+	return nil, types.ReduceReadQuorumErrs(context.Background(), p.errs, objectOpIgnoredErrs(), p.DataBlocks)
 }
 
 // Decode reads from readers, reconstructs data if needed and writes the data to the writer.
 // A set of preferred drives can be supplied. In that case they will be used and the data reconstructed.
 func (e Erasure) Decode(ctx context.Context, writer io.Writer, readers []io.ReaderAt, offset, length, totalLength int64, prefer []bool) (written int64, derr error) {
 	if offset < 0 || length < 0 {
-		globalLogger.LogIf(ctx, types.ErrInvalidArgument)
 		return -1, types.ErrInvalidArgument
 	}
 	if offset+length > totalLength {
-		globalLogger.LogIf(ctx, types.ErrInvalidArgument)
 		return -1, types.ErrInvalidArgument
 	}
 
@@ -221,8 +219,8 @@ func (e Erasure) Decode(ctx context.Context, writer io.Writer, readers []io.Read
 		reader.preferReaders(prefer)
 	}
 
-	startBlock := offset / e.blockSize
-	endBlock := (offset + length) / e.blockSize
+	startBlock := offset / e.BlockSize
+	endBlock := (offset + length) / e.BlockSize
 
 	var bytesWritten int64
 	var bufs [][]byte
@@ -230,17 +228,17 @@ func (e Erasure) Decode(ctx context.Context, writer io.Writer, readers []io.Read
 		var blockOffset, blockLength int64
 		switch {
 		case startBlock == endBlock:
-			blockOffset = offset % e.blockSize
+			blockOffset = offset % e.BlockSize
 			blockLength = length
 		case block == startBlock:
-			blockOffset = offset % e.blockSize
-			blockLength = e.blockSize - blockOffset
+			blockOffset = offset % e.BlockSize
+			blockLength = e.BlockSize - blockOffset
 		case block == endBlock:
 			blockOffset = 0
-			blockLength = (offset + length) % e.blockSize
+			blockLength = (offset + length) % e.BlockSize
 		default:
 			blockOffset = 0
-			blockLength = e.blockSize
+			blockLength = e.BlockSize
 		}
 		if blockLength == 0 {
 			break
@@ -262,11 +260,10 @@ func (e Erasure) Decode(ctx context.Context, writer io.Writer, readers []io.Read
 		}
 
 		if err = e.DecodeDataBlocks(bufs); err != nil {
-			globalLogger.LogIf(ctx, err)
 			return -1, err
 		}
 
-		n, err := writeDataBlocks(ctx, writer, bufs, e.dataBlocks, blockOffset, blockLength)
+		n, err := WriteDataBlocks(ctx, writer, bufs, e.DataBlocks, blockOffset, blockLength)
 		if err != nil {
 			return -1, err
 		}
@@ -275,7 +272,6 @@ func (e Erasure) Decode(ctx context.Context, writer io.Writer, readers []io.Read
 	}
 
 	if bytesWritten != length {
-		globalLogger.LogIf(ctx, types.ErrLessData)
 		return bytesWritten, types.ErrLessData
 	}
 

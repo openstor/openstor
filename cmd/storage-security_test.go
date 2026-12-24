@@ -205,7 +205,7 @@ func TestStorageSecurityArithmetic(t *testing.T) {
 	if err := xl.BitrotVerify(strings.NewReader("ok"), 2, 2, types.SHA256, h.Sum(nil), 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewErasure(context.Background(), 2, 2, 0); err == nil {
+	if _, err := xl.NewErasure(context.Background(), 2, 2, 0); err == nil {
 		t.Fatal("zero encoder block accepted")
 	}
 }

@@ -276,13 +276,13 @@ func TestXLStorageReadVersion(t *testing.T) {
 	if err = XLStorage.MakeVol(context.Background(), "exists"); err != nil {
 		t.Fatalf("Unable to create a volume \"exists\", %s", err)
 	}
-	if err = XLStorage.AppendFile(context.Background(), "exists", "as-directory/as-file/meta", xlMeta); err != nil {
+	if err = XLStorage.AppendFile(context.Background(), "exists", "as-directory/as-file/xl.meta", xlMeta); err != nil {
 		t.Fatalf("Unable to create a file \"as-directory/as-file\", %s", err)
 	}
-	if err = XLStorage.AppendFile(context.Background(), "exists", "as-file/meta", xlMeta); err != nil {
+	if err = XLStorage.AppendFile(context.Background(), "exists", "as-file/xl.meta", xlMeta); err != nil {
 		t.Fatalf("Unable to create a file \"as-file\", %s", err)
 	}
-	if err = XLStorage.AppendFile(context.Background(), "exists", "as-file-parent/meta", xlMeta); err != nil {
+	if err = XLStorage.AppendFile(context.Background(), "exists", "as-file-parent/xl.meta", xlMeta); err != nil {
 		t.Fatalf("Unable to create a file \"as-file-parent\", %s", err)
 	}
 

@@ -312,7 +312,7 @@ func executeExpiry(ctx context.Context, objLayer types.ObjectLayer, queued types
 	}
 	if expected != nil && (fresh.DeleteMarker != expected.DeleteMarker ||
 		!fresh.ModTime.Equal(expected.ModTime) || fresh.ETag != expected.ETag || fresh.Size != expected.Size ||
-		normalizeTransitionVersion(fresh.VersionID) != normalizeTransitionVersion(expected.VersionID)) ||
+		types.NormalizeTransitionVersion(fresh.VersionID) != types.NormalizeTransitionVersion(expected.VersionID)) ||
 		!queued.ModTime.IsZero() && !fresh.ModTime.Equal(queued.ModTime) {
 		return false, types.PreConditionFailed{}
 	}
@@ -362,7 +362,7 @@ func executeExpiry(ctx context.Context, objLayer types.ObjectLayer, queued types
 		}
 		// A current version in an enabled bucket gains a marker. Suspended
 		// buckets retain named versions but replace their null version.
-		permanent := applyOnVersion || !opts.Versioned && (!opts.VersionSuspended || normalizeTransitionVersion(fresh.VersionID) == "")
+		permanent := applyOnVersion || !opts.Versioned && (!opts.VersionSuspended || types.NormalizeTransitionVersion(fresh.VersionID) == "")
 		if permanent && !fresh.DeleteMarker && enforceRetentionForDeletion(ctx, fresh) {
 			return false, types.PreConditionFailed{}
 		}
@@ -379,13 +379,6 @@ func executeExpiry(ctx context.Context, objLayer types.ObjectLayer, queued types
 		sendEvent(eventArgs{EventName: eventName, BucketName: queued.Bucket, Object: deleted, Host: "Internal: [ILM-EXPIRY]"})
 	}
 	return true, nil
-}
-
-func normalizeTransitionVersion(version string) string {
-	if version == types.NullVersionID {
-		return ""
-	}
-	return version
 }
 
 // Apply a queued expiration only while its fresh source and rule still agree.

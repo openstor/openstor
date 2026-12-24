@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -77,8 +77,8 @@ func (t byObjectPartNumber) Less(i, j int) bool { return t[i].Number < t[j].Numb
 
 // Success.
 
-// objectPartIndex - returns the index of matching object part number.
-func objectPartIndex(parts []types.ObjectPartInfo, partNumber int) int {
+// ObjectPartIndex - returns the index of matching object part number.
+func ObjectPartIndex(parts []types.ObjectPartInfo, partNumber int) int {
 	for i, part := range parts {
 		if partNumber == part.Number {
 			return i
@@ -107,21 +107,21 @@ func objectPartIndex(parts []types.ObjectPartInfo, partNumber int) int {
 
 // Offset beyond the size of the object return InvalidRange.
 
-func findFileInfoInQuorum(ctx context.Context, metaArr []types.FileInfo, modTime time.Time, dataDir string, quorum int) (xmv types.FileInfo, e error) {
+func FindFileInfoInQuorum(ctx context.Context, metaArr []types.FileInfo, modTime time.Time, dataDir string, quorum int) (xmv types.FileInfo, e error) {
 	return types.FindFileInfoInQuorum(ctx, metaArr, modTime, dataDir, quorum, xlmeta.TransitionHasLocalData)
 }
 
-// pickValidFileInfo - picks one valid FileInfo content and returns from a
+// PickValidFileInfo - picks one valid FileInfo content and returns from a
 // slice of FileInfo.
-func pickValidFileInfo(ctx context.Context, metaArr []types.FileInfo, modTime time.Time, dataDir string, quorum int) (xmv types.FileInfo, e error) {
-	return findFileInfoInQuorum(ctx, metaArr, modTime, dataDir, quorum)
+func PickValidFileInfo(ctx context.Context, metaArr []types.FileInfo, modTime time.Time, dataDir string, quorum int) (xmv types.FileInfo, e error) {
+	return FindFileInfoInQuorum(ctx, metaArr, modTime, dataDir, quorum)
 }
 
-// writeUniqueFileInfo - writes unique `xl.meta` content for each disk concurrently.
-func writeUniqueFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, prefix string, files []types.FileInfo, quorum int) ([]types.StorageAPI, error) {
+// WriteUniqueFileInfo - writes unique `meta` content for each disk concurrently.
+func WriteUniqueFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, prefix string, files []types.FileInfo, quorum int) ([]types.StorageAPI, error) {
 	g := errgroup.WithNErrs(len(disks))
 
-	// Start writing `xl.meta` to all disks in parallel.
+	// Start writing `meta` to all disks in parallel.
 	for index := range disks {
 		index := index
 		g.Go(func() error {
@@ -141,32 +141,32 @@ func writeUniqueFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, 
 	// Wait for all the routines.
 	mErrs := g.Wait()
 
-	err := types.ReduceWriteQuorumErrs(ctx, mErrs, objectOpIgnoredErrs, quorum)
+	err := types.ReduceWriteQuorumErrs(ctx, mErrs, objectOpIgnoredErrs(), quorum)
 	return evalDisks(disks, mErrs), err
 }
 
 // Returns per object readQuorum and writeQuorum
 // readQuorum is the min required disks to read data.
 // writeQuorum is the min required disks to write data.
-func objectQuorumFromMeta(ctx context.Context, partsMetaData []types.FileInfo, errs []error, defaultParityCount int) (objectReadQuorum, objectWriteQuorum int, err error) {
+func (rt *Runtime) ObjectQuorumFromMeta(ctx context.Context, partsMetaData []types.FileInfo, errs []error, defaultParityCount int) (objectReadQuorum, objectWriteQuorum int, err error) {
 	// get the latest updated Metadata and a count of all the latest updated FileInfo(s)
-	latestFileInfo, err := getLatestFileInfo(ctx, partsMetaData, errs)
+	latestFileInfo, err := GetLatestFileInfo(ctx, partsMetaData, errs)
 	if err != nil {
 		return 0, 0, err
 	}
 
-	dataBlocks := latestFileInfo.Erasure.DataBlocks
-	parityBlocks := globalStorageClass.GetParityForSC(latestFileInfo.Metadata[xhttp.AmzStorageClass])
-	if parityBlocks <= 0 {
-		parityBlocks = defaultParityCount
+	DataBlocks := latestFileInfo.Erasure.DataBlocks
+	ParityBlocks := rt.storageClass().GetParityForSC(latestFileInfo.Metadata[xhttp.AmzStorageClass])
+	if ParityBlocks <= 0 {
+		ParityBlocks = defaultParityCount
 	}
 
-	writeQuorum := dataBlocks
-	if dataBlocks == parityBlocks {
+	writeQuorum := DataBlocks
+	if DataBlocks == ParityBlocks {
 		writeQuorum++
 	}
 
-	// Since all the valid erasure code meta updated at the same time are equivalent, pass dataBlocks
+	// Since all the valid erasure code meta updated at the same time are equivalent, pass DataBlocks
 	// from latestFileInfo to get the quorum
-	return dataBlocks, writeQuorum, nil
+	return DataBlocks, writeQuorum, nil
 }

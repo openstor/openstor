@@ -16,6 +16,7 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -36,8 +37,8 @@ func TestConditionalCopyCapability(t *testing.T) {
 		want        bool
 	}{
 		{name: "filesystem", object: &fs.FSObjects{}, want: true},
-		{name: "single-pool", object: &erasureServerPools{serverPools: []*erasureSets{{}}}, want: true},
-		{name: "multiple-pools", object: &erasureServerPools{serverPools: []*erasureSets{{}, {}}}},
+		{name: "single-pool", object: &xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}}}, want: true},
+		{name: "multiple-pools", object: &xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}, {}}}},
 		{name: "distributed", object: &fs.FSObjects{}, distributed: true},
 		{name: "uninitialized"},
 	} {

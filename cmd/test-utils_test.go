@@ -59,6 +59,7 @@ import (
 	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy"
@@ -123,7 +124,7 @@ func TestMain(m *testing.M) {
 	exitCode := m.Run()
 
 	// Drain background goroutines from any tracked object layers (FSObjects /
-	// erasureSets) that individual tests may have forgotten to Shutdown.
+	// xl.ErasureSets) that individual tests may have forgotten to Shutdown.
 	shutdownTrackedTestObjectLayers()
 
 	// Cancel the global context to stop background goroutines (logOnce cleanup,
@@ -754,7 +755,7 @@ func signStreamingRequest(req *http.Request, accessKey, secretKey string, currTi
 
 	stringToSign := "AWS4-HMAC-SHA256" + "\n" + currTime.Format(iso8601Format) + "\n"
 	stringToSign = stringToSign + scope + "\n"
-	stringToSign = stringToSign + getSHA256Hash([]byte(canonicalRequest))
+	stringToSign = stringToSign + types.SHA256Hex([]byte(canonicalRequest))
 
 	date := sumHMAC([]byte("AWS4"+secretKey), []byte(currTime.Format(yyyymmdd)))
 	region := sumHMAC(date, []byte(globalOpenStorDefaultRegion))
@@ -837,7 +838,7 @@ func assembleStreamingChunks(req *http.Request, body io.ReadSeeker, chunkSize in
 		stringToSign = stringToSign + scope + "\n"
 		stringToSign = stringToSign + signature + "\n"
 		stringToSign = stringToSign + "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" + "\n" // hex(sum256(""))
-		stringToSign = stringToSign + getSHA256Hash(buffer[:n])
+		stringToSign = stringToSign + types.SHA256Hex(buffer[:n])
 
 		date := sumHMAC([]byte("AWS4"+secretKey), []byte(currTime.Format(yyyymmdd)))
 		region := sumHMAC(date, []byte(regionStr))
@@ -1050,7 +1051,7 @@ func signRequestV4(req *http.Request, accessKey, secretKey string) error {
 
 	stringToSign := "AWS4-HMAC-SHA256" + "\n" + currTime.Format(iso8601Format) + "\n"
 	stringToSign = stringToSign + scope + "\n"
-	stringToSign = stringToSign + getSHA256Hash([]byte(canonicalRequest))
+	stringToSign = stringToSign + types.SHA256Hex([]byte(canonicalRequest))
 
 	date := sumHMAC([]byte("AWS4"+secretKey), []byte(currTime.Format(yyyymmdd)))
 	regionHMAC := sumHMAC(date, []byte(region))
@@ -1092,13 +1093,13 @@ func newTestRequest(method, urlStr string, contentLength int64, body io.ReadSeek
 	var md5Base64 string
 	switch {
 	case body == nil:
-		hashedPayload = getSHA256Hash([]byte{})
+		hashedPayload = types.SHA256Hex([]byte{})
 	default:
 		payloadBytes, err := io.ReadAll(body)
 		if err != nil {
 			return nil, err
 		}
-		hashedPayload = getSHA256Hash(payloadBytes)
+		hashedPayload = types.SHA256Hex(payloadBytes)
 		md5Base64 = getMD5HashBase64(payloadBytes)
 	}
 	// Seek back to beginning.
@@ -1494,7 +1495,7 @@ func newTestObjectLayer(ctx context.Context, endpointServerPools types.EndpointS
 		return fs.New(ctx, endpointServerPools[0].Endpoints[0].Path, newFSConfig())
 	}
 
-	z, err := newErasureServerPools(ctx, endpointServerPools)
+	z, err := cmdXLRuntime().NewErasureServerPools(ctx, endpointServerPools)
 	if err != nil {
 		return nil, err
 	}
@@ -1515,8 +1516,8 @@ func initObjectLayer(ctx context.Context, endpointServerPools types.EndpointServ
 
 	var formattedDisks []types.StorageAPI
 	// Should use the object layer tests for validating cache.
-	if z, ok := objLayer.(*erasureServerPools); ok {
-		formattedDisks = z.serverPools[0].GetDisks(0)()
+	if z, ok := objLayer.(*xl.ErasureServerPools); ok {
+		formattedDisks = z.ServerPools[0].GetDisks(0)()
 	}
 
 	// Success.

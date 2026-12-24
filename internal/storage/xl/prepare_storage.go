@@ -24,11 +24,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	pathutil "path"
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
@@ -342,17 +340,4 @@ func (rt *Runtime) WaitForFormatErasure(firstDisk bool, endpoints types.Endpoint
 			return nil, nil, fmt.Errorf("Initializing data volumes gracefully stopped")
 		}
 	}
-}
-
-func renameAllBucketMetacache(epPath string) error {
-	return types.ReadDirFn(types.PathJoin(epPath, types.OpenStorMetaBucket, types.BucketMetaPrefix), func(name string, typ os.FileMode) error {
-		if typ == os.ModeDir {
-			tmpMetacacheOld := pathutil.Join(epPath, types.OpenStorMetaTmpDeletedBucket, types.MustGetUUID())
-			if err := types.RenameAll(types.PathJoin(epPath, types.OpenStorMetaBucket, metacache.PrefixForID(name, types.SlashSeparator)), tmpMetacacheOld); err != nil && err != types.ErrFileNotFound {
-				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaBucket+metacache.PrefixForID(types.OpenStorMetaBucket, types.SlashSeparator)), tmpMetacacheOld,
-					types.ToFileErr(err))
-			}
-		}
-		return nil
-	})
 }

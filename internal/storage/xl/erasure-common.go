@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
-func (er erasureObjects) getLocalDisks() (localDisks []types.StorageAPI) {
+func (er ErasureObjects) getLocalDisks() (localDisks []types.StorageAPI) {
 	disks := er.getDisks()
 	for _, disk := range disks {
 		if disk != nil && disk.IsLocal() {
@@ -34,7 +34,7 @@ func (er erasureObjects) getLocalDisks() (localDisks []types.StorageAPI) {
 	return localDisks
 }
 
-func (er erasureObjects) getLoadBalancedLocalDisks() (newDisks []types.StorageAPI) {
+func (er ErasureObjects) getLoadBalancedLocalDisks() (newDisks []types.StorageAPI) {
 	disks := er.getDisks()
 	// Based on the random shuffling return back randomized disks.
 	for _, i := range types.HashOrder(types.UTCNow().String(), len(disks)) {
@@ -47,7 +47,7 @@ func (er erasureObjects) getLoadBalancedLocalDisks() (newDisks []types.StorageAP
 	return newDisks
 }
 
-func (er erasureObjects) getOnlineDisks() (newDisks []types.StorageAPI) {
+func (er ErasureObjects) getOnlineDisks() (newDisks []types.StorageAPI) {
 	disks := er.getDisks()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -85,7 +85,7 @@ func (er erasureObjects) getOnlineDisks() (newDisks []types.StorageAPI) {
 // same if ndisks is greater than the number of all disks.
 //
 //nolint:unused
-func (er erasureObjects) getLoadBalancedNDisks(ndisks int) (newDisks []types.StorageAPI) {
+func (er ErasureObjects) getLoadBalancedNDisks(ndisks int) (newDisks []types.StorageAPI) {
 	disks := er.getLoadBalancedDisks(ndisks != -1)
 	for _, disk := range disks {
 		if disk == nil {
@@ -102,7 +102,7 @@ func (er erasureObjects) getLoadBalancedNDisks(ndisks int) (newDisks []types.Sto
 
 // getLoadBalancedDisks - fetches load balanced (sufficiently randomized) disk slice.
 // ensures to skip disks if they are not healing and online.
-func (er erasureObjects) getLoadBalancedDisks(optimized bool) []types.StorageAPI {
+func (er ErasureObjects) getLoadBalancedDisks(optimized bool) []types.StorageAPI {
 	disks := er.getDisks()
 
 	if !optimized {
@@ -161,7 +161,7 @@ func (er erasureObjects) getLoadBalancedDisks(optimized bool) []types.StorageAPI
 // - "a/b"
 // - "a"
 // do not exist on the namespace.
-func (er erasureObjects) parentDirIsObject(ctx context.Context, bucket, parent string) bool {
+func (er ErasureObjects) parentDirIsObject(ctx context.Context, bucket, parent string) bool {
 	storageDisks := er.getDisks()
 
 	g := errgroup.WithNErrs(len(storageDisks))
@@ -177,11 +177,11 @@ func (er erasureObjects) parentDirIsObject(ctx context.Context, bucket, parent s
 		}, index)
 	}
 
-	// NOTE: Observe we are not trying to read `xl.meta` and figure out the actual
+	// NOTE: Observe we are not trying to read `meta` and figure out the actual
 	// quorum intentionally, but rely on the default case scenario. Actual quorum
 	// verification will happen by top layer by using getObjectInfo() and will be
 	// ignored if necessary.
 	readQuorum := types.GetReadQuorum(len(storageDisks))
 
-	return types.ReduceReadQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, readQuorum) == nil
+	return types.ReduceReadQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs(), readQuorum) == nil
 }

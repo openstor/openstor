@@ -73,9 +73,9 @@ func TestCommonTime(t *testing.T) {
 				time.Unix(0, 3).UTC(),
 				time.Unix(0, 4).UTC(),
 				time.Unix(0, 3).UTC(),
-				timeSentinel,
-				timeSentinel,
-				timeSentinel,
+				xl.TimeSentinel,
+				xl.TimeSentinel,
+				xl.TimeSentinel,
 			}, time.Unix(0, 3).UTC(),
 		},
 	}
@@ -84,7 +84,7 @@ func TestCommonTime(t *testing.T) {
 	// common modtime. Tests fail if modtime does not match.
 	for i, testCase := range testCases {
 		// Obtain a common mod time from modTimes slice.
-		ctime, _ := commonTime(testCase.times, nil)
+		ctime, _ := xl.CommonTime(testCase.times, nil)
 		if !testCase.time.Equal(ctime) {
 			t.Fatalf("Test case %d, expect to pass but failed. Wanted modTime: %s, got modTime: %s\n", i+1, testCase.time, ctime)
 		}
@@ -116,9 +116,9 @@ func TestListOnlineDisks(t *testing.T) {
 	modTimesThreeNone := []time.Time{
 		threeNanoSecs, threeNanoSecs, threeNanoSecs, threeNanoSecs,
 		threeNanoSecs, threeNanoSecs, threeNanoSecs,
-		timeSentinel, timeSentinel, timeSentinel, timeSentinel,
-		timeSentinel, timeSentinel, timeSentinel, timeSentinel,
-		timeSentinel,
+		xl.TimeSentinel, xl.TimeSentinel, xl.TimeSentinel, xl.TimeSentinel,
+		xl.TimeSentinel, xl.TimeSentinel, xl.TimeSentinel, xl.TimeSentinel,
+		xl.TimeSentinel,
 	}
 	modTimesThreeFour := []time.Time{
 		threeNanoSecs, threeNanoSecs, threeNanoSecs, threeNanoSecs,
@@ -173,8 +173,8 @@ func TestListOnlineDisks(t *testing.T) {
 
 	object := "object"
 	data := bytes.Repeat([]byte("a"), types.SmallFileThreshold*16)
-	z := obj.(*erasureServerPools)
-	erasureDisks := z.serverPools[0].sets[0].getDisks()
+	z := obj.(*xl.ErasureServerPools)
+	erasureDisks := z.ServerPools[0].Sets[0].GetDisks()
 	for i, test := range testCases {
 		test := test
 		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
@@ -183,8 +183,8 @@ func TestListOnlineDisks(t *testing.T) {
 				t.Fatalf("Failed to putObject %v", err)
 			}
 
-			partsMetadata, errs := readAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
-			fi, err := getLatestFileInfo(ctx, partsMetadata, errs)
+			partsMetadata, errs := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
+			fi, err := xl.GetLatestFileInfo(ctx, partsMetadata, errs)
 			if err != nil {
 				t.Fatalf("Failed to getLatestFileInfo %v", err)
 			}
@@ -236,7 +236,7 @@ func TestListOnlineDisks(t *testing.T) {
 
 			}
 
-			onlineDisks, modTime, dataDir := listOnlineDisks(erasureDisks, partsMetadata, test.errs)
+			onlineDisks, modTime, dataDir := xl.ListOnlineDisks(erasureDisks, partsMetadata, test.errs)
 			if !modTime.Equal(test.expectedTime) {
 				t.Fatalf("Expected modTime to be equal to %v but was found to be %v",
 					test.expectedTime, modTime)
@@ -245,7 +245,7 @@ func TestListOnlineDisks(t *testing.T) {
 				t.Fatalf("Expected dataDir to be equal to %v but was found to be %v",
 					fi.DataDir, dataDir)
 			}
-			availableDisks, newErrs := disksWithAllParts(ctx, onlineDisks, partsMetadata, test.errs, bucket, object, madmin.HealDeepScan)
+			availableDisks, newErrs := xl.DisksWithAllParts(ctx, onlineDisks, partsMetadata, test.errs, bucket, object, madmin.HealDeepScan)
 			test.errs = newErrs
 
 			if test._tamperBackend != noTamper {
@@ -340,8 +340,8 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 	}
 
 	data := bytes.Repeat([]byte("a"), types.SmallFileThreshold/2)
-	z := obj.(*erasureServerPools)
-	erasureDisks := z.serverPools[0].sets[0].getDisks()
+	z := obj.(*xl.ErasureServerPools)
+	erasureDisks := z.ServerPools[0].Sets[0].GetDisks()
 	for i, test := range testCases {
 		test := test
 		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
@@ -353,8 +353,8 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 				t.Fatalf("Failed to putObject %v", err)
 			}
 
-			partsMetadata, errs := readAllFileInfo(ctx, erasureDisks, bucket, object, "", true)
-			fi, err := getLatestFileInfo(ctx, partsMetadata, errs)
+			partsMetadata, errs := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object, "", true)
+			fi, err := xl.GetLatestFileInfo(ctx, partsMetadata, errs)
 			if err != nil {
 				t.Fatalf("Failed to getLatestFileInfo %v", err)
 			}
@@ -366,7 +366,7 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 				partsMetadata[j].ModTime = test.modTimes[j]
 			}
 
-			if erasureDisks, err = writeUniqueFileInfo(ctx, erasureDisks, bucket, object, partsMetadata, types.DiskCount(erasureDisks)); err != nil {
+			if erasureDisks, err = xl.WriteUniqueFileInfo(ctx, erasureDisks, bucket, object, partsMetadata, types.DiskCount(erasureDisks)); err != nil {
 				t.Fatal(ctx, err)
 			}
 
@@ -409,13 +409,13 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 				}
 
 			}
-			partsMetadata, errs = readAllFileInfo(ctx, erasureDisks, bucket, object, "", true)
-			_, err = getLatestFileInfo(ctx, partsMetadata, errs)
+			partsMetadata, errs = xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object, "", true)
+			_, err = xl.GetLatestFileInfo(ctx, partsMetadata, errs)
 			if err != nil {
 				t.Fatalf("Failed to getLatestFileInfo %v", err)
 			}
 
-			onlineDisks, modTime, dataDir := listOnlineDisks(erasureDisks, partsMetadata, test.errs)
+			onlineDisks, modTime, dataDir := xl.ListOnlineDisks(erasureDisks, partsMetadata, test.errs)
 			if !modTime.Equal(test.expectedTime) {
 				t.Fatalf("Expected modTime to be equal to %v but was found to be %v",
 					test.expectedTime, modTime)
@@ -426,7 +426,7 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 					fi.DataDir, dataDir)
 			}
 
-			availableDisks, newErrs := disksWithAllParts(ctx, onlineDisks, partsMetadata, test.errs, bucket, object, madmin.HealDeepScan)
+			availableDisks, newErrs := xl.DisksWithAllParts(ctx, onlineDisks, partsMetadata, test.errs, bucket, object, madmin.HealDeepScan)
 			test.errs = newErrs
 
 			if test._tamperBackend != noTamper {
@@ -455,9 +455,9 @@ func TestDisksWithAllParts(t *testing.T) {
 	// make data with more than one part
 	partCount := 3
 	data := bytes.Repeat([]byte("a"), 6*1024*1024*partCount)
-	z := obj.(*erasureServerPools)
-	s := z.serverPools[0].sets[0]
-	erasureDisks := s.getDisks()
+	z := obj.(*xl.ErasureServerPools)
+	s := z.ServerPools[0].Sets[0]
+	erasureDisks := s.GetDisks()
 	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("Failed to make a bucket %v", err)
@@ -468,20 +468,20 @@ func TestDisksWithAllParts(t *testing.T) {
 		t.Fatalf("Failed to putObject %v", err)
 	}
 
-	_, errs := readAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
+	_, errs := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
 	readQuorum := len(erasureDisks) / 2
-	if reducedErr := types.ReduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
+	if reducedErr := types.ReduceReadQuorumErrs(ctx, errs, xl.ObjectOpIgnoredErrs(), readQuorum); reducedErr != nil {
 		t.Fatalf("Failed to read xl meta data %v", reducedErr)
 	}
 
 	// Test that all disks are returned without any failures with
 	// unmodified meta data
-	partsMetadata, errs := readAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
+	partsMetadata, errs := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
 	if err != nil {
 		t.Fatalf("Failed to read xl meta data %v", err)
 	}
 
-	filteredDisks, errs := disksWithAllParts(ctx, erasureDisks, partsMetadata, errs, bucket, object, madmin.HealDeepScan)
+	filteredDisks, errs := xl.DisksWithAllParts(ctx, erasureDisks, partsMetadata, errs, bucket, object, madmin.HealDeepScan)
 
 	if len(filteredDisks) != len(erasureDisks) {
 		t.Errorf("Unexpected number of disks: %d", len(filteredDisks))
@@ -518,7 +518,7 @@ func TestDisksWithAllParts(t *testing.T) {
 	}
 
 	errs = make([]error, len(erasureDisks))
-	filteredDisks, errs = disksWithAllParts(ctx, erasureDisks, partsMetadata, errs, bucket, object, madmin.HealDeepScan)
+	filteredDisks, errs = xl.DisksWithAllParts(ctx, erasureDisks, partsMetadata, errs, bucket, object, madmin.HealDeepScan)
 
 	if len(filteredDisks) != len(erasureDisks) {
 		t.Errorf("Unexpected number of disks: %d", len(filteredDisks))

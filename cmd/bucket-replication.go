@@ -32,6 +32,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/bucket/replication"
@@ -689,14 +690,14 @@ func replicateObject(ctx context.Context, ri types.ReplicateObjectInfo, objectAP
 		eventName = event.ObjectReplicationFailed
 	}
 
-	z, ok := objectAPI.(*erasureServerPools)
+	z, ok := objectAPI.(*xl.ErasureServerPools)
 	if !ok {
 		return
 	}
 	// Leave metadata in `PENDING` state if inline replication fails to save iops
 	if ri.OpType == replication.HealReplicationType || replicationStatus == replication.Completed {
 		// This lower level implementation is necessary to avoid write locks from CopyObject.
-		poolIdx, err := z.getPoolIdx(ctx, bucket, object, objInfo.Size)
+		poolIdx, err := z.GetPoolIdx(ctx, bucket, object, objInfo.Size)
 		if err != nil {
 			globalLogger.LogIf(ctx, fmt.Errorf("Unable to update replication metadata for %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, err))
 		} else {
@@ -706,7 +707,7 @@ func replicateObject(ctx context.Context, ri types.ReplicateObjectInfo, objectAP
 			for k, v := range objInfo.UserDefined {
 				fi.Metadata[k] = v
 			}
-			if err = z.serverPools[poolIdx].getHashedSet(object).updateObjectMeta(ctx, bucket, object, fi); err != nil {
+			if err = z.UpdateObjectMetaInPoolSet(ctx, poolIdx, bucket, object, fi); err != nil {
 				globalLogger.LogIf(ctx, fmt.Errorf("Unable to update replication metadata for %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, err))
 			}
 		}

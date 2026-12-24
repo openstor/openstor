@@ -69,7 +69,7 @@ const (
 	// spike in latency. But currently we are simply keeping it optimal for SSDs.
 
 	// XL metadata file carries per object metadata.
-	XLStorageFormatFile = "meta"
+	XLStorageFormatFile = "xl.meta"
 )
 
 // isValidVolname verifies a volname name in accordance with object
@@ -838,7 +838,7 @@ func (s *XLStorage) writeTransitionMetadata(ctx context.Context, volume, object 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	temporary := types.PathJoin(object, ".transition-"+types.MustGetUUID()+".meta")
+	temporary := types.PathJoin(object, ".transition-"+types.MustGetUUID()+".xl.meta")
 	defer s.Delete(context.Background(), volume, temporary, false)
 	if err := s.WriteAll(ctx, volume, temporary, data); err != nil {
 		return err

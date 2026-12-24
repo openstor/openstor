@@ -6,12 +6,16 @@
 package xl
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/openstor/openstor/internal/config/heal"
 	"github.com/openstor/openstor/internal/logger"
@@ -19,6 +23,7 @@ import (
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/dsync"
@@ -75,39 +80,61 @@ type Config struct {
 	BucketVersioned         func(string) bool
 	BucketVersionSuspended  func(string) bool
 	DefaultStorageClass     string
+	ListQuorum              func() int
 	DataUpdateTracker       *DataUpdateTracker
 	ScannerSleeper          *DynamicSleeper
 	ScannerCycle            *SafeDuration
 }
 
 // Deps carries explicit control-plane hooks and storage collaborators.
+type ObjectDeleter interface {
+	DeleteObject(context.Context, string, string, types.ObjectOptions) (types.ObjectInfo, error)
+}
+
 type Deps struct {
-	NewStorageAPI                func(types.Endpoint, bool) (types.StorageAPI, error)
-	NewLockAPI                   func(types.Endpoint) dsync.NetLocker
-	LocalLockServer              *storagelock.LocalLocker
-	PrintEndpointError           func(types.Endpoint, error, bool)
-	LifecycleGet                 func(string) (*lifecycle.Lifecycle, error)
-	BucketObjectLockEnabled      func(string) bool
-	EnforceRetentionForDeletion  func(context.Context, types.ObjectInfo) bool
-	TransitionDeletionPending    func(types.ObjectInfo) (bool, error)
-	ApplyTransition              func(context.Context, types.ObjectLayer, types.ObjectInfo) bool
-	ExecuteExpiry                func(context.Context, types.ObjectLayer, types.ObjectInfo, bool, bool, *types.ObjectInfo) (bool, error)
-	QueueExpiryTask              func(types.ObjectInfo, bool)
-	QueueTransitionTask          func(types.ObjectInfo)
-	QueueReplicaTask             func(context.Context, types.ReplicateObjectInfo)
-	QueueReplicaDeleteTask       func(context.Context, types.DeletedObjectVersionInfo)
-	UpdateBloomFilter            func(context.Context, uint64) (*types.BloomFilter, error)
-	FindEarliestCleanBloomFilter func(context.Context, string) uint64
-	SendObjectEvent              func(event.Name, string, types.ObjectInfo, string)
-	ApplyActions                 func(context.Context, types.ObjectLayer, *ScannerItem, types.ObjectInfo, bool) int64
-	HealReplication              func(context.Context, types.ObjectLayer, *ScannerItem, types.ObjectInfo, *types.SizeSummary)
-	GetHealSequence              func(string) (HealSequenceHooks, bool)
-	PushHealLocalDisks           func(...types.Endpoint)
-	GetLocalHealingDisks         func() map[string]madmin.HealingDisk
-	GetLocalDisksToHeal          func() types.Endpoints
-	UpdateHealingTracker         func(*types.HealingTracker)
-	LookupDiskLoc                func(string) (int, int, int)
-	CheckListArgs                func(context.Context, string, string, string, interface {
+	NewStorageAPI                 func(types.Endpoint, bool) (types.StorageAPI, error)
+	NewLockAPI                    func(types.Endpoint) dsync.NetLocker
+	LocalLockServer               *storagelock.LocalLocker
+	PrintEndpointError            func(types.Endpoint, error, bool)
+	LifecycleGet                  func(string) (*lifecycle.Lifecycle, error)
+	BucketObjectLockEnabled       func(string) bool
+	EnforceRetentionForDeletion   func(context.Context, types.ObjectInfo) bool
+	TransitionDeletionPending     func(types.ObjectInfo) (bool, error)
+	ApplyTransition               func(context.Context, types.ObjectLayer, types.ObjectInfo) bool
+	ExecuteExpiry                 func(context.Context, types.ObjectLayer, types.ObjectInfo, bool, bool, *types.ObjectInfo) (bool, error)
+	QueueExpiryTask               func(types.ObjectInfo, bool)
+	QueueTransitionTask           func(types.ObjectInfo)
+	QueueReplicaTask              func(context.Context, types.ReplicateObjectInfo)
+	QueueReplicaDeleteTask        func(context.Context, types.DeletedObjectVersionInfo)
+	UpdateBloomFilter             func(context.Context, uint64) (*types.BloomFilter, error)
+	FindEarliestCleanBloomFilter  func(context.Context, string) uint64
+	SendObjectEvent               func(event.Name, string, types.ObjectInfo, string)
+	ObjectPathUpdated             func(string)
+	NewGetObjectReader            func(*types.HTTPRangeSpec, types.ObjectInfo, types.ObjectOptions, ...func()) (types.ObjReaderFn, int64, int64, error)
+	NewGetObjectReaderFromReader  func(io.Reader, types.ObjectInfo, types.ObjectOptions, ...func()) (*types.GetObjectReader, error)
+	TransitionedObjectReader      func(context.Context, string, string, *types.HTTPRangeSpec, http.Header, types.ObjectInfo, types.ObjectOptions) (*types.GetObjectReader, error)
+	TransitionStorageClass        func(context.Context, string) string
+	RequireNewObject              func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error
+	QueueObjectHeal               func(string, string, string, madmin.HealScanMode)
+	CleanupTransitionBeforeDelete func(context.Context, types.ObjectInfo, types.ObjectOptions) error
+	CheckDeletePreconditions      func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error
+	CheckListMultipartArgs        func(context.Context, string, string, string, string, string, types.ObjectLayer) error
+	CheckNewMultipartArgs         func(context.Context, string, string, types.ObjectLayer) error
+	CheckPutObjectPartArgs        func(context.Context, string, string, types.ObjectLayer) error
+	CheckListPartsArgs            func(context.Context, string, string, types.ObjectLayer) error
+	CheckAbortMultipartArgs       func(context.Context, string, string, types.ObjectLayer) error
+	CheckCompleteMultipartArgs    func(context.Context, string, string, types.ObjectLayer) error
+	GetAggregatedHealState        func(context.Context, types.ObjectLayer) (madmin.BgHealState, error)
+	DeleteBucketMetadata          func(context.Context, ObjectDeleter, string) error
+	ApplyActions                  func(context.Context, types.ObjectLayer, *ScannerItem, types.ObjectInfo, bool) int64
+	HealReplication               func(context.Context, types.ObjectLayer, *ScannerItem, types.ObjectInfo, *types.SizeSummary)
+	GetHealSequence               func(string) (HealSequenceHooks, bool)
+	PushHealLocalDisks            func(...types.Endpoint)
+	GetLocalHealingDisks          func() map[string]madmin.HealingDisk
+	GetLocalDisksToHeal           func() types.Endpoints
+	UpdateHealingTracker          func(*types.HealingTracker)
+	LookupDiskLoc                 func(string) (int, int, int)
+	CheckListArgs                 func(context.Context, string, string, string, interface {
 		GetBucketInfo(context.Context, string) (types.BucketInfo, error)
 	}) error
 	CheckGetObjArgs    func(context.Context, string, string) error
@@ -115,11 +142,13 @@ type Deps struct {
 	CheckPutObjectArgs func(context.Context, string, string, interface {
 		GetBucketInfo(context.Context, string) (types.BucketInfo, error)
 	}) error
-	CheckConditionalCopyOptions func(types.ObjectOptions) error
-	CheckWritePreconditions     func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error
-	SaveBucketMetadata          func(context.Context, types.ObjectLayer, string, types.BucketOptions) error
-	BucketCreatedTime           func(string) (int64, bool)
-	GetLocalDiskIDs             func(context.Context) [][]string
+	CheckConditionalCopyOptions  func(types.ObjectOptions) error
+	CheckWritePreconditions      func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error
+	SaveBucketMetadata           func(context.Context, types.ObjectLayer, string, types.BucketOptions) error
+	BucketCreatedTime            func(string) (time.Time, bool)
+	EnforceFIFOQuota             func(context.Context, types.ObjectLayer, string, madmin.BucketUsageInfo)
+	BucketMetadataTransactionKey func(string) string
+	GetLocalDiskIDs              func(context.Context) [][]string
 }
 
 // Runtime combines configuration and explicit collaborators for XL instances.
@@ -127,8 +156,10 @@ type Runtime struct {
 	Config
 	Deps
 
-	printMu   sync.Mutex
-	printOnce map[types.Endpoint]map[string]int
+	printMu             sync.Mutex
+	metacacheBufferPool sync.Pool
+	trackerOnce         sync.Once
+	printOnce           map[types.Endpoint]map[string]int
 }
 
 func (rt *Runtime) rootCAs() *x509.CertPool {
@@ -181,7 +212,9 @@ func (rt *Runtime) PrintEndpointError(endpoint types.Endpoint, err error, once b
 
 // NewRuntime creates a runtime from explicit configuration and dependencies.
 func NewRuntime(cfg Config, deps Deps) *Runtime {
-	return &Runtime{Config: cfg, Deps: deps}
+	rt := &Runtime{Config: cfg, Deps: deps}
+	rt.metacacheBufferPool.New = func() interface{} { return new(bytes.Buffer) }
+	return rt
 }
 
 func (rt *Runtime) logger() *logger.Runtime {
@@ -380,6 +413,82 @@ func (rt *Runtime) healReplication(ctx context.Context, objLayer types.ObjectLay
 	}
 }
 
+func (rt *Runtime) startDataUpdateTracker(ctx context.Context, drives ...string) {
+	if rt == nil || rt.DataUpdateTracker == nil {
+		return
+	}
+	rt.trackerOnce.Do(func() {
+		go rt.DataUpdateTracker.Start(ctx, drives...)
+	})
+}
+
+func (rt *Runtime) bucketCreatedTime(bucket string) (time.Time, bool) {
+	if rt == nil || rt.BucketCreatedTime == nil {
+		return time.Time{}, false
+	}
+	return rt.BucketCreatedTime(bucket)
+}
+
+func (rt *Runtime) objectQuorumFromMeta(ctx context.Context, partsMetaData []types.FileInfo, errs []error, defaultParityCount int) (int, int, error) {
+	latestFileInfo, err := GetLatestFileInfo(ctx, partsMetaData, errs)
+	if err != nil {
+		return 0, 0, err
+	}
+	dataBlocks := latestFileInfo.Erasure.DataBlocks
+	parityBlocks := rt.storageClass().GetParityForSC(latestFileInfo.Metadata[xhttp.AmzStorageClass])
+	if parityBlocks <= 0 {
+		parityBlocks = defaultParityCount
+	}
+	writeQuorum := dataBlocks
+	if dataBlocks == parityBlocks {
+		writeQuorum++
+	}
+	return dataBlocks, writeQuorum, nil
+}
+
+func (rt *Runtime) depsObjectPathUpdated(path string) {
+	if rt != nil && rt.ObjectPathUpdated != nil {
+		rt.ObjectPathUpdated(path)
+	}
+}
+
+func (rt *Runtime) findEarliestCleanBloomFilter(ctx context.Context, dir string) uint64 {
+	if rt == nil || rt.FindEarliestCleanBloomFilter == nil {
+		return 0
+	}
+	return rt.FindEarliestCleanBloomFilter(ctx, dir)
+}
+
+func (rt *Runtime) listingRPC(bucket string) metacache.ListingRPC {
+	if rt == nil || rt.ListingRPC == nil {
+		return nil
+	}
+	return rt.ListingRPC(bucket)
+}
+
+func (rt *Runtime) listQuorum() int {
+	if rt == nil || rt.ListQuorum == nil {
+		return 3
+	}
+	return rt.ListQuorum()
+}
+
+func (rt *Runtime) UpdateHealingTrackerFn(ctx context.Context, h *types.HealingTracker) error {
+	if rt != nil && rt.UpdateHealingTracker != nil {
+		rt.UpdateHealingTracker(h)
+	}
+	return nil
+}
+
+func (rt *Runtime) newHealingTracker(disk types.StorageAPI) *types.HealingTracker {
+	diskID, _ := disk.GetDiskID()
+	h := types.HealingTracker{
+		Disk: disk, ID: diskID, Path: disk.String(), Endpoint: disk.Endpoint().String(), Started: types.UTCNow(),
+	}
+	h.PoolIndex, h.SetIndex, h.DiskIndex = disk.GetDiskLoc()
+	return &h
+}
+
 func (rt *Runtime) lifecycleGet(bucket string) (*lifecycle.Lifecycle, error) {
 	if rt == nil || rt.Deps.LifecycleGet == nil {
 		return nil, nil
@@ -403,4 +512,64 @@ func (rt *Runtime) objectInfo(fi types.FileInfo, bucket, object string) types.Ob
 		VersionSuspended:    suspended,
 		DefaultStorageClass: defaultStorageClass,
 	})
+}
+
+// WaitForLowHTTPReq waits until active requests fall below the configured limit.
+func (rt *Runtime) WaitForLowHTTPReq(maxIO int, maxWait time.Duration) {
+	if maxIO <= 0 {
+		return
+	}
+	waitTick := 100 * time.Millisecond
+	maxIOFn := func() int {
+		sub := 0
+		if rt != nil && rt.HTTPListenSubscribers != nil {
+			sub += rt.HTTPListenSubscribers()
+		}
+		if rt != nil && rt.TraceSubscribers != nil {
+			sub += rt.TraceSubscribers()
+		}
+		return maxIO + sub
+	}
+	tmpMaxWait := maxWait
+	if rt != nil && rt.HTTPRequestCount != nil {
+		for {
+			count, ok := rt.HTTPRequestCount()
+			if !ok || count < maxIOFn() {
+				break
+			}
+			if tmpMaxWait > 0 {
+				if tmpMaxWait < waitTick {
+					time.Sleep(tmpMaxWait)
+				} else {
+					time.Sleep(waitTick)
+				}
+				tmpMaxWait -= waitTick
+			}
+			if tmpMaxWait <= 0 {
+				if rt.debug() {
+					rt.info("waitForLowHTTPReq: waited max %s, resuming", maxWait)
+				}
+				break
+			}
+		}
+	}
+}
+
+// ConnectEndpoint connects a storage endpoint and loads its erasure format.
+func (rt *Runtime) ConnectEndpoint(endpoint types.Endpoint) (types.StorageAPI, *FormatErasureV3, error) {
+	disk, err := rt.Deps.NewStorageAPI(endpoint, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	format, err := LoadFormatErasure(disk)
+	if err != nil {
+		if errors.Is(err, types.ErrUnformattedDisk) {
+			info, derr := disk.DiskInfo(context.TODO())
+			if derr != nil && info.RootDisk {
+				return nil, nil, fmt.Errorf("Disk: %s returned %w", disk, derr)
+			}
+		}
+		return nil, nil, fmt.Errorf("Disk: %s returned %w", disk, err)
+	}
+	return disk, format, nil
 }

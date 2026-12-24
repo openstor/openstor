@@ -9,6 +9,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -40,7 +41,7 @@ func transitionDeletionPending(oi types.ObjectInfo) (bool, error) {
 // lifecycleTransitionSupported bounds the durable target protocol to backends
 // that share the bucket metadata transaction used by conditional settings.
 func lifecycleTransitionSupported(object types.ObjectLayer) bool {
-	backend, ok := object.(*erasureServerPools)
+	backend, ok := object.(*xl.ErasureServerPools)
 	return ok && backend.SinglePool() && !globalIsDistErasure
 }
 
@@ -120,7 +121,7 @@ func isRemoteObjectMissing(err error) bool {
 func cleanupTransitionBeforeDelete(ctx context.Context, oi types.ObjectInfo, opts types.ObjectOptions) error {
 	if opts.TransitionStatus != "" || oi.TransitionStatus == "" || oi.DeleteMarker ||
 		(!opts.VersionPurgeStatus.Empty() && opts.VersionPurgeStatus != types.Complete) ||
-		(opts.VersionID == "" && (opts.Versioned || opts.VersionSuspended && normalizeTransitionVersion(oi.VersionID) != "")) {
+		(opts.VersionID == "" && (opts.Versioned || opts.VersionSuspended && types.NormalizeTransitionVersion(oi.VersionID) != "")) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)

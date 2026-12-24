@@ -31,6 +31,7 @@ import (
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -678,34 +679,6 @@ func (s *peerRESTServer) PutBucketNotificationHandler(w http.ResponseWriter, r *
 	w.(http.Flusher).Flush()
 }
 
-// Return disk IDs of all the local disks.
-func getLocalDiskIDs(z *erasureServerPools) []string {
-	var ids []string
-
-	for poolIdx := range z.serverPools {
-		for _, set := range z.serverPools[poolIdx].sets {
-			disks := set.getDisks()
-			for _, disk := range disks {
-				if disk == nil {
-					continue
-				}
-				if disk.IsLocal() {
-					id, err := disk.GetDiskID()
-					if err != nil {
-						continue
-					}
-					if id == "" {
-						continue
-					}
-					ids = append(ids, id)
-				}
-			}
-		}
-	}
-
-	return ids
-}
-
 // HealthHandler - returns true of health
 func (s *peerRESTServer) HealthHandler(w http.ResponseWriter, r *http.Request) {
 	s.IsValid(w, r)
@@ -728,13 +701,13 @@ func (s *peerRESTServer) GetLocalDiskIDs(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	z, ok := objLayer.(*erasureServerPools)
+	z, ok := objLayer.(*xl.ErasureServerPools)
 	if !ok {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	ids := getLocalDiskIDs(z)
+	ids := z.LocalDiskIDs()
 	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(ids))
 	w.(http.Flusher).Flush()
 }

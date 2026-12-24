@@ -4579,6 +4579,30 @@
         "file": "internal/storage/xl/storagemetric_string.go",
         "name": "_StorageMetric_index",
         "reason": "generated immutable stringer ordinal table"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/erasure-healing-common.go",
+        "name": "TimeSentinel",
+        "reason": "static sentinel timestamp used for missing metadata ordering"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/erasure-metadata-utils.go",
+        "name": "errPartSizeZero",
+        "reason": "static error sentinel value"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/erasure-metadata-utils.go",
+        "name": "errPartSizeIndex",
+        "reason": "static error sentinel value"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/erasure.go",
+        "name": "OfflineDisk",
+        "reason": "static zero-value disk sentinel"
       }
     ],
     "serviceLocatorAllowlist": []

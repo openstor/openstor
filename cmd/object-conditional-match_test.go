@@ -22,6 +22,7 @@ import (
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
@@ -130,7 +131,7 @@ func TestConditionalMatchCapabilities(t *testing.T) {
 		t.Fatal("new match scope must not change the existing create-only capability")
 	}
 	globalIsDistErasure = false
-	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}, {}}})
+	setObjectLayer(&xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}, {}}})
 	if conditionalMatchWritesSupported() {
 		t.Fatal("multiple pools must not advertise match writes")
 	}

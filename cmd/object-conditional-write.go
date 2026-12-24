@@ -8,6 +8,7 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 const conditionalWritesHeader = "X-OpenStor-Conditional-Writes"
@@ -18,7 +19,7 @@ func conditionalWritesSupported() bool {
 	switch obj := newObjectLayerFn().(type) {
 	case *fs.FSObjects:
 		return true
-	case *erasureServerPools:
+	case *xl.ErasureServerPools:
 		return obj.SinglePool()
 	default:
 		return false

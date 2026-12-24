@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/storage/fs"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 // Tests initializing new object layer.
@@ -60,7 +61,7 @@ func TestNewObjectLayer(t *testing.T) {
 		t.Fatal("Unexpected object layer initialization error", err)
 	}
 
-	_, ok = obj.(*erasureServerPools)
+	_, ok = obj.(*xl.ErasureServerPools)
 	if !ok {
 		t.Fatal("Unexpected object layer detected", reflect.TypeOf(obj))
 	}

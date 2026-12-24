@@ -35,6 +35,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/logger"
@@ -289,7 +290,7 @@ func (a adminAPIHandlers) ForceUnlockHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	z, ok := objectAPI.(*erasureServerPools)
+	z, ok := objectAPI.(*xl.ErasureServerPools)
 	if !ok {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrNotImplemented), r.URL)
 		return
@@ -302,7 +303,7 @@ func (a adminAPIHandlers) ForceUnlockHandler(w http.ResponseWriter, r *http.Requ
 			continue
 		}
 		args.Resources = append(args.Resources, path)
-		lockers, _ := z.serverPools[0].getHashedSet(path).getLockers()
+		lockers, _ := z.LockersForPath(path)
 		for _, locker := range lockers {
 			if locker != nil {
 				lockersMap[locker.String()] = locker
@@ -1394,7 +1395,7 @@ func (a adminAPIHandlers) ServerInfoHandler(w http.ResponseWriter, r *http.Reque
 			for _, s := range servers {
 				allDisks = append(allDisks, s.Disks...)
 			}
-			onlineDisks, offlineDisks := getOnlineOfflineDisksStats(allDisks)
+			onlineDisks, offlineDisks := xl.GetOnlineOfflineDisksStats(allDisks)
 
 			backend = madmin.ErasureBackend{
 				Type:             madmin.ErasureType,

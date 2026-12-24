@@ -77,7 +77,7 @@ func TestErasureHeal(t *testing.T) {
 			t.Fatalf("Test %d: failed to setup Erasure environment: %v", i, err)
 		}
 		disks := setup.disks
-		erasure, err := NewErasure(context.Background(), test.dataBlocks, test.disks-test.dataBlocks, test.blocksize)
+		erasure, err := xl.NewErasure(context.Background(), test.dataBlocks, test.disks-test.dataBlocks, test.blocksize)
 		if err != nil {
 			setup.Remove()
 			t.Fatalf("Test %d: failed to create ErasureStorage: %v", i, err)
@@ -93,7 +93,7 @@ func TestErasureHeal(t *testing.T) {
 			writers[i] = xl.NewBitrotWriter(disk, "testbucket", "testobject",
 				erasure.ShardFileSize(test.size), test.algorithm, erasure.ShardSize(), true, globalLogger)
 		}
-		_, err = erasure.Encode(context.Background(), bytes.NewReader(data), writers, buffer, erasure.dataBlocks+1)
+		_, err = erasure.Encode(context.Background(), bytes.NewReader(data), writers, buffer, erasure.DataBlocks+1)
 		xl.CloseBitrotWriters(writers)
 		if err != nil {
 			setup.Remove()

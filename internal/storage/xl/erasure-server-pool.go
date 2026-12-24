@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -31,40 +31,41 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/metacache"
+	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 	"github.com/openstor/openstor/pkg/wildcard"
 )
 
-type erasureServerPools struct {
-	serverPools []*erasureSets
+type ErasureServerPools struct {
+	rt          *Runtime
+	ServerPools []*ErasureSets
 
 	// Shut down async operations
 	shutdown context.CancelFunc
 }
 
-func (z *erasureServerPools) SinglePool() bool {
-	return len(z.serverPools) == 1
+func (z *ErasureServerPools) SinglePool() bool {
+	return len(z.ServerPools) == 1
 }
 
 // Initialize new pool of erasure sets.
-func newErasureServerPools(ctx context.Context, endpointServerPools types.EndpointServerPools) (types.ObjectLayer, error) {
+func (rt *Runtime) NewErasureServerPools(ctx context.Context, endpointServerPools types.EndpointServerPools) (types.ObjectLayer, error) {
 	var (
 		deploymentID       string
 		distributionAlgo   string
 		commonParityDrives int
 		err                error
 
-		formats      = make([]*xl.FormatErasureV3, len(endpointServerPools))
+		formats      = make([]*FormatErasureV3, len(endpointServerPools))
 		storageDisks = make([][]types.StorageAPI, len(endpointServerPools))
-		z            = &erasureServerPools{serverPools: make([]*erasureSets, len(endpointServerPools))}
+		z            = &ErasureServerPools{rt: rt, ServerPools: make([]*ErasureSets, len(endpointServerPools))}
 	)
 
 	var localDrives []string
@@ -83,14 +84,14 @@ func newErasureServerPools(ctx context.Context, endpointServerPools types.Endpoi
 		// -- Default for Standard Storage class is, parity = 3 - disks 6, 7
 		// -- Default for Standard Storage class is, parity = 4 - disks 8 to 16
 		if commonParityDrives == 0 {
-			commonParityDrives = xl.ECDrivesNoConfig(ep.DrivesPerSet)
+			commonParityDrives = ECDrivesNoConfig(ep.DrivesPerSet)
 		}
 
 		if err = storageclass.ValidateParity(commonParityDrives, ep.DrivesPerSet); err != nil {
-			return nil, fmt.Errorf("All current serverPools should have same parity ratio - expected %d, got %d", commonParityDrives, xl.ECDrivesNoConfig(ep.DrivesPerSet))
+			return nil, fmt.Errorf("All current serverPools should have same parity ratio - expected %d, got %d", commonParityDrives, ECDrivesNoConfig(ep.DrivesPerSet))
 		}
 
-		storageDisks[i], formats[i], err = cmdXLRuntime().WaitForFormatErasure(local, ep.Endpoints, i+1,
+		storageDisks[i], formats[i], err = rt.WaitForFormatErasure(local, ep.Endpoints, i+1,
 			ep.SetCount, ep.DrivesPerSet, deploymentID, distributionAlgo)
 		if err != nil {
 			return nil, err
@@ -110,31 +111,31 @@ func newErasureServerPools(ctx context.Context, endpointServerPools types.Endpoi
 			return nil, fmt.Errorf("All serverPools should have same deployment ID expected %s, got %s", deploymentID, formats[i].ID)
 		}
 
-		z.serverPools[i], err = newErasureSets(ctx, ep.Endpoints, storageDisks[i], formats[i], commonParityDrives, i)
+		z.ServerPools[i], err = rt.NewErasureSets(ctx, ep.Endpoints, storageDisks[i], formats[i], commonParityDrives, i)
 		if err != nil {
 			return nil, err
 		}
 	}
 	_, z.shutdown = context.WithCancel(ctx)
-	startSharedDataUpdateTracker(GlobalContext, localDrives...)
+	rt.startDataUpdateTracker(rt.context(), localDrives...)
 	return z, nil
 }
 
-func (z *erasureServerPools) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
-	return z.serverPools[0].NewNSLock(bucket, objects...)
+func (z *ErasureServerPools) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
+	return z.ServerPools[0].NewNSLock(bucket, objects...)
 }
 
 // GetDisksID will return disks by their ID.
-func (z *erasureServerPools) GetDisksID(ids ...string) []types.StorageAPI {
+func (z *ErasureServerPools) GetDisksID(ids ...string) []types.StorageAPI {
 	idMap := make(map[string]struct{})
 	for _, id := range ids {
 		idMap[id] = struct{}{}
 	}
 	res := make([]types.StorageAPI, 0, len(idMap))
-	for _, s := range z.serverPools {
-		s.erasureDisksMu.RLock()
-		defer s.erasureDisksMu.RUnlock()
-		for _, disks := range s.erasureDisks {
+	for _, s := range z.ServerPools {
+		s.ErasureDisksMu.RLock()
+		defer s.ErasureDisksMu.RUnlock()
+		for _, disks := range s.ErasureDisks {
 			for _, disk := range disks {
 				if disk == OfflineDisk {
 					continue
@@ -150,10 +151,10 @@ func (z *erasureServerPools) GetDisksID(ids ...string) []types.StorageAPI {
 	return res
 }
 
-func (z *erasureServerPools) SetDriveCounts() []int {
-	setDriveCounts := make([]int, len(z.serverPools))
-	for i := range z.serverPools {
-		setDriveCounts[i] = z.serverPools[i].SetDriveCount()
+func (z *ErasureServerPools) SetDriveCounts() []int {
+	setDriveCounts := make([]int, len(z.ServerPools))
+	for i := range z.ServerPools {
+		setDriveCounts[i] = z.ServerPools[i].SetDriveCount()
 	}
 	return setDriveCounts
 }
@@ -176,7 +177,7 @@ func (p serverPoolsAvailableSpace) TotalAvailable() uint64 {
 
 // getAvailablePoolIdx will return an index that can hold size bytes.
 // -1 is returned if no serverPools have available space for the size given.
-func (z *erasureServerPools) getAvailablePoolIdx(ctx context.Context, size int64) int {
+func (z *ErasureServerPools) getAvailablePoolIdx(ctx context.Context, size int64) int {
 	serverPools := z.getServerPoolsAvailableSpace(ctx, size)
 	total := serverPools.TotalAvailable()
 	if total == 0 {
@@ -192,25 +193,25 @@ func (z *erasureServerPools) getAvailablePoolIdx(ctx context.Context, size int64
 		}
 	}
 	// Should not happen, but print values just in case.
-	globalLogger.LogIf(ctx, fmt.Errorf("reached end of serverPools (total: %v, atTotal: %v, choose: %v)", total, atTotal, choose))
+	z.rt.logIf(ctx, fmt.Errorf("reached end of serverPools (total: %v, atTotal: %v, choose: %v)", total, atTotal, choose))
 	return -1
 }
 
 // getServerPoolsAvailableSpace will return the available space of each pool after storing the content.
 // If there is not enough space the pool will return 0 bytes available.
 // Negative sizes are seen as 0 bytes.
-func (z *erasureServerPools) getServerPoolsAvailableSpace(ctx context.Context, size int64) serverPoolsAvailableSpace {
+func (z *ErasureServerPools) getServerPoolsAvailableSpace(ctx context.Context, size int64) serverPoolsAvailableSpace {
 	if size < 0 {
 		size = 0
 	}
-	var serverPools = make(serverPoolsAvailableSpace, len(z.serverPools))
+	var serverPools = make(serverPoolsAvailableSpace, len(z.ServerPools))
 
-	storageInfos := make([]types.StorageInfo, len(z.serverPools))
-	g := errgroup.WithNErrs(len(z.serverPools))
-	for index := range z.serverPools {
+	storageInfos := make([]types.StorageInfo, len(z.ServerPools))
+	g := errgroup.WithNErrs(len(z.ServerPools))
+	for index := range z.ServerPools {
 		index := index
 		g.Go(func() error {
-			storageInfos[index] = z.serverPools[index].StorageUsageInfo(ctx)
+			storageInfos[index] = z.ServerPools[index].StorageUsageInfo(ctx)
 			return nil
 		}, index)
 	}
@@ -252,22 +253,22 @@ func (z *erasureServerPools) getServerPoolsAvailableSpace(ctx context.Context, s
 // If the object does not exist ObjectNotFound error is returned.
 // If any other error is found, it is returned.
 // The check is skipped if there is only one zone, and 0, nil is always returned in that case.
-func (z *erasureServerPools) getPoolIdxExisting(ctx context.Context, bucket, object string) (idx int, err error) {
+func (z *ErasureServerPools) getPoolIdxExisting(ctx context.Context, bucket, object string) (idx int, err error) {
 	return z.getPoolIdxExistingWithOpts(ctx, bucket, object, types.ObjectOptions{})
 }
 
-func (z *erasureServerPools) getPoolIdxExistingWithOpts(ctx context.Context, bucket, object string, opts types.ObjectOptions) (idx int, err error) {
+func (z *ErasureServerPools) getPoolIdxExistingWithOpts(ctx context.Context, bucket, object string, opts types.ObjectOptions) (idx int, err error) {
 	if z.SinglePool() {
 		return 0, nil
 	}
 
-	errs := make([]error, len(z.serverPools))
-	objInfos := make([]types.ObjectInfo, len(z.serverPools))
+	errs := make([]error, len(z.ServerPools))
+	objInfos := make([]types.ObjectInfo, len(z.ServerPools))
 
 	var wg sync.WaitGroup
-	for i, pool := range z.serverPools {
+	for i, pool := range z.ServerPools {
 		wg.Add(1)
-		go func(i int, pool *erasureSets) {
+		go func(i int, pool *ErasureSets) {
 			defer wg.Done()
 			objInfos[i], errs[i] = pool.GetObjectInfo(ctx, bucket, object, opts)
 		}(i, pool)
@@ -305,22 +306,22 @@ func (z *erasureServerPools) getPoolIdxExistingWithOpts(ctx context.Context, buc
 
 // getPoolIdx returns the found previous object and its corresponding pool idx,
 // if none are found falls back to most available space pool.
-func (z *erasureServerPools) getPoolIdx(ctx context.Context, bucket, object string, size int64) (idx int, err error) {
+func (z *ErasureServerPools) getPoolIdx(ctx context.Context, bucket, object string, size int64) (idx int, err error) {
 	return z.getPoolIdxWithOpts(ctx, bucket, object, size, types.ObjectOptions{})
 }
 
-func (z *erasureServerPools) getPoolIdxWithOpts(ctx context.Context, bucket, object string, size int64, opts types.ObjectOptions) (idx int, err error) {
+func (z *ErasureServerPools) getPoolIdxWithOpts(ctx context.Context, bucket, object string, size int64, opts types.ObjectOptions) (idx int, err error) {
 	if z.SinglePool() {
 		return 0, nil
 	}
 
-	errs := make([]error, len(z.serverPools))
-	objInfos := make([]types.ObjectInfo, len(z.serverPools))
+	errs := make([]error, len(z.ServerPools))
+	objInfos := make([]types.ObjectInfo, len(z.ServerPools))
 
 	var wg sync.WaitGroup
-	for i, pool := range z.serverPools {
+	for i, pool := range z.ServerPools {
 		wg.Add(1)
-		go func(i int, pool *erasureSets) {
+		go func(i int, pool *ErasureSets) {
 			defer wg.Done()
 			objInfos[i], errs[i] = pool.GetObjectInfo(ctx, bucket, object, opts)
 		}(i, pool)
@@ -353,35 +354,35 @@ func (z *erasureServerPools) getPoolIdxWithOpts(ctx context.Context, bucket, obj
 	return idx, nil
 }
 
-func (z *erasureServerPools) Shutdown(ctx context.Context) error {
+func (z *ErasureServerPools) Shutdown(ctx context.Context) error {
 	defer z.shutdown()
 
-	g := errgroup.WithNErrs(len(z.serverPools))
+	g := errgroup.WithNErrs(len(z.ServerPools))
 
-	for index := range z.serverPools {
+	for index := range z.ServerPools {
 		index := index
 		g.Go(func() error {
-			return z.serverPools[index].Shutdown(ctx)
+			return z.ServerPools[index].Shutdown(ctx)
 		}, index)
 	}
 
 	for _, err := range g.Wait() {
 		if err != nil {
-			globalLogger.LogIf(ctx, err)
+			z.rt.logIf(ctx, err)
 		}
 		// let's the rest shutdown
 	}
 	return nil
 }
 
-func (z *erasureServerPools) BackendInfo() (b madmin.BackendInfo) {
+func (z *ErasureServerPools) BackendInfo() (b madmin.BackendInfo) {
 	b.Type = madmin.Erasure
 
-	scParity := globalStorageClass.GetParityForSC(storageclass.STANDARD)
+	scParity := z.rt.storageClass().GetParityForSC(storageclass.STANDARD)
 	if scParity <= 0 {
-		scParity = z.serverPools[0].defaultParityCount
+		scParity = z.ServerPools[0].defaultParityCount
 	}
-	rrSCParity := globalStorageClass.GetParityForSC(storageclass.RRS)
+	rrSCParity := z.rt.storageClass().GetParityForSC(storageclass.RRS)
 
 	// Data blocks can vary per pool, but parity is same.
 	for _, setDriveCount := range z.SetDriveCounts() {
@@ -394,16 +395,16 @@ func (z *erasureServerPools) BackendInfo() (b madmin.BackendInfo) {
 	return
 }
 
-func (z *erasureServerPools) LocalStorageInfo(ctx context.Context) (types.StorageInfo, []error) {
+func (z *ErasureServerPools) LocalStorageInfo(ctx context.Context) (types.StorageInfo, []error) {
 	var storageInfo types.StorageInfo
 
-	storageInfos := make([]types.StorageInfo, len(z.serverPools))
-	storageInfosErrs := make([][]error, len(z.serverPools))
-	g := errgroup.WithNErrs(len(z.serverPools))
-	for index := range z.serverPools {
+	storageInfos := make([]types.StorageInfo, len(z.ServerPools))
+	storageInfosErrs := make([][]error, len(z.ServerPools))
+	g := errgroup.WithNErrs(len(z.ServerPools))
+	for index := range z.ServerPools {
 		index := index
 		g.Go(func() error {
-			storageInfos[index], storageInfosErrs[index] = z.serverPools[index].LocalStorageInfo(ctx)
+			storageInfos[index], storageInfosErrs[index] = z.ServerPools[index].LocalStorageInfo(ctx)
 			return nil
 		}, index)
 	}
@@ -417,22 +418,22 @@ func (z *erasureServerPools) LocalStorageInfo(ctx context.Context) (types.Storag
 	}
 
 	var errs []error
-	for i := range z.serverPools {
+	for i := range z.ServerPools {
 		errs = append(errs, storageInfosErrs[i]...)
 	}
 	return storageInfo, errs
 }
 
-func (z *erasureServerPools) StorageInfo(ctx context.Context) (types.StorageInfo, []error) {
+func (z *ErasureServerPools) StorageInfo(ctx context.Context) (types.StorageInfo, []error) {
 	var storageInfo types.StorageInfo
 
-	storageInfos := make([]types.StorageInfo, len(z.serverPools))
-	storageInfosErrs := make([][]error, len(z.serverPools))
-	g := errgroup.WithNErrs(len(z.serverPools))
-	for index := range z.serverPools {
+	storageInfos := make([]types.StorageInfo, len(z.ServerPools))
+	storageInfosErrs := make([][]error, len(z.ServerPools))
+	g := errgroup.WithNErrs(len(z.ServerPools))
+	for index := range z.ServerPools {
 		index := index
 		g.Go(func() error {
-			storageInfos[index], storageInfosErrs[index] = z.serverPools[index].StorageInfo(ctx)
+			storageInfos[index], storageInfosErrs[index] = z.ServerPools[index].StorageInfo(ctx)
 			return nil
 		}, index)
 	}
@@ -446,13 +447,13 @@ func (z *erasureServerPools) StorageInfo(ctx context.Context) (types.StorageInfo
 	}
 
 	var errs []error
-	for i := range z.serverPools {
+	for i := range z.ServerPools {
 		errs = append(errs, storageInfosErrs[i]...)
 	}
 	return storageInfo, errs
 }
 
-func (z *erasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilter, updates chan<- madmin.DataUsageInfo) error {
+func (z *ErasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilter, updates chan<- madmin.DataUsageInfo) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -477,11 +478,11 @@ func (z *erasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilte
 	})
 
 	// Collect for each set in serverPools.
-	for _, z := range z.serverPools {
-		for _, erObj := range z.sets {
+	for _, z := range z.ServerPools {
+		for _, erObj := range z.Sets {
 			wg.Add(1)
 			results = append(results, types.DataUsageCache{})
-			go func(i int, erObj *erasureObjects) {
+			go func(i int, erObj *ErasureObjects) {
 				updates := make(chan types.DataUsageCache, 1)
 				defer close(updates)
 				// Start update collector.
@@ -496,7 +497,7 @@ func (z *erasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilte
 				// Start scanner. Blocks until done.
 				err := erObj.nsScanner(ctx, allBuckets, bf, updates)
 				if err != nil {
-					globalLogger.LogIf(ctx, err)
+					z.rt.logIf(ctx, err)
 					mu.Lock()
 					if firstErr == nil {
 						firstErr = err
@@ -545,7 +546,7 @@ func (z *erasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilte
 				// Enforce quotas when all is done.
 				if firstErr == nil {
 					for _, b := range allBuckets {
-						enforceFIFOQuotaBucket(ctx, z, b.Name, allMerged.BucketUsageInfo(b.Name))
+						z.rt.EnforceFIFOQuota(ctx, z, b.Name, allMerged.BucketUsageInfo(b.Name))
 					}
 				}
 				close(v)
@@ -572,8 +573,8 @@ func (z *erasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilte
 // MakeBucketWithLocation - creates a new bucket across all serverPools simultaneously
 // even if one of the sets fail to create buckets, we proceed all the successful
 // operations.
-func (z *erasureServerPools) MakeBucketWithLocation(ctx context.Context, bucket string, opts types.BucketOptions) error {
-	transaction := z.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+func (z *ErasureServerPools) MakeBucketWithLocation(ctx context.Context, bucket string, opts types.BucketOptions) error {
+	transaction := z.NewNSLock(types.OpenStorMetaBucket, z.rt.BucketMetadataTransactionKey(bucket))
 	locked, err := transaction.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		return err
@@ -581,13 +582,13 @@ func (z *erasureServerPools) MakeBucketWithLocation(ctx context.Context, bucket 
 	ctx = locked
 	defer transaction.Unlock()
 
-	g := errgroup.WithNErrs(len(z.serverPools))
+	g := errgroup.WithNErrs(len(z.ServerPools))
 
 	// Create buckets in parallel across all sets.
-	for index := range z.serverPools {
+	for index := range z.ServerPools {
 		index := index
 		g.Go(func() error {
-			return z.serverPools[index].MakeBucketWithLocation(ctx, bucket, opts)
+			return z.ServerPools[index].MakeBucketWithLocation(ctx, bucket, opts)
 		}, index)
 	}
 
@@ -599,33 +600,24 @@ func (z *erasureServerPools) MakeBucketWithLocation(ctx context.Context, bucket 
 		}
 	}
 
-	// If it doesn't exist we get a new, so ignore errors
-	meta := newBucketMetadata(bucket)
-	if opts.LockEnabled {
-		meta.VersioningConfigXML = enabledBucketVersioningConfig
-		meta.ObjectLockConfigXML = enabledBucketObjectLockConfig
-	}
-
-	if err := meta.Save(ctx, z); err != nil {
+	if err := z.rt.SaveBucketMetadata(ctx, z, bucket, opts); err != nil {
 		return types.ToObjectErr(err, bucket)
 	}
-
-	globalBucketMetadataSys.Set(bucket, meta)
 
 	// Success.
 	return nil
 
 }
 
-func (z *erasureServerPools) GetObjectNInfo(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, lockType types.LockType, opts types.ObjectOptions) (gr *types.GetObjectReader, err error) {
-	if err = checkGetObjArgs(ctx, bucket, object); err != nil {
+func (z *ErasureServerPools) GetObjectNInfo(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, lockType types.LockType, opts types.ObjectOptions) (gr *types.GetObjectReader, err error) {
+	if err = z.rt.CheckGetObjArgs(ctx, bucket, object); err != nil {
 		return nil, err
 	}
 
 	object = types.EncodeDirObject(object)
 
 	if z.SinglePool() {
-		return z.serverPools[0].GetObjectNInfo(ctx, bucket, object, rs, h, lockType, opts)
+		return z.ServerPools[0].GetObjectNInfo(ctx, bucket, object, rs, h, lockType, opts)
 	}
 
 	var unlockOnDefer bool
@@ -641,13 +633,13 @@ func (z *erasureServerPools) GetObjectNInfo(ctx context.Context, bucket, object 
 		lock := z.NewNSLock(bucket, object)
 		switch lockType {
 		case types.WriteLock:
-			ctx, err = lock.GetLock(ctx, globalOperationTimeout)
+			ctx, err = lock.GetLock(ctx, z.rt.operationTimeout())
 			if err != nil {
 				return nil, err
 			}
 			nsUnlocker = lock.Unlock
 		case types.ReadLock:
-			ctx, err = lock.GetRLock(ctx, globalOperationTimeout)
+			ctx, err = lock.GetRLock(ctx, z.rt.operationTimeout())
 			if err != nil {
 				return nil, err
 			}
@@ -656,14 +648,14 @@ func (z *erasureServerPools) GetObjectNInfo(ctx context.Context, bucket, object 
 		unlockOnDefer = true
 	}
 
-	errs := make([]error, len(z.serverPools))
-	grs := make([]*types.GetObjectReader, len(z.serverPools))
+	errs := make([]error, len(z.ServerPools))
+	grs := make([]*types.GetObjectReader, len(z.ServerPools))
 
 	lockType = types.NoLock // do not take locks at lower levels
 	var wg sync.WaitGroup
-	for i, pool := range z.serverPools {
+	for i, pool := range z.ServerPools {
 		wg.Add(1)
-		go func(i int, pool *erasureSets) {
+		go func(i int, pool *ErasureSets) {
 			defer wg.Done()
 			grs[i], errs[i] = pool.GetObjectNInfo(ctx, bucket, object, rs, h, lockType, opts)
 		}(i, pool)
@@ -697,35 +689,35 @@ func (z *erasureServerPools) GetObjectNInfo(ctx context.Context, bucket, object 
 	return gr, types.ObjectNotFound{Bucket: bucket, Object: object}
 }
 
-func (z *erasureServerPools) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
-	if err = checkGetObjArgs(ctx, bucket, object); err != nil {
+func (z *ErasureServerPools) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
+	if err = z.rt.CheckGetObjArgs(ctx, bucket, object); err != nil {
 		return objInfo, err
 	}
 
 	object = types.EncodeDirObject(object)
 
 	if z.SinglePool() {
-		return z.serverPools[0].GetObjectInfo(ctx, bucket, object, opts)
+		return z.ServerPools[0].GetObjectInfo(ctx, bucket, object, opts)
 	}
 
 	// Lock the object before reading.
 	if !opts.NoLock {
 		lk := z.NewNSLock(bucket, object)
-		ctx, err = lk.GetRLock(ctx, globalOperationTimeout)
+		ctx, err = lk.GetRLock(ctx, z.rt.operationTimeout())
 		if err != nil {
 			return types.ObjectInfo{}, err
 		}
 		defer lk.RUnlock()
 	}
 
-	errs := make([]error, len(z.serverPools))
-	objInfos := make([]types.ObjectInfo, len(z.serverPools))
+	errs := make([]error, len(z.ServerPools))
+	objInfos := make([]types.ObjectInfo, len(z.ServerPools))
 
 	opts.NoLock = true // avoid taking locks at lower levels for multi-pool setups.
 	var wg sync.WaitGroup
-	for i, pool := range z.serverPools {
+	for i, pool := range z.ServerPools {
 		wg.Add(1)
-		go func(i int, pool *erasureSets) {
+		go func(i int, pool *ErasureSets) {
 			defer wg.Done()
 			objInfos[i], errs[i] = pool.GetObjectInfo(ctx, bucket, object, opts)
 		}(i, pool)
@@ -757,16 +749,16 @@ func (z *erasureServerPools) GetObjectInfo(ctx context.Context, bucket, object s
 }
 
 // PutObject - writes an object to least used erasure pool.
-func (z *erasureServerPools) PutObject(ctx context.Context, bucket string, object string, data *types.PutObjReader, opts types.ObjectOptions) (types.ObjectInfo, error) {
+func (z *ErasureServerPools) PutObject(ctx context.Context, bucket string, object string, data *types.PutObjReader, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	// Validate put object input args.
-	if err := checkPutObjectArgs(ctx, bucket, object, z); err != nil {
+	if err := z.rt.CheckPutObjectArgs(ctx, bucket, object, z); err != nil {
 		return types.ObjectInfo{}, err
 	}
 
 	object = types.EncodeDirObject(object)
 
 	if z.SinglePool() {
-		return z.serverPools[0].PutObject(ctx, bucket, object, data, opts)
+		return z.ServerPools[0].PutObject(ctx, bucket, object, data, opts)
 	}
 
 	idx, err := z.getPoolIdxWithOpts(ctx, bucket, object, data.Size(), types.ObjectOptions{NoLock: opts.NoLock})
@@ -775,17 +767,17 @@ func (z *erasureServerPools) PutObject(ctx context.Context, bucket string, objec
 	}
 
 	// Overwrite the object at the right pool
-	return z.serverPools[idx].PutObject(ctx, bucket, object, data, opts)
+	return z.ServerPools[idx].PutObject(ctx, bucket, object, data, opts)
 }
 
-func (z *erasureServerPools) DeleteObject(ctx context.Context, bucket string, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
-	if err = checkDelObjArgs(ctx, bucket, object); err != nil {
+func (z *ErasureServerPools) DeleteObject(ctx context.Context, bucket string, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
+	if err = z.rt.CheckDelObjArgs(ctx, bucket, object); err != nil {
 		return objInfo, err
 	}
 
 	object = types.EncodeDirObject(object)
 	if z.SinglePool() {
-		return z.serverPools[0].DeleteObject(ctx, bucket, object, opts)
+		return z.ServerPools[0].DeleteObject(ctx, bucket, object, opts)
 	}
 
 	idx, err := z.getPoolIdxExistingWithOpts(ctx, bucket, object, types.ObjectOptions{NoLock: opts.NoLock, VersionID: opts.VersionID})
@@ -793,23 +785,23 @@ func (z *erasureServerPools) DeleteObject(ctx context.Context, bucket string, ob
 		return objInfo, err
 	}
 
-	return z.serverPools[idx].DeleteObject(ctx, bucket, object, opts)
+	return z.ServerPools[idx].DeleteObject(ctx, bucket, object, opts)
 }
 
-func (z *erasureServerPools) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
+func (z *ErasureServerPools) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
 	derrs := make([]error, len(objects))
 	dobjects := make([]types.DeletedObject, len(objects))
 	objSets := set.NewStringSet()
 	for i := range derrs {
 		objects[i].ObjectName = types.EncodeDirObject(objects[i].ObjectName)
 
-		derrs[i] = checkDelObjArgs(ctx, bucket, objects[i].ObjectName)
+		derrs[i] = z.rt.CheckDelObjArgs(ctx, bucket, objects[i].ObjectName)
 		objSets.Add(objects[i].ObjectName)
 	}
 	if !opts.NoLock {
 		// Hold the same lock while resolving the pool and deleting its version.
 		multiDeleteLock := z.NewNSLock(bucket, objSets.ToSlice()...)
-		lockedCtx, err := multiDeleteLock.GetLock(ctx, globalOperationTimeout)
+		lockedCtx, err := multiDeleteLock.GetLock(ctx, z.rt.operationTimeout())
 		if err != nil {
 			for i := range derrs {
 				derrs[i] = err
@@ -843,10 +835,10 @@ func (z *erasureServerPools) DeleteObjects(ctx context.Context, bucket string, o
 
 	opts.NoLock = true
 	if z.SinglePool() {
-		return z.serverPools[0].DeleteObjects(ctx, bucket, objects, opts)
+		return z.ServerPools[0].DeleteObjects(ctx, bucket, objects, opts)
 	}
 
-	for idx, pool := range z.serverPools {
+	for idx, pool := range z.ServerPools {
 		objs := poolObjIdxMap[idx]
 		orgIndexes := origIndexMap[idx]
 		deletedObjects, errs := pool.DeleteObjects(ctx, bucket, objs, opts)
@@ -860,8 +852,8 @@ func (z *erasureServerPools) DeleteObjects(ctx context.Context, bucket string, o
 	return dobjects, derrs
 }
 
-func (z *erasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo types.ObjectInfo, srcOpts, dstOpts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
-	if err = checkConditionalCopyOptions(dstOpts); err != nil {
+func (z *ErasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo types.ObjectInfo, srcOpts, dstOpts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
+	if err = z.rt.CheckConditionalCopyOptions(dstOpts); err != nil {
 		return objInfo, err
 	}
 	srcObject = types.EncodeDirObject(srcObject)
@@ -883,12 +875,12 @@ func (z *erasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 	if cpSrcDstSame && srcInfo.MetadataOnly {
 		// Version ID is set for the destination and source == destination version ID.
 		if dstOpts.VersionID != "" && srcOpts.VersionID == dstOpts.VersionID {
-			return z.serverPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
+			return z.ServerPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
 		}
 		// Destination is not versioned and source version ID is empty
 		// perform an in-place update.
 		if !dstOpts.Versioned && srcOpts.VersionID == "" {
-			return z.serverPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
+			return z.ServerPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
 		}
 		// Destination is versioned, source is not destination version,
 		// as a special case look for if the source object is not legacy
@@ -898,7 +890,7 @@ func (z *erasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 			// CopyObject optimization where we don't create an entire copy
 			// of the content, instead we add a reference.
 			srcInfo.VersionOnly = true
-			return z.serverPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
+			return z.ServerPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
 		}
 	}
 
@@ -919,10 +911,10 @@ func (z *erasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 		CopySourceIdentityOnly: dstOpts.CopySourceIdentityOnly,
 	}
 
-	return z.serverPools[poolIdx].PutObject(ctx, dstBucket, dstObject, srcInfo.PutObjReader, putOpts)
+	return z.ServerPools[poolIdx].PutObject(ctx, dstBucket, dstObject, srcInfo.PutObjReader, putOpts)
 }
 
-func (z *erasureServerPools) ListObjectsV2(ctx context.Context, bucket, prefix, continuationToken, delimiter string, maxKeys int, _ bool, startAfter string) (types.ListObjectsV2Info, error) {
+func (z *ErasureServerPools) ListObjectsV2(ctx context.Context, bucket, prefix, continuationToken, delimiter string, maxKeys int, _ bool, startAfter string) (types.ListObjectsV2Info, error) {
 	marker := continuationToken
 	if marker == "" {
 		marker = startAfter
@@ -943,7 +935,7 @@ func (z *erasureServerPools) ListObjectsV2(ctx context.Context, bucket, prefix, 
 	return listObjectsV2Info, err
 }
 
-func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, prefix, marker, versionMarker, delimiter string, maxKeys int) (types.ListObjectVersionsInfo, error) {
+func (z *ErasureServerPools) ListObjectVersions(ctx context.Context, bucket, prefix, marker, versionMarker, delimiter string, maxKeys int) (types.ListObjectVersionsInfo, error) {
 	loi := types.ListObjectVersionsInfo{}
 	if marker == "" && versionMarker != "" {
 		return loi, types.NotImplemented{}
@@ -956,7 +948,7 @@ func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, pre
 		Limit:       maxKeysPlusOne(maxKeys, marker != ""),
 		Marker:      marker,
 		InclDeleted: true,
-		AskDisks:    globalAPIConfig.getListQuorum(),
+		AskDisks:    z.rt.listQuorum(),
 	}
 
 	// Shortcut for APN/1.0 Veeam/1.0 Backup/10.0
@@ -978,7 +970,7 @@ func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, pre
 		marker, _ = metacache.ParseMarker(marker)
 		merged.ForwardPast(marker)
 	}
-	objects := merged.FileInfoVersions(bucket, prefix, delimiter, versionMarker, fileInfoToObjectInfo)
+	objects := merged.FileInfoVersions(bucket, prefix, delimiter, versionMarker, z.rt.objectInfo)
 	loi.IsTruncated = err == nil && len(objects) > 0
 	if maxKeys > 0 && len(objects) > maxKeys {
 		objects = objects[:maxKeys]
@@ -993,7 +985,7 @@ func (z *erasureServerPools) ListObjectVersions(ctx context.Context, bucket, pre
 	}
 	if loi.IsTruncated {
 		last := objects[len(objects)-1]
-		loi.NextMarker = metacache.EncodeMarker(last.Name, merged.ListID, globalLogger)
+		loi.NextMarker = metacache.EncodeMarker(last.Name, merged.ListID, z.rt.logger())
 		loi.NextVersionIDMarker = last.VersionID
 	}
 	return loi, nil
@@ -1009,7 +1001,7 @@ func maxKeysPlusOne(maxKeys int, addOne bool) int {
 	return maxKeys
 }
 
-func (z *erasureServerPools) ListObjects(ctx context.Context, bucket, prefix, marker, delimiter string, maxKeys int) (types.ListObjectsInfo, error) {
+func (z *ErasureServerPools) ListObjects(ctx context.Context, bucket, prefix, marker, delimiter string, maxKeys int) (types.ListObjectsInfo, error) {
 	var loi types.ListObjectsInfo
 
 	merged, err := z.listPath(ctx, metacache.ListPathOptions{
@@ -1019,17 +1011,17 @@ func (z *erasureServerPools) ListObjects(ctx context.Context, bucket, prefix, ma
 		Limit:       maxKeysPlusOne(maxKeys, marker != ""),
 		Marker:      marker,
 		InclDeleted: false,
-		AskDisks:    globalAPIConfig.getListQuorum(),
+		AskDisks:    z.rt.listQuorum(),
 	})
 	if err != nil && err != io.EOF {
-		globalLogger.LogIf(ctx, err)
+		z.rt.logIf(ctx, err)
 		return loi, err
 	}
 	marker, _ = metacache.ParseMarker(marker)
 	merged.ForwardPast(marker)
 
 	// Default is recursive, if delimiter is set then list non recursive.
-	objects := merged.FileInfos(bucket, prefix, delimiter, fileInfoToObjectInfo)
+	objects := merged.FileInfos(bucket, prefix, delimiter, z.rt.objectInfo)
 	loi.IsTruncated = err == nil && len(objects) > 0
 	if maxKeys > 0 && len(objects) > maxKeys {
 		objects = objects[:maxKeys]
@@ -1044,18 +1036,18 @@ func (z *erasureServerPools) ListObjects(ctx context.Context, bucket, prefix, ma
 	}
 	if loi.IsTruncated {
 		last := objects[len(objects)-1]
-		loi.NextMarker = metacache.EncodeMarker(last.Name, merged.ListID, globalLogger)
+		loi.NextMarker = metacache.EncodeMarker(last.Name, merged.ListID, z.rt.logger())
 	}
 	return loi, nil
 }
 
-func (z *erasureServerPools) ListMultipartUploads(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, maxUploads int) (types.ListMultipartsInfo, error) {
-	if err := checkListMultipartArgs(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, z); err != nil {
+func (z *ErasureServerPools) ListMultipartUploads(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, maxUploads int) (types.ListMultipartsInfo, error) {
+	if err := z.rt.CheckListMultipartArgs(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, z); err != nil {
 		return types.ListMultipartsInfo{}, err
 	}
 
 	if z.SinglePool() {
-		return z.serverPools[0].ListMultipartUploads(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, maxUploads)
+		return z.ServerPools[0].ListMultipartUploads(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, maxUploads)
 	}
 
 	var poolResult = types.ListMultipartsInfo{}
@@ -1063,7 +1055,7 @@ func (z *erasureServerPools) ListMultipartUploads(ctx context.Context, bucket, p
 	poolResult.KeyMarker = keyMarker
 	poolResult.Prefix = prefix
 	poolResult.Delimiter = delimiter
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		result, err := pool.ListMultipartUploads(ctx, bucket, prefix, keyMarker, uploadIDMarker,
 			delimiter, maxUploads)
 		if err != nil {
@@ -1075,17 +1067,17 @@ func (z *erasureServerPools) ListMultipartUploads(ctx context.Context, bucket, p
 }
 
 // Initiate a new multipart upload on a hashedSet based on object name.
-func (z *erasureServerPools) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (string, error) {
-	if err := checkNewMultipartArgs(ctx, bucket, object, z); err != nil {
+func (z *ErasureServerPools) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (string, error) {
+	if err := z.rt.CheckNewMultipartArgs(ctx, bucket, object, z); err != nil {
 		return "", err
 	}
 
 	if z.SinglePool() {
-		return z.serverPools[0].NewMultipartUpload(ctx, bucket, object, opts)
+		return z.ServerPools[0].NewMultipartUpload(ctx, bucket, object, opts)
 	}
 
-	for idx, pool := range z.serverPools {
-		result, err := pool.ListMultipartUploads(ctx, bucket, object, "", "", "", maxUploadsList)
+	for idx, pool := range z.ServerPools {
+		result, err := pool.ListMultipartUploads(ctx, bucket, object, "", "", "", types.MaxUploadsList)
 		if err != nil {
 			return "", err
 		}
@@ -1093,7 +1085,7 @@ func (z *erasureServerPools) NewMultipartUpload(ctx context.Context, bucket, obj
 		// create the new multipart in the same pool, this will avoid
 		// creating two multiparts uploads in two different pools
 		if len(result.Uploads) != 0 {
-			return z.serverPools[idx].NewMultipartUpload(ctx, bucket, object, opts)
+			return z.ServerPools[idx].NewMultipartUpload(ctx, bucket, object, opts)
 		}
 	}
 
@@ -1103,12 +1095,12 @@ func (z *erasureServerPools) NewMultipartUpload(ctx context.Context, bucket, obj
 		return "", types.ToObjectErr(types.ErrDiskFull)
 	}
 
-	return z.serverPools[idx].NewMultipartUpload(ctx, bucket, object, opts)
+	return z.ServerPools[idx].NewMultipartUpload(ctx, bucket, object, opts)
 }
 
 // Copies a part of an object from source hashedSet to destination hashedSet.
-func (z *erasureServerPools) CopyObjectPart(ctx context.Context, srcBucket, srcObject, destBucket, destObject string, uploadID string, partID int, _ int64, _ int64, srcInfo types.ObjectInfo, _, dstOpts types.ObjectOptions) (types.PartInfo, error) {
-	if err := checkNewMultipartArgs(ctx, srcBucket, srcObject, z); err != nil {
+func (z *ErasureServerPools) CopyObjectPart(ctx context.Context, srcBucket, srcObject, destBucket, destObject string, uploadID string, partID int, _ int64, _ int64, srcInfo types.ObjectInfo, _, dstOpts types.ObjectOptions) (types.PartInfo, error) {
+	if err := z.rt.CheckNewMultipartArgs(ctx, srcBucket, srcObject, z); err != nil {
 		return types.PartInfo{}, err
 	}
 
@@ -1116,16 +1108,16 @@ func (z *erasureServerPools) CopyObjectPart(ctx context.Context, srcBucket, srcO
 }
 
 // PutObjectPart - writes part of an object to hashedSet based on the object name.
-func (z *erasureServerPools) PutObjectPart(ctx context.Context, bucket, object, uploadID string, partID int, data *types.PutObjReader, opts types.ObjectOptions) (types.PartInfo, error) {
-	if err := checkPutObjectPartArgs(ctx, bucket, object, z); err != nil {
+func (z *ErasureServerPools) PutObjectPart(ctx context.Context, bucket, object, uploadID string, partID int, data *types.PutObjReader, opts types.ObjectOptions) (types.PartInfo, error) {
+	if err := z.rt.CheckPutObjectPartArgs(ctx, bucket, object, z); err != nil {
 		return types.PartInfo{}, err
 	}
 
 	if z.SinglePool() {
-		return z.serverPools[0].PutObjectPart(ctx, bucket, object, uploadID, partID, data, opts)
+		return z.ServerPools[0].PutObjectPart(ctx, bucket, object, uploadID, partID, data, opts)
 	}
 
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		_, err := pool.GetMultipartInfo(ctx, bucket, object, uploadID, opts)
 		if err == nil {
 			return pool.PutObjectPart(ctx, bucket, object, uploadID, partID, data, opts)
@@ -1146,15 +1138,15 @@ func (z *erasureServerPools) PutObjectPart(ctx context.Context, bucket, object, 
 	}
 }
 
-func (z *erasureServerPools) GetMultipartInfo(ctx context.Context, bucket, object, uploadID string, opts types.ObjectOptions) (types.MultipartInfo, error) {
-	if err := checkListPartsArgs(ctx, bucket, object, z); err != nil {
+func (z *ErasureServerPools) GetMultipartInfo(ctx context.Context, bucket, object, uploadID string, opts types.ObjectOptions) (types.MultipartInfo, error) {
+	if err := z.rt.CheckListPartsArgs(ctx, bucket, object, z); err != nil {
 		return types.MultipartInfo{}, err
 	}
 
 	if z.SinglePool() {
-		return z.serverPools[0].GetMultipartInfo(ctx, bucket, object, uploadID, opts)
+		return z.ServerPools[0].GetMultipartInfo(ctx, bucket, object, uploadID, opts)
 	}
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		mi, err := pool.GetMultipartInfo(ctx, bucket, object, uploadID, opts)
 		if err == nil {
 			return mi, nil
@@ -1176,15 +1168,15 @@ func (z *erasureServerPools) GetMultipartInfo(ctx context.Context, bucket, objec
 }
 
 // ListObjectParts - lists all uploaded parts to an object in hashedSet.
-func (z *erasureServerPools) ListObjectParts(ctx context.Context, bucket, object, uploadID string, partNumberMarker int, maxParts int, opts types.ObjectOptions) (types.ListPartsInfo, error) {
-	if err := checkListPartsArgs(ctx, bucket, object, z); err != nil {
+func (z *ErasureServerPools) ListObjectParts(ctx context.Context, bucket, object, uploadID string, partNumberMarker int, maxParts int, opts types.ObjectOptions) (types.ListPartsInfo, error) {
+	if err := z.rt.CheckListPartsArgs(ctx, bucket, object, z); err != nil {
 		return types.ListPartsInfo{}, err
 	}
 
 	if z.SinglePool() {
-		return z.serverPools[0].ListObjectParts(ctx, bucket, object, uploadID, partNumberMarker, maxParts, opts)
+		return z.ServerPools[0].ListObjectParts(ctx, bucket, object, uploadID, partNumberMarker, maxParts, opts)
 	}
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		_, err := pool.GetMultipartInfo(ctx, bucket, object, uploadID, opts)
 		if err == nil {
 			return pool.ListObjectParts(ctx, bucket, object, uploadID, partNumberMarker, maxParts, opts)
@@ -1203,16 +1195,16 @@ func (z *erasureServerPools) ListObjectParts(ctx context.Context, bucket, object
 }
 
 // Aborts an in-progress multipart operation on hashedSet based on the object name.
-func (z *erasureServerPools) AbortMultipartUpload(ctx context.Context, bucket, object, uploadID string, opts types.ObjectOptions) error {
-	if err := checkAbortMultipartArgs(ctx, bucket, object, z); err != nil {
+func (z *ErasureServerPools) AbortMultipartUpload(ctx context.Context, bucket, object, uploadID string, opts types.ObjectOptions) error {
+	if err := z.rt.CheckAbortMultipartArgs(ctx, bucket, object, z); err != nil {
 		return err
 	}
 
 	if z.SinglePool() {
-		return z.serverPools[0].AbortMultipartUpload(ctx, bucket, object, uploadID, opts)
+		return z.ServerPools[0].AbortMultipartUpload(ctx, bucket, object, uploadID, opts)
 	}
 
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		_, err := pool.GetMultipartInfo(ctx, bucket, object, uploadID, opts)
 		if err == nil {
 			return pool.AbortMultipartUpload(ctx, bucket, object, uploadID, opts)
@@ -1232,16 +1224,16 @@ func (z *erasureServerPools) AbortMultipartUpload(ctx context.Context, bucket, o
 }
 
 // CompleteMultipartUpload - completes a pending multipart transaction, on hashedSet based on object name.
-func (z *erasureServerPools) CompleteMultipartUpload(ctx context.Context, bucket, object, uploadID string, uploadedParts []types.CompletePart, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
-	if err = checkCompleteMultipartArgs(ctx, bucket, object, z); err != nil {
+func (z *ErasureServerPools) CompleteMultipartUpload(ctx context.Context, bucket, object, uploadID string, uploadedParts []types.CompletePart, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
+	if err = z.rt.CheckCompleteMultipartArgs(ctx, bucket, object, z); err != nil {
 		return objInfo, err
 	}
 
 	if z.SinglePool() {
-		return z.serverPools[0].CompleteMultipartUpload(ctx, bucket, object, uploadID, uploadedParts, opts)
+		return z.ServerPools[0].CompleteMultipartUpload(ctx, bucket, object, uploadID, uploadedParts, opts)
 	}
 
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		_, err := pool.GetMultipartInfo(ctx, bucket, object, uploadID, opts)
 		if err == nil {
 			return pool.CompleteMultipartUpload(ctx, bucket, object, uploadID, uploadedParts, opts)
@@ -1256,19 +1248,18 @@ func (z *erasureServerPools) CompleteMultipartUpload(ctx context.Context, bucket
 }
 
 // GetBucketInfo - returns bucket info from one of the erasure coded serverPools.
-func (z *erasureServerPools) GetBucketInfo(ctx context.Context, bucket string) (bucketInfo types.BucketInfo, err error) {
+func (z *ErasureServerPools) GetBucketInfo(ctx context.Context, bucket string) (bucketInfo types.BucketInfo, err error) {
 	if z.SinglePool() {
-		bucketInfo, err = z.serverPools[0].GetBucketInfo(ctx, bucket)
+		bucketInfo, err = z.ServerPools[0].GetBucketInfo(ctx, bucket)
 		if err != nil {
 			return bucketInfo, err
 		}
-		meta, err := globalBucketMetadataSys.Get(bucket)
-		if err == nil {
-			bucketInfo.Created = meta.Created
+		if created, ok := z.rt.bucketCreatedTime(bucket); ok {
+			bucketInfo.Created = created
 		}
 		return bucketInfo, nil
 	}
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		bucketInfo, err = pool.GetBucketInfo(ctx, bucket)
 		if err != nil {
 			if types.IsErrBucketNotFound(err) {
@@ -1276,9 +1267,8 @@ func (z *erasureServerPools) GetBucketInfo(ctx context.Context, bucket string) (
 			}
 			return bucketInfo, err
 		}
-		meta, err := globalBucketMetadataSys.Get(bucket)
-		if err == nil {
-			bucketInfo.Created = meta.Created
+		if created, ok := z.rt.bucketCreatedTime(bucket); ok {
+			bucketInfo.Created = created
 		}
 		return bucketInfo, nil
 	}
@@ -1288,34 +1278,34 @@ func (z *erasureServerPools) GetBucketInfo(ctx context.Context, bucket string) (
 }
 
 // IsNotificationSupported returns whether bucket notification is applicable for this layer.
-func (z *erasureServerPools) IsNotificationSupported() bool {
+func (z *ErasureServerPools) IsNotificationSupported() bool {
 	return true
 }
 
 // IsListenSupported returns whether listen bucket notification is applicable for this layer.
-func (z *erasureServerPools) IsListenSupported() bool {
+func (z *ErasureServerPools) IsListenSupported() bool {
 	return true
 }
 
 // IsEncryptionSupported returns whether server side encryption is implemented for this layer.
-func (z *erasureServerPools) IsEncryptionSupported() bool {
+func (z *ErasureServerPools) IsEncryptionSupported() bool {
 	return true
 }
 
 // IsCompressionSupported returns whether compression is applicable for this layer.
-func (z *erasureServerPools) IsCompressionSupported() bool {
+func (z *ErasureServerPools) IsCompressionSupported() bool {
 	return true
 }
 
-func (z *erasureServerPools) IsTaggingSupported() bool {
+func (z *ErasureServerPools) IsTaggingSupported() bool {
 	return true
 }
 
 // DeleteBucket - deletes a bucket on all serverPools simultaneously,
 // even if one of the serverPools fail to delete buckets, we proceed to
 // undo a successful operation.
-func (z *erasureServerPools) DeleteBucket(ctx context.Context, bucket string, forceDelete bool) error {
-	transaction := z.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+func (z *ErasureServerPools) DeleteBucket(ctx context.Context, bucket string, forceDelete bool) error {
+	transaction := z.NewNSLock(types.OpenStorMetaBucket, z.rt.BucketMetadataTransactionKey(bucket))
 	locked, err := transaction.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		return err
@@ -1324,15 +1314,15 @@ func (z *erasureServerPools) DeleteBucket(ctx context.Context, bucket string, fo
 	defer transaction.Unlock()
 
 	if z.SinglePool() {
-		return z.serverPools[0].DeleteBucket(ctx, bucket, forceDelete)
+		return z.ServerPools[0].DeleteBucket(ctx, bucket, forceDelete)
 	}
-	g := errgroup.WithNErrs(len(z.serverPools))
+	g := errgroup.WithNErrs(len(z.ServerPools))
 
 	// Delete buckets in parallel across all serverPools.
-	for index := range z.serverPools {
+	for index := range z.ServerPools {
 		index := index
 		g.Go(func() error {
-			return z.serverPools[index].DeleteBucket(ctx, bucket, forceDelete)
+			return z.ServerPools[index].DeleteBucket(ctx, bucket, forceDelete)
 		}, index)
 	}
 
@@ -1343,7 +1333,7 @@ func (z *erasureServerPools) DeleteBucket(ctx context.Context, bucket string, fo
 	for _, err := range errs {
 		if err != nil {
 			if _, ok := err.(types.InsufficientWriteQuorum); ok {
-				undoDeleteBucketServerPools(ctx, bucket, z.serverPools, errs)
+				undoDeleteBucketServerPools(ctx, bucket, z.ServerPools, errs)
 			}
 
 			return err
@@ -1358,9 +1348,9 @@ func (z *erasureServerPools) DeleteBucket(ctx context.Context, bucket string, fo
 // Note that set distribution is ignored so it should only be used in cases where
 // data is not distributed across sets.
 // Errors are logged but individual disk failures are not returned.
-func (z *erasureServerPools) deleteAll(ctx context.Context, bucket, prefix string) {
-	for _, servers := range z.serverPools {
-		for _, set := range servers.sets {
+func (z *ErasureServerPools) deleteAll(ctx context.Context, bucket, prefix string) {
+	for _, servers := range z.ServerPools {
+		for _, set := range servers.Sets {
 			set.deleteAll(ctx, bucket, prefix)
 		}
 	}
@@ -1371,16 +1361,16 @@ func (z *erasureServerPools) deleteAll(ctx context.Context, bucket, prefix strin
 // Note that set distribution is ignored so it should only be used in cases where
 // data is not distributed across sets. Errors are logged but individual
 // disk failures are not returned.
-func (z *erasureServerPools) renameAll(ctx context.Context, bucket, prefix string) {
-	for _, servers := range z.serverPools {
-		for _, set := range servers.sets {
+func (z *ErasureServerPools) renameAll(ctx context.Context, bucket, prefix string) {
+	for _, servers := range z.ServerPools {
+		for _, set := range servers.Sets {
 			set.renameAll(ctx, bucket, prefix)
 		}
 	}
 }
 
 // This function is used to undo a successful DeleteBucket operation.
-func undoDeleteBucketServerPools(ctx context.Context, bucket string, serverPools []*erasureSets, errs []error) {
+func undoDeleteBucketServerPools(ctx context.Context, bucket string, serverPools []*ErasureSets, errs []error) {
 	g := errgroup.WithNErrs(len(serverPools))
 
 	// Undo previous delete bucket on all underlying serverPools.
@@ -1400,14 +1390,14 @@ func undoDeleteBucketServerPools(ctx context.Context, bucket string, serverPools
 // List all buckets from one of the serverPools, we are not doing merge
 // sort here just for simplification. As per design it is assumed
 // that all buckets are present on all serverPools.
-func (z *erasureServerPools) ListBuckets(ctx context.Context) (buckets []types.BucketInfo, err error) {
+func (z *ErasureServerPools) ListBuckets(ctx context.Context) (buckets []types.BucketInfo, err error) {
 	if z.SinglePool() {
-		buckets, err = z.serverPools[0].ListBuckets(ctx)
+		buckets, err = z.ServerPools[0].ListBuckets(ctx)
 	} else {
-		for _, pool := range z.serverPools {
+		for _, pool := range z.ServerPools {
 			buckets, err = pool.ListBuckets(ctx)
 			if err != nil {
-				globalLogger.LogIf(ctx, err)
+				z.rt.logIf(ctx, err)
 				continue
 			}
 			break
@@ -1417,19 +1407,18 @@ func (z *erasureServerPools) ListBuckets(ctx context.Context) (buckets []types.B
 		return nil, err
 	}
 	for i := range buckets {
-		meta, err := globalBucketMetadataSys.Get(buckets[i].Name)
-		if err == nil {
-			buckets[i].Created = meta.Created
+		if created, ok := z.rt.bucketCreatedTime(buckets[i].Name); ok {
+			buckets[i].Created = created
 		}
 	}
 	return buckets, nil
 }
 
-func (z *erasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmin.HealResultItem, error) {
+func (z *ErasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmin.HealResultItem, error) {
 	var err error
 	// Acquire lock on format.json
 	formatLock := z.NewNSLock(types.OpenStorMetaBucket, types.FormatConfigFile)
-	ctx, err = formatLock.GetLock(ctx, globalOperationTimeout)
+	ctx, err = formatLock.GetLock(ctx, z.rt.operationTimeout())
 	if err != nil {
 		return madmin.HealResultItem{}, err
 	}
@@ -1441,10 +1430,10 @@ func (z *erasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmi
 	}
 
 	var countNoHeal int
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		result, err := pool.HealFormat(ctx, dryRun)
 		if err != nil && !errors.Is(err, types.ErrNoHealRequired) {
-			globalLogger.LogIf(ctx, err)
+			z.rt.logIf(ctx, err)
 			continue
 		}
 		// Count errNoHealRequired across all serverPools,
@@ -1459,23 +1448,23 @@ func (z *erasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmi
 	}
 
 	// No heal returned by all serverPools, return errNoHealRequired
-	if countNoHeal == len(z.serverPools) {
+	if countNoHeal == len(z.ServerPools) {
 		return r, types.ErrNoHealRequired
 	}
 
 	return r, nil
 }
 
-func (z *erasureServerPools) HealBucket(ctx context.Context, bucket string, opts madmin.HealOpts) (madmin.HealResultItem, error) {
+func (z *ErasureServerPools) HealBucket(ctx context.Context, bucket string, opts madmin.HealOpts) (madmin.HealResultItem, error) {
 	var r = madmin.HealResultItem{
 		Type:   madmin.HealItemBucket,
 		Bucket: bucket,
 	}
 
 	// Attempt heal on the bucket metadata, ignore any failures
-	_, _ = z.HealObject(ctx, types.OpenStorMetaBucket, types.PathJoin(bucketConfigPrefix, bucket, bucketMetadataFile), "", opts)
+	_, _ = z.HealObject(ctx, types.OpenStorMetaBucket, types.PathJoin(types.BucketMetaPrefix, bucket, ".metadata.bin"), "", opts)
 
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		result, err := pool.HealBucket(ctx, bucket, opts)
 		if err != nil {
 			switch err.(type) {
@@ -1498,8 +1487,8 @@ func (z *erasureServerPools) HealBucket(ctx context.Context, bucket string, opts
 // to allocate a receive channel for ObjectInfo, upon any unhandled
 // error walker returns error. Optionally if context.Done() is received
 // then Walk() stops the walker.
-func (z *erasureServerPools) Walk(ctx context.Context, bucket, prefix string, results chan<- types.ObjectInfo, opts types.ObjectOptions) error {
-	if err := checkListObjsArgs(ctx, bucket, prefix, "", z); err != nil {
+func (z *ErasureServerPools) Walk(ctx context.Context, bucket, prefix string, results chan<- types.ObjectInfo, opts types.ObjectOptions) error {
+	if err := z.rt.CheckListArgs(ctx, bucket, prefix, "", z); err != nil {
 		// Upon error close the channel.
 		close(results)
 		return err
@@ -1558,16 +1547,16 @@ func (z *erasureServerPools) Walk(ctx context.Context, bucket, prefix string, re
 
 // HealObjectFn closure function heals the object.
 
-func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix string, _ madmin.HealOpts, healObject types.HealObjectFn) error {
+func (z *ErasureServerPools) HealObjects(ctx context.Context, bucket, prefix string, _ madmin.HealOpts, healObject types.HealObjectFn) error {
 	errCh := make(chan error)
 	ctx, cancel := context.WithCancel(ctx)
 	go func() {
 		defer close(errCh)
 		defer cancel()
 
-		for _, erasureSet := range z.serverPools {
+		for _, erasureSet := range z.ServerPools {
 			var wg sync.WaitGroup
-			for _, set := range erasureSet.sets {
+			for _, set := range erasureSet.Sets {
 				set := set
 				wg.Add(1)
 				go func() {
@@ -1607,7 +1596,7 @@ func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 							cancel()
 							return
 						}
-						waitForLowHTTPReq(globalHealConfig.IOCount, globalHealConfig.Sleep)
+						z.rt.WaitForLowHTTPReq(z.rt.healConfig().IOCount, z.rt.healConfig().Sleep)
 						for _, version := range fivs.Versions {
 							if err := healObject(bucket, version.Name, version.VersionID); err != nil {
 								errCh <- err
@@ -1629,7 +1618,7 @@ func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 						path = prefix
 					}
 
-					if err := cmdXLRuntime().ListPathRaw(ctx, xl.ListPathRawOptions{
+					if err := z.rt.ListPathRaw(ctx, ListPathRawOptions{
 						Disks:          disks,
 						Bucket:         bucket,
 						Path:           path,
@@ -1657,10 +1646,10 @@ func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 	return <-errCh
 }
 
-func (z *erasureServerPools) HealObject(ctx context.Context, bucket, object, versionID string, opts madmin.HealOpts) (madmin.HealResultItem, error) {
+func (z *ErasureServerPools) HealObject(ctx context.Context, bucket, object, versionID string, opts madmin.HealOpts) (madmin.HealResultItem, error) {
 	object = types.EncodeDirObject(object)
 
-	for _, pool := range z.serverPools {
+	for _, pool := range z.ServerPools {
 		result, err := pool.HealObject(ctx, bucket, object, versionID, opts)
 		result.Object = types.DecodeDirObject(result.Object)
 		if err != nil {
@@ -1685,14 +1674,14 @@ func (z *erasureServerPools) HealObject(ctx context.Context, bucket, object, ver
 }
 
 // GetMetrics - returns metrics of local disks
-func (z *erasureServerPools) GetMetrics(ctx context.Context) (*types.BackendMetrics, error) {
-	globalLogger.LogIf(ctx, types.NotImplemented{})
+func (z *ErasureServerPools) GetMetrics(ctx context.Context) (*types.BackendMetrics, error) {
+	z.rt.logIf(ctx, types.NotImplemented{})
 	return &types.BackendMetrics{}, types.NotImplemented{}
 }
 
-func (z *erasureServerPools) getPoolAndSet(id string) (poolIdx, setIdx, diskIdx int, err error) {
-	for poolIdx := range z.serverPools {
-		format := z.serverPools[poolIdx].format
+func (z *ErasureServerPools) getPoolAndSet(id string) (poolIdx, setIdx, diskIdx int, err error) {
+	for poolIdx := range z.ServerPools {
+		format := z.ServerPools[poolIdx].Format
 		for setIdx, set := range format.Erasure.Sets {
 			for i, diskID := range set {
 				if diskID == id {
@@ -1711,20 +1700,20 @@ func (z *erasureServerPools) getPoolAndSet(id string) (poolIdx, setIdx, diskIdx 
 // was queried
 
 // ReadHealth returns if the cluster can serve read requests
-func (z *erasureServerPools) ReadHealth(ctx context.Context) bool {
-	erasureSetUpCount := make([][]int, len(z.serverPools))
-	for i := range z.serverPools {
-		erasureSetUpCount[i] = make([]int, len(z.serverPools[i].sets))
+func (z *ErasureServerPools) ReadHealth(ctx context.Context) bool {
+	erasureSetUpCount := make([][]int, len(z.ServerPools))
+	for i := range z.ServerPools {
+		erasureSetUpCount[i] = make([]int, len(z.ServerPools[i].Sets))
 	}
 
-	diskIDs := globalNotificationSys.GetLocalDiskIDs(ctx)
-	diskIDs = append(diskIDs, getLocalDiskIDs(z))
+	diskIDs := z.rt.GetLocalDiskIDs(ctx)
+	diskIDs = append(diskIDs, z.LocalDiskIDs())
 
 	for _, localDiskIDs := range diskIDs {
 		for _, id := range localDiskIDs {
 			poolIdx, setIdx, _, err := z.getPoolAndSet(id)
 			if err != nil {
-				globalLogger.LogIf(ctx, err)
+				z.rt.logIf(ctx, err)
 				continue
 			}
 			erasureSetUpCount[poolIdx][setIdx]++
@@ -1748,22 +1737,22 @@ func (z *erasureServerPools) ReadHealth(ctx context.Context) bool {
 // provides if write access exists across sets, additionally
 // can be used to query scenarios if health may be lost
 // if this node is taken down by an external orchestrator.
-func (z *erasureServerPools) Health(ctx context.Context, opts types.HealthOptions) types.HealthResult {
-	erasureSetUpCount := make([][]int, len(z.serverPools))
-	for i := range z.serverPools {
-		erasureSetUpCount[i] = make([]int, len(z.serverPools[i].sets))
+func (z *ErasureServerPools) Health(ctx context.Context, opts types.HealthOptions) types.HealthResult {
+	erasureSetUpCount := make([][]int, len(z.ServerPools))
+	for i := range z.ServerPools {
+		erasureSetUpCount[i] = make([]int, len(z.ServerPools[i].Sets))
 	}
 
-	diskIDs := globalNotificationSys.GetLocalDiskIDs(ctx)
+	diskIDs := z.rt.GetLocalDiskIDs(ctx)
 	if !opts.Maintenance {
-		diskIDs = append(diskIDs, getLocalDiskIDs(z))
+		diskIDs = append(diskIDs, z.LocalDiskIDs())
 	}
 
 	for _, localDiskIDs := range diskIDs {
 		for _, id := range localDiskIDs {
 			poolIdx, setIdx, _, err := z.getPoolAndSet(id)
 			if err != nil {
-				globalLogger.LogIf(ctx, err)
+				z.rt.logIf(ctx, err)
 				continue
 			}
 			erasureSetUpCount[poolIdx][setIdx]++
@@ -1784,23 +1773,23 @@ func (z *erasureServerPools) Health(ctx context.Context, opts types.HealthOption
 		// we need to tell healthy status as 'false' so that this server
 		// is not taken down for maintenance
 		var err error
-		aggHealStateResult, err = getAggregatedBackgroundHealState(ctx, nil)
+		aggHealStateResult, err = z.rt.GetAggregatedHealState(ctx, nil)
 		if err != nil {
-			globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo), fmt.Errorf("Unable to verify global heal status: %w", err))
+			z.rt.logIf(logger.SetReqInfo(ctx, reqInfo), fmt.Errorf("Unable to verify global heal status: %w", err))
 			return types.HealthResult{
 				Healthy: false,
 			}
 		}
 
 		if len(aggHealStateResult.HealDisks) > 0 {
-			globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo), fmt.Errorf("Total drives to be healed %d", len(aggHealStateResult.HealDisks)))
+			z.rt.logIf(logger.SetReqInfo(ctx, reqInfo), fmt.Errorf("Total drives to be healed %d", len(aggHealStateResult.HealDisks)))
 		}
 	}
 
 	for poolIdx := range erasureSetUpCount {
 		for setIdx := range erasureSetUpCount[poolIdx] {
 			if erasureSetUpCount[poolIdx][setIdx] < writeQuorum {
-				globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo),
+				z.rt.logIf(logger.SetReqInfo(ctx, reqInfo),
 					fmt.Errorf("Write quorum may be lost on pool: %d, set: %d, expected write quorum: %d",
 						poolIdx, setIdx, writeQuorum))
 				return types.HealthResult{
@@ -1831,10 +1820,10 @@ func (z *erasureServerPools) Health(ctx context.Context, opts types.HealthOption
 }
 
 // PutObjectMetadata - replace or add tags to an existing object
-func (z *erasureServerPools) PutObjectMetadata(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+func (z *ErasureServerPools) PutObjectMetadata(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	object = types.EncodeDirObject(object)
 	if z.SinglePool() {
-		return z.serverPools[0].PutObjectMetadata(ctx, bucket, object, opts)
+		return z.ServerPools[0].PutObjectMetadata(ctx, bucket, object, opts)
 	}
 
 	// We don't know the size here set 1GiB atleast.
@@ -1843,14 +1832,14 @@ func (z *erasureServerPools) PutObjectMetadata(ctx context.Context, bucket, obje
 		return types.ObjectInfo{}, err
 	}
 
-	return z.serverPools[idx].PutObjectMetadata(ctx, bucket, object, opts)
+	return z.ServerPools[idx].PutObjectMetadata(ctx, bucket, object, opts)
 }
 
 // PutObjectTags - replace or add tags to an existing object
-func (z *erasureServerPools) PutObjectTags(ctx context.Context, bucket, object string, tags string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+func (z *ErasureServerPools) PutObjectTags(ctx context.Context, bucket, object string, tags string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	object = types.EncodeDirObject(object)
 	if z.SinglePool() {
-		return z.serverPools[0].PutObjectTags(ctx, bucket, object, tags, opts)
+		return z.ServerPools[0].PutObjectTags(ctx, bucket, object, tags, opts)
 	}
 
 	// We don't know the size here set 1GiB atleast.
@@ -1859,14 +1848,14 @@ func (z *erasureServerPools) PutObjectTags(ctx context.Context, bucket, object s
 		return types.ObjectInfo{}, err
 	}
 
-	return z.serverPools[idx].PutObjectTags(ctx, bucket, object, tags, opts)
+	return z.ServerPools[idx].PutObjectTags(ctx, bucket, object, tags, opts)
 }
 
 // DeleteObjectTags - delete object tags from an existing object
-func (z *erasureServerPools) DeleteObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+func (z *ErasureServerPools) DeleteObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	object = types.EncodeDirObject(object)
 	if z.SinglePool() {
-		return z.serverPools[0].DeleteObjectTags(ctx, bucket, object, opts)
+		return z.ServerPools[0].DeleteObjectTags(ctx, bucket, object, opts)
 	}
 
 	idx, err := z.getPoolIdxExisting(ctx, bucket, object)
@@ -1874,14 +1863,14 @@ func (z *erasureServerPools) DeleteObjectTags(ctx context.Context, bucket, objec
 		return types.ObjectInfo{}, err
 	}
 
-	return z.serverPools[idx].DeleteObjectTags(ctx, bucket, object, opts)
+	return z.ServerPools[idx].DeleteObjectTags(ctx, bucket, object, opts)
 }
 
 // GetObjectTags - get object tags from an existing object
-func (z *erasureServerPools) GetObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (*tags.Tags, error) {
+func (z *ErasureServerPools) GetObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (*tags.Tags, error) {
 	object = types.EncodeDirObject(object)
 	if z.SinglePool() {
-		return z.serverPools[0].GetObjectTags(ctx, bucket, object, opts)
+		return z.ServerPools[0].GetObjectTags(ctx, bucket, object, opts)
 	}
 
 	idx, err := z.getPoolIdxExisting(ctx, bucket, object)
@@ -1889,5 +1878,84 @@ func (z *erasureServerPools) GetObjectTags(ctx context.Context, bucket, object s
 		return nil, err
 	}
 
-	return z.serverPools[idx].GetObjectTags(ctx, bucket, object, opts)
+	return z.ServerPools[idx].GetObjectTags(ctx, bucket, object, opts)
+}
+
+const diskFillFraction = 0.95
+
+// LocalDiskIDs returns disk IDs of local disks across pools.
+func (z *ErasureServerPools) LocalDiskIDs() []string {
+	var ids []string
+	for poolIdx := range z.ServerPools {
+		for _, set := range z.ServerPools[poolIdx].Sets {
+			disks := set.getDisks()
+			for _, disk := range disks {
+				if disk == nil || !disk.IsLocal() {
+					continue
+				}
+				id, err := disk.GetDiskID()
+				if err != nil || id == "" {
+					continue
+				}
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// GetPoolAndSet returns pool, set and disk indexes for the disk id.
+func (z *ErasureServerPools) GetPoolAndSet(id string) (int, int, int, error) {
+	return z.getPoolAndSet(id)
+}
+
+// DeleteAll removes all objects under prefix in the sys bucket.
+func (z *ErasureServerPools) DeleteAll(ctx context.Context, bucket, prefix string) {
+	z.deleteAll(ctx, bucket, prefix)
+}
+
+// RenameAll renames all objects under prefix in the sys bucket.
+func (z *ErasureServerPools) RenameAll(ctx context.Context, bucket, prefix string) {
+	z.renameAll(ctx, bucket, prefix)
+}
+
+// ServerPoolCount returns the number of configured pools.
+func (z *ErasureServerPools) ServerPoolCount() int { return len(z.ServerPools) }
+
+// FindDiskSet returns the erasure set index for a format on a pool.
+func (z *ErasureServerPools) FindDiskSet(poolIdx int, format *FormatErasureV3) (int, error) {
+	if poolIdx < 0 || poolIdx >= len(z.ServerPools) {
+		return 0, types.ErrDiskNotFound
+	}
+	pool := z.ServerPools[poolIdx]
+	pool.ErasureDisksMu.RLock()
+	defer pool.ErasureDisksMu.RUnlock()
+	setIndex, _, err := findDiskIndex(pool.Format, format)
+	return setIndex, err
+}
+
+// HealErasureSet heals the selected erasure set.
+func (z *ErasureServerPools) HealErasureSet(ctx context.Context, poolIdx, setIdx int, buckets []types.BucketInfo, tracker *types.HealingTracker) error {
+	return z.ServerPools[poolIdx].Sets[setIdx].HealErasureSet(ctx, buckets, tracker)
+}
+
+// UpdateObjectMetaInPoolSet updates object metadata in a selected pool/set.
+func (z *ErasureServerPools) UpdateObjectMetaInPoolSet(ctx context.Context, poolIdx int, bucket, object string, fi types.FileInfo) error {
+	return z.ServerPools[poolIdx].GetHashedSet(object).updateObjectMeta(ctx, bucket, object, fi)
+}
+
+// LockersForPath returns dsync lockers for a path in the first pool.
+func (z *ErasureServerPools) LockersForPath(path string) ([]dsync.NetLocker, string) {
+	lockers, owner := z.ServerPools[0].GetHashedSet(path).getLockers()
+	return lockers, owner
+}
+
+// GetPoolIdx returns the pool index selected for the object write.
+func (z *ErasureServerPools) GetPoolIdx(ctx context.Context, bucket, object string, size int64) (int, error) {
+	return z.getPoolIdx(ctx, bucket, object, size)
+}
+
+// NewErasureServerPoolsWithSets builds a pool wrapper over existing sets.
+func NewErasureServerPoolsWithSets(rt *Runtime, sets []*ErasureSets) *ErasureServerPools {
+	return &ErasureServerPools{rt: rt, ServerPools: sets}
 }

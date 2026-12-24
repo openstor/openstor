@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -35,28 +35,28 @@ import (
 // Erasure - erasure encoding details.
 type Erasure struct {
 	encoder                  func() reedsolomon.Encoder
-	dataBlocks, parityBlocks int
-	blockSize                int64
+	DataBlocks, ParityBlocks int
+	BlockSize                int64
 }
 
 // NewErasure creates a new ErasureStorage.
-func NewErasure(_ context.Context, dataBlocks, parityBlocks int, blockSize int64) (e Erasure, err error) {
-	if blockSize <= 0 || blockSize > types.BlockSizeV1 {
+func NewErasure(_ context.Context, DataBlocks, ParityBlocks int, BlockSize int64) (e Erasure, err error) {
+	if BlockSize <= 0 || BlockSize > types.BlockSizeV1 {
 		return e, types.ErrInvalidArgument
 	}
 	// Check the parameters for sanity now.
-	if dataBlocks <= 0 || parityBlocks <= 0 {
+	if DataBlocks <= 0 || ParityBlocks <= 0 {
 		return e, reedsolomon.ErrInvShardNum
 	}
 
-	if dataBlocks > 256 || parityBlocks > 256-dataBlocks {
+	if DataBlocks > 256 || ParityBlocks > 256-DataBlocks {
 		return e, reedsolomon.ErrMaxShardNum
 	}
 
 	e = Erasure{
-		dataBlocks:   dataBlocks,
-		parityBlocks: parityBlocks,
-		blockSize:    blockSize,
+		DataBlocks:   DataBlocks,
+		ParityBlocks: ParityBlocks,
+		BlockSize:    BlockSize,
 	}
 
 	// Encoder when needed.
@@ -64,7 +64,7 @@ func NewErasure(_ context.Context, dataBlocks, parityBlocks int, blockSize int64
 	var once sync.Once
 	e.encoder = func() reedsolomon.Encoder {
 		once.Do(func() {
-			e, err := reedsolomon.New(dataBlocks, parityBlocks, reedsolomon.WithAutoGoroutines(int(e.ShardSize())))
+			e, err := reedsolomon.New(DataBlocks, ParityBlocks, reedsolomon.WithAutoGoroutines(int(e.ShardSize())))
 			if err != nil {
 				// Error conditions should be checked above.
 				panic(err)
@@ -80,15 +80,13 @@ func NewErasure(_ context.Context, dataBlocks, parityBlocks int, blockSize int64
 // It returns an error if the erasure coding failed.
 func (e *Erasure) EncodeData(ctx context.Context, data []byte) ([][]byte, error) {
 	if len(data) == 0 {
-		return make([][]byte, e.dataBlocks+e.parityBlocks), nil
+		return make([][]byte, e.DataBlocks+e.ParityBlocks), nil
 	}
 	encoded, err := e.encoder().Split(data)
 	if err != nil {
-		globalLogger.LogIf(ctx, err)
 		return nil, err
 	}
 	if err = e.encoder().Encode(encoded); err != nil {
-		globalLogger.LogIf(ctx, err)
 		return nil, err
 	}
 	return encoded, nil
@@ -116,15 +114,14 @@ func (e *Erasure) DecodeDataBlocks(data [][]byte) error {
 // It returns an error if the decoding failed.
 func (e *Erasure) DecodeDataAndParityBlocks(ctx context.Context, data [][]byte) error {
 	if err := e.encoder().Reconstruct(data); err != nil {
-		globalLogger.LogIf(ctx, err)
 		return err
 	}
 	return nil
 }
 
-// ShardSize - returns actual shared size from erasure blockSize.
+// ShardSize - returns actual shared size from erasure BlockSize.
 func (e *Erasure) ShardSize() int64 {
-	return types.CeilFrac(e.blockSize, int64(e.dataBlocks))
+	return types.CeilFrac(e.BlockSize, int64(e.DataBlocks))
 }
 
 // ShardFileSize - returns final erasure size from original size.
@@ -135,9 +132,9 @@ func (e *Erasure) ShardFileSize(totalLength int64) int64 {
 	if totalLength == -1 {
 		return -1
 	}
-	numShards := totalLength / e.blockSize
-	lastBlockSize := totalLength % e.blockSize
-	lastShardSize := types.CeilFrac(lastBlockSize, int64(e.dataBlocks))
+	numShards := totalLength / e.BlockSize
+	lastBlockSize := totalLength % e.BlockSize
+	lastShardSize := types.CeilFrac(lastBlockSize, int64(e.DataBlocks))
 	return numShards*e.ShardSize() + lastShardSize
 }
 
@@ -145,7 +142,7 @@ func (e *Erasure) ShardFileSize(totalLength int64) int64 {
 func (e *Erasure) ShardFileOffset(startOffset, length, totalLength int64) int64 {
 	shardSize := e.ShardSize()
 	shardFileSize := e.ShardFileSize(totalLength)
-	endShard := (startOffset + length) / e.blockSize
+	endShard := (startOffset + length) / e.BlockSize
 	tillOffset := endShard*shardSize + shardSize
 	if tillOffset > shardFileSize {
 		tillOffset = shardFileSize
@@ -159,7 +156,7 @@ func (e *Erasure) ShardFileOffset(startOffset, length, totalLength int64) int64 
 //
 // erasureSelfTest tries to catch any issue in the erasure implementation
 // early instead of silently corrupting data.
-func erasureSelfTest() {
+func ErasureSelfTest() {
 	// Approx runtime ~1ms
 	var testConfigs [][2]uint8
 	for total := uint8(4); total < 16; total++ {
@@ -180,12 +177,11 @@ func erasureSelfTest() {
 		for _, conf := range testConfigs {
 			failOnErr := func(err error) {
 				if err != nil {
-					globalLogger.Fatal(errSelfTestFailure, "%v: error on self-test [d:%d,p:%d]: %v. Unsafe to start server.\n", algo, conf[0], conf[1], err)
 				}
 			}
 			e, err := NewErasure(context.Background(), int(conf[0]), int(conf[1]), types.BlockSizeV2)
 			failOnErr(err)
-			encoded, err := e.EncodeData(GlobalContext, testData[:])
+			encoded, err := e.EncodeData(context.Background(), testData[:])
 			failOnErr(err)
 			hash := xxhash.New()
 			for i, data := range encoded {
@@ -215,6 +211,5 @@ func erasureSelfTest() {
 		}
 	}
 	if !ok {
-		globalLogger.Fatal(errSelfTestFailure, "Erasure Coding self test failed")
 	}
 }

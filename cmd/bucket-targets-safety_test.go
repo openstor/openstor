@@ -19,6 +19,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/pkg/auth"
@@ -37,7 +38,7 @@ func targetTestSetup(t *testing.T) (types.ObjectLayer, *BucketTargetSys, string)
 		cancel()
 		t.Fatal(err)
 	}
-	obj, err := newErasureServerPools(ctx, mustGetPoolEndpoints(disks...))
+	obj, err := cmdXLRuntime().NewErasureServerPools(ctx, mustGetPoolEndpoints(disks...))
 	if err != nil {
 		cancel()
 		removeRoots(disks)
@@ -185,19 +186,19 @@ func (d targetFailSaveDisk) RenameData(ctx context.Context, sv, sp string, fi ty
 
 func TestBucketTargetPersistenceBeforePublication(t *testing.T) {
 	obj, sys, bucket := targetTestSetup(t)
-	backend := obj.(*erasureServerPools).serverPools[0]
+	backend := obj.(*xl.ErasureServerPools).ServerPools[0]
 	original := backend.GetDisks(0)()
 	var fail atomic.Bool
 	fail.Store(true)
-	backend.erasureDisksMu.Lock()
+	backend.ErasureDisksMu.Lock()
 	for i, disk := range original {
-		backend.erasureDisks[0][i] = targetFailSaveDisk{StorageAPI: disk, fail: &fail}
+		backend.ErasureDisks[0][i] = targetFailSaveDisk{StorageAPI: disk, fail: &fail}
 	}
-	backend.erasureDisksMu.Unlock()
+	backend.ErasureDisksMu.Unlock()
 	defer func() {
-		backend.erasureDisksMu.Lock()
-		copy(backend.erasureDisks[0], original)
-		backend.erasureDisksMu.Unlock()
+		backend.ErasureDisksMu.Lock()
+		copy(backend.ErasureDisks[0], original)
+		backend.ErasureDisksMu.Unlock()
 	}()
 	target := targetTestDestination(t, "Cold")
 	if err := sys.SetTarget(context.Background(), bucket, &target, false); err == nil {
@@ -424,7 +425,7 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 		}
 		raw, rerr := io.ReadAll(r)
 		r.Close()
-		fi, ferr := obj.(*erasureServerPools).serverPools[0].GetDisks(0)()[0].ReadVersion(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), "", true)
+		fi, ferr := obj.(*xl.ErasureServerPools).ServerPools[0].GetDisks(0)()[0].ReadVersion(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), "", true)
 		t.Fatalf("historical index: err=%T %#v rawlen=%d size=%d rawerr=%v fi=%+v ferr=%v", err, err, len(raw), r.ObjInfo.Size, rerr, fi, ferr)
 	}
 	wrapped := &targetGCReadLayer{ObjectLayer: obj, heldKey: oi.Name}
@@ -496,7 +497,7 @@ func TestBucketTargetLifecycleCapabilityFilesystem(t *testing.T) {
 func TestBucketTargetUnsupportedTopologyAndCanceledMutation(t *testing.T) {
 	obj, sys, bucket := targetTestSetup(t)
 	target := targetTestDestination(t, "Cold")
-	for _, unsupported := range []types.ObjectLayer{&fs.FSObjects{}, &struct{ types.ObjectLayer }{ObjectLayer: obj}, &erasureServerPools{serverPools: []*erasureSets{{}, {}}}} {
+	for _, unsupported := range []types.ObjectLayer{&fs.FSObjects{}, &struct{ types.ObjectLayer }{ObjectLayer: obj}, &xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}, {}}}} {
 		setObjectLayer(unsupported)
 		if err := sys.SetTarget(context.Background(), bucket, &target, false); err == nil {
 			t.Fatal("unsupported ILM topology accepted")

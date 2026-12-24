@@ -25,6 +25,7 @@ import (
 
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	color "github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
@@ -190,7 +191,7 @@ func printObjectAPIMsg() {
 func getStorageInfoMsg(storageInfo types.StorageInfo) string {
 	var msg string
 	var mcMessage string
-	onlineDisks, offlineDisks := getOnlineOfflineDisksStats(storageInfo.Disks)
+	onlineDisks, offlineDisks := xl.GetOnlineOfflineDisksStats(storageInfo.Disks)
 	if storageInfo.Backend.Type == madmin.Erasure {
 		if offlineDisks.Sum() > 0 {
 			mcMessage = "Use `openstor-cli admin info` to look for latest server/disk info\n"

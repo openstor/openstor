@@ -28,6 +28,7 @@ import (
 
 	"github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 )
@@ -95,8 +96,8 @@ func updateHealingTracker(ctx context.Context, h *types.HealingTracker) error {
 func saveHealingTracker(ctx context.Context, h *types.HealingTracker) error {
 	if h.PoolIndex < 0 || h.SetIndex < 0 || h.DiskIndex < 0 {
 		if api := newObjectLayerFn(); api != nil {
-			if ep, ok := api.(*erasureServerPools); ok {
-				h.PoolIndex, h.SetIndex, h.DiskIndex, _ = ep.getPoolAndSet(h.ID)
+			if ep, ok := api.(*xl.ErasureServerPools); ok {
+				h.PoolIndex, h.SetIndex, h.DiskIndex, _ = ep.GetPoolAndSet(h.ID)
 			}
 		}
 	}
@@ -112,7 +113,7 @@ func saveHealingTracker(ctx context.Context, h *types.HealingTracker) error {
 }
 
 func initAutoHeal(ctx context.Context, objAPI types.ObjectLayer) {
-	z, ok := objAPI.(*erasureServerPools)
+	z, ok := objAPI.(*xl.ErasureServerPools)
 	if !ok {
 		return
 	}
@@ -160,7 +161,7 @@ func getLocalDisksToHeal() (disksToHeal types.Endpoints) {
 			}
 			// Try to connect to the current endpoint
 			// and reformat if the current disk is not formatted
-			disk, _, err := connectEndpoint(endpoint)
+			disk, _, err := cmdXLRuntime().ConnectEndpoint(endpoint)
 			if errors.Is(err, types.ErrUnformattedDisk) {
 				disksToHeal = append(disksToHeal, endpoint)
 			} else if err == nil && disk != nil && disk.Healing() != nil {
@@ -183,7 +184,7 @@ func initBackgroundHealing(ctx context.Context, objAPI types.ObjectLayer) {
 // monitorLocalDisksAndHeal - ensures that detected new disks are healed
 //  1. Only the concerned erasure set will be listed and healed
 //  2. Only the node hosting the disk is responsible to perform the heal
-func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq *healSequence) {
+func monitorLocalDisksAndHeal(ctx context.Context, z *xl.ErasureServerPools, bgSeq *healSequence) {
 	// Perform automatic disk healing when a disk is replaced locally.
 	diskCheckTimer := time.NewTimer(defaultMonitorNewDiskInterval)
 	defer diskCheckTimer.Stop()
@@ -209,8 +210,8 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 				globalLogger.Info(fmt.Sprintf("Found drives to heal %d, proceeding to heal content...",
 					len(healDisks)))
 
-				erasureSetInPoolDisksToHeal = make([]map[int][]types.StorageAPI, len(z.serverPools))
-				for i := range z.serverPools {
+				erasureSetInPoolDisksToHeal = make([]map[int][]types.StorageAPI, z.ServerPoolCount())
+				for i := 0; i < z.ServerPoolCount(); i++ {
 					erasureSetInPoolDisksToHeal[i] = map[int][]types.StorageAPI{}
 				}
 			}
@@ -221,7 +222,7 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 
 			// heal only if new disks found.
 			for _, endpoint := range healDisks {
-				disk, format, err := connectEndpoint(endpoint)
+				disk, format, err := cmdXLRuntime().ConnectEndpoint(endpoint)
 				if err != nil {
 					func(ep types.Endpoint, err error, once bool) { cmdXLRuntime().PrintEndpointError(ep, err, once) }(endpoint, err, true)
 					continue
@@ -233,14 +234,12 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 				}
 
 				// Calculate the set index where the current endpoint belongs
-				z.serverPools[poolIdx].erasureDisksMu.RLock()
-				// Protect reading reference format.
-				setIndex, _, err := findDiskIndex(z.serverPools[poolIdx].format, format)
-				z.serverPools[poolIdx].erasureDisksMu.RUnlock()
+				setIndex, err := z.FindDiskSet(poolIdx, format)
 				if err != nil {
-					func(ep types.Endpoint, err error, once bool) { cmdXLRuntime().PrintEndpointError(ep, err, once) }(endpoint, err, false)
+					cmdXLRuntime().PrintEndpointError(endpoint, err, false)
 					continue
 				}
+				_ = setIndex
 
 				erasureSetInPoolDisksToHeal[poolIdx][setIndex] = append(erasureSetInPoolDisksToHeal[poolIdx][setIndex], disk)
 			}
@@ -298,7 +297,7 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 								return
 							}
 
-							err = z.serverPools[i].sets[setIndex].healErasureSet(ctx, buckets, tracker)
+							err = z.HealErasureSet(ctx, i, setIndex, buckets, tracker)
 							if err != nil {
 								globalLogger.LogIf(ctx, err)
 								continue

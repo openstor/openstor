@@ -15,6 +15,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/fs"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 type bucketConfigCommit struct {
@@ -37,7 +38,7 @@ func bucketMetadataTransactionKey(bucket string) string {
 
 func bucketMetadataTransactionSupported(object types.ObjectLayer) bool {
 	switch object.(type) {
-	case *fs.FSObjects, *erasureServerPools:
+	case *fs.FSObjects, *xl.ErasureServerPools:
 		return true
 	default:
 		return false
@@ -45,7 +46,7 @@ func bucketMetadataTransactionSupported(object types.ObjectLayer) bool {
 }
 
 func bucketMetadataErasureBackend(object types.ObjectLayer) bool {
-	_, ok := object.(*erasureServerPools)
+	_, ok := object.(*xl.ErasureServerPools)
 	return ok
 }
 
@@ -53,7 +54,7 @@ func bucketConfigSupported(file string) bool {
 	switch obj := newObjectLayerFn().(type) {
 	case *fs.FSObjects:
 		return file == bucketPolicyConfig || file == bucketLifecycleConfig
-	case *erasureServerPools:
+	case *xl.ErasureServerPools:
 		return obj.SinglePool() && (file == bucketPolicyConfig || file == bucketLifecycleConfig || file == bucketVersioningConfig)
 	default:
 		return false

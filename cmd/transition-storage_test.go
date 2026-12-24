@@ -169,14 +169,14 @@ func TestTransitionStorageQuorumAndDanglingProtection(t *testing.T) {
 	if err := xlmeta.SetTransitionedObject(pending.Metadata, transitionStorageReference()); err != nil {
 		t.Fatal(err)
 	}
-	got, err := pickValidFileInfo(context.Background(), []types.FileInfo{old, pending, pending, pending}, old.ModTime, old.DataDir, 3)
+	got, err := xl.PickValidFileInfo(context.Background(), []types.FileInfo{old, pending, pending, pending}, old.ModTime, old.DataDir, 3)
 	if err != nil || got.TransitionStatus != lifecycle.TransitionPending {
 		t.Fatalf("a stale first disk won over the destination quorum: %+v / %v", got, err)
 	}
-	if _, err = pickValidFileInfo(context.Background(), []types.FileInfo{old, old, pending, pending}, old.ModTime, old.DataDir, 3); err == nil {
+	if _, err = xl.PickValidFileInfo(context.Background(), []types.FileInfo{old, old, pending, pending}, old.ModTime, old.DataDir, 3); err == nil {
 		t.Fatal("conflicting destination snapshots were accepted")
 	}
-	if _, dangling := isObjectDangling([]types.FileInfo{old, pending, {}, {}}, []error{nil, nil, types.ErrFileNotFound, types.ErrFileNotFound}, []error{types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound}); dangling {
+	if _, dangling := xl.IsObjectDangling([]types.FileInfo{old, pending, {}, {}}, []error{nil, nil, types.ErrFileNotFound, types.ErrFileNotFound}, []error{types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound}); dangling {
 		t.Fatal("partial transition metadata was treated as disposable")
 	}
 	complete := pending
@@ -233,7 +233,7 @@ func TestTransitionStorageInlineCleanupQuorum(t *testing.T) {
 					}
 				}
 			}
-			_, err := pickValidFileInfo(context.Background(), files, base.ModTime, base.DataDir, 6)
+			_, err := xl.PickValidFileInfo(context.Background(), files, base.ModTime, base.DataDir, 6)
 			if test.wantQuorum {
 				if err != nil {
 					t.Fatalf("completed remote metadata lost quorum during local cleanup: %v", err)
@@ -276,8 +276,8 @@ func TestTransitionStoragePartialInlineCleanupRealErasure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := obj.(*erasureServerPools).serverPools[0].sets[0]
-	disks := backend.getDisks()
+	backend := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0]
+	disks := backend.GetDisks()
 	for _, disk := range disks {
 		fi, readErr := disk.ReadVersion(ctx, bucket, key, "", true)
 		if readErr != nil || fi.Erasure.DataBlocks != 6 || fi.Erasure.ParityBlocks != 2 || len(fi.Data) == 0 {
@@ -293,7 +293,7 @@ func TestTransitionStoragePartialInlineCleanupRealErasure(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		wrapped[i] = transitionCleanupFailDisk{StorageAPI: disks[i], bucket: bucket, key: key}
 	}
-	faulty.getDisks = func() []types.StorageAPI { return wrapped }
+	faulty.DisksFn = func() []types.StorageAPI { return wrapped }
 	if _, err = faulty.DeleteObject(ctx, bucket, key, types.ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionComplete, TransitionedObject: ref}); err == nil {
 		t.Fatal("five failed cleanup disks should report insufficient write quorum")
 	}
@@ -317,7 +317,7 @@ func TestTransitionStoragePartialInlineCleanupRealErasure(t *testing.T) {
 	}
 	// The GET path reads inline bytes before deciding to use the tier. Their
 	// partial removal must not hide an otherwise unanimous remote reference.
-	fi, _, _, err := backend.getObjectFileInfo(ctx, bucket, key, types.ObjectOptions{}, true)
+	fi, _, _, err := backend.GetObjectFileInfo(ctx, bucket, key, types.ObjectOptions{}, true)
 	if err != nil || fi.TransitionStatus != lifecycle.TransitionComplete || !reflect.DeepEqual(xlmeta.ParseTransitionedObject(fi.Metadata), ref) {
 		t.Fatalf("GET metadata lost quorum after partial inline cleanup: %+v / %v", fi, err)
 	}
@@ -331,11 +331,11 @@ func TestTransitionStorageMetadataSnapshotQuorum(t *testing.T) {
 	fresh.Metadata = types.CloneMSS(old.Metadata)
 	fresh.Metadata[xhttp.AmzObjectTagging] = "destination=new"
 	fresh.Metadata[crypto.MetaSealedKeySSEC] = "new-sealed-key"
-	got, err := pickValidFileInfo(context.Background(), []types.FileInfo{old, fresh, fresh, fresh}, old.ModTime, old.DataDir, 3)
+	got, err := xl.PickValidFileInfo(context.Background(), []types.FileInfo{old, fresh, fresh, fresh}, old.ModTime, old.DataDir, 3)
 	if err != nil || !reflect.DeepEqual(got.Metadata, fresh.Metadata) {
 		t.Fatalf("a stale first disk displaced fresh tags/encryption metadata: %v / %v", got.Metadata, err)
 	}
-	if _, err = pickValidFileInfo(context.Background(), []types.FileInfo{old, old, fresh, fresh}, old.ModTime, old.DataDir, 3); err == nil {
+	if _, err = xl.PickValidFileInfo(context.Background(), []types.FileInfo{old, old, fresh, fresh}, old.ModTime, old.DataDir, 3); err == nil {
 		t.Fatal("mixed tag/encryption snapshots were accepted without quorum")
 	}
 	// Different insertion order must still represent the same snapshot.
@@ -344,7 +344,7 @@ func TestTransitionStorageMetadataSnapshotQuorum(t *testing.T) {
 	for _, key := range []string{crypto.MetaSealedKeySSEC, xhttp.AmzObjectTagging, "content-type", "etag"} {
 		reordered.Metadata[key] = fresh.Metadata[key]
 	}
-	if _, err = pickValidFileInfo(context.Background(), []types.FileInfo{old, fresh, reordered, reordered}, old.ModTime, old.DataDir, 3); err != nil {
+	if _, err = xl.PickValidFileInfo(context.Background(), []types.FileInfo{old, fresh, reordered, reordered}, old.ModTime, old.DataDir, 3); err != nil {
 		t.Fatalf("metadata map insertion order changed quorum: %v", err)
 	}
 }
@@ -493,7 +493,7 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	disks := obj.(*erasureServerPools).serverPools[0].sets[0].getDisks()
+	disks := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0].GetDisks()
 	for _, test := range []struct {
 		name   string
 		status string
@@ -511,7 +511,7 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			pristine, errs := readAllFileInfo(ctx, disks, bucket, test.name, "", true)
+			pristine, errs := xl.ReadAllFileInfo(ctx, disks, bucket, test.name, "", true)
 			pristineBytes := make([][]byte, len(disks))
 			before := make([][]byte, len(disks))
 			for i, disk := range disks {
@@ -605,8 +605,8 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 		shortCtx, cancel := context.WithTimeout(lockedCtx, 2*time.Second)
 		defer cancel()
 		// A two-pool view exercises upper-layer NoLock handling as well.
-		pools := obj.(*erasureServerPools)
-		multi := &erasureServerPools{serverPools: []*erasureSets{pools.serverPools[0], pools.serverPools[0]}}
+		pools := obj.(*xl.ErasureServerPools)
+		multi := xl.NewErasureServerPoolsWithSets(cmdXLRuntime(), []*xl.ErasureSets{pools.ServerPools[0], pools.ServerPools[0]})
 		if _, err = multi.GetObjectInfo(shortCtx, bucket, "cas", types.ObjectOptions{NoLock: true}); err != nil {
 			t.Fatalf("GetObjectInfo reacquired an owned lock: %v", err)
 		}
@@ -690,8 +690,8 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 		if failures[0] != nil {
 			t.Fatalf("bulk source marker attempted remote cleanup: %v", failures[0])
 		}
-		pools := obj.(*erasureServerPools)
-		multi := &erasureServerPools{serverPools: []*erasureSets{pools.serverPools[0], pools.serverPools[0]}}
+		pools := obj.(*xl.ErasureServerPools)
+		multi := xl.NewErasureServerPoolsWithSets(cmdXLRuntime(), []*xl.ErasureSets{pools.ServerPools[0], pools.ServerPools[0]})
 		if _, err = multi.DeleteObject(ctx, versionedBucket, "retained", types.ObjectOptions{Versioned: true, VersionID: marker.VersionID}); err != nil {
 			t.Fatalf("specific delete marker could not be located across pools: %v", err)
 		}
@@ -749,14 +749,14 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 		if _, err = obj.DeleteObject(ctx, bucket, "commit", types.ObjectOptions{TransitionExpected: &current, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
 			t.Fatal(err)
 		}
-		original := obj.(*erasureServerPools).serverPools[0].sets[0]
+		original := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0]
 		faulty := *original
 		var deletes atomic.Int32
-		wrapped := make([]types.StorageAPI, len(original.getDisks()))
-		for i, disk := range original.getDisks() {
+		wrapped := make([]types.StorageAPI, len(original.GetDisks()))
+		for i, disk := range original.GetDisks() {
 			wrapped[i] = transitionFailCommitDisk{StorageAPI: disk, deletes: &deletes}
 		}
-		faulty.getDisks = func() []types.StorageAPI { return wrapped }
+		faulty.DisksFn = func() []types.StorageAPI { return wrapped }
 		if _, err = faulty.DeleteObject(ctx, bucket, "commit", types.ObjectOptions{TransitionExpected: &current, TransitionStatus: lifecycle.TransitionComplete, TransitionedObject: transitionStorageReference()}); err == nil {
 			t.Fatal("failed quorum was reported as complete")
 		}
@@ -847,8 +847,8 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 			}
 			// Healing a remote-only version must preserve its multipart reader
 			// metadata even when one source disk has lost xl.meta entirely.
-			original := obj.(*erasureServerPools).serverPools[0].sets[0]
-			if err = original.getDisks()[0].DeleteVersion(ctx, bucket, object, types.FileInfo{}, false); err != nil {
+			original := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0]
+			if err = original.GetDisks()[0].DeleteVersion(ctx, bucket, object, types.FileInfo{}, false); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{Remove: true}); err != nil {

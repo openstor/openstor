@@ -93,7 +93,7 @@ func TestErasureEncode(t *testing.T) {
 			t.Fatalf("Test %d: failed to create test setup: %v", i, err)
 		}
 		disks := setup.disks
-		erasure, err := NewErasure(context.Background(), test.dataBlocks, test.onDisks-test.dataBlocks, test.blocksize)
+		erasure, err := xl.NewErasure(context.Background(), test.dataBlocks, test.onDisks-test.dataBlocks, test.blocksize)
 		if err != nil {
 			setup.Remove()
 			t.Fatalf("Test %d: failed to create ErasureStorage: %v", i, err)
@@ -107,12 +107,12 @@ func TestErasureEncode(t *testing.T) {
 		}
 		writers := make([]io.Writer, len(disks))
 		for i, disk := range disks {
-			if disk == OfflineDisk {
+			if disk == xl.OfflineDisk {
 				continue
 			}
 			writers[i] = xl.NewBitrotWriter(disk, "testbucket", "object", erasure.ShardFileSize(int64(len(data[test.offset:]))), test.algorithm, erasure.ShardSize(), false, globalLogger)
 		}
-		n, err := erasure.Encode(context.Background(), bytes.NewReader(data[test.offset:]), writers, buffer, erasure.dataBlocks+1)
+		n, err := erasure.Encode(context.Background(), bytes.NewReader(data[test.offset:]), writers, buffer, erasure.DataBlocks+1)
 		xl.CloseBitrotWriters(writers)
 		if err != nil && !test.shouldFail {
 			t.Errorf("Test %d: should pass but failed with: %v", i, err)
@@ -122,7 +122,7 @@ func TestErasureEncode(t *testing.T) {
 		}
 		for i, w := range writers {
 			if w == nil {
-				disks[i] = OfflineDisk
+				disks[i] = xl.OfflineDisk
 			}
 		}
 		if err == nil {
@@ -142,7 +142,7 @@ func TestErasureEncode(t *testing.T) {
 			if test.offDisks > 0 {
 				writers[0] = nil
 			}
-			n, err = erasure.Encode(context.Background(), bytes.NewReader(data[test.offset:]), writers, buffer, erasure.dataBlocks+1)
+			n, err = erasure.Encode(context.Background(), bytes.NewReader(data[test.offset:]), writers, buffer, erasure.DataBlocks+1)
 			xl.CloseBitrotWriters(writers)
 			if err != nil && !test.shouldFailQuorum {
 				t.Errorf("Test %d: should pass but failed with: %v", i, err)
@@ -168,7 +168,7 @@ func benchmarkErasureEncode(data, parity, dataDown, parityDown int, size int64, 
 		b.Fatalf("failed to create test setup: %v", err)
 	}
 	defer setup.Remove()
-	erasure, err := NewErasure(context.Background(), data, parity, types.BlockSizeV2)
+	erasure, err := xl.NewErasure(context.Background(), data, parity, types.BlockSizeV2)
 	if err != nil {
 		b.Fatalf("failed to create ErasureStorage: %v", err)
 	}
@@ -177,10 +177,10 @@ func benchmarkErasureEncode(data, parity, dataDown, parityDown int, size int64, 
 	content := make([]byte, size)
 
 	for i := 0; i < dataDown; i++ {
-		disks[i] = OfflineDisk
+		disks[i] = xl.OfflineDisk
 	}
 	for i := data; i < data+parityDown; i++ {
-		disks[i] = OfflineDisk
+		disks[i] = xl.OfflineDisk
 	}
 
 	b.ResetTimer()
@@ -189,14 +189,14 @@ func benchmarkErasureEncode(data, parity, dataDown, parityDown int, size int64, 
 	for i := 0; i < b.N; i++ {
 		writers := make([]io.Writer, len(disks))
 		for i, disk := range disks {
-			if disk == OfflineDisk {
+			if disk == xl.OfflineDisk {
 				continue
 			}
 			disk.Delete(context.Background(), "testbucket", "object", false)
 			writers[i] = xl.NewBitrotWriter(disk, "testbucket", "object",
 				erasure.ShardFileSize(size), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false, globalLogger)
 		}
-		_, err := erasure.Encode(context.Background(), bytes.NewReader(content), writers, buffer, erasure.dataBlocks+1)
+		_, err := erasure.Encode(context.Background(), bytes.NewReader(content), writers, buffer, erasure.DataBlocks+1)
 		xl.CloseBitrotWriters(writers)
 		if err != nil {
 			panic(err)

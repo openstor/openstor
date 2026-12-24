@@ -30,6 +30,7 @@ import (
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
@@ -103,7 +104,7 @@ func consoleVersionAuthorizationSupported() bool {
 	switch object := newObjectLayerFn().(type) {
 	case *fs.FSObjects:
 		return object != nil
-	case *erasureServerPools:
+	case *xl.ErasureServerPools:
 		return object != nil
 	default:
 		return false

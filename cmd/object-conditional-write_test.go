@@ -13,6 +13,7 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
@@ -32,11 +33,11 @@ func TestConditionalWriteCapabilitiesFailClosed(t *testing.T) {
 	if _, code := conditionalWriteOptions(r); code != ErrNone {
 		t.Fatalf("filesystem conditional request rejected: %v", code)
 	}
-	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}}})
+	setObjectLayer(&xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}}})
 	if !conditionalWritesSupported() {
 		t.Fatal("single-pool erasure capability is missing")
 	}
-	setObjectLayer(&erasureServerPools{serverPools: []*erasureSets{{}, {}}})
+	setObjectLayer(&xl.ErasureServerPools{ServerPools: []*xl.ErasureSets{{}, {}}})
 	if conditionalWritesSupported() {
 		t.Fatal("multi-pool placement must not promise atomic existence checks")
 	}

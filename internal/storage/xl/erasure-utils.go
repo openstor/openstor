@@ -14,12 +14,11 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 
 	"github.com/klauspost/reedsolomon"
@@ -27,10 +26,10 @@ import (
 )
 
 // getDataBlockLen - get length of data blocks from encoded blocks.
-func getDataBlockLen(enBlocks [][]byte, dataBlocks int) int {
+func getDataBlockLen(enBlocks [][]byte, DataBlocks int) int {
 	size := 0
 	// Figure out the data block length.
-	for _, block := range enBlocks[:dataBlocks] {
+	for _, block := range enBlocks[:DataBlocks] {
 		size += len(block)
 	}
 	return size
@@ -38,22 +37,19 @@ func getDataBlockLen(enBlocks [][]byte, dataBlocks int) int {
 
 // Writes all the data blocks from encoded blocks until requested
 // outSize length. Provides a way to skip bytes until the offset.
-func writeDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, dataBlocks int, offset int64, length int64) (int64, error) {
+func WriteDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, DataBlocks int, offset int64, length int64) (int64, error) {
 	// Offset and out size cannot be negative.
 	if offset < 0 || length < 0 {
-		globalLogger.LogIf(ctx, types.ErrUnexpected)
 		return 0, types.ErrUnexpected
 	}
 
 	// Do we have enough blocks?
-	if len(enBlocks) < dataBlocks {
-		globalLogger.LogIf(ctx, fmt.Errorf("diskBlocks(%d)/dataBlocks(%d) - %w", len(enBlocks), dataBlocks, reedsolomon.ErrTooFewShards))
+	if len(enBlocks) < DataBlocks {
 		return 0, reedsolomon.ErrTooFewShards
 	}
 
 	// Do we have enough data?
-	if int64(getDataBlockLen(enBlocks, dataBlocks)) < length {
-		globalLogger.LogIf(ctx, fmt.Errorf("getDataBlockLen(enBlocks, dataBlocks)(%d)/length(%d) - %w", getDataBlockLen(enBlocks, dataBlocks), length, reedsolomon.ErrShortData))
+	if int64(getDataBlockLen(enBlocks, DataBlocks)) < length {
 		return 0, reedsolomon.ErrShortData
 	}
 
@@ -64,7 +60,7 @@ func writeDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, data
 	var totalWritten int64
 
 	// Write all data blocks to dst.
-	for _, block := range enBlocks[:dataBlocks] {
+	for _, block := range enBlocks[:DataBlocks] {
 		// Skip blocks until we have reached our offset.
 		if offset >= int64(len(block)) {
 			// Decrement offset.
@@ -83,7 +79,6 @@ func writeDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, data
 			n, err := io.Copy(dst, bytes.NewReader(block[:write]))
 			if err != nil {
 				if err != io.ErrClosedPipe {
-					globalLogger.LogIf(ctx, err)
 				}
 				return 0, err
 			}
@@ -96,7 +91,6 @@ func writeDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, data
 		if err != nil {
 			// The writer will be closed incase of range queries, which will emit ErrClosedPipe.
 			if err != io.ErrClosedPipe {
-				globalLogger.LogIf(ctx, err)
 			}
 			return 0, err
 		}

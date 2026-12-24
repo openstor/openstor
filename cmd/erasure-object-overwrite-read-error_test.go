@@ -52,8 +52,8 @@ func TestErasurePutObjectReadErrorPreservesTransitionReference(t *testing.T) {
 	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	backend := obj.(*erasureServerPools).serverPools[0].sets[0]
-	disks := backend.getDisks()
+	backend := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0]
+	disks := backend.GetDisks()
 	for _, target := range []struct {
 		key  string
 		opts types.ObjectOptions
@@ -67,7 +67,7 @@ func TestErasurePutObjectReadErrorPreservesTransitionReference(t *testing.T) {
 			if _, err := backend.PutObject(ctx, bucket, target.key, mustGetPutObjReader(t, bytes.NewReader(original), int64(len(original)), "", ""), target.opts); err != nil {
 				t.Fatal(err)
 			}
-			metadata, readErrs := readAllFileInfo(ctx, disks, bucket, target.key, target.opts.VersionID, true)
+			metadata, readErrs := xl.ReadAllFileInfo(ctx, disks, bucket, target.key, target.opts.VersionID, true)
 			for i := range metadata {
 				if readErrs[i] != nil {
 					t.Fatal(readErrs[i])
@@ -79,10 +79,10 @@ func TestErasurePutObjectReadErrorPreservesTransitionReference(t *testing.T) {
 			if err := xlmeta.SetTransitionedObject(metadata[0].Metadata, transitionStorageReference()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := writeUniqueFileInfo(ctx, disks, bucket, target.key, metadata, len(disks)); err != nil {
+			if _, err := xl.WriteUniqueFileInfo(ctx, disks, bucket, target.key, metadata, len(disks)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := backend.getObjectInfo(ctx, bucket, target.key, types.ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, types.ErrErasureReadQuorum) {
+			if _, err := backend.GetObjectInfo(ctx, bucket, target.key, types.ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, types.ErrErasureReadQuorum) {
 				t.Fatalf("fixture must lack an old metadata read quorum: %v", err)
 			}
 			before, err := disks[0].ReadAll(ctx, bucket, types.PathJoin(target.key, xl.XLStorageFormatFile))
@@ -93,9 +93,9 @@ func TestErasurePutObjectReadErrorPreservesTransitionReference(t *testing.T) {
 			wrapped := append([]types.StorageAPI(nil), disks...)
 			wrapped[0] = transient
 			faulty := *backend
-			faulty.getDisks = func() []types.StorageAPI { return wrapped }
+			faulty.DisksFn = func() []types.StorageAPI { return wrapped }
 			// Exercise healing explicitly after checking the upload's disk state.
-			faulty.mrfOpCh = nil
+			faulty.MRFOpCh = nil
 			replacement := []byte("replacement on the three ordinary disks")
 			if _, err := faulty.PutObject(ctx, bucket, target.key, mustGetPutObjReader(t, bytes.NewReader(replacement), int64(len(replacement)), "", ""), target.opts); err != nil {
 				t.Fatalf("three ordinary disks must still satisfy write quorum: %v", err)
@@ -132,13 +132,13 @@ func TestXLStorageHealsPendingTransitionMetadata(t *testing.T) {
 	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	backend := obj.(*erasureServerPools).serverPools[0].sets[0]
-	disks := backend.getDisks()
+	backend := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0]
+	disks := backend.GetDisks()
 	original := bytes.Repeat([]byte("pending transition source."), 1<<16)
 	if _, err = backend.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(original), int64(len(original)), "", ""), types.ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	metadata, readErrs := readAllFileInfo(ctx, disks, bucket, key, "", false)
+	metadata, readErrs := xl.ReadAllFileInfo(ctx, disks, bucket, key, "", false)
 	for i := range metadata {
 		if readErrs[i] != nil {
 			t.Fatal(readErrs[i])
@@ -150,7 +150,7 @@ func TestXLStorageHealsPendingTransitionMetadata(t *testing.T) {
 		}
 		metadata[i].Metadata[types.TransitionDeleteIntentKey] = metadata[i].Metadata[types.TransitionReferenceKey]
 	}
-	if _, err := writeUniqueFileInfo(ctx, disks, bucket, key, metadata, len(disks)); err != nil {
+	if _, err := xl.WriteUniqueFileInfo(ctx, disks, bucket, key, metadata, len(disks)); err != nil {
 		t.Fatal(err)
 	}
 	if err := disks[0].Delete(ctx, bucket, types.PathJoin(key, metadata[0].DataDir, "part.1"), false); err != nil {
@@ -168,7 +168,7 @@ func TestXLStorageHealsPendingTransitionMetadata(t *testing.T) {
 		}
 	}
 	var got bytes.Buffer
-	if err := backend.getObject(ctx, bucket, key, 0, int64(len(original)), &got, types.ObjectOptions{}); err != nil || !bytes.Equal(got.Bytes(), original) {
+	if err := backend.GetObject(ctx, bucket, key, 0, int64(len(original)), &got, "", types.ObjectOptions{}); err != nil || !bytes.Equal(got.Bytes(), original) {
 		t.Fatalf("healing changed the source bytes: %d / %v", got.Len(), err)
 	}
 }

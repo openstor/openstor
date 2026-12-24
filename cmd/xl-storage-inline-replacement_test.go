@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
@@ -56,7 +57,7 @@ func TestXLStorageInlineReplacementRealErasure(t *testing.T) {
 					t.Fatalf("step %d retained stale inline bytes: got=%d want=%d err=%v", step, len(got), len(payload), readErr)
 				}
 				if len(payload) > 1<<20 {
-					for _, disk := range obj.(*erasureServerPools).serverPools[0].sets[0].getDisks() {
+					for _, disk := range obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0].GetDisks() {
 						fi, metadataErr := disk.ReadVersion(ctx, bucket, name, opts.VersionID, true)
 						if metadataErr != nil || len(fi.Data) != 0 {
 							t.Fatalf("step %d noninline object retained inline metadata: size=%d data=%d err=%v", step, fi.Size, len(fi.Data), metadataErr)
@@ -90,7 +91,7 @@ func TestXLStorageInlineMetadataPreservesData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, disk := range obj.(*erasureServerPools).serverPools[0].sets[0].getDisks() {
+	for _, disk := range obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0].GetDisks() {
 		fi, readErr := disk.ReadVersion(ctx, bucket, key, "", false)
 		if readErr != nil || len(fi.Data) != 0 {
 			t.Fatalf("metadata-only fixture unexpectedly contains data: %v", readErr)

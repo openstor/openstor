@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -27,21 +27,14 @@ import (
 
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
-var metacacheBufferPool = sync.Pool{
-	New: func() interface{} {
-		return new(bytes.Buffer)
-	},
-}
-
-func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.ListPathOptions) (entries metacache.EntriesSorted, err error) {
-	o.SetLogger(globalLogger, serverDebugLog)
+func (er *ErasureObjects) streamMetadataParts(ctx context.Context, o metacache.ListPathOptions) (entries metacache.EntriesSorted, err error) {
+	o.SetLogger(er.rt.logger(), er.rt.debug())
 	retries := 0
-	rpc := globalNotificationSys.restClientFromHash(o.Bucket)
+	rpc := er.rt.ListingRPC(o.Bucket)
 
 	for {
 		select {
@@ -52,7 +45,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.L
 
 		// If many failures, check the cache state.
 		if retries > 10 {
-			err := o.CheckMetacacheState(ctx, localMetacacheMgr, metacacheRPC(rpc))
+			err := o.CheckMetacacheState(ctx, er.rt.Metacache, rpc)
 			if err != nil {
 				return entries, fmt.Errorf("remote listing canceled: %w", err)
 			}
@@ -101,7 +94,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.L
 		case err == nil:
 		case errors.Is(err, io.ErrUnexpectedEOF):
 			if retries == 10 {
-				err := o.CheckMetacacheState(ctx, localMetacacheMgr, metacacheRPC(rpc))
+				err := o.CheckMetacacheState(ctx, er.rt.Metacache, rpc)
 				if err != nil {
 					return entries, fmt.Errorf("remote listing canceled: %w", err)
 				}
@@ -116,10 +109,10 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.L
 
 		// We got a stream to start at.
 		loadedPart := 0
-		buf := metacacheBufferPool.Get().(*bytes.Buffer)
+		buf := er.rt.metacacheBufferPool.Get().(*bytes.Buffer)
 		defer func() {
 			buf.Reset()
-			metacacheBufferPool.Put(buf)
+			er.rt.metacacheBufferPool.Put(buf)
 		}()
 		for {
 			select {
@@ -130,7 +123,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.L
 
 			if partN != loadedPart {
 				if retries > 10 {
-					err := o.CheckMetacacheState(ctx, localMetacacheMgr, metacacheRPC(rpc))
+					err := o.CheckMetacacheState(ctx, er.rt.Metacache, rpc)
 					if err != nil {
 						return entries, fmt.Errorf("waiting for next part %d: %w", partN, err)
 					}
@@ -162,7 +155,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.L
 				}
 				loadedPart = partN
 				bi, err := metacache.GetBlockInfo(fi, partN)
-				globalLogger.LogIf(ctx, err)
+				er.rt.logIf(ctx, err)
 				if err == nil {
 					if bi.PastPrefix(o.Prefix) {
 						return entries, io.EOF
@@ -182,7 +175,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.L
 					time.Sleep(retryDelay)
 					continue
 				default:
-					globalLogger.LogIf(ctx, err)
+					er.rt.logIf(ctx, err)
 					return entries, err
 				}
 			}
@@ -201,14 +194,14 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.L
 				return entries, nil
 			}
 			if !errors.Is(err, io.EOF) {
-				globalLogger.LogIf(ctx, err)
+				er.rt.logIf(ctx, err)
 				return entries, err
 			}
 
 			// We finished at the end of the block.
 			// And should not expect any more results.
 			bi, err := metacache.GetBlockInfo(fi, partN)
-			globalLogger.LogIf(ctx, err)
+			er.rt.logIf(ctx, err)
 			if err != nil || bi.EOS {
 				// We are done and there are no more parts.
 				return entries, io.EOF
@@ -224,8 +217,8 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o metacache.L
 }
 
 // Will return io.EOF if continuing would not yield more results.
-func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOptions) (entries metacache.EntriesSorted, err error) {
-	o.SetLogger(globalLogger, serverDebugLog)
+func (er *ErasureObjects) listPath(ctx context.Context, o metacache.ListPathOptions) (entries metacache.EntriesSorted, err error) {
+	o.SetLogger(er.rt.logger(), er.rt.debug())
 	o.Debugf(color.Green("listPath:")+" with options: %#v", o)
 
 	// See if we have the listing stored.
@@ -242,20 +235,20 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 
 		if !errors.Is(err, io.EOF) { // io.EOF is expected and should be returned but no need to log it.
 			// Log an return errors on unexpected errors.
-			globalLogger.LogIf(ctx, err)
+			er.rt.logIf(ctx, err)
 		}
 
 		return entries, err
 	}
 
 	meta := o.NewCache()
-	rpc := globalNotificationSys.restClientFromHash(o.Bucket)
+	rpc := er.rt.ListingRPC(o.Bucket)
 	var metaMu sync.Mutex
 
 	o.Debugln(color.Green("listPath:")+" scanning bucket:", o.Bucket, "basedir:", o.BaseDir, "prefix:", o.Prefix, "marker:", o.Marker)
 
 	// Disconnect from call above, but cancel on exit.
-	ctx, cancel := context.WithCancel(GlobalContext)
+	ctx, cancel := context.WithCancel(er.rt.context())
 	// We need to ask disks.
 	disks := er.getOnlineDisks()
 
@@ -268,7 +261,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 					meta.Error = err
 					meta.Status = metacache.ScanStateError
 				}
-				meta, _ = o.UpdateMetacacheListing(context.Background(), meta, localMetacacheMgr, metacacheRPC(rpc))
+				meta, _ = o.UpdateMetacacheListing(context.Background(), meta, er.rt.Metacache, rpc)
 				metaMu.Unlock()
 			}(err.Error())
 			cancel()
@@ -285,7 +278,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 
 	if len(disks) < askDisks {
 		err = types.InsufficientReadQuorum{}
-		globalLogger.LogIf(ctx, fmt.Errorf("listPath: Insufficient disks, %d of %d needed are available", len(disks), askDisks))
+		er.rt.logIf(ctx, fmt.Errorf("listPath: Insufficient disks, %d of %d needed are available", len(disks), askDisks))
 		cancel()
 		return
 	}
@@ -331,10 +324,10 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 					exit = true
 				}
 				metaMu.Lock()
-				meta.EndedCycle = intDataUpdateTracker.CurrentIndex()
-				meta, err = o.UpdateMetacacheListing(context.Background(), meta, localMetacacheMgr, metacacheRPC(rpc))
+				meta.EndedCycle = er.rt.dataUpdateTracker().CurrentIndex()
+				meta, err = o.UpdateMetacacheListing(context.Background(), meta, er.rt.Metacache, rpc)
 				if meta.Status == metacache.ScanStateError {
-					globalLogger.LogIf(ctx, err)
+					er.rt.logIf(ctx, err)
 					cancel()
 					exit = true
 				}
@@ -357,8 +350,8 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 				}
 				o.Debugln(color.Green("listPath:")+" saving block", b.N, "to", o.ObjectPath(b.N))
 				r, err := hash.NewReader(bytes.NewReader(b.Data), int64(len(b.Data)), "", "", int64(len(b.Data)))
-				globalLogger.LogIf(ctx, err)
-				custom := b.HeaderKV(globalLogger)
+				er.rt.logIf(ctx, err)
+				custom := b.HeaderKV(er.rt.logger())
 				_, err = er.putObject(ctx, types.OpenStorMetaBucket, o.ObjectPath(b.N), types.NewPutObjReader(r), types.ObjectOptions{
 					UserDefined:    custom,
 					NoLock:         true, // No need to hold namespace lock, each prefix caches uniquely.
@@ -380,7 +373,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 				// Update block 0 metadata.
 				var retries int
 				for {
-					meta := b.HeaderKV(globalLogger)
+					meta := b.HeaderKV(er.rt.logger())
 					fi := types.FileInfo{
 						Metadata: make(map[string]string, len(meta)),
 					}
@@ -396,7 +389,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 						return err
 					case types.InsufficientReadQuorum:
 					default:
-						globalLogger.LogIf(ctx, err)
+						er.rt.logIf(ctx, err)
 					}
 					if retries >= maxTries {
 						return err
@@ -415,7 +408,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 			Bucket:    o.Bucket,
 		}
 
-		err := cmdXLRuntime().ListPathRaw(ctx, xl.ListPathRawOptions{
+		err := er.rt.ListPathRaw(ctx, ListPathRawOptions{
 			Disks:        disks,
 			Bucket:       o.Bucket,
 			Path:         o.BaseDir,
@@ -448,10 +441,10 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 		// Save success
 		if meta.Error == "" {
 			meta.Status = metacache.ScanStateSuccess
-			meta.EndedCycle = intDataUpdateTracker.CurrentIndex()
+			meta.EndedCycle = er.rt.dataUpdateTracker().CurrentIndex()
 		}
 
-		meta, _ = o.UpdateMetacacheListing(context.Background(), meta, localMetacacheMgr, metacacheRPC(rpc))
+		meta, _ = o.UpdateMetacacheListing(context.Background(), meta, er.rt.Metacache, rpc)
 		metaMu.Unlock()
 
 		closeChannels()
@@ -460,7 +453,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 				metaMu.Lock()
 				meta.Error = err.Error()
 				meta.Status = metacache.ScanStateError
-				meta, _ = o.UpdateMetacacheListing(context.Background(), meta, localMetacacheMgr, metacacheRPC(rpc))
+				meta, _ = o.UpdateMetacacheListing(context.Background(), meta, er.rt.Metacache, rpc)
 				metaMu.Unlock()
 			}
 		}

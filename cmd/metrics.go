@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -459,7 +460,7 @@ func storageMetricsPrometheus(ch chan<- prometheus.Metric) {
 		Host: globalLocalNodeName,
 	})
 
-	onlineDisks, offlineDisks := getOnlineOfflineDisksStats(server.Disks)
+	onlineDisks, offlineDisks := xl.GetOnlineOfflineDisksStats(server.Disks)
 	totalDisks := offlineDisks.Merge(onlineDisks)
 
 	// Report total capacity

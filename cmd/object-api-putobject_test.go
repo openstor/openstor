@@ -137,9 +137,9 @@ func testObjectAPIPutObject(obj types.ObjectLayer, instanceType string, t TestEr
 
 		// Test case 21-23.
 		// With valid md5sum and sha256.
-		{bucket, object, data, md5Header(data), getSHA256Hash(data), int64(len(data)), getMD5Hash(data), nil},
-		{bucket, object, nilBytes, md5Header(nilBytes), getSHA256Hash(nilBytes), int64(len(nilBytes)), getMD5Hash(nilBytes), nil},
-		{bucket, object, fiveMBBytes, md5Header(fiveMBBytes), getSHA256Hash(fiveMBBytes), int64(len(fiveMBBytes)), getMD5Hash(fiveMBBytes), nil},
+		{bucket, object, data, md5Header(data), types.SHA256Hex(data), int64(len(data)), getMD5Hash(data), nil},
+		{bucket, object, nilBytes, md5Header(nilBytes), types.SHA256Hex(nilBytes), int64(len(nilBytes)), getMD5Hash(nilBytes), nil},
+		{bucket, object, fiveMBBytes, md5Header(fiveMBBytes), types.SHA256Hex(fiveMBBytes), int64(len(fiveMBBytes)), getMD5Hash(fiveMBBytes), nil},
 
 		// Test case 24-26.
 		// data with invalid md5sum in header

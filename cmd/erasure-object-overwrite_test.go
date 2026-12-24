@@ -31,7 +31,7 @@ func TestErasurePutObjectOverwritesInconsistentLocalMetadata(t *testing.T) {
 	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	disks := obj.(*erasureServerPools).serverPools[0].sets[0].getDisks()
+	disks := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0].GetDisks()
 	for _, target := range erasureOverwriteTargets() {
 		for _, split := range []string{"modtime", "metadata"} {
 			t.Run(target.name+"/"+split, func(t *testing.T) {
@@ -40,7 +40,7 @@ func TestErasurePutObjectOverwritesInconsistentLocalMetadata(t *testing.T) {
 				if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(original), int64(len(original)), "", ""), target.opts); err != nil {
 					t.Fatal(err)
 				}
-				metadata, readErrs := readAllFileInfo(ctx, disks, bucket, key, target.opts.VersionID, true)
+				metadata, readErrs := xl.ReadAllFileInfo(ctx, disks, bucket, key, target.opts.VersionID, true)
 				for i := range metadata {
 					if readErrs[i] != nil {
 						t.Fatal(readErrs[i])
@@ -51,7 +51,7 @@ func TestErasurePutObjectOverwritesInconsistentLocalMetadata(t *testing.T) {
 						metadata[i].Metadata["split"] = fmt.Sprint(i)
 					}
 				}
-				if _, err := writeUniqueFileInfo(ctx, disks, bucket, key, metadata, len(disks)); err != nil {
+				if _, err := xl.WriteUniqueFileInfo(ctx, disks, bucket, key, metadata, len(disks)); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, types.ErrErasureReadQuorum) {
@@ -89,7 +89,7 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	disks := obj.(*erasureServerPools).serverPools[0].sets[0].getDisks()
+	disks := obj.(*xl.ErasureServerPools).ServerPools[0].Sets[0].GetDisks()
 	for _, target := range erasureOverwriteTargets() {
 		for _, status := range []string{lifecycle.TransitionPending, lifecycle.TransitionComplete} {
 			for _, references := range []int{1, 2} {
@@ -99,7 +99,7 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 					if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(original), int64(len(original)), "", ""), target.opts); err != nil {
 						t.Fatal(err)
 					}
-					metadata, readErrs := readAllFileInfo(ctx, disks, bucket, key, target.opts.VersionID, true)
+					metadata, readErrs := xl.ReadAllFileInfo(ctx, disks, bucket, key, target.opts.VersionID, true)
 					for i := range metadata {
 						if readErrs[i] != nil {
 							t.Fatal(readErrs[i])
@@ -115,7 +115,7 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 							}
 						}
 					}
-					if _, err := writeUniqueFileInfo(ctx, disks, bucket, key, metadata, len(disks)); err != nil {
+					if _, err := xl.WriteUniqueFileInfo(ctx, disks, bucket, key, metadata, len(disks)); err != nil {
 						t.Fatal(err)
 					}
 					if _, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, types.ErrErasureReadQuorum) {
