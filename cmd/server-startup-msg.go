@@ -32,12 +32,8 @@ import (
 
 // Documentation links, these are part of message printing code.
 const (
-	ocQuickStartGuide     = "https://github.com/openstor/openstor-cli#readme"
-	goQuickStartGuide     = "https://github.com/openstor/openstor-sdk#readme"
-	jsQuickStartGuide     = "https://github.com/minio/minio-js#readme"
-	javaQuickStartGuide   = "https://github.com/minio/minio-java#readme"
-	pyQuickStartGuide     = "https://github.com/minio/minio-py#readme"
-	dotnetQuickStartGuide = "https://github.com/minio/minio-dotnet#readme"
+	cliQuickStartGuide = "https://github.com/openstor/openstor-cli#readme"
+	goQuickStartGuide  = "https://github.com/openstor/openstor-sdk#readme"
 )
 
 // generates format string depending on the string length and padding.
@@ -172,29 +168,22 @@ func printCLIAccessMsg(endPoint string, alias string) {
 	// Get saved credentials.
 	cred := globalActiveCred
 
-	// Configure 'mc', following block prints platform specific information for openstor client.
 	if color.IsTerminal() && !globalCLIContext.Anonymous {
-		logStartupMessage(color.Blue("\nCommand-line Access: ") + ocQuickStartGuide)
+		logStartupMessage(color.Blue("\nCommand-line Access: ") + cliQuickStartGuide)
+		command := "openstor-cli"
 		if runtime.GOOS == globalWindowsOSName {
-			mcMessage := fmt.Sprintf("$ oc.exe alias set %s %s %s %s", alias,
-				endPoint, cred.AccessKey, cred.SecretKey)
-			logStartupMessage(fmt.Sprintf(getFormatStr(len(mcMessage), 3), mcMessage))
-		} else {
-			mcMessage := fmt.Sprintf("$ oc alias set %s %s %s %s", alias,
-				endPoint, cred.AccessKey, cred.SecretKey)
-			logStartupMessage(fmt.Sprintf(getFormatStr(len(mcMessage), 3), mcMessage))
+			command = "openstor-cli.exe"
 		}
+		message := fmt.Sprintf("$ %s alias set %s %s %s %s", command, alias,
+			endPoint, cred.AccessKey, cred.SecretKey)
+		logStartupMessage(fmt.Sprintf(getFormatStr(len(message), 3), message))
 	}
 }
 
 // Prints startup message for Object API access, prints link to our SDK documentation.
 func printObjectAPIMsg() {
 	logStartupMessage(color.Blue("\nObject API (Amazon S3 compatible):"))
-	logStartupMessage(color.Blue("   Go: ") + fmt.Sprintf(getFormatStr(len(goQuickStartGuide), 8), goQuickStartGuide))
-	logStartupMessage(color.Blue("   Java (third-party MinIO SDK): ") + fmt.Sprintf(getFormatStr(len(javaQuickStartGuide), 6), javaQuickStartGuide))
-	logStartupMessage(color.Blue("   Python (third-party MinIO SDK): ") + fmt.Sprintf(getFormatStr(len(pyQuickStartGuide), 4), pyQuickStartGuide))
-	logStartupMessage(color.Blue("   JavaScript (third-party MinIO SDK): ") + jsQuickStartGuide)
-	logStartupMessage(color.Blue("   .NET (third-party MinIO SDK): ") + fmt.Sprintf(getFormatStr(len(dotnetQuickStartGuide), 6), dotnetQuickStartGuide))
+	logStartupMessage(color.Blue("   Go OpenStor SDK: ") + goQuickStartGuide)
 }
 
 // Get formatted disk/storage info message.
@@ -204,7 +193,7 @@ func getStorageInfoMsg(storageInfo StorageInfo) string {
 	onlineDisks, offlineDisks := getOnlineOfflineDisksStats(storageInfo.Disks)
 	if storageInfo.Backend.Type == madmin.Erasure {
 		if offlineDisks.Sum() > 0 {
-			mcMessage = "Use `oc admin info` to look for latest server/disk info\n"
+			mcMessage = "Use `openstor-cli admin info` to look for latest server/disk info\n"
 		}
 
 		diskInfo := fmt.Sprintf(" %d Online, %d Offline. ", onlineDisks.Sum(), offlineDisks.Sum())

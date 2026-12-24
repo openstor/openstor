@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"path"
 	"sort"
 	"strings"
@@ -203,5 +204,12 @@ func initConfig(objAPI ObjectLayer) error {
 	if objAPI == nil {
 		return errServerNotInitialized
 	}
-	return loadConfig(objAPI)
+	err := loadConfig(objAPI)
+	if errors.Is(err, errConfigNotFound) {
+		if err = newSrvConfig(objAPI); err != nil {
+			return err
+		}
+		return loadConfig(objAPI)
+	}
+	return err
 }
