@@ -61,10 +61,8 @@ func fatal(err error, msg string, data ...interface{}) {
 	} else {
 		errMsg = err.Error()
 	}
-	consoleLog(fatalMessage, errMsg)
+	consoleLog(fatalMsg{}, errMsg)
 }
-
-var fatalMessage fatalMsg
 
 type fatalMsg struct {
 }
@@ -139,8 +137,6 @@ func (f fatalMsg) pretty(msg string, args ...interface{}) {
 
 type infoMsg struct{}
 
-var info infoMsg
-
 func (i infoMsg) json(msg string, args ...interface{}) {
 	logJSON, err := json.Marshal(&log.Entry{
 		Level:   InformationLvl.String(),
@@ -163,10 +159,8 @@ func (i infoMsg) pretty(msg string, args ...interface{}) {
 
 // Info :
 func Info(msg string, data ...interface{}) {
-	consoleLog(info, msg+"\n", data...)
+	consoleLog(infoMsg{}, msg+"\n", data...)
 }
-
-var startupMessage startUpMsg
 
 type startUpMsg struct {
 }
@@ -183,5 +177,5 @@ func (s startUpMsg) pretty(msg string, args ...interface{}) {
 
 // StartupMessage :
 func StartupMessage(msg string, data ...interface{}) {
-	consoleLog(startupMessage, msg+"\n", data...)
+	consoleLog(startUpMsg{}, msg+"\n", data...)
 }
