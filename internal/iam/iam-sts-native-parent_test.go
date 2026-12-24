@@ -1,33 +1,27 @@
 // Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
-package cmd
+package iam
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestSTSNativeParentCurrentAuthority(t *testing.T) {
-	sys := NewIAMSys()
-	sys.store = &consoleIAMBindingMemoryStore{}
+	sys := newTestSys()
+	sys.store = &testMemoryStore{}
 	parent := auth.Credentials{AccessKey: "sts-parent", SecretKey: "parent-secret", Status: auth.AccountOn}
 	child := auth.Credentials{AccessKey: "sts-child", SecretKey: "child-secret", Status: auth.AccountOn, ParentUser: parent.AccessKey, SessionToken: "test-token", Expiration: time.Now().Add(time.Hour)}
 	sys.iamUsersMap[parent.AccessKey] = parent
 	sys.iamUsersMap[child.AccessKey] = child
 	sys.iamPolicyDocsMap["issued"] = iampolicy.ReadOnly
 	sys.iamPolicyDocsMap["current"] = iampolicy.ReadOnly
-	sys.iamUserPolicyMap[child.AccessKey] = newMappedPolicy("issued")
-	sys.iamUserPolicyMap[parent.AccessKey] = newMappedPolicy("current")
-	args := iampolicy.Args{AccountName: child.AccessKey, Action: iampolicy.GetObjectAction, BucketName: "native-bucket", ObjectName: "plain.txt", Claims: map[string]interface{}{iamPolicyClaimNameOpenID(): "issued"}}
+	sys.iamUserPolicyMap[child.AccessKey] = NewMappedPolicy("issued")
+	sys.iamUserPolicyMap[parent.AccessKey] = NewMappedPolicy("current")
+	args := iampolicy.Args{AccountName: child.AccessKey, Action: iampolicy.GetObjectAction, BucketName: "native-bucket", ObjectName: "plain.txt", Claims: map[string]interface{}{sys.claimNameOpenID(): "issued"}}
 	check := func(want bool) {
 		t.Helper()
 		if got := sys.IsAllowedSTS(args, parent.AccessKey); got != want {
@@ -59,7 +53,7 @@ func TestSTSNativeParentCurrentAuthority(t *testing.T) {
 	args.DenyOnly = true
 	check(false)
 	args.DenyOnly = false
-	sys.iamUserPolicyMap[parent.AccessKey] = newMappedPolicy("current")
+	sys.iamUserPolicyMap[parent.AccessKey] = NewMappedPolicy("current")
 	var deny iampolicy.Policy
 	if err := json.Unmarshal([]byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::native-bucket/*"]}]}`), &deny); err != nil {
 		t.Fatal(err)
@@ -68,7 +62,7 @@ func TestSTSNativeParentCurrentAuthority(t *testing.T) {
 	if err := sys.AddUsersToGroup("current-deny", []string{parent.AccessKey}); err != nil {
 		t.Fatal(err)
 	}
-	sys.iamGroupPolicyMap["current-deny"] = newMappedPolicy("deny")
+	sys.iamGroupPolicyMap["current-deny"] = NewMappedPolicy("deny")
 	check(false)
 	delete(sys.iamGroupPolicyMap, "current-deny")
 	check(true)
@@ -86,7 +80,7 @@ func TestSTSNativeParentCurrentAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	sys.iamPolicyDocsMap["deny"] = deny
-	sys.iamGroupPolicyMap["current-deny"] = newMappedPolicy("deny")
+	sys.iamGroupPolicyMap["current-deny"] = NewMappedPolicy("deny")
 	check(false)
 	delete(sys.iamGroupPolicyMap, "current-deny")
 	check(true)
@@ -112,85 +106,8 @@ func TestSTSNativeParentCurrentAuthority(t *testing.T) {
 	if !sys.IsAllowedSTS(args, "") {
 		t.Fatal("external empty-parent authority changed")
 	}
-	args.Claims[iamPolicyClaimNameOpenID()] = "unknown"
+	args.Claims[sys.claimNameOpenID()] = "unknown"
 	if sys.IsAllowedSTS(args, "") {
 		t.Fatal("external policy mismatch accepted")
 	}
-}
-
-func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
-	skipIfWindowsAdminErasureTestBed(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	bed, err := prepareAdminErasureTestBed(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bed.TearDown()
-	globalIAMSys.InitStore(bed.objLayer)
-	s3App := newFiberApp()
-	registerAPIRouterFiber(s3App)
-	s3Router := fiberHTTPTestHandler(s3App)
-	const parent = "signed-sts-parent"
-	if err = globalIAMSys.CreateUser(parent, madmin.UserInfo{SecretKey: "signed-parent-secret", Status: madmin.AccountEnabled}); err != nil {
-		t.Fatal(err)
-	}
-	if err = globalIAMSys.SetPolicy("signed-sts-policy", iampolicy.ReadOnly); err != nil {
-		t.Fatal(err)
-	}
-	if err = globalIAMSys.PolicyDBSet(parent, "signed-sts-policy", false); err != nil {
-		t.Fatal(err)
-	}
-	child, err := auth.GetNewCredentialsWithMetadata(map[string]interface{}{iamPolicyClaimNameOpenID(): "signed-sts-policy", expClaim: time.Now().Add(time.Hour).Unix()}, globalActiveCred.SecretKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child.ParentUser = parent
-	if err = globalIAMSys.SetTempUser(child.AccessKey, child, "signed-sts-policy"); err != nil {
-		t.Fatal(err)
-	}
-	const bucket = "signed-sts-native"
-	if err = bed.objLayer.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	request := func(want int) {
-		t.Helper()
-		req, e := newTestSignedRequestV4(http.MethodGet, "/"+bucket+"?location", 0, bytes.NewReader(nil), child.AccessKey, child.SecretKey, map[string]string{"X-Amz-Security-Token": child.SessionToken})
-		if e != nil {
-			t.Fatal(e)
-		}
-		recorder := httptest.NewRecorder()
-		s3Router.ServeHTTP(recorder, req)
-		if recorder.Code != want {
-			t.Fatalf("signed native STS status=%d expected=%d", recorder.Code, want)
-		}
-	}
-	request(200)
-	if err = globalIAMSys.SetUserStatus(parent, madmin.AccountDisabled); err != nil {
-		t.Fatal(err)
-	}
-	request(403)
-	if err = globalIAMSys.SetUserStatus(parent, madmin.AccountEnabled); err != nil {
-		t.Fatal(err)
-	}
-	request(200)
-	if err = globalIAMSys.PolicyDBSet(parent, "", false); err != nil {
-		t.Fatal(err)
-	}
-	request(403)
-	if err = globalIAMSys.PolicyDBSet(parent, "signed-sts-policy", false); err != nil {
-		t.Fatal(err)
-	}
-	request(200)
-	if err = globalIAMSys.DeleteUser(parent); err != nil {
-		t.Fatal(err)
-	}
-	request(403)
-	if err = globalIAMSys.CreateUser(parent, madmin.UserInfo{SecretKey: "signed-parent-secret", Status: madmin.AccountEnabled}); err != nil {
-		t.Fatal(err)
-	}
-	if err = globalIAMSys.PolicyDBSet(parent, "signed-sts-policy", false); err != nil {
-		t.Fatal(err)
-	}
-	request(403)
 }

@@ -246,7 +246,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		remote := lifecycleNativeDestination(t, dest)
 		defer remote.server.Close()
 		endpoint := strings.TrimPrefix(remote.server.URL, "http://")
-		current := madmin.BucketTarget{Endpoint: endpoint, TargetBucket: currentBucket, Type: madmin.ILMService, Label: "Current", Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: globalActiveCred.AccessKey, SecretKey: globalActiveCred.SecretKey}}
+		current := madmin.BucketTarget{Endpoint: endpoint, TargetBucket: currentBucket, Type: madmin.ILMService, Label: "Current", Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: serverState.activeCred.AccessKey, SecretKey: serverState.activeCred.SecretKey}}
 		old := cloneBucketTarget(current)
 		old.TargetBucket = oldBucket
 		old.Label = "Old"
@@ -513,7 +513,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		api := objectAPIHandlers{ObjectAPI: func() types.ObjectLayer { return source }}
 		goodBody := []byte(`<RestoreRequest><Days>1</Days></RestoreRequest>`)
 		badBody := []byte(`<RestoreRequest><Days>2</Days></RestoreRequest>`)
-		badRestore, err := newTestSignedRequestV4(http.MethodPost, "http://source.invalid/"+bucket+"/"+oi.Name+"?restore&versionId="+oi.VersionID, int64(len(goodBody)), bytes.NewReader(goodBody), globalActiveCred.AccessKey, globalActiveCred.SecretKey, nil)
+		badRestore, err := newTestSignedRequestV4(http.MethodPost, "http://source.invalid/"+bucket+"/"+oi.Name+"?restore&versionId="+oi.VersionID, int64(len(goodBody)), bytes.NewReader(goodBody), serverState.activeCred.AccessKey, serverState.activeCred.SecretKey, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

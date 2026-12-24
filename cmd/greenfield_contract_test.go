@@ -163,17 +163,17 @@ func TestAdminRemovedPathsReturn404(t *testing.T) {
 	}
 	defer os.RemoveAll(fsDir)
 	savedObject := newObjectLayerFn()
-	savedCred, savedNotify, savedIAM := globalActiveCred, globalNotificationSys, globalIAMSys
+	savedCred, savedNotify, savedIAM := serverState.activeCred, globalNotificationSys, serverState.iam
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
-		globalActiveCred, globalNotificationSys, globalIAMSys = savedCred, savedNotify, savedIAM
+		serverState.activeCred, globalNotificationSys, serverState.iam = savedCred, savedNotify, savedIAM
 	})
 	setObjectLayer(obj)
-	globalActiveCred = auth.Credentials{AccessKey: "admin-root", SecretKey: "admin-root-secret"}
+	serverState.activeCred = auth.Credentials{AccessKey: "admin-root", SecretKey: "admin-root-secret"}
 	globalNotificationSys = &NotificationSys{}
-	globalIAMSys = NewIAMSys()
-	globalIAMSys.store = newIAMObjectStore(obj)
-	close(globalIAMSys.configLoaded)
+	serverState.iam = newTestIAMSystem()
+	serverState.iam.InitStore(obj)
+	testIAMEnsureLoaded(serverState.iam)
 	a, _, err := configureServerHandlers(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -203,13 +203,13 @@ func TestSelectSubresourceReturns501(t *testing.T) {
 	savedObject := newObjectLayerFn()
 	t.Cleanup(func() { setObjectLayer(savedObject) })
 	setObjectLayer(obj)
-	globalActiveCred = auth.Credentials{AccessKey: "select-root", SecretKey: "select-root-secret"}
+	serverState.activeCred = auth.Credentials{AccessKey: "select-root", SecretKey: "select-root-secret"}
 	a, _, err := configureServerHandlers(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	handler := fiberHTTPTestHandler(a)
-	req, err := newTestSignedRequestV4(http.MethodPost, "/bucket/object?select", 0, nil, globalActiveCred.AccessKey, globalActiveCred.SecretKey, nil)
+	req, err := newTestSignedRequestV4(http.MethodPost, "/bucket/object?select", 0, nil, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestSTSLDAPRejectedWith400(t *testing.T) {
 	savedObject := newObjectLayerFn()
 	t.Cleanup(func() { setObjectLayer(savedObject) })
 	setObjectLayer(obj)
-	globalActiveCred = auth.Credentials{AccessKey: "sts-root", SecretKey: "sts-root-secret"}
+	serverState.activeCred = auth.Credentials{AccessKey: "sts-root", SecretKey: "sts-root-secret"}
 	a, _, err := configureServerHandlers(nil)
 	if err != nil {
 		t.Fatal(err)

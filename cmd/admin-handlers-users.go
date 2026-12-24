@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
@@ -65,7 +66,7 @@ func (a adminAPIHandlers) RemoveUser(w http.ResponseWriter, r *http.Request) {
 
 	accessKey := urlVar(r, "accessKey")
 
-	ok, _, err := globalIAMSys.IsTempUser(accessKey)
+	ok, _, err := serverState.iam.IsTempUser(accessKey)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -75,7 +76,7 @@ func (a adminAPIHandlers) RemoveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := globalIAMSys.DeleteUser(accessKey); err != nil {
+	if err := serverState.iam.DeleteUser(accessKey); err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
@@ -102,7 +103,7 @@ func (a adminAPIHandlers) ListUsers(w http.ResponseWriter, r *http.Request) {
 
 	password := cred.SecretKey
 
-	allCredentials, err := globalIAMSys.ListUsers()
+	allCredentials, err := serverState.iam.ListUsers()
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -151,7 +152,7 @@ func (a adminAPIHandlers) GetUserInfo(w http.ResponseWriter, r *http.Request) {
 
 	implicitPerm := name == accessKey
 	if !implicitPerm {
-		if !globalIAMSys.IsAllowed(iampolicy.Args{
+		if !serverState.iam.IsAllowed(iampolicy.Args{
 			AccountName:     accessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.GetUserAdminAction,
@@ -164,7 +165,7 @@ func (a adminAPIHandlers) GetUserInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	userInfo, err := globalIAMSys.GetUserInfo(name)
+	userInfo, err := serverState.iam.GetUserInfo(name)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -205,9 +206,9 @@ func (a adminAPIHandlers) UpdateGroupMembers(w http.ResponseWriter, r *http.Requ
 	}
 
 	if updReq.IsRemove {
-		err = globalIAMSys.RemoveUsersFromGroup(updReq.Group, updReq.Members)
+		err = serverState.iam.RemoveUsersFromGroup(updReq.Group, updReq.Members)
 	} else {
-		err = globalIAMSys.AddUsersToGroup(updReq.Group, updReq.Members)
+		err = serverState.iam.AddUsersToGroup(updReq.Group, updReq.Members)
 	}
 
 	if err != nil {
@@ -237,7 +238,7 @@ func (a adminAPIHandlers) GetGroup(w http.ResponseWriter, r *http.Request) {
 
 	group := urlVar(r, "group")
 
-	gdesc, err := globalIAMSys.GetGroupDescription(group)
+	gdesc, err := serverState.iam.GetGroupDescription(group)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -263,7 +264,7 @@ func (a adminAPIHandlers) ListGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, err := globalIAMSys.ListGroups()
+	groups, err := serverState.iam.ListGroups()
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -293,10 +294,10 @@ func (a adminAPIHandlers) SetGroupStatus(w http.ResponseWriter, r *http.Request)
 	status := urlVar(r, "status")
 
 	var err error
-	if status == statusEnabled {
-		err = globalIAMSys.SetGroupStatus(group, true)
-	} else if status == statusDisabled {
-		err = globalIAMSys.SetGroupStatus(group, false)
+	if status == iam.StatusEnabled {
+		err = serverState.iam.SetGroupStatus(group, true)
+	} else if status == iam.StatusDisabled {
+		err = serverState.iam.SetGroupStatus(group, false)
 	} else {
 		err = types.ErrInvalidArgument
 	}
@@ -329,12 +330,12 @@ func (a adminAPIHandlers) SetUserStatus(w http.ResponseWriter, r *http.Request) 
 	status := urlVar(r, "status")
 
 	// This API is not allowed to lookup accessKey user status
-	if accessKey == globalActiveCred.AccessKey {
+	if accessKey == serverState.activeCred.AccessKey {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInvalidRequest), r.URL)
 		return
 	}
 
-	if err := globalIAMSys.SetUserStatus(accessKey, madmin.AccountStatus(status)); err != nil {
+	if err := serverState.iam.SetUserStatus(accessKey, madmin.AccountStatus(status)); err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
@@ -388,7 +389,7 @@ func (a adminAPIHandlers) AddUser(w http.ResponseWriter, r *http.Request) {
 		if parentUser == "" {
 			parentUser = cred.AccessKey
 		}
-		if !globalIAMSys.IsAllowed(iampolicy.Args{
+		if !serverState.iam.IsAllowed(iampolicy.Args{
 			AccountName:     parentUser,
 			Groups:          cred.Groups,
 			Action:          iampolicy.CreateUserAdminAction,
@@ -401,7 +402,7 @@ func (a adminAPIHandlers) AddUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if implicitPerm && !globalIAMSys.IsAllowed(iampolicy.Args{
+	if implicitPerm && !serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     accessKey,
 		Groups:          cred.Groups,
 		Action:          iampolicy.CreateUserAdminAction,
@@ -451,7 +452,7 @@ func (a adminAPIHandlers) AddUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = globalIAMSys.CreateUser(accessKey, uinfo); err != nil {
+	if err = serverState.iam.CreateUser(accessKey, uinfo); err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
@@ -496,10 +497,10 @@ func (a adminAPIHandlers) AddServiceAccount(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	var proof nativeServiceCreationProof
+	var proof iam.ServiceCreationProof
 	if lockedNative {
 		var captureErr error
-		proof, captureErr = globalIAMSys.captureNativeServiceCreation(cred)
+		proof, captureErr = serverState.iam.CaptureNativeServiceCreation(cred)
 		if captureErr != nil {
 			writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, captureErr), r.URL)
 			return
@@ -508,7 +509,7 @@ func (a adminAPIHandlers) AddServiceAccount(w http.ResponseWriter, r *http.Reque
 	var reqBytes []byte
 	var err error
 	if protectedCreation {
-		proof.revision, proof.expires, err = signedGroupRelationshipCondition(r)
+		proof.Revision, proof.Expires, err = signedGroupRelationshipCondition(r)
 		if err == nil {
 			reqBytes, err = readProtectedServiceCreation(ctx, r, cred.SecretKey)
 		}
@@ -527,7 +528,7 @@ func (a adminAPIHandlers) AddServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	if protectedCreation {
-		if !validIAMBindingName(createReq.TargetUser) {
+		if !iam.ValidBindingName(createReq.TargetUser) {
 			writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 			return
 		}
@@ -541,7 +542,7 @@ func (a adminAPIHandlers) AddServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Disallow creating service accounts by root user.
-	if createReq.TargetUser == globalActiveCred.AccessKey {
+	if createReq.TargetUser == serverState.activeCred.AccessKey {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminAccountNotEligible), r.URL)
 		return
 	}
@@ -569,7 +570,7 @@ func (a adminAPIHandlers) AddServiceAccount(w http.ResponseWriter, r *http.Reque
 	// policy mint a brand new, less-restricted service account for its parent
 	// user and thereby escalate to the parent's full privileges.
 	ownAccountOp := targetUser == "" || targetUser == cred.AccessKey
-	if !globalIAMSys.IsAllowed(iampolicy.Args{
+	if !serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     cred.AccessKey,
 		Action:          iampolicy.CreateServiceAccountAdminAction,
 		ConditionValues: getConditionValues(r, "", cred.AccessKey, claims),
@@ -594,7 +595,7 @@ func (a adminAPIHandlers) AddServiceAccount(w http.ResponseWriter, r *http.Reque
 			IsOwner:         owner,
 			Claims:          claims,
 		}
-		if err := globalIAMSys.validateSubPolicyEscalation(callerArgs, createReq.Policy); err != nil {
+		if err := serverState.iam.ValidateSubPolicyEscalation(callerArgs, createReq.Policy); err != nil {
 			globalLogger.LogIf(ctx, err)
 			writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAccessDenied), r.URL)
 			return
@@ -609,18 +610,18 @@ func (a adminAPIHandlers) AddServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 	targetGroups = cred.Groups
 
-	opts := newServiceAccountOpts{sessionPolicy: createReq.Policy, accessKey: createReq.AccessKey, secretKey: createReq.SecretKey, allowExternalParent: cred.IsTemp() && cred.ParentUser == "" && targetUser == cred.AccessKey}
+	opts := iam.NewServiceAccountOpts{SessionPolicy: createReq.Policy, AccessKey: createReq.AccessKey, SecretKey: createReq.SecretKey, AllowExternalParent: cred.IsTemp() && cred.ParentUser == "" && targetUser == cred.AccessKey}
 	var newCred auth.Credentials
 	if lockedNative {
-		proof, err = globalIAMSys.captureNativeServiceParent(proof, targetUser)
+		proof, err = serverState.iam.CaptureNativeServiceParent(proof, targetUser)
 		if err == nil {
 			args := iampolicy.Args{AccountName: cred.AccessKey, Action: iampolicy.CreateServiceAccountAdminAction, ConditionValues: getConditionValues(r, "", cred.AccessKey, claims), IsOwner: owner, Claims: claims, DenyOnly: ownAccountOp}
-			newCred, err = globalIAMSys.createNativeServiceAccount(ctx, proof, targetGroups, opts, iamMutationGuard{credential: cred, args: args}, args)
+			newCred, err = serverState.iam.CreateNativeServiceAccount(ctx, proof, targetGroups, opts, iam.NewMutationGuard(cred, args), args)
 		}
 	} else {
-		newCred, err = globalIAMSys.NewServiceAccount(ctx, targetUser, targetGroups, opts)
+		newCred, err = serverState.iam.NewServiceAccount(ctx, targetUser, targetGroups, opts)
 	}
-	if errors.Is(err, errIAMBindingConflict) || (protectedCreation && errors.Is(err, errIAMCreateExists)) {
+	if errors.Is(err, iam.ErrBindingConflict) || (protectedCreation && errors.Is(err, iam.ErrCreateExists)) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
 		return
 	}
@@ -700,7 +701,7 @@ func (a adminAPIHandlers) UpdateServiceAccount(w http.ResponseWriter, r *http.Re
 
 	// Existence check: GetServiceAccount returns an error (mapped to a 404) when
 	// the target access key does not exist.
-	if _, _, err := globalIAMSys.GetServiceAccount(ctx, accessKey); err != nil {
+	if _, _, err := serverState.iam.GetServiceAccount(ctx, accessKey); err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
@@ -714,7 +715,7 @@ func (a adminAPIHandlers) UpdateServiceAccount(w http.ResponseWriter, r *http.Re
 	// full permissions and thereby escalate. Self-editing was removed upstream
 	// pending a redesign; users can still delete and re-create their keys.
 	// Matches upstream fix minio/minio#18928.
-	if !globalIAMSys.IsAllowed(iampolicy.Args{
+	if !serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     cred.AccessKey,
 		Action:          iampolicy.UpdateServiceAccountAdminAction,
 		ConditionValues: getConditionValues(r, "", cred.AccessKey, claims),
@@ -748,15 +749,15 @@ func (a adminAPIHandlers) UpdateServiceAccount(w http.ResponseWriter, r *http.Re
 			IsOwner:         owner,
 			Claims:          claims,
 		}
-		if err := globalIAMSys.validateSubPolicyEscalation(callerArgs, updateReq.NewPolicy); err != nil {
+		if err := serverState.iam.ValidateSubPolicyEscalation(callerArgs, updateReq.NewPolicy); err != nil {
 			globalLogger.LogIf(ctx, err)
 			writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAccessDenied), r.URL)
 			return
 		}
 	}
 
-	opts := updateServiceAccountOpts{sessionPolicy: updateReq.NewPolicy, secretKey: updateReq.NewSecretKey, status: updateReq.NewStatus}
-	err = globalIAMSys.UpdateServiceAccount(ctx, accessKey, opts)
+	opts := iam.UpdateServiceAccountOpts{SessionPolicy: updateReq.NewPolicy, SecretKey: updateReq.NewSecretKey, Status: updateReq.NewStatus}
+	err = serverState.iam.UpdateServiceAccount(ctx, accessKey, opts)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -804,13 +805,13 @@ func (a adminAPIHandlers) InfoServiceAccount(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	svcAccount, policy, err := globalIAMSys.GetServiceAccount(ctx, accessKey)
+	svcAccount, policy, err := serverState.iam.GetServiceAccount(ctx, accessKey)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
-	if !globalIAMSys.IsAllowed(iampolicy.Args{
+	if !serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     cred.AccessKey,
 		Action:          iampolicy.ListServiceAccountsAdminAction,
 		ConditionValues: getConditionValues(r, "", cred.AccessKey, claims),
@@ -836,12 +837,12 @@ func (a adminAPIHandlers) InfoServiceAccount(w http.ResponseWriter, r *http.Requ
 	if !impliedPolicy {
 		svcAccountPolicy = svcAccountPolicy.Merge(*policy)
 	} else {
-		policiesNames, err := globalIAMSys.PolicyDBGet(svcAccount.ParentUser, false)
+		policiesNames, err := serverState.iam.PolicyDBGet(svcAccount.ParentUser, false)
 		if err != nil {
 			writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 			return
 		}
-		svcAccountPolicy = svcAccountPolicy.Merge(globalIAMSys.GetCombinedPolicy(policiesNames...))
+		svcAccountPolicy = svcAccountPolicy.Merge(serverState.iam.GetCombinedPolicy(policiesNames...))
 	}
 
 	policyJSON, err := json.Marshal(svcAccountPolicy)
@@ -901,7 +902,7 @@ func (a adminAPIHandlers) ListServiceAccounts(w http.ResponseWriter, r *http.Req
 
 	user := r.URL.Query().Get("user")
 	if user != "" {
-		if !globalIAMSys.IsAllowed(iampolicy.Args{
+		if !serverState.iam.IsAllowed(iampolicy.Args{
 			AccountName:     cred.AccessKey,
 			Action:          iampolicy.ListServiceAccountsAdminAction,
 			ConditionValues: getConditionValues(r, "", cred.AccessKey, claims),
@@ -919,7 +920,7 @@ func (a adminAPIHandlers) ListServiceAccounts(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	serviceAccounts, err := globalIAMSys.ListServiceAccounts(ctx, targetAccount)
+	serviceAccounts, err := serverState.iam.ListServiceAccounts(ctx, targetAccount)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -981,13 +982,13 @@ func (a adminAPIHandlers) DeleteServiceAccount(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	svcAccount, _, err := globalIAMSys.GetServiceAccount(ctx, serviceAccount)
+	svcAccount, _, err := serverState.iam.GetServiceAccount(ctx, serviceAccount)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
-	adminPrivilege := globalIAMSys.IsAllowed(iampolicy.Args{
+	adminPrivilege := serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     cred.AccessKey,
 		Action:          iampolicy.RemoveServiceAccountAdminAction,
 		ConditionValues: getConditionValues(r, "", cred.AccessKey, claims),
@@ -1009,7 +1010,7 @@ func (a adminAPIHandlers) DeleteServiceAccount(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	err = globalIAMSys.DeleteServiceAccount(ctx, serviceAccount)
+	err = serverState.iam.DeleteServiceAccount(ctx, serviceAccount)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -1046,7 +1047,7 @@ func (a adminAPIHandlers) AccountInfoHandler(w http.ResponseWriter, r *http.Requ
 	isAllowedAccess := func(bucketName string) (rd, wr bool) {
 		// Use the following trick to filter in place
 		// https://github.com/golang/go/wiki/SliceTricks#filter-in-place
-		if globalIAMSys.IsAllowed(iampolicy.Args{
+		if serverState.iam.IsAllowed(iampolicy.Args{
 			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.ListBucketAction,
@@ -1059,7 +1060,7 @@ func (a adminAPIHandlers) AccountInfoHandler(w http.ResponseWriter, r *http.Requ
 			rd = true
 		}
 
-		if globalIAMSys.IsAllowed(iampolicy.Args{
+		if serverState.iam.IsAllowed(iampolicy.Args{
 			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.PutObjectAction,
@@ -1097,13 +1098,13 @@ func (a adminAPIHandlers) AccountInfoHandler(w http.ResponseWriter, r *http.Requ
 		accountPolicy = iampolicy.Admin
 	} else {
 		var policies []string
-		policies, err = globalIAMSys.PolicyDBGet(accountName, false)
+		policies, err = serverState.iam.PolicyDBGet(accountName, false)
 		if err != nil {
 			globalLogger.LogIf(ctx, err)
 			writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 			return
 		}
-		accountPolicy = globalIAMSys.GetCombinedPolicy(policies...)
+		accountPolicy = serverState.iam.GetCombinedPolicy(policies...)
 	}
 
 	acctInfo := madmin.AccountInfo{
@@ -1151,7 +1152,7 @@ func (a adminAPIHandlers) InfoCannedPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	policy, err := globalIAMSys.InfoPolicy(urlVar(r, "name"))
+	policy, err := serverState.iam.InfoPolicy(urlVar(r, "name"))
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -1175,7 +1176,7 @@ func (a adminAPIHandlers) ListCannedPolicies(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	policies, err := globalIAMSys.ListPolicies()
+	policies, err := serverState.iam.ListPolicies()
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
@@ -1211,7 +1212,7 @@ func (a adminAPIHandlers) RemoveCannedPolicy(w http.ResponseWriter, r *http.Requ
 
 	policyName := urlVar(r, "name")
 
-	if err := globalIAMSys.DeletePolicy(policyName); err != nil {
+	if err := serverState.iam.DeletePolicy(policyName); err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
@@ -1262,7 +1263,7 @@ func (a adminAPIHandlers) AddCannedPolicy(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err = globalIAMSys.SetPolicy(policyName, *iamPolicy); err != nil {
+	if err = serverState.iam.SetPolicy(policyName, *iamPolicy); err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
@@ -1292,7 +1293,7 @@ func (a adminAPIHandlers) SetPolicyForUserOrGroup(w http.ResponseWriter, r *http
 	isGroup := urlVar(r, "isGroup") == "true"
 
 	if !isGroup {
-		ok, _, err := globalIAMSys.IsTempUser(entityName)
+		ok, _, err := serverState.iam.IsTempUser(entityName)
 		if err != nil && err != types.ErrNoSuchUser {
 			writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 			return
@@ -1303,7 +1304,7 @@ func (a adminAPIHandlers) SetPolicyForUserOrGroup(w http.ResponseWriter, r *http
 		}
 	}
 
-	if err := globalIAMSys.PolicyDBSet(entityName, policyName, isGroup); err != nil {
+	if err := serverState.iam.PolicyDBSet(entityName, policyName, isGroup); err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}

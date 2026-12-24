@@ -28,11 +28,11 @@ func storageServerRequestValidate(r *http.Request) error {
 	}
 
 	claims := xjwt.NewStandardClaims()
-	if err = xjwt.ParseWithStandardClaims(token, claims, []byte(globalActiveCred.SecretKey)); err != nil {
+	if err = xjwt.ParseWithStandardClaims(token, claims, []byte(serverState.activeCred.SecretKey)); err != nil {
 		return errAuthentication
 	}
 
-	owner := claims.AccessKey == globalActiveCred.AccessKey || claims.Subject == globalActiveCred.AccessKey
+	owner := claims.AccessKey == serverState.activeCred.AccessKey || claims.Subject == serverState.activeCred.AccessKey
 	if !owner {
 		return errAuthentication
 	}

@@ -124,11 +124,11 @@ func isValidRegion(reqRegion string, confRegion string) bool {
 // also returns if the access key is owner/admin.
 func checkKeyValid(accessKey string) (auth.Credentials, bool, APIErrorCode) {
 	var owner = true
-	var cred = globalActiveCred
+	var cred = serverState.activeCred
 	if cred.AccessKey != accessKey {
 		// Check if the access key is part of users credentials.
 		var ok bool
-		if cred, ok = globalIAMSys.GetUser(accessKey); !ok {
+		if cred, ok = serverState.iam.GetUser(accessKey); !ok {
 			return cred, false, ErrInvalidAccessKeyID
 		}
 		owner = false

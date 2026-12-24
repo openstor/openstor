@@ -46,9 +46,9 @@ func TestConsoleVersionAuthorizationTaggingHTTPStorage(t *testing.T) {
 
 func testConsoleVersionAuthorizationTaggingHTTPStorage(obj types.ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 	ctx := context.Background()
-	globalIAMSys.InitStore(obj)
+	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: "version-tag-user", SecretKey: "version-tag-secret"}
-	if err := globalIAMSys.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObjectTagging","s3:PutObjectTagging","s3:DeleteObjectTagging"],"Resource":["arn:aws:s3:::` + bucket + `/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`
@@ -56,10 +56,10 @@ func testConsoleVersionAuthorizationTaggingHTTPStorage(obj types.ObjectLayer, in
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.SetPolicy("stored-tag-operations", *parsed); err != nil {
+	if err = serverState.iam.SetPolicy("stored-tag-operations", *parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.PolicyDBSet(user.AccessKey, "stored-tag-operations", false); err != nil {
+	if err = serverState.iam.PolicyDBSet(user.AccessKey, "stored-tag-operations", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, signature := range []string{"v4", "presigned"} {
@@ -154,9 +154,9 @@ func TestConsoleVersionAuthorizationRequestTaggingHTTPStorage(t *testing.T) {
 // that exact set, independently of signed headers and the old stored tags.
 func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj types.ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 	ctx := context.Background()
-	globalIAMSys.InitStore(obj)
+	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: "xml-tag-user", SecretKey: "xml-tag-secret"}
-	if err := globalIAMSys.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObjectTagging"],"Resource":["arn:aws:s3:::` + bucket + `/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"stage","s3:RequestObjectTag/environment":"prod"}}}]}`
@@ -164,10 +164,10 @@ func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj types.ObjectLa
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.SetPolicy("parsed-request-tag-operations", *parsed); err != nil {
+	if err = serverState.iam.SetPolicy("parsed-request-tag-operations", *parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.PolicyDBSet(user.AccessKey, "parsed-request-tag-operations", false); err != nil {
+	if err = serverState.iam.PolicyDBSet(user.AccessKey, "parsed-request-tag-operations", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, signature := range []string{"v4", "presigned"} {

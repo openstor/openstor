@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/logger"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
@@ -26,32 +27,32 @@ func cmdPeerHooks() xl.PeerHooks {
 	return xl.PeerHooks{
 		LocalLockServer: func() *storagelock.LocalLocker { return globalLockServer },
 		DeletePolicy: func(policyName string) error {
-			return globalIAMSys.DeletePolicy(policyName)
+			return serverState.iam.DeletePolicy(policyName)
 		},
 		LoadPolicy: func(ctx context.Context, objAPI types.ObjectLayer, policyName string) error {
-			return globalIAMSys.LoadPolicy(objAPI, policyName)
+			return serverState.iam.LoadPolicy(objAPI, policyName)
 		},
 		LoadPolicyMapping: func(ctx context.Context, objAPI types.ObjectLayer, userOrGroup string, isGroup bool) error {
-			return globalIAMSys.LoadPolicyMapping(objAPI, userOrGroup, isGroup)
+			return serverState.iam.LoadPolicyMapping(objAPI, userOrGroup, isGroup)
 		},
 		DeleteServiceAccount: func(ctx context.Context, accessKey string) error {
-			return globalIAMSys.DeleteServiceAccount(ctx, accessKey)
+			return serverState.iam.DeleteServiceAccount(ctx, accessKey)
 		},
 		LoadServiceAccount: func(accessKey string) error {
-			return globalIAMSys.LoadServiceAccount(accessKey)
+			return serverState.iam.LoadServiceAccount(accessKey)
 		},
 		DeleteUser: func(accessKey string) error {
-			return globalIAMSys.DeleteUser(accessKey)
+			return serverState.iam.DeleteUser(accessKey)
 		},
 		LoadUser: func(ctx context.Context, objAPI types.ObjectLayer, accessKey string, temp bool) error {
-			userType := regularUser
+			userType := iam.RegularUser
 			if temp {
-				userType = stsUser
+				userType = iam.STSUser
 			}
-			return globalIAMSys.LoadUser(objAPI, accessKey, userType)
+			return serverState.iam.LoadUser(objAPI, accessKey, userType)
 		},
 		LoadGroup: func(ctx context.Context, objAPI types.ObjectLayer, group string) error {
-			return globalIAMSys.LoadGroup(objAPI, group)
+			return serverState.iam.LoadGroup(objAPI, group)
 		},
 		StartProfiling: func(profiles []string) error {
 			globalProfilerMu.Lock()

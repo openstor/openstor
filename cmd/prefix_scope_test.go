@@ -187,9 +187,9 @@ func newPrefixTestServer(router http.Handler, transport string) *httptest.Server
 
 func setPrefixPolicy(t *testing.T, obj types.ObjectLayer, bucket, accessKey, action string) auth.Credentials {
 	t.Helper()
-	globalIAMSys.InitStore(obj)
+	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: accessKey, SecretKey: accessKey + "-secret"}
-	if err := globalIAMSys.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["` + action + `"],"Resource":["arn:aws:s3:::` + bucket + `"],"Condition":{"StringLike":{"s3:prefix":"tenant1/*"}}}]}`
@@ -197,10 +197,10 @@ func setPrefixPolicy(t *testing.T, obj types.ObjectLayer, bucket, accessKey, act
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.SetPolicy(accessKey+"-prefix-policy", *parsed); err != nil {
+	if err = serverState.iam.SetPolicy(accessKey+"-prefix-policy", *parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.PolicyDBSet(user.AccessKey, accessKey+"-prefix-policy", false); err != nil {
+	if err = serverState.iam.PolicyDBSet(user.AccessKey, accessKey+"-prefix-policy", false); err != nil {
 		t.Fatal(err)
 	}
 	return user

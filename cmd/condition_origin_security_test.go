@@ -184,9 +184,9 @@ func testListBucketRejectsSpoofedSourceIPHeader(obj types.ObjectLayer, instanceT
 
 func setSourceIPPolicy(t *testing.T, obj types.ObjectLayer, bucket, accessKey, sourceIP string) auth.Credentials {
 	t.Helper()
-	globalIAMSys.InitStore(obj)
+	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: accessKey, SecretKey: accessKey + "-secret"}
-	if err := globalIAMSys.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::` + bucket + `"],"Condition":{"IpAddress":{"aws:SourceIp":"` + sourceIP + `"}}}]}`
@@ -194,10 +194,10 @@ func setSourceIPPolicy(t *testing.T, obj types.ObjectLayer, bucket, accessKey, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.SetPolicy(accessKey+"-sourceip-policy", *parsed); err != nil {
+	if err = serverState.iam.SetPolicy(accessKey+"-sourceip-policy", *parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.PolicyDBSet(user.AccessKey, accessKey+"-sourceip-policy", false); err != nil {
+	if err = serverState.iam.PolicyDBSet(user.AccessKey, accessKey+"-sourceip-policy", false); err != nil {
 		t.Fatal(err)
 	}
 	return user

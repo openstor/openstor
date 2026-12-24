@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/openstor/openstor/internal/iam"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -27,24 +28,24 @@ func selfCredentialsFixture(t *testing.T) auth.Credentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	savedObj, savedIAM, savedNotify, savedCred := newObjectLayerFn(), globalIAMSys, globalNotificationSys, globalActiveCred
+	savedObj, savedIAM, savedNotify, savedCred := newObjectLayerFn(), serverState.iam, globalNotificationSys, serverState.activeCred
 	t.Cleanup(func() {
 		_ = obj.Shutdown(context.Background())
 		setObjectLayer(savedObj)
-		globalIAMSys, globalNotificationSys, globalActiveCred = savedIAM, savedNotify, savedCred
+		serverState.iam, globalNotificationSys, serverState.activeCred = savedIAM, savedNotify, savedCred
 		removeRoots([]string{root})
 	})
 	setObjectLayer(obj)
 	globalNotificationSys = &NotificationSys{}
-	globalActiveCred = auth.Credentials{AccessKey: "self-root", SecretKey: "self-root-secret"}
-	globalIAMSys = NewIAMSys()
-	globalIAMSys.store = newIAMObjectStore(obj)
-	close(globalIAMSys.configLoaded)
+	serverState.activeCred = auth.Credentials{AccessKey: "self-root", SecretKey: "self-root-secret"}
+	serverState.iam = newTestIAMSystem()
+	serverState.iam.InitStore(obj)
+	testIAMEnsureLoaded(serverState.iam)
 	user := auth.Credentials{AccessKey: "self-user", SecretKey: "self-original-secret", Status: auth.AccountOn, Groups: []string{"retained-group"}}
-	globalIAMSys.iamUsersMap[user.AccessKey] = user
-	globalIAMSys.iamGroupsMap["retained-group"] = GroupInfo{Status: statusEnabled}
-	globalIAMSys.iamPolicyDocsMap["self-readonly"] = iampolicy.ReadOnly
-	globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy("self-readonly")
+	testIAMUsers(serverState.iam)[user.AccessKey] = user
+	testIAMGroups(serverState.iam)["retained-group"] = iam.GroupInfo{Status: iam.StatusEnabled}
+	testIAMPolicyDocs(serverState.iam)["self-readonly"] = iampolicy.ReadOnly
+	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("self-readonly")
 	return user
 }
 
@@ -99,7 +100,7 @@ func TestSelfCredentialsHTTPContract(t *testing.T) {
 		if rec.Code != 400 {
 			t.Fatalf("invalid secret document accepted: status=%d", rec.Code)
 		}
-		if globalIAMSys.iamUsersMap[user.AccessKey].SecretKey != user.SecretKey {
+		if testIAMUsers(serverState.iam)[user.AccessKey].SecretKey != user.SecretKey {
 			t.Fatal("invalid secret encoding changed the credential")
 		}
 	}
@@ -118,22 +119,22 @@ func TestSelfCredentialsHTTPContract(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		api.SelfCredentials(rec, r)
-		if rec.Code != 400 || get(user).Code != 200 || globalIAMSys.iamUsersMap[user.AccessKey].SecretKey != user.SecretKey {
+		if rec.Code != 400 || get(user).Code != 200 || testIAMUsers(serverState.iam)[user.AccessKey].SecretKey != user.SecretKey {
 			t.Fatalf("invalid encrypted-body digest accepted: %d", rec.Code)
 		}
 	}
-	root := get(globalActiveCred)
+	root := get(serverState.activeCred)
 	if root.Code != 200 || !strings.Contains(root.Body.String(), `"kind":"root"`) || strings.Contains(root.Body.String(), `"canRotateSecret":true`) {
 		t.Fatalf("root contract: %d %s", root.Code, root.Body.String())
 	}
 	rec := httptest.NewRecorder()
-	api.SelfCredentials(rec, selfCredentialsRequest(t, http.MethodPut, globalActiveCred, `{"newSecretKey":"root-new-secret"}`))
+	api.SelfCredentials(rec, selfCredentialsRequest(t, http.MethodPut, serverState.activeCred, `{"newSecretKey":"root-new-secret"}`))
 	if rec.Code != 403 {
 		t.Fatalf("root rotation=%d", rec.Code)
 	}
 	// The deny applies even though regular users have implicit self permission.
-	globalIAMSys.iamPolicyDocsMap["self-denied"] = *parseTestPolicy(t, `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["admin:CreateUser"]}]}`)
-	globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy("self-denied")
+	testIAMPolicyDocs(serverState.iam)["self-denied"] = *parseTestPolicy(t, `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["admin:CreateUser"]}]}`)
+	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("self-denied")
 	denied := get(user)
 	if denied.Code != 200 || strings.Contains(denied.Body.String(), `"canRotateSecret":true`) {
 		t.Fatal("explicit deny not reflected")
@@ -143,7 +144,7 @@ func TestSelfCredentialsHTTPContract(t *testing.T) {
 	if rec.Code != 403 {
 		t.Fatalf("denied rotation=%d", rec.Code)
 	}
-	globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy("self-readonly")
+	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("self-readonly")
 	// Successful rotation has no credentials in its response; old signature dies.
 	rec = httptest.NewRecorder()
 	api.SelfCredentials(rec, selfCredentialsRequest(t, http.MethodPut, user, `{"newSecretKey":"self-replacement-secret"}`))
@@ -158,11 +159,9 @@ func TestSelfCredentialsHTTPContract(t *testing.T) {
 	if fresh := get(updated); fresh.Code != 200 {
 		t.Fatalf("new secret GET=%d %s", fresh.Code, fresh.Body.String())
 	}
-	globalIAMSys.store.rlock()
-	actual := globalIAMSys.iamUsersMap[user.AccessKey]
-	mapped := globalIAMSys.iamUserPolicyMap[user.AccessKey]
-	globalIAMSys.store.runlock()
-	if !reflect.DeepEqual(actual, updated) || !reflect.DeepEqual(mapped, newMappedPolicy("self-readonly")) {
+	actual := testIAMUsers(serverState.iam)[user.AccessKey]
+	mapped := testIAMUserPolicy(serverState.iam)[user.AccessKey]
+	if !reflect.DeepEqual(actual, updated) || !reflect.DeepEqual(mapped, iam.NewMappedPolicy("self-readonly")) {
 		t.Fatal("rotation changed status, groups or policy")
 	}
 }
@@ -178,14 +177,14 @@ func TestSelfCredentialsIdentityClasses(t *testing.T) {
 			claims[expClaim] = time.Now().Add(time.Hour).Unix()
 			claims[iamPolicyClaimNameOpenID()] = "self-readonly"
 		}
-		cred, err := auth.GetNewCredentialsWithMetadata(claims, globalActiveCred.SecretKey)
+		cred, err := auth.GetNewCredentialsWithMetadata(claims, serverState.activeCred.SecretKey)
 		if err != nil {
 			t.Fatal(err)
 		}
 		cred.ParentUser = user.AccessKey
-		globalIAMSys.iamUsersMap[cred.AccessKey] = cred
+		testIAMUsers(serverState.iam)[cred.AccessKey] = cred
 		if !service {
-			globalIAMSys.iamUserPolicyMap[cred.AccessKey] = newMappedPolicy("self-readonly")
+			testIAMUserPolicy(serverState.iam)[cred.AccessKey] = iam.NewMappedPolicy("self-readonly")
 		}
 		name := "sts"
 		if service {
@@ -202,12 +201,12 @@ func TestSelfCredentialsIdentityClasses(t *testing.T) {
 			t.Fatalf("%s rotated secret: %d", name, rec.Code)
 		}
 	}
-	globalIAMSys.store.lock()
+	testIAMStoreLock(serverState.iam)
 	waitCtx, waitCancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	start := time.Now()
-	err := globalIAMSys.RotateSelfSecret(waitCtx, user.AccessKey, user.SecretKey, "while-locked-secret", iampolicy.Args{})
+	err := serverState.iam.RotateSelfSecret(waitCtx, user.AccessKey, user.SecretKey, "while-locked-secret", iampolicy.Args{})
 	waitCancel()
-	globalIAMSys.store.unlock()
+	testIAMStoreUnlock(serverState.iam)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > time.Second {
 		t.Fatalf("IAM lock ignored cancellation: %v duration=%v", err, time.Since(start))
 	}
@@ -215,23 +214,20 @@ func TestSelfCredentialsIdentityClasses(t *testing.T) {
 
 func TestSelfCredentialsRevocationAndUnsupportedTopology(t *testing.T) {
 	user := selfCredentialsFixture(t)
-	if !globalIAMSys.IsAllowed(iampolicy.Args{AccountName: user.AccessKey, Action: iampolicy.CreateUserAdminAction, DenyOnly: true}) {
+	if !serverState.iam.IsAllowed(iampolicy.Args{AccountName: user.AccessKey, Action: iampolicy.CreateUserAdminAction, DenyOnly: true}) {
 		t.Fatal("fixture self permission missing")
 	}
-	globalIAMSys.store.lock()
-	globalIAMSys.iamPolicyDocsMap["revoked"] = *parseTestPolicy(t, `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["admin:CreateUser"]}]}`)
-	globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy("revoked")
-	globalIAMSys.store.unlock()
-	if err := globalIAMSys.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "revocation-new-secret", iampolicy.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
+	testIAMPolicyDocs(serverState.iam)["revoked"] = *parseTestPolicy(t, `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["admin:CreateUser"]}]}`)
+	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("revoked")
+	if err := serverState.iam.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "revocation-new-secret", iampolicy.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("revoked policy mutation=%v", err)
 	}
-	globalIAMSys.store.lock()
-	globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy("self-readonly")
-	globalIAMSys.store.unlock()
+	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("self-readonly")
 	savedDist := globalIsDistErasure
 	t.Cleanup(func() { globalIsDistErasure = savedDist })
 	for _, topology := range []string{"distributed"} {
 		globalIsDistErasure = true
+		testIAMSetDistributed(serverState.iam, true)
 		rec := httptest.NewRecorder()
 		adminAPIHandlers{}.SelfCredentials(rec, selfCredentialsRequest(t, http.MethodGet, user, ""))
 		if rec.Code != 200 || strings.Contains(rec.Body.String(), `"canRotateSecret":true`) {
@@ -242,14 +238,13 @@ func TestSelfCredentialsRevocationAndUnsupportedTopology(t *testing.T) {
 		if rec.Code != 403 {
 			t.Fatalf("%s PUT=%d", topology, rec.Code)
 		}
-		if err := globalIAMSys.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "topology-new-secret", iampolicy.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
+		if err := serverState.iam.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "topology-new-secret", iampolicy.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatalf("%s IAM mutation=%v", topology, err)
 		}
 	}
 	globalIsDistErasure = false
-	globalIAMSys.store.rlock()
-	actual := globalIAMSys.iamUsersMap[user.AccessKey]
-	globalIAMSys.store.runlock()
+	testIAMSetDistributed(serverState.iam, false)
+	actual := testIAMUsers(serverState.iam)[user.AccessKey]
 	if actual.SecretKey != user.SecretKey {
 		t.Fatal("rejected operation changed persisted secret")
 	}

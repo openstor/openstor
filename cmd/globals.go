@@ -38,7 +38,6 @@ import (
 	"github.com/openstor/openstor/internal/config/identity/openid"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/kms"
 
 	"github.com/openstor/openstor/pkg/certs"
@@ -93,7 +92,6 @@ const (
 	GlobalServiceExecutionInterval = time.Hour * 24 // 24 hrs.
 
 	// Refresh interval to update in-memory iam config cache.
-	globalRefreshIAMInterval = 5 * time.Minute
 
 	// Limit of location constraint XML for unauthenticated PUT bucket operations.
 	maxLocationConstraintSize = 3 * humanize.MiByte
@@ -154,7 +152,6 @@ var (
 	globalBucketMetadataSys *BucketMetadataSys
 	globalBucketMonitor     *bandwidth.Monitor
 	globalPolicySys         *PolicySys
-	globalIAMSys            *IAMSys
 
 	globalLifecycleSys       *LifecycleSys
 	globalBucketSSEConfigSys *BucketSSEConfigSys
@@ -212,11 +209,6 @@ var (
 
 	// Time when the server is started
 	globalBootTime = types.UTCNow()
-
-	globalActiveCred auth.Credentials
-
-	// Indicates if config is to be encrypted
-	globalConfigEncrypted bool
 
 	globalPublicCerts []*x509.Certificate
 

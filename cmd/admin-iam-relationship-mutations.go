@@ -14,89 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 const iamImpactCondition = "X-OpenStor-IAM-Impact-If-Match"
+
 const iamImpactExpires = "X-OpenStor-IAM-Impact-Expires"
-
-var errIAMRelationshipCommitted = errors.New("IAM mutation committed but acknowledgement incomplete")
-
-type iamRelationshipMutationResult struct {
-	Outcome  string                   `json:"outcome"`
-	Bindings iamBindingSnapshot       `json:"bindings"`
-	Impact   iamRelationshipsSnapshot `json:"impact"`
-}
-
-// Caller may only replace direct named bindings. Both the legacy binding CAS
-// and authoritative identity graph token are checked under the same write lock.
-func (sys *IAMSys) replaceNativeRelationshipBindings(kind, target, bindingRevision, impactRevision string, expires time.Time, policies []string, guard iamMutationGuard) (iamRelationshipMutationResult, error) {
-	var result iamRelationshipMutationResult
-	policies, err := canonicalIAMBindings(policies)
-	if err != nil {
-		return result, err
-	}
-	if !sys.Initialized() {
-		return result, types.ErrServerNotInitialized
-	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := sys.checkIAMMutationGuardsLocked([]iamMutationGuard{guard}); err != nil {
-		return result, err
-	}
-	list := guard
-	list.args.Action = iampolicy.ListUsersAdminAction
-	if err := sys.checkIAMMutationGuardsLocked([]iamMutationGuard{list}); err != nil {
-		return result, err
-	}
-	detail := guard
-	detail.args.Action = iampolicy.GetUserAdminAction
-	if kind == "group" {
-		detail.args.Action = iampolicy.GetGroupAdminAction
-	}
-	if err := sys.checkIAMMutationGuardsLocked([]iamMutationGuard{detail}); err != nil {
-		return result, err
-	}
-	now := time.Now().UTC()
-	if !expires.After(now) || expires.After(now.Add(30*time.Second)) {
-		return result, errIAMBindingConflict
-	}
-	currentToken, err := sys.nativeRelationshipTokenLocked(kind, target, expires)
-	if err != nil {
-		return result, err
-	}
-	if currentToken != impactRevision {
-		return result, errIAMBindingConflict
-	}
-	current, err := sys.nativeBindingsLocked(kind, target)
-	if err != nil {
-		return result, err
-	}
-	if current.Revision != bindingRevision {
-		return result, errIAMBindingConflict
-	}
-	impact, err := sys.nativeRelationshipsLocked(kind, target, now)
-	if err != nil {
-		return result, err
-	}
-	if err := sys.policyDBSet(target, strings.Join(policies, ","), regularUser, kind == "group"); err != nil {
-		return result, err
-	}
-	result.Bindings, err = sys.nativeBindingsLocked(kind, target)
-	if err != nil {
-		return result, errIAMRelationshipCommitted
-	}
-	// Binding changes do not alter relationship membership. The impact contains
-	// the exact pre-commit affected principals, with a fresh post-commit graph token.
-	impact.Revision, err = sys.nativeRelationshipTokenLocked(kind, target, impact.ExpiresAt)
-	if err != nil {
-		return result, errIAMRelationshipCommitted
-	}
-	result.Impact = impact
-	result.Outcome = "confirmed"
-	return result, nil
-}
 
 func signedRelationshipCondition(r *http.Request) (string, string, time.Time, error) {
 	var expires time.Time
@@ -119,13 +44,14 @@ func signedRelationshipCondition(r *http.Request) (string, string, time.Time, er
 	}
 	return values[0], values[1], expires, nil
 }
+
 func (a adminAPIHandlers) IAMRelationshipBindings(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMRelationshipBindings")
 	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	w.Header().Set("Cache-Control", "no-store")
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	kind, target := query.Get("kind"), query.Get("target")
-	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || len(query["target"]) != 1 || !validIAMBindingName(target) || (kind != "user" && kind != "group") {
+	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || len(query["target"]) != 1 || !iam.ValidBindingName(target) || (kind != "user" && kind != "group") {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
@@ -178,12 +104,12 @@ func (a adminAPIHandlers) IAMRelationshipBindings(w http.ResponseWriter, r *http
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrSlowDown), r.URL)
 		return
 	}
-	result, err := globalIAMSys.replaceNativeRelationshipBindings(kind, target, bindingRevision, impactRevision, expires, body.Policies, newIAMMutationGuard(r, credential, iampolicy.AttachPolicyAdminAction))
-	if errors.Is(err, errIAMRelationshipCommitted) {
+	result, err := serverState.iam.ReplaceNativeRelationshipBindings(kind, target, bindingRevision, impactRevision, expires, body.Policies, newIAMMutationGuard(r, credential, iampolicy.AttachPolicyAdminAction))
+	if errors.Is(err, iam.ErrRelationshipCommitted) {
 		writeErrorResponseJSON(ctx, w, APIError{Code: "IAMPropagationIncomplete", Description: "The mutation committed but its acknowledgement could not be completed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
 		return
 	}
-	if errors.Is(err, errIAMBindingConflict) {
+	if errors.Is(err, iam.ErrBindingConflict) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
 		return
 	}

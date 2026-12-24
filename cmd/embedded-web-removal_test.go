@@ -43,12 +43,12 @@ func TestEmbeddedWebRemovalReservedRPCNamespaces(t *testing.T) {
 // accidentally remove management, STS, metrics or the separate listener.
 func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	savedObject := newObjectLayerFn()
-	savedIAM, savedCred, savedNotification := globalIAMSys, globalActiveCred, globalNotificationSys
+	savedIAM, savedCred, savedNotification := serverState.iam, serverState.activeCred, globalNotificationSys
 	savedDist, savedErasure := globalIsDistErasure, globalIsErasure
 	savedConsole := globalOpenStorConsoleAddr
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
-		globalIAMSys, globalActiveCred, globalNotificationSys = savedIAM, savedCred, savedNotification
+		serverState.iam, serverState.activeCred, globalNotificationSys = savedIAM, savedCred, savedNotification
 		globalIsDistErasure, globalIsErasure = savedDist, savedErasure
 		globalOpenStorConsoleAddr = savedConsole
 	})
@@ -58,12 +58,12 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	}
 	defer os.RemoveAll(fsDir)
 	setObjectLayer(obj)
-	globalActiveCred = auth.Credentials{AccessKey: "protocol-root", SecretKey: "protocol-root-secret"}
+	serverState.activeCred = auth.Credentials{AccessKey: "protocol-root", SecretKey: "protocol-root-secret"}
 	globalNotificationSys = &NotificationSys{}
 	globalIsDistErasure, globalIsErasure = false, false
-	globalIAMSys = NewIAMSys()
-	globalIAMSys.store = newIAMObjectStore(obj)
-	close(globalIAMSys.configLoaded)
+	serverState.iam = newTestIAMSystem()
+	serverState.iam.InitStore(obj)
+	testIAMEnsureLoaded(serverState.iam)
 	t.Setenv(EnvPrometheusAuthType, "jwt")
 
 	for _, split := range []bool{false, true} {
@@ -118,7 +118,7 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
 			req.Header.Set("User-Agent", "Mozilla/5.0")
 			req.Header.Set("X-Amz-Content-Sha256", emptySHA256)
-			if err := signRequestV4(req, globalActiveCred.AccessKey, globalActiveCred.SecretKey); err != nil {
+			if err := signRequestV4(req, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey); err != nil {
 				t.Fatal(err)
 			}
 			rec := httptest.NewRecorder()
@@ -152,24 +152,24 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 func TestEmbeddedWebRemovalMetricsBearerAuthentication(t *testing.T) {
 	// The Web adapter previously owned this parser by name. Pin issuer, expiry
 	// and signature verification independently of metric collector state.
-	old := globalActiveCred
-	globalActiveCred = auth.Credentials{AccessKey: "metrics-root", SecretKey: "metrics-root-secret"}
-	t.Cleanup(func() { globalActiveCred = old })
+	old := serverState.activeCred
+	serverState.activeCred = auth.Credentials{AccessKey: "metrics-root", SecretKey: "metrics-root-secret"}
+	t.Cleanup(func() { serverState.activeCred = old })
 	h := AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	for _, tc := range []struct {
 		name, issuer, secret string
 		expiry               time.Time
 		want                 int
 	}{
-		{"valid", "prometheus", globalActiveCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusNoContent},
-		{"wrong-issuer", "console", globalActiveCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusForbidden},
-		{"missing-issuer", "", globalActiveCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusForbidden},
-		{"expired", "prometheus", globalActiveCred.SecretKey, types.UTCNow().Add(-time.Hour), http.StatusForbidden},
+		{"valid", "prometheus", serverState.activeCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusNoContent},
+		{"wrong-issuer", "console", serverState.activeCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusForbidden},
+		{"missing-issuer", "", serverState.activeCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusForbidden},
+		{"expired", "prometheus", serverState.activeCred.SecretKey, types.UTCNow().Add(-time.Hour), http.StatusForbidden},
 		{"forged", "prometheus", "wrong-secret", types.UTCNow().Add(time.Hour), http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			claims := xjwt.NewMapClaims()
-			claims.SetAccessKey(globalActiveCred.AccessKey)
+			claims.SetAccessKey(serverState.activeCred.AccessKey)
 			claims.SetExpiry(tc.expiry)
 			if tc.issuer != "" {
 				claims.MapClaims["iss"] = tc.issuer

@@ -122,7 +122,7 @@ func (b *BucketMetadata) Load(ctx context.Context, api types.ObjectLayer, name s
 		return errors.New("bucket name cannot be empty")
 	}
 	configFile := path.Join(bucketConfigPrefix, name, bucketMetadataFile)
-	data, err := readConfig(ctx, api, configFile)
+	data, err := types.ReadConfig(ctx, api, configFile)
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func loadBucketMetadata(ctx context.Context, objectAPI types.ObjectLayer, bucket
 func loadBucketMetadataUnlocked(ctx context.Context, objectAPI types.ObjectLayer, bucket string) (BucketMetadata, error) {
 	b := newBucketMetadata(bucket)
 	err := b.Load(ctx, objectAPI, b.Name)
-	if err != nil && !errors.Is(err, errConfigNotFound) {
+	if err != nil && !errors.Is(err, types.ErrConfigNotFound) {
 		return b, err
 	}
 
@@ -299,7 +299,7 @@ func (b *BucketMetadata) convertLegacyConfigs(ctx context.Context, objectAPI typ
 	for _, legacyFile := range legacyConfigs {
 		configFile := path.Join(bucketConfigPrefix, b.Name, legacyFile)
 
-		configData, err := readConfig(ctx, objectAPI, configFile)
+		configData, err := types.ReadConfig(ctx, objectAPI, configFile)
 		if err != nil {
 			switch err.(type) {
 			case types.ObjectExistsAsDirectory:
@@ -307,7 +307,7 @@ func (b *BucketMetadata) convertLegacyConfigs(ctx context.Context, objectAPI typ
 				// files in this folder with `.openstor.sys/buckets/bucket/configFile`
 				continue
 			}
-			if errors.Is(err, errConfigNotFound) {
+			if errors.Is(err, types.ErrConfigNotFound) {
 				// legacy file config not found, proceed to look for new metadata.
 				continue
 			}
@@ -359,7 +359,7 @@ func (b *BucketMetadata) convertLegacyConfigs(ctx context.Context, objectAPI typ
 
 	for legacyFile := range configs {
 		configFile := path.Join(bucketConfigPrefix, b.Name, legacyFile)
-		if err := deleteConfig(ctx, objectAPI, configFile); err != nil && !errors.Is(err, errConfigNotFound) {
+		if err := types.DeleteConfig(ctx, objectAPI, configFile); err != nil && !errors.Is(err, types.ErrConfigNotFound) {
 			// A future load would import this leftover legacy file again.
 			// Do not let a following RMW commit acknowledge settings that the
 			// next migration could replace with the old document.
@@ -389,12 +389,12 @@ func (b *BucketMetadata) Save(ctx context.Context, api types.ObjectLayer) error 
 	}
 
 	configFile := path.Join(bucketConfigPrefix, b.Name, bucketMetadataFile)
-	return saveConfig(ctx, api, configFile, data)
+	return types.SaveConfig(ctx, api, configFile, data)
 }
 
 // deleteBucketMetadata deletes bucket metadata
 // If config does not exist no error is returned.
-func deleteBucketMetadata(ctx context.Context, obj objectDeleter, bucket string) error {
+func deleteBucketMetadata(ctx context.Context, obj types.ObjectDeleter, bucket string) error {
 	metadataFiles := []string{
 		types.DataUsageCacheName,
 		lifecycleTargetRegistryFile,
@@ -402,7 +402,7 @@ func deleteBucketMetadata(ctx context.Context, obj objectDeleter, bucket string)
 	}
 	for _, metaFile := range metadataFiles {
 		configFile := path.Join(bucketConfigPrefix, bucket, metaFile)
-		if err := deleteConfig(ctx, obj, configFile); err != nil && err != errConfigNotFound {
+		if err := types.DeleteConfig(ctx, obj, configFile); err != nil && err != types.ErrConfigNotFound {
 			return err
 		}
 	}

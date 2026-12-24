@@ -186,8 +186,8 @@ func validateConfig(s config.Config, setDriveCounts []int) error {
 func lookupConfigs(s config.Config, setDriveCounts []int) {
 	ctx := GlobalContext
 	var err error
-	if !globalActiveCred.IsValid() {
-		globalActiveCred, err = config.LookupCreds(s[config.CredentialsSubSys][config.Default])
+	if !serverState.activeCred.IsValid() {
+		serverState.activeCred, err = config.LookupCreds(s[config.CredentialsSubSys][config.Default])
 		if err != nil {
 			globalLogger.LogIf(ctx, fmt.Errorf("Invalid credentials configuration: %w", err))
 		}

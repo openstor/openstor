@@ -4681,6 +4681,48 @@
         "file": "internal/storage/xl/admin_heal_ops.go",
         "name": "ErrInternalHealState",
         "reason": "static heal error sentinel mapped to admin API error"
+      },
+      {
+        "package": "internal/iam",
+        "file": "internal/iam/iam.go",
+        "name": "ErrCreateExists",
+        "reason": "static IAM error sentinel compared by identity"
+      },
+      {
+        "package": "internal/iam",
+        "file": "internal/iam/native.go",
+        "name": "ErrBindingConflict",
+        "reason": "static IAM binding conflict sentinel compared by identity"
+      },
+      {
+        "package": "internal/iam",
+        "file": "internal/iam/native.go",
+        "name": "ErrRelationshipCommitted",
+        "reason": "static IAM relationship acknowledgement sentinel"
+      },
+      {
+        "package": "internal/iam",
+        "file": "internal/iam/native.go",
+        "name": "ErrSelfSecretConflict",
+        "reason": "static self-credential conflict sentinel compared by identity"
+      },
+      {
+        "package": "internal/iam",
+        "file": "internal/iam/native.go",
+        "name": "bindingRevisionKey",
+        "reason": "process-local immutable random HMAC key generated once at startup"
+      },
+      {
+        "package": "internal/iam",
+        "file": "internal/iam/token.go",
+        "name": "ErrAuthentication",
+        "reason": "static credential token error sentinel compared by identity"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/config.go",
+        "name": "ErrConfigNotFound",
+        "reason": "static config-not-found sentinel compared by identity"
       }
     ],
     "serviceLocatorAllowlist": []

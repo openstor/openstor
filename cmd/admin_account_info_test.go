@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/openstor/openstor/internal/iam"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -50,17 +51,17 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 	globalObjLayerMutex.Lock()
 	savedObjectAPI := globalObjectAPI
 	globalObjLayerMutex.Unlock()
-	savedIAM, savedNotification := globalIAMSys, globalNotificationSys
-	savedCred := globalActiveCred
+	savedIAM, savedNotification := serverState.iam, globalNotificationSys
+	savedCred := serverState.activeCred
 	t.Cleanup(func() {
 		globalObjLayerMutex.Lock()
 		globalObjectAPI = savedObjectAPI
 		globalObjLayerMutex.Unlock()
-		globalIAMSys, globalNotificationSys = savedIAM, savedNotification
-		globalActiveCred = savedCred
+		serverState.iam, globalNotificationSys = savedIAM, savedNotification
+		serverState.activeCred = savedCred
 	})
 
-	globalActiveCred = auth.Credentials{AccessKey: "account-info-root", SecretKey: "account-info-root-secret"}
+	serverState.activeCred = auth.Credentials{AccessKey: "account-info-root", SecretKey: "account-info-root-secret"}
 	globalNotificationSys = &NotificationSys{}
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	objectAPI := accountInfoTestObjectLayer{buckets: []types.BucketInfo{
@@ -71,10 +72,10 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 	globalObjLayerMutex.Lock()
 	globalObjectAPI = objectAPI
 	globalObjLayerMutex.Unlock()
-	globalIAMSys = NewIAMSys()
+	serverState.iam = newTestIAMSystem()
 	// No persistence or background goroutines are needed for this handler.
-	globalIAMSys.store = newIAMObjectStore(objectAPI)
-	close(globalIAMSys.configLoaded)
+	serverState.iam.InitStore(objectAPI)
+	testIAMEnsureLoaded(serverState.iam)
 
 	const scopedDoc = `{"Version":"2012-10-17","Statement":[
 		{"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::read-bucket"]},
@@ -86,16 +87,16 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 		{"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::read-bucket"]}
 	]}`
 	scopedPolicy := *parseTestPolicy(t, scopedDoc)
-	globalIAMSys.iamPolicyDocsMap["account-info-scoped"] = scopedPolicy
-	globalIAMSys.iamPolicyDocsMap["account-info-parent"] = iampolicy.ReadWrite
+	testIAMPolicyDocs(serverState.iam)["account-info-scoped"] = scopedPolicy
+	testIAMPolicyDocs(serverState.iam)["account-info-parent"] = iampolicy.ReadWrite
 	// A mutable canned policy must not replace the root's built-in policy.
-	globalIAMSys.iamPolicyDocsMap["consoleAdmin"] = scopedPolicy
+	testIAMPolicyDocs(serverState.iam)["consoleAdmin"] = scopedPolicy
 	regular := auth.Credentials{AccessKey: "account-info-user", SecretKey: "account-info-user-secret"}
 	parent := auth.Credentials{AccessKey: "account-info-parent", SecretKey: "account-info-parent-secret"}
-	globalIAMSys.iamUsersMap[regular.AccessKey] = regular
-	globalIAMSys.iamUserPolicyMap[regular.AccessKey] = newMappedPolicy("account-info-scoped")
-	globalIAMSys.iamUsersMap[parent.AccessKey] = parent
-	globalIAMSys.iamUserPolicyMap[parent.AccessKey] = newMappedPolicy("account-info-parent")
+	testIAMUsers(serverState.iam)[regular.AccessKey] = regular
+	testIAMUserPolicy(serverState.iam)[regular.AccessKey] = iam.NewMappedPolicy("account-info-scoped")
+	testIAMUsers(serverState.iam)[parent.AccessKey] = parent
+	testIAMUserPolicy(serverState.iam)[parent.AccessKey] = iam.NewMappedPolicy("account-info-parent")
 
 	request := func(t *testing.T, cred auth.Credentials, wantOwner bool) *httptest.ResponseRecorder {
 		t.Helper()
@@ -162,19 +163,19 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 	}
 
 	t.Run("root", func(t *testing.T) {
-		info := readAccount(t, globalActiveCred, true)
+		info := readAccount(t, serverState.activeCred, true)
 		assertAccess(t, info, map[string]madmin.AccountAccess{
 			"read-bucket":   {Read: true, Write: true},
 			"write-bucket":  {Read: true, Write: true},
 			"hidden-bucket": {Read: true, Write: true},
 		})
 		assertPolicy(t, info.Policy, iampolicy.Admin)
-		if _, found := globalIAMSys.iamUsersMap[globalActiveCred.AccessKey]; found {
+		if _, found := testIAMUsers(serverState.iam)[serverState.activeCred.AccessKey]; found {
 			t.Fatal("root credential was inserted into IAM")
 		}
 	})
 	// Pin the original cause: root is still deliberately absent from IAM.
-	if _, err := globalIAMSys.PolicyDBGet(globalActiveCred.AccessKey, false); !errors.Is(err, types.ErrNoSuchUser) {
+	if _, err := serverState.iam.PolicyDBGet(serverState.activeCred.AccessKey, false); !errors.Is(err, types.ErrNoSuchUser) {
 		t.Fatalf("root IAM lookup=%v, want errNoSuchUser", err)
 	}
 
@@ -194,7 +195,7 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 		if service {
 			claims[parentClaim] = parent.AccessKey
 			if mismatchedClaim {
-				claims[parentClaim] = globalActiveCred.AccessKey
+				claims[parentClaim] = serverState.activeCred.AccessKey
 			}
 			claims[iamPolicyClaimNameSA()] = "embedded-policy"
 		} else {
@@ -204,14 +205,14 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 				claims[iamPolicyClaimNameOpenID()] = "account-info-scoped"
 			}
 		}
-		cred, err := auth.GetNewCredentialsWithMetadata(claims, globalActiveCred.SecretKey)
+		cred, err := auth.GetNewCredentialsWithMetadata(claims, serverState.activeCred.SecretKey)
 		if err != nil {
 			t.Fatal(err)
 		}
 		cred.ParentUser = parent.AccessKey
-		globalIAMSys.iamUsersMap[cred.AccessKey] = cred
+		testIAMUsers(serverState.iam)[cred.AccessKey] = cred
 		if !service {
-			globalIAMSys.iamUserPolicyMap[cred.AccessKey] = newMappedPolicy("account-info-parent")
+			testIAMUserPolicy(serverState.iam)[cred.AccessKey] = iam.NewMappedPolicy("account-info-parent")
 		}
 		return cred
 	}
@@ -233,7 +234,7 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 	}
 
 	t.Run("root-invalid-signature", func(t *testing.T) {
-		req, err := newTestSignedRequestV4(http.MethodGet, adminPathPrefix+adminAPIVersionPrefix+"/accountinfo", 0, nil, globalActiveCred.AccessKey, "wrong-account-info-secret", nil)
+		req, err := newTestSignedRequestV4(http.MethodGet, adminPathPrefix+adminAPIVersionPrefix+"/accountinfo", 0, nil, serverState.activeCred.AccessKey, "wrong-account-info-secret", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

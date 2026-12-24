@@ -865,7 +865,7 @@ func toAdminAPIErr(ctx context.Context, err error) APIError {
 		}
 	default:
 		switch {
-		case errors.Is(err, errConfigNotFound):
+		case errors.Is(err, types.ErrConfigNotFound):
 			apiErr = APIError{
 				Code:           "XOpenStorConfigError",
 				Description:    err.Error(),

@@ -4,186 +4,30 @@ package cmd
 
 import (
 	"bytes"
-	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
-	"unicode/utf8"
 
-	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const iamBindingCapability = "X-OpenStor-IAM-Bindings"
+
 const iamBindingCondition = "X-OpenStor-IAM-If-Match"
+
 const iamBindingRevision = "X-OpenStor-IAM-Revision"
-
-var errIAMBindingConflict = errors.New("IAM bindings changed")
-var errIAMCreateExists = errors.New("IAM target already exists")
-
-// Revisions fingerprint identity bytes without exposing a dictionary oracle
-// for weak secrets. The random process key never leaves the server; restarting
-// invalidates open drafts. Native multi-writer deployments are unsupported.
-var iamBindingRevisionKey = func() [32]byte {
-	var key [32]byte
-	if _, err := rand.Read(key[:]); err != nil {
-		panic("cannot initialize IAM binding revision key")
-	}
-	return key
-}()
-
-type iamBindingSnapshot struct {
-	Kind        string   `json:"kind"`
-	Target      string   `json:"target"`
-	Policies    []string `json:"policies"`
-	Revision    string   `json:"revision"`
-	Conditional bool     `json:"conditional"`
-}
 
 // This protocol deliberately covers one native IAM writer. Process-local IAM
 // locks cannot implement a distributed compare-and-swap against asynchronous
 // peers or shared external storage.
 func iamBindingSupported() bool {
-	return iamBindingSupportedFor(globalIAMSys, globalIsDistErasure, false)
-}
-
-func iamBindingSupportedFor(sys *IAMSys, distributed, externalStore bool) bool {
-	if sys == nil || !sys.Initialized() || distributed || externalStore {
-		return false
-	}
-	_, ok := sys.store.(*IAMObjectStore)
-	return ok
-}
-
-func validIAMBindingName(value string) bool {
-	return value != "" && len(value) <= 128 && utf8.ValidString(value) && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\x00\r\n/\\,")
-}
-
-func canonicalIAMBindings(policies []string) ([]string, error) {
-	if len(policies) > 100 {
-		return nil, types.ErrInvalidArgument
-	}
-	result := append([]string{}, policies...)
-	sort.Strings(result)
-	for i, name := range result {
-		if !validIAMBindingName(name) || (i > 0 && name == result[i-1]) {
-			return nil, types.ErrInvalidArgument
-		}
-	}
-	return result, nil
-}
-
-func iamBindingsRevision(kind, target string, policies []string, identity any) string {
-	data, _ := json.Marshal(struct {
-		Kind, Target string
-		Policies     []string
-		Identity     any
-	}{kind, target, policies, identity})
-	hash := hmac.New(sha256.New, iamBindingRevisionKey[:])
-	_, _ = hash.Write(data)
-	return hex.EncodeToString(hash.Sum(nil))
-}
-
-// Caller holds the same store lock used by every legacy policy mutation.
-func (sys *IAMSys) nativeBindingsLocked(kind, target string) (iamBindingSnapshot, error) {
-	result := iamBindingSnapshot{Kind: kind, Target: target, Policies: []string{}, Conditional: true}
-	var identity any
-	if !validIAMBindingName(target) {
-		return result, types.ErrIAMActionNotAllowed
-	}
-	if kind == "user" {
-		credential, ok := sys.iamUsersMap[target]
-		if !ok {
-			return result, types.ErrNoSuchUser
-		}
-		if target == globalActiveCred.AccessKey || credential.IsTemp() || credential.IsServiceAccount() {
-			return result, types.ErrIAMActionNotAllowed
-		}
-		result.Policies = sys.iamUserPolicyMap[target].toSlice()
-		memberships := sys.iamUserGroupMemberships[target].ToSlice()
-		sort.Strings(memberships)
-		type groupSnapshot struct {
-			Name     string
-			Info     GroupInfo
-			Policies []string
-		}
-		groupSnapshots := make([]groupSnapshot, 0, len(memberships))
-		for _, group := range memberships {
-			info := sys.iamGroupsMap[group]
-			info.Members = append([]string{}, info.Members...)
-			sort.Strings(info.Members)
-			groupPolicies := sys.iamGroupPolicyMap[group].toSlice()
-			sort.Strings(groupPolicies)
-			groupSnapshots = append(groupSnapshots, groupSnapshot{group, info, groupPolicies})
-		}
-		identity = struct {
-			Credential  any
-			Memberships []string
-			Groups      []groupSnapshot
-		}{credential, memberships, groupSnapshots}
-	} else if kind == "group" {
-		if _, ok := sys.iamGroupsMap[target]; !ok {
-			return result, types.ErrNoSuchGroup
-		}
-		result.Policies = sys.iamGroupPolicyMap[target].toSlice()
-		group := sys.iamGroupsMap[target]
-		group.Members = append([]string{}, group.Members...)
-		sort.Strings(group.Members)
-		identity = group
-	} else {
-		return result, types.ErrInvalidArgument
-	}
-	result.Policies = append([]string{}, result.Policies...)
-	sort.Strings(result.Policies)
-	result.Revision = iamBindingsRevision(kind, target, result.Policies, identity)
-	return result, nil
-}
-
-func (sys *IAMSys) nativeBindings(kind, target string) (iamBindingSnapshot, error) {
-	if !sys.Initialized() {
-		return iamBindingSnapshot{}, types.ErrServerNotInitialized
-	}
-	sys.store.rlock()
-	defer sys.store.runlock()
-	return sys.nativeBindingsLocked(kind, target)
-}
-
-func (sys *IAMSys) replaceNativeBindings(kind, target, revision string, policies []string, guards ...iamMutationGuard) (iamBindingSnapshot, error) {
-	policies, err := canonicalIAMBindings(policies)
-	if err != nil {
-		return iamBindingSnapshot{}, err
-	}
-	if !sys.Initialized() {
-		return iamBindingSnapshot{}, types.ErrServerNotInitialized
-	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := sys.checkIAMMutationGuardsLocked(guards); err != nil {
-		return iamBindingSnapshot{}, err
-	}
-	current, err := sys.nativeBindingsLocked(kind, target)
-	if err != nil {
-		return current, err
-	}
-	if current.Revision != revision {
-		return current, errIAMBindingConflict
-	}
-	if err = sys.policyDBSet(target, strings.Join(policies, ","), regularUser, kind == "group"); err != nil {
-		return current, err
-	}
-	return sys.nativeBindingsLocked(kind, target)
+	return iam.SupportedFor(serverState.iam, globalIsDistErasure, false)
 }
 
 // IAMPolicyBindings returns or atomically replaces direct named bindings. It
@@ -193,7 +37,7 @@ func (a adminAPIHandlers) IAMPolicyBindings(w http.ResponseWriter, r *http.Reque
 	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	kind, target := query.Get("kind"), query.Get("target")
-	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || len(query["target"]) != 1 || (kind != "user" && kind != "group") || !validIAMBindingName(target) {
+	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || len(query["target"]) != 1 || (kind != "user" && kind != "group") || !iam.ValidBindingName(target) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
@@ -213,13 +57,13 @@ func (a adminAPIHandlers) IAMPolicyBindings(w http.ResponseWriter, r *http.Reque
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrNotImplemented), r.URL)
 		return
 	}
-	var snapshot iamBindingSnapshot
-	if err := globalIAMSys.validateIAMMutationGuard(newIAMMutationGuard(r, credential, action)); err != nil {
+	var snapshot iam.BindingSnapshot
+	if err := serverState.iam.ValidateMutationGuard(newIAMMutationGuard(r, credential, action)); err != nil {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAccessDenied), r.URL)
 		return
 	}
 	if r.Method == http.MethodGet {
-		snapshot, err = globalIAMSys.nativeBindings(kind, target)
+		snapshot, err = serverState.iam.NativeBindings(kind, target)
 	} else if r.Method == http.MethodPut {
 		// Require one exact revision and ensure it participates in the SigV4
 		// signature; an unsigned proxy header cannot authorize replacement.
@@ -240,13 +84,13 @@ func (a adminAPIHandlers) IAMPolicyBindings(w http.ResponseWriter, r *http.Reque
 			writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 			return
 		}
-		snapshot, err = globalIAMSys.replaceNativeBindings(kind, target, revisions[0], body.Policies, newIAMMutationGuard(r, credential, action))
+		snapshot, err = serverState.iam.ReplaceNativeBindings(kind, target, revisions[0], body.Policies, newIAMMutationGuard(r, credential, action))
 	} else {
 		w.Header().Set("Allow", "GET, PUT")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if errors.Is(err, errIAMBindingConflict) {
+	if errors.Is(err, iam.ErrBindingConflict) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
 		return
 	}
@@ -259,76 +103,6 @@ func (a adminAPIHandlers) IAMPolicyBindings(w http.ResponseWriter, r *http.Reque
 	writeSuccessResponseJSON(w, encodeResponseJSON(snapshot))
 }
 
-type iamCreateRequest struct {
-	SecretKey string   `json:"secretKey,omitempty"`
-	Members   []string `json:"members,omitempty"`
-}
-
-// createNativeIAM checks absence and persists under the existing store lock.
-// Legacy AddUser/UpdateGroupMembers are upserts and cannot express this intent.
-func (sys *IAMSys) createNativeIAM(kind, target string, args iamCreateRequest, guards ...iamMutationGuard) error {
-	if !sys.Initialized() {
-		return types.ErrServerNotInitialized
-	}
-	if !validIAMBindingName(target) {
-		return types.ErrIAMActionNotAllowed
-	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := sys.checkIAMMutationGuardsLocked(guards); err != nil {
-		return err
-	}
-	if kind == "user" {
-		if target == globalActiveCred.AccessKey || !auth.IsAccessKeyValid(target) || !auth.IsSecretKeyValid(args.SecretKey) || len(args.SecretKey) > 128 || len(args.Members) != 0 {
-			return types.ErrInvalidArgument
-		}
-		if _, exists := sys.iamUsersMap[target]; exists {
-			return errIAMCreateExists
-		}
-		identity := newUserIdentity(auth.Credentials{AccessKey: target, SecretKey: args.SecretKey, Status: auth.AccountOn})
-		if err := sys.store.saveUserIdentity(context.Background(), target, regularUser, identity); err != nil {
-			return err
-		}
-		sys.iamUsersMap[target] = identity.Credentials
-		sys.nativeIdentityEpoch++
-		return nil
-	}
-	if kind != "group" || args.SecretKey != "" || len(args.Members) > 100 {
-		return types.ErrInvalidArgument
-	}
-	if _, exists := sys.iamGroupsMap[target]; exists {
-		return errIAMCreateExists
-	}
-	members, err := canonicalIAMBindings(args.Members)
-	if err != nil {
-		return err
-	}
-	for _, member := range members {
-		credential, exists := sys.iamUsersMap[member]
-		if !exists {
-			return types.ErrNoSuchUser
-		}
-		if credential.IsTemp() || credential.IsServiceAccount() {
-			return types.ErrIAMActionNotAllowed
-		}
-	}
-	group := newGroupInfo(members)
-	if err := sys.store.saveGroupInfo(context.Background(), target, group); err != nil {
-		return err
-	}
-	sys.iamGroupsMap[target] = group
-	sys.nativeIdentityEpoch++
-	for _, member := range members {
-		membership := sys.iamUserGroupMemberships[member]
-		if membership == nil {
-			membership = set.CreateStringSet()
-		}
-		membership.Add(target)
-		sys.iamUserGroupMemberships[member] = membership
-	}
-	return nil
-}
-
 // IAMCreate advertises and executes create-only user/group operations. Both
 // routes require the same administrative permission. Request credentials and
 // secrets remain encrypted; no secret is returned by the server.
@@ -337,7 +111,7 @@ func (a adminAPIHandlers) IAMCreate(w http.ResponseWriter, r *http.Request) {
 	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	kind, target := query.Get("kind"), query.Get("target")
-	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || len(query["target"]) != 1 || (kind != "user" && kind != "group") || !validIAMBindingName(target) {
+	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || len(query["target"]) != 1 || (kind != "user" && kind != "group") || !iam.ValidBindingName(target) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
@@ -354,7 +128,7 @@ func (a adminAPIHandlers) IAMCreate(w http.ResponseWriter, r *http.Request) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrNotImplemented), r.URL)
 		return
 	}
-	if err := globalIAMSys.validateIAMMutationGuard(newIAMMutationGuard(r, credential, action)); err != nil {
+	if err := serverState.iam.ValidateMutationGuard(newIAMMutationGuard(r, credential, action)); err != nil {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAccessDenied), r.URL)
 		return
 	}
@@ -377,15 +151,15 @@ func (a adminAPIHandlers) IAMCreate(w http.ResponseWriter, r *http.Request) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
-	var args iamCreateRequest
+	var args iam.CreateRequest
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&args) != nil || decoder.Decode(new(any)) != io.EOF {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
-	err = globalIAMSys.createNativeIAM(kind, target, args, newIAMMutationGuard(r, credential, action))
-	if errors.Is(err, errIAMCreateExists) {
+	err = serverState.iam.CreateNativeIAM(kind, target, args, newIAMMutationGuard(r, credential, action))
+	if errors.Is(err, iam.ErrCreateExists) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
 		return
 	}
@@ -397,43 +171,12 @@ func (a adminAPIHandlers) IAMCreate(w http.ResponseWriter, r *http.Request) {
 	writeSuccessNoContent(w)
 }
 
-func (sys *IAMSys) rotateNativeIAMSecret(target, secret string, guards ...iamMutationGuard) error {
-	if !sys.Initialized() {
-		return types.ErrServerNotInitialized
-	}
-	if !validIAMBindingName(target) || !auth.IsSecretKeyValid(secret) || len(secret) > 128 || !utf8.ValidString(secret) || strings.ContainsAny(secret, "\x00\r\n") {
-		return types.ErrInvalidArgument
-	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := sys.checkIAMMutationGuardsLocked(guards); err != nil {
-		return err
-	}
-	credential, exists := sys.iamUsersMap[target]
-	if !exists {
-		return types.ErrNoSuchUser
-	}
-	if target == globalActiveCred.AccessKey || credential.IsTemp() || credential.IsServiceAccount() {
-		return types.ErrIAMActionNotAllowed
-	}
-	// Copy the authoritative current credential under the lock; preserve its
-	// status, memberships and type even after a concurrent administrator edit.
-	credential.SecretKey = secret
-	identity := newUserIdentity(credential)
-	if err := sys.store.saveUserIdentity(context.Background(), target, regularUser, identity); err != nil {
-		return err
-	}
-	sys.iamUsersMap[target] = credential
-	sys.nativeIdentityEpoch++
-	return nil
-}
-
 func (a adminAPIHandlers) IAMUserSecret(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMUserSecret")
 	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	target := query.Get("target")
-	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || query.Get("kind") != "user" || len(query["target"]) != 1 || !validIAMBindingName(target) {
+	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || query.Get("kind") != "user" || len(query["target"]) != 1 || !iam.ValidBindingName(target) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
@@ -446,7 +189,7 @@ func (a adminAPIHandlers) IAMUserSecret(w http.ResponseWriter, r *http.Request) 
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrNotImplemented), r.URL)
 		return
 	}
-	if err := globalIAMSys.validateIAMMutationGuard(newIAMMutationGuard(r, credential, iampolicy.CreateUserAdminAction)); err != nil {
+	if err := serverState.iam.ValidateMutationGuard(newIAMMutationGuard(r, credential, iampolicy.CreateUserAdminAction)); err != nil {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAccessDenied), r.URL)
 		return
 	}
@@ -478,7 +221,7 @@ func (a adminAPIHandlers) IAMUserSecret(w http.ResponseWriter, r *http.Request) 
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
-	if err := globalIAMSys.rotateNativeIAMSecret(target, args.NewSecretKey, newIAMMutationGuard(r, credential, iampolicy.CreateUserAdminAction)); err != nil {
+	if err := serverState.iam.RotateNativeIAMSecret(target, args.NewSecretKey, newIAMMutationGuard(r, credential, iampolicy.CreateUserAdminAction)); err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 		return
 	}
@@ -486,60 +229,6 @@ func (a adminAPIHandlers) IAMUserSecret(w http.ResponseWriter, r *http.Request) 
 	writeSuccessNoContent(w)
 }
 
-// Production handlers always supply a guard. Recheck the authenticated
-// credential and its current native policies inside the persistence lock.
-// Temporary/service identities and external authorization have no safe native
-// snapshot here, so this version rejects them rather than borrowing a parent.
-type iamMutationGuard struct {
-	credential auth.Credentials
-	args       iampolicy.Args
-}
-
-func newIAMMutationGuard(r *http.Request, credential auth.Credentials, action iampolicy.AdminAction) iamMutationGuard {
-	return iamMutationGuard{credential, iampolicy.Args{AccountName: credential.AccessKey, Action: iampolicy.Action(action), ConditionValues: getConditionValues(r, "", credential.AccessKey, nil)}}
-}
-func (sys *IAMSys) checkIAMMutationGuardsLocked(guards []iamMutationGuard) error {
-	if len(guards) > 1 {
-		return types.ErrIAMActionNotAllowed
-	}
-	for _, guard := range guards {
-		if guard.credential.IsTemp() || guard.credential.IsServiceAccount() {
-			return types.ErrIAMActionNotAllowed
-		}
-		current := globalActiveCred
-		owner := guard.credential.AccessKey == current.AccessKey
-		if !owner {
-			var ok bool
-			current, ok = sys.iamUsersMap[guard.credential.AccessKey]
-			if !ok {
-				return types.ErrIAMActionNotAllowed
-			}
-		}
-		if !current.IsValid() || current.Status == auth.AccountOff || current.IsTemp() || current.IsServiceAccount() || subtle.ConstantTimeCompare([]byte(current.SecretKey), []byte(guard.credential.SecretKey)) != 1 {
-			return types.ErrIAMActionNotAllowed
-		}
-		if owner {
-			continue
-		}
-		policies, err := sys.policyDBGet(current.AccessKey, false)
-		if err != nil {
-			return types.ErrIAMActionNotAllowed
-		}
-		combined := iampolicy.Policy{Version: iampolicy.DefaultVersion}
-		for _, name := range policies {
-			if policy, ok := sys.iamPolicyDocsMap[name]; ok {
-				combined.Statements = append(combined.Statements, policy.Statements...)
-			}
-		}
-		if !combined.IsAllowed(guard.args) {
-			return types.ErrIAMActionNotAllowed
-		}
-	}
-	return nil
-}
-
-func (sys *IAMSys) validateIAMMutationGuard(guard iamMutationGuard) error {
-	sys.store.rlock()
-	defer sys.store.runlock()
-	return sys.checkIAMMutationGuardsLocked([]iamMutationGuard{guard})
+func newIAMMutationGuard(r *http.Request, credential auth.Credentials, action iampolicy.AdminAction) iam.MutationGuard {
+	return iam.NewMutationGuard(credential, iampolicy.Args{AccountName: credential.AccessKey, Action: iampolicy.Action(action), ConditionValues: getConditionValues(r, "", credential.AccessKey, nil)})
 }

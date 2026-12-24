@@ -21,7 +21,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -32,7 +31,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	xjwt "github.com/openstor/openstor/internal/jwt"
 	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -155,7 +153,7 @@ func checkAdminRequestAuth(ctx context.Context, r *http.Request, action iampolic
 	if s3Err != ErrNone {
 		return cred, s3Err
 	}
-	if globalIAMSys.IsAllowed(iampolicy.Args{
+	if serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     cred.AccessKey,
 		Groups:          cred.Groups,
 		Action:          iampolicy.Action(action),
@@ -189,48 +187,12 @@ func mustGetClaimsFromToken(r *http.Request) map[string]interface{} {
 // Fetch claims in the security token returned by the client.
 func getClaimsFromToken(token string) (map[string]interface{}, error) {
 	if token == "" {
-		claims := xjwt.NewMapClaims()
-		return claims.Map(), nil
+		return map[string]interface{}{}, nil
 	}
-
-	// JWT token for x-amz-security-token is signed with admin
-	// secret key, temporary credentials become invalid if
-	// server admin credentials change. This is done to ensure
-	// that clients cannot decode the token using the temp
-	// secret keys and generate an entirely new claim by essentially
-	// hijacking the policies. We need to make sure that this is
-	// based an admin credential such that token cannot be decoded
-	// on the client side and is treated like an opaque value.
-	claims, err := auth.ExtractClaims(token, globalActiveCred.SecretKey)
-	if err != nil {
+	if serverState.iam == nil {
 		return nil, errAuthentication
 	}
-
-	// Session token should
-	// have a policy and its mandatory, reject
-	// requests without policy claim.
-	_, pokOpenID := claims.MapClaims[iamPolicyClaimNameOpenID()]
-	_, pokSA := claims.MapClaims[iamPolicyClaimNameSA()]
-	if !pokOpenID && !pokSA {
-		return nil, errAuthentication
-	}
-
-	sp, spok := claims.Lookup(iampolicy.SessionPolicyName)
-	if !spok {
-		return claims.Map(), nil
-	}
-	// Looks like subpolicy is set and is a string, if set then its
-	// base64 encoded, decode it. Decoding fails reject such requests.
-	spBytes, err := base64.StdEncoding.DecodeString(sp)
-	if err != nil {
-		// Base64 decoding fails, we should log to indicate
-		// something is malforming the request sent by client.
-		globalLogger.LogIf(GlobalContext, err, logger.Application)
-		return nil, errAuthentication
-	}
-	claims.MapClaims[iampolicy.SessionPolicyName] = string(spBytes)
-
-	return claims.Map(), nil
+	return serverState.iam.ClaimsFromToken(token)
 }
 
 // Fetch claims in the security token returned by the client and validate the token.
@@ -343,7 +305,7 @@ func checkRequestAuthTypeCredential(ctx context.Context, r *http.Request, action
 		return cred, owner, ErrAccessDenied
 	}
 
-	if globalIAMSys.IsAllowed(iampolicy.Args{
+	if serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     cred.AccessKey,
 		Groups:          cred.Groups,
 		Action:          iampolicy.Action(action),
@@ -553,7 +515,7 @@ func isPutRetentionAllowed(bucketName, objectName string, retDays int, retDate t
 		conditions["object-lock-remaining-retention-days"] = []string{strconv.Itoa(retDays)}
 	}
 	if retMode == objectlock.RetGovernance && byPassSet {
-		byPassSet = globalIAMSys.IsAllowed(iampolicy.Args{
+		byPassSet = serverState.iam.IsAllowed(iampolicy.Args{
 			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.BypassGovernanceRetentionAction,
@@ -564,7 +526,7 @@ func isPutRetentionAllowed(bucketName, objectName string, retDays int, retDate t
 			Claims:          claims,
 		})
 	}
-	if globalIAMSys.IsAllowed(iampolicy.Args{
+	if serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     cred.AccessKey,
 		Groups:          cred.Groups,
 		Action:          iampolicy.PutObjectRetentionAction,
@@ -632,7 +594,7 @@ func isPutActionAllowed(ctx context.Context, atype authType, bucketName, objectN
 		return ErrAccessDenied
 	}
 
-	if globalIAMSys.IsAllowed(iampolicy.Args{
+	if serverState.iam.IsAllowed(iampolicy.Args{
 		AccountName:     cred.AccessKey,
 		Groups:          cred.Groups,
 		Action:          action,

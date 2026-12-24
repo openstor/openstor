@@ -106,7 +106,7 @@ func getConditionValues(r *http.Request, lc string, username string, claims map[
 		if len(claims) > 0 {
 			principalType = "AssumedRole"
 		}
-		if username == globalActiveCred.AccessKey {
+		if username == serverState.activeCred.AccessKey {
 			principalType = "Account"
 		}
 	}

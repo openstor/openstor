@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openstor/openstor/internal/iam"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,20 +52,20 @@ func TestBucketConfigTransactions(t *testing.T) {
 
 func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t TestErrHandler) {
 	savedObject, savedMetadata, savedNotify := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys
-	savedIAM := globalIAMSys
+	savedIAM := serverState.iam
 	savedTargets := globalBucketTargetSys
 	defer func() {
 		setObjectLayer(savedObject)
 		globalBucketMetadataSys, globalNotificationSys = savedMetadata, savedNotify
-		globalIAMSys = savedIAM
+		serverState.iam = savedIAM
 		globalBucketTargetSys = savedTargets
 	}()
 	setObjectLayer(obj)
 	globalBucketMetadataSys, globalNotificationSys = NewBucketMetadataSys(), &NotificationSys{}
-	globalIAMSys = NewIAMSys()
+	serverState.iam = newTestIAMSystem()
 	globalBucketTargetSys = NewBucketTargetSys()
-	globalIAMSys.store = newIAMObjectStore(obj)
-	close(globalIAMSys.configLoaded)
+	serverState.iam.InitStore(obj)
+	testIAMEnsureLoaded(serverState.iam)
 	ctx := context.Background()
 	const bucket = "config-transactions"
 	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
@@ -125,7 +126,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 		}
 	}
 	request := func(method, query string, data []byte, headers map[string]string) *http.Request {
-		r, err := newTestSignedRequestV4(method, "/"+bucket+"?"+query, int64(len(data)), bytes.NewReader(data), globalActiveCred.AccessKey, globalActiveCred.SecretKey, headers)
+		r, err := newTestSignedRequestV4(method, "/"+bucket+"?"+query, int64(len(data)), bytes.NewReader(data), serverState.activeCred.AccessKey, serverState.activeCred.SecretKey, headers)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +163,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 	}
 	duplicate := request(http.MethodPut, "policy", policyData("duplicate"), map[string]string{bucketConfigIfMatchHeader: revision})
 	duplicate.Header.Add(bucketConfigIfMatchHeader, revision)
-	if err := signRequestV4(duplicate, globalActiveCred.AccessKey, globalActiveCred.SecretKey); err != nil {
+	if err := signRequestV4(duplicate, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey); err != nil {
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()
@@ -353,7 +354,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 	})
 	assertRejected(bucketPolicyConfig, "policy", api.PutBucketPolicyHandler, []byte(p), func(r *http.Request) {
 		r.Header.Set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD")
-		if err := signRequestV4(r, globalActiveCred.AccessKey, globalActiveCred.SecretKey); err != nil {
+		if err := signRequestV4(r, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -372,9 +373,9 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 	}
 	// Explicit deny is checked before exposing the current document/revision.
 	user := auth.Credentials{AccessKey: "config-denied", SecretKey: "config-denied-secret"}
-	globalIAMSys.iamUsersMap[user.AccessKey] = user
-	globalIAMSys.iamPolicyDocsMap["config-deny"] = *parseTestPolicy(t.(*testing.T), `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["s3:GetBucketPolicy","s3:PutBucketPolicy"],"Resource":["arn:aws:s3:::config-transactions"]}]}`)
-	globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy("config-deny")
+	testIAMUsers(serverState.iam)[user.AccessKey] = user
+	testIAMPolicyDocs(serverState.iam)["config-deny"] = *parseTestPolicy(t.(*testing.T), `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["s3:GetBucketPolicy","s3:PutBucketPolicy"],"Resource":["arn:aws:s3:::config-transactions"]}]}`)
+	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("config-deny")
 	r, err := newTestSignedRequestV4(http.MethodGet, "/"+bucket+"?policy", 0, nil, user.AccessKey, user.SecretKey, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -432,7 +433,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 	// for the same transaction and must not later overwrite a newer CAS cache.
 	for _, loader := range []string{"cache-miss", "background", "peer-load"} {
 		legacy := policyData("legacy-" + loader)
-		if err := saveConfig(ctx, obj, types.PathJoin(bucketConfigPrefix, bucket, bucketPolicyConfig), legacy); err != nil {
+		if err := types.SaveConfig(ctx, obj, types.PathJoin(bucketConfigPrefix, bucket, bucketPolicyConfig), legacy); err != nil {
 			t.Fatal(err)
 		}
 		globalBucketMetadataSys.Lock()
@@ -488,7 +489,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 	// acknowledging an edit that a future migration can overwrite.
 	legacyKey := types.PathJoin(bucketConfigPrefix, bucket, bucketPolicyConfig)
 	legacy := policyData("cleanup-pending")
-	if err := saveConfig(ctx, obj, legacyKey, legacy); err != nil {
+	if err := types.SaveConfig(ctx, obj, legacyKey, legacy); err != nil {
 		t.Fatal(err)
 	}
 	cleanupFailure := errors.New("fixture legacy cleanup failed")

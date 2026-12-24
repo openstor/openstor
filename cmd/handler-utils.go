@@ -224,10 +224,10 @@ func getReqAccessCred(r *http.Request, region string) (cred auth.Credentials) {
 	if cred.AccessKey == "" {
 		claims, owner, _ := authenticateBearerRequest(r)
 		if owner {
-			return globalActiveCred
+			return serverState.activeCred
 		}
 		if claims != nil {
-			cred, _ = globalIAMSys.GetUser(claims.AccessKey)
+			cred, _ = serverState.iam.GetUser(claims.AccessKey)
 		}
 	}
 	return cred

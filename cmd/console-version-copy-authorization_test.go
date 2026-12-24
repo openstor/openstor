@@ -70,9 +70,9 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 		t.Fatal("fixture did not persist distinct historical/current versions")
 	}
 
-	globalIAMSys.InitStore(obj)
+	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: "version-copy-user", SecretKey: "version-copy-secret"}
-	if err := globalIAMSys.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	policies := map[string]struct {
@@ -115,7 +115,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = globalIAMSys.SetPolicy("copy-"+name, *parsed); err != nil {
+		if err = serverState.iam.SetPolicy("copy-"+name, *parsed); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -204,7 +204,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 					if operation == "UploadPartCopy" && test.policy == "request-tag" {
 						want = "" // UploadPartCopy cannot set final object tags.
 					}
-					if err := globalIAMSys.PolicyDBSet(user.AccessKey, "copy-"+test.policy, false); err != nil {
+					if err := serverState.iam.PolicyDBSet(user.AccessKey, "copy-"+test.policy, false); err != nil {
 						t.Fatal(err)
 					}
 					object := fmt.Sprintf("copy-%s-%s-%d", signature, operation, index)
@@ -332,7 +332,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			for _, test := range readCases {
 				t.Run("StoredTagRead/"+signature+"/"+method+"/"+test.name, func(t *testing.T) {
-					if err := globalIAMSys.PolicyDBSet(user.AccessKey, "copy-"+test.policy, false); err != nil {
+					if err := serverState.iam.PolicyDBSet(user.AccessKey, "copy-"+test.policy, false); err != nil {
 						t.Fatal(err)
 					}
 					if signature == "anonymous" {

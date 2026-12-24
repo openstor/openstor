@@ -23,6 +23,7 @@ import (
 
 	jwtgo "github.com/dgrijalva/jwt-go"
 	jwtreq "github.com/dgrijalva/jwt-go/request"
+	"github.com/openstor/openstor/internal/iam"
 	xjwt "github.com/openstor/openstor/internal/jwt"
 	"github.com/openstor/openstor/internal/storage/types"
 )
@@ -36,7 +37,7 @@ const (
 
 var (
 	errInvalidAccessKeyID = errors.New("The access key ID you provided does not exist in our records")
-	errAuthentication     = errors.New("Authentication failed, check your access credentials")
+	errAuthentication     = iam.ErrAuthentication
 	errNoAuthToken        = errors.New("JWT token missing")
 )
 
@@ -52,10 +53,10 @@ func authenticateNode(accessKey, secretKey, audience string) (string, error) {
 
 // Callback function used for parsing
 func bearerTokenKey(claims *xjwt.MapClaims) ([]byte, error) {
-	if claims.AccessKey == globalActiveCred.AccessKey {
-		return []byte(globalActiveCred.SecretKey), nil
+	if claims.AccessKey == serverState.activeCred.AccessKey {
+		return []byte(serverState.activeCred.SecretKey), nil
 	}
-	ok, _, err := globalIAMSys.IsTempUser(claims.AccessKey)
+	ok, _, err := serverState.iam.IsTempUser(claims.AccessKey)
 	if err != nil {
 		if err == types.ErrNoSuchUser {
 			return nil, errInvalidAccessKeyID
@@ -63,9 +64,9 @@ func bearerTokenKey(claims *xjwt.MapClaims) ([]byte, error) {
 		return nil, err
 	}
 	if ok {
-		return []byte(globalActiveCred.SecretKey), nil
+		return []byte(serverState.activeCred.SecretKey), nil
 	}
-	cred, ok := globalIAMSys.GetUser(claims.AccessKey)
+	cred, ok := serverState.iam.GetUser(claims.AccessKey)
 	if !ok {
 		return nil, errInvalidAccessKeyID
 	}
@@ -88,12 +89,12 @@ func authenticateBearerRequest(req *http.Request) (*xjwt.MapClaims, bool, error)
 	if err := xjwt.ParseWithClaims(token, claims, bearerTokenKey); err != nil {
 		return claims, false, errAuthentication
 	}
-	owner := claims.AccessKey == globalActiveCred.AccessKey
+	owner := claims.AccessKey == serverState.activeCred.AccessKey
 	return claims, owner, nil
 }
 
 func newAuthToken(audience string) string {
-	cred := globalActiveCred
+	cred := serverState.activeCred
 	token, err := authenticateNode(cred.AccessKey, cred.SecretKey, audience)
 	globalLogger.CriticalIf(GlobalContext, err)
 	return token

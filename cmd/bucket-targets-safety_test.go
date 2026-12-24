@@ -85,7 +85,7 @@ func targetTestDestination(t *testing.T, label string) madmin.BucketTarget {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(server.Close)
-	return madmin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: label, Type: madmin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: globalActiveCred.AccessKey, SecretKey: globalActiveCred.SecretKey}}
+	return madmin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: label, Type: madmin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: serverState.activeCred.AccessKey, SecretKey: serverState.activeCred.SecretKey}}
 }
 
 func TestBucketTargetMultipleDestinationsAndImmutableClients(t *testing.T) {
@@ -302,7 +302,7 @@ func TestBucketTargetRegistryCorruptionAndBounds(t *testing.T) {
 		`{"version":1,"jobs":{"forged":{"sourceKey":"key","sourceVersionID":"","modTime":"2026-01-01T00:00:00Z","etag":"e","arn":"x","remoteKey":"r"}}}`,
 		`{"version":2,"jobs":{}}`,
 	} {
-		if err := saveConfig(ctx, obj, lifecycleRegistryKey(bucket), []byte(raw)); err != nil {
+		if err := types.SaveConfig(ctx, obj, lifecycleRegistryKey(bucket), []byte(raw)); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil); err == nil {
@@ -482,7 +482,7 @@ func TestBucketTargetLifecycleCapabilityFilesystem(t *testing.T) {
 		t.Fatal("filesystem advertised durable tier support")
 	}
 	if !globalIsErasure {
-		req, err := newTestSignedRequestV4(http.MethodGet, "http://source.invalid/openstor/admin/v3/list-remote-targets?bucket=filesystem", 0, nil, globalActiveCred.AccessKey, globalActiveCred.SecretKey, nil)
+		req, err := newTestSignedRequestV4(http.MethodGet, "http://source.invalid/openstor/admin/v3/list-remote-targets?bucket=filesystem", 0, nil, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

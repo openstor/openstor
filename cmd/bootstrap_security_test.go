@@ -73,12 +73,12 @@ func TestBootstrapVerifyRejectsAnonymous(t *testing.T) {
 }
 
 // TestBootstrapVerifyRejectsForgedToken proves that signing the JWT with a
-// secret that does not match globalActiveCred.SecretKey yields 403. This
+// secret that does not match serverState.activeCred.SecretKey yields 403. This
 // closes the obvious bypass attempt of "send any HS512 token".
 func TestBootstrapVerifyRejectsForgedToken(t *testing.T) {
 	srv := &bootstrapRESTServer{}
 
-	forged, err := authenticateNode(globalActiveCred.AccessKey, "wrong-secret-key-not-the-active-one", "")
+	forged, err := authenticateNode(serverState.activeCred.AccessKey, "wrong-secret-key-not-the-active-one", "")
 	if err != nil {
 		t.Fatalf("authenticateNode failed: %v", err)
 	}

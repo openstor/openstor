@@ -59,7 +59,7 @@ func TestAddUserRejectsPolicyNameField(t *testing.T) {
 		t.Fatalf("marshal UserInfo: %v", err)
 	}
 
-	encrypted, err := madmin.EncryptData(globalActiveCred.SecretKey, body)
+	encrypted, err := madmin.EncryptData(serverState.activeCred.SecretKey, body)
 	if err != nil {
 		t.Fatalf("encrypt UserInfo: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestAddUserAcceptsRequestWithoutPolicyName(t *testing.T) {
 		t.Fatalf("marshal UserInfo: %v", err)
 	}
 
-	encrypted, err := madmin.EncryptData(globalActiveCred.SecretKey, body)
+	encrypted, err := madmin.EncryptData(serverState.activeCred.SecretKey, body)
 	if err != nil {
 		t.Fatalf("encrypt UserInfo: %v", err)
 	}
@@ -154,14 +154,14 @@ func TestAddUserAcceptsRequestWithoutPolicyName(t *testing.T) {
 func TestAddUserPolicyNameIgnoredAtIAMLayer(t *testing.T) {
 	t.Parallel()
 
-	src, err := os.ReadFile("iam.go")
+	src, err := os.ReadFile("../internal/iam/iam.go")
 	if err != nil {
-		t.Fatalf("read cmd/iam.go: %v", err)
+		t.Fatalf("read internal/iam/iam.go: %v", err)
 	}
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "iam.go", src, parser.ParseComments)
+	file, err := parser.ParseFile(fset, "../internal/iam/iam.go", src, parser.ParseComments)
 	if err != nil {
-		t.Fatalf("parse cmd/iam.go: %v", err)
+		t.Fatalf("parse internal/iam/iam.go: %v", err)
 	}
 
 	var checked bool

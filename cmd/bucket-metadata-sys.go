@@ -194,7 +194,7 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 }
 
 // Get metadata for a bucket.
-// If no metadata exists errConfigNotFound is returned and a new metadata is returned.
+// If no metadata exists types.ErrConfigNotFound is returned and a new metadata is returned.
 // Only a shallow copy is returned, so referenced data should not be modified,
 // but can be replaced atomically.
 //
@@ -205,7 +205,7 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 // calls implemented specifically for each of those features.
 func (sys *BucketMetadataSys) Get(bucket string) (BucketMetadata, error) {
 	if bucket == types.OpenStorMetaBucket {
-		return newBucketMetadata(bucket), errConfigNotFound
+		return newBucketMetadata(bucket), types.ErrConfigNotFound
 	}
 
 	sys.RLock()
@@ -213,7 +213,7 @@ func (sys *BucketMetadataSys) Get(bucket string) (BucketMetadata, error) {
 
 	meta, ok := sys.metadataMap[bucket]
 	if !ok {
-		return newBucketMetadata(bucket), errConfigNotFound
+		return newBucketMetadata(bucket), types.ErrConfigNotFound
 	}
 
 	return meta, nil
@@ -234,7 +234,7 @@ func (sys *BucketMetadataSys) GetVersioningConfig(bucket string) (*versioning.Ve
 func (sys *BucketMetadataSys) GetTaggingConfig(bucket string) (*tags.Tags, error) {
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
-		if errors.Is(err, errConfigNotFound) {
+		if errors.Is(err, types.ErrConfigNotFound) {
 			return nil, types.BucketTaggingNotFound{Bucket: bucket}
 		}
 		return nil, err
@@ -250,7 +250,7 @@ func (sys *BucketMetadataSys) GetTaggingConfig(bucket string) (*tags.Tags, error
 func (sys *BucketMetadataSys) GetObjectLockConfig(bucket string) (*objectlock.Config, error) {
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
-		if errors.Is(err, errConfigNotFound) {
+		if errors.Is(err, types.ErrConfigNotFound) {
 			return nil, types.BucketObjectLockConfigNotFound{Bucket: bucket}
 		}
 		return nil, err
@@ -266,7 +266,7 @@ func (sys *BucketMetadataSys) GetObjectLockConfig(bucket string) (*objectlock.Co
 func (sys *BucketMetadataSys) GetLifecycleConfig(bucket string) (*lifecycle.Lifecycle, error) {
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
-		if errors.Is(err, errConfigNotFound) {
+		if errors.Is(err, types.ErrConfigNotFound) {
 			return nil, types.BucketLifecycleNotFound{Bucket: bucket}
 		}
 		return nil, err
@@ -293,7 +293,7 @@ func (sys *BucketMetadataSys) GetNotificationConfig(bucket string) (*event.Confi
 func (sys *BucketMetadataSys) GetSSEConfig(bucket string) (*bucketsse.BucketSSEConfig, error) {
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
-		if errors.Is(err, errConfigNotFound) {
+		if errors.Is(err, types.ErrConfigNotFound) {
 			return nil, types.BucketSSEConfigNotFound{Bucket: bucket}
 		}
 		return nil, err
@@ -310,7 +310,7 @@ func (sys *BucketMetadataSys) GetPolicyConfig(bucket string) (*policy.Policy, er
 
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
-		if errors.Is(err, errConfigNotFound) {
+		if errors.Is(err, types.ErrConfigNotFound) {
 			return nil, types.BucketPolicyNotFound{Bucket: bucket}
 		}
 		return nil, err
@@ -336,7 +336,7 @@ func (sys *BucketMetadataSys) GetQuotaConfig(bucket string) (*madmin.BucketQuota
 func (sys *BucketMetadataSys) GetReplicationConfig(_ context.Context, bucket string) (*replication.Config, error) {
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
-		if errors.Is(err, errConfigNotFound) {
+		if errors.Is(err, types.ErrConfigNotFound) {
 			return nil, types.BucketReplicationConfigNotFound{Bucket: bucket}
 		}
 		return nil, err
@@ -372,7 +372,7 @@ func (sys *BucketMetadataSys) GetBucketTarget(bucket string, arn string) (madmin
 			return t, nil
 		}
 	}
-	return madmin.BucketTarget{}, errConfigNotFound
+	return madmin.BucketTarget{}, types.ErrConfigNotFound
 }
 
 // GetConfig returns a specific configuration from the bucket metadata.

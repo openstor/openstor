@@ -115,7 +115,7 @@ func testPostPolicyBucketHandler(obj types.ObjectLayer, instanceType string, t T
 	// Register the API end points with Erasure/FS object layer.
 	apiRouter := initTestAPIEndPoints(obj, []string{"PostPolicy"})
 
-	credentials := globalActiveCred
+	credentials := serverState.activeCred
 
 	curTime := types.UTCNow()
 	curTimePlus5Min := curTime.Add(time.Minute * 5)
@@ -403,7 +403,7 @@ func testPostPolicyBucketHandlerRedirect(obj types.ObjectLayer, instanceType str
 	// Register the API end points with Erasure/FS object layer.
 	apiRouter := initTestAPIEndPoints(obj, []string{"PostPolicy"})
 
-	credentials := globalActiveCred
+	credentials := serverState.activeCred
 
 	curTime := types.UTCNow()
 	curTimePlus5Min := curTime.Add(time.Minute * 5)

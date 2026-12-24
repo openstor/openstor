@@ -198,7 +198,7 @@ func (api objectAPIHandlers) ListBucketsHandler(w http.ResponseWriter, r *http.R
 		// Use the following trick to filter in place
 		// https://github.com/golang/go/wiki/SliceTricks#filter-in-place
 		for _, bucketInfo := range bucketsInfo {
-			if globalIAMSys.IsAllowed(iampolicy.Args{
+			if serverState.iam.IsAllowed(iampolicy.Args{
 				AccountName:     cred.AccessKey,
 				Groups:          cred.Groups,
 				Action:          iampolicy.ListBucketAction,
@@ -698,13 +698,13 @@ func (api objectAPIHandlers) PostPolicyBucketHandler(w http.ResponseWriter, r *h
 			return
 		}
 
-		if !globalIAMSys.IsAllowed(iampolicy.Args{
+		if !serverState.iam.IsAllowed(iampolicy.Args{
 			AccountName:     cred.AccessKey,
 			Action:          iampolicy.PutObjectAction,
 			ConditionValues: getConditionValues(r, "", cred.AccessKey, claims),
 			BucketName:      bucket,
 			ObjectName:      object,
-			IsOwner:         globalActiveCred.AccessKey == cred.AccessKey,
+			IsOwner:         serverState.activeCred.AccessKey == cred.AccessKey,
 			Claims:          claims,
 		}) {
 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrAccessDenied), r.URL)

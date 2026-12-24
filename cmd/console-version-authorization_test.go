@@ -5,6 +5,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"github.com/openstor/openstor/internal/iam"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -58,7 +59,7 @@ func TestConsoleVersionAuthorizationPolicyMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		globalIAMSys.iamPolicyDocsMap[name] = *parsed
+		testIAMPolicyDocs(serverState.iam)[name] = *parsed
 	}
 	for _, signature := range []string{"v4", "presigned"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
@@ -72,7 +73,7 @@ func TestConsoleVersionAuthorizationPolicyMatrix(t *testing.T) {
 				{"deny-history", "", ErrNone}, {"deny-history", "old", ErrAccessDenied},
 			} {
 				t.Run(signature+"/"+method+"/"+test.policy+"/"+test.version, func(t *testing.T) {
-					globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy(test.policy)
+					testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy(test.policy)
 					query := ""
 					if test.version != "" {
 						query = url.Values{"versionId": {test.version}}.Encode()
@@ -86,7 +87,7 @@ func TestConsoleVersionAuthorizationPolicyMatrix(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"current", "history"} {
-		globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy(name)
+		testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy(name)
 		r := versionAuthorizationRequest(t, http.MethodGet, "versions=", "v4", user, nil)
 		want := ErrAccessDenied
 		if name == "history" {
@@ -102,7 +103,7 @@ func TestConsoleVersionAuthorizationPolicyMatrix(t *testing.T) {
 			if version != "" {
 				query = url.Values{"versionId": {version}}.Encode()
 			}
-			r := versionAuthorizationRequest(t, method, query, "v4", globalActiveCred, nil)
+			r := versionAuthorizationRequest(t, method, query, "v4", serverState.activeCred, nil)
 			if got := checkRequestAuthType(context.Background(), r, policy.GetObjectAction, "bucket", "key"); got != ErrNone {
 				t.Fatalf("root %s version %q denied: %v", method, version, got)
 			}
@@ -132,8 +133,8 @@ func TestConsoleVersionAuthorizationConditionCannotBeSpoofed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	globalIAMSys.iamPolicyDocsMap["condition"] = *parsed
-	globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy("condition")
+	testIAMPolicyDocs(serverState.iam)["condition"] = *parsed
+	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("condition")
 	for _, signature := range []string{"v4", "presigned"} {
 		for _, test := range []struct {
 			query   string
@@ -168,7 +169,7 @@ func TestConsoleVersionAuthorizationMatchesNormalizedLookup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		globalIAMSys.iamPolicyDocsMap[name] = *parsed
+		testIAMPolicyDocs(serverState.iam)[name] = *parsed
 	}
 	for _, signature := range []string{"v4", "presigned"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
@@ -186,7 +187,7 @@ func TestConsoleVersionAuthorizationMatchesNormalizedLookup(t *testing.T) {
 				{"condition", " \t ", "", ErrAccessDenied},
 			} {
 				t.Run(signature+"/"+method+"/"+test.policy+"/"+url.QueryEscape(test.raw), func(t *testing.T) {
-					globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy(test.policy)
+					testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy(test.policy)
 					// Copy-source is irrelevant to a GET/HEAD lookup and cannot fill
 					// the condition of a whitespace-only current-object reference.
 					headers := map[string]string{"X-Amz-Copy-Source": "/bucket/source?versionId=" + version}

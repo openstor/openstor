@@ -5,16 +5,13 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"strings"
 	"time"
-	"unicode/utf8"
 
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -28,8 +25,6 @@ type selfCredentialsInfo struct {
 	Status          string `json:"status"`
 	CanRotateSecret bool   `json:"canRotateSecret"`
 }
-
-var errSelfSecretConflict = errors.New("the signed credential has changed")
 
 func selfCredentialsKind(cred auth.Credentials, owner bool) string {
 	switch {
@@ -54,11 +49,7 @@ func selfSecretArgs(r *http.Request, cred auth.Credentials, claims map[string]in
 // IAM's in-memory lock cannot serialize another node's cache or an external
 // authorization service. Rotation remains disabled in those deployments.
 func selfCredentialsRotationSupported() bool {
-	if globalIsDistErasure || globalIAMSys == nil {
-		return false
-	}
-	_, ok := globalIAMSys.store.(*IAMObjectStore)
-	return ok
+	return serverState.iam != nil && serverState.iam.SelfCredentialsRotationSupported()
 }
 
 // SelfCredentials exposes only identity class and an advisory rotation hint.
@@ -66,7 +57,7 @@ func selfCredentialsRotationSupported() bool {
 func (a adminAPIHandlers) SelfCredentials(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "SelfCredentials")
 	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
-	if newObjectLayerFn() == nil || globalNotificationSys == nil || !globalIAMSys.Initialized() {
+	if newObjectLayerFn() == nil || globalNotificationSys == nil || !serverState.iam.Initialized() {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrServerNotInitialized), r.URL)
 		return
 	}
@@ -82,7 +73,7 @@ func (a adminAPIHandlers) SelfCredentials(w http.ResponseWriter, r *http.Request
 		status = "disabled"
 	}
 	args := selfSecretArgs(r, cred, claims)
-	allowed := kind == "iam" && status == "enabled" && selfCredentialsRotationSupported() && globalIAMSys.IsAllowed(args)
+	allowed := kind == "iam" && status == "enabled" && selfCredentialsRotationSupported() && serverState.iam.IsAllowed(args)
 	if r.Method == http.MethodGet {
 		data, _ := json.Marshal(selfCredentialsInfo{Kind: kind, Status: status, CanRotateSecret: allowed})
 		writeSuccessResponseJSON(w, data)
@@ -125,13 +116,13 @@ func (a adminAPIHandlers) SelfCredentials(w http.ResponseWriter, r *http.Request
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminConfigBadJSON), r.URL)
 		return
 	}
-	secret, err := decodeSelfCredentialSecret(data)
+	secret, err := iam.DecodeSelfCredentialSecret(data)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInvalidRequest), r.URL)
 		return
 	}
-	if err = globalIAMSys.RotateSelfSecret(ctx, cred.AccessKey, cred.SecretKey, secret, args); err != nil {
-		if errors.Is(err, errSelfSecretConflict) {
+	if err = serverState.iam.RotateSelfSecret(ctx, cred.AccessKey, cred.SecretKey, secret, args); err != nil {
+		if errors.Is(err, iam.ErrSelfSecretConflict) {
 			writeErrorResponseJSON(ctx, w, APIError{Code: "CredentialConflict", Description: "The credential changed before this request completed.", HTTPStatusCode: http.StatusConflict}, r.URL)
 		} else if errors.Is(err, types.ErrInvalidArgument) {
 			writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInvalidRequest), r.URL)
@@ -151,109 +142,4 @@ func (a adminAPIHandlers) SelfCredentials(w http.ResponseWriter, r *http.Request
 		}
 	}
 	writeSuccessNoContent(w)
-}
-
-func validSelfSecret(secret string) bool {
-	return len(secret) >= 8 && len(secret) <= 128 && utf8.ValidString(secret) && !strings.ContainsAny(secret, "\x00\r\n")
-}
-
-func decodeSelfCredentialSecret(data []byte) (string, error) {
-	if len(data) > 1024 || !validConfigurationJSONEncoding(data) {
-		return "", types.ErrInvalidArgument
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	start, err := decoder.Token()
-	if err != nil || start != json.Delim('{') || !decoder.More() {
-		return "", types.ErrInvalidArgument
-	}
-	key, err := decoder.Token()
-	if err != nil || key != "newSecretKey" {
-		return "", types.ErrInvalidArgument
-	}
-	var secret string
-	if decoder.Decode(&secret) != nil || decoder.More() {
-		return "", types.ErrInvalidArgument
-	}
-	end, err := decoder.Token()
-	if err != nil || end != json.Delim('}') || decoder.Decode(new(interface{})) != io.EOF || !validSelfSecret(secret) {
-		return "", types.ErrInvalidArgument
-	}
-	return secret, nil
-}
-
-// RotateSelfSecret compares the authenticated secret under the same lock that
-// protects disable/delete and persistence. Only the secret field is replaced.
-func (sys *IAMSys) RotateSelfSecret(ctx context.Context, accessKey, expected, secret string, args iampolicy.Args) error {
-	if !sys.Initialized() {
-		return types.ErrServerNotInitialized
-	}
-	if !selfCredentialsRotationSupported() || accessKey == globalActiveCred.AccessKey || !validSelfSecret(secret) {
-		return types.ErrIAMActionNotAllowed
-	}
-	store, ok := sys.store.(*IAMObjectStore)
-	if !ok {
-		return types.ErrIAMActionNotAllowed
-	}
-	ticker := time.NewTicker(5 * time.Millisecond)
-	defer ticker.Stop()
-	for !store.TryLock() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-	}
-	defer store.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	cred, ok := sys.iamUsersMap[accessKey]
-	if !ok {
-		return types.ErrNoSuchUser
-	}
-	if cred.IsTemp() || cred.IsServiceAccount() || cred.Status == auth.AccountOff || !cred.IsValid() {
-		return types.ErrIAMActionNotAllowed
-	}
-	if subtle.ConstantTimeCompare([]byte(cred.SecretKey), []byte(expected)) != 1 {
-		return errSelfSecretConflict
-	}
-	// Re-evaluate native IAM policy mappings under this same store lock so
-	// revocation between HTTP authorization and persistence cannot be lost.
-	args.AccountName, args.Groups = accessKey, cred.Groups
-	args.Action, args.IsOwner, args.DenyOnly = iampolicy.CreateUserAdminAction, false, true
-	if !sys.selfSecretAllowedLocked(args) {
-		return types.ErrIAMActionNotAllowed
-	}
-	if subtle.ConstantTimeCompare([]byte(secret), []byte(expected)) == 1 {
-		return types.ErrInvalidArgument
-	}
-	cred.SecretKey = secret
-	if err := sys.store.saveUserIdentity(ctx, accessKey, regularUser, newUserIdentity(cred)); err != nil {
-		return err
-	}
-	sys.iamUsersMap[accessKey] = cred
-	return nil
-}
-
-// Caller holds sys.store's write lock. Calling IsAllowed here would recursively
-// acquire that lock; use its regular-user native policy evaluation directly.
-func (sys *IAMSys) selfSecretAllowedLocked(args iampolicy.Args) bool {
-	policies, err := sys.policyDBGet(args.AccountName, false)
-	if err != nil {
-		return false
-	}
-	for _, group := range args.Groups {
-		groupPolicies, err := sys.policyDBGet(group, true)
-		if err != nil {
-			return false
-		}
-		policies = append(policies, groupPolicies...)
-	}
-	combined := iampolicy.Policy{Version: iampolicy.DefaultVersion}
-	for _, name := range policies {
-		if p, ok := sys.iamPolicyDocsMap[name]; ok {
-			combined.Statements = append(combined.Statements, p.Statements...)
-		}
-	}
-	return len(combined.Statements) != 0 && combined.IsAllowed(args)
 }

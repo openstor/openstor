@@ -290,9 +290,9 @@ func TestAPIConditionalCopyAuthorization(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		globalIAMSys.InitStore(obj)
+		serverState.iam.InitStore(obj)
 		const user, password = "conditional-copy-user", "conditional-copy-secret"
-		if err := globalIAMSys.CreateUser(user, madmin.UserInfo{SecretKey: password, Status: madmin.AccountEnabled}); err != nil {
+		if err := serverState.iam.CreateUser(user, madmin.UserInfo{SecretKey: password, Status: madmin.AccountEnabled}); err != nil {
 			t.Fatal(err)
 		}
 		for _, test := range []struct {
@@ -325,10 +325,10 @@ func TestAPIConditionalCopyAuthorization(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := globalIAMSys.SetPolicy("conditional-copy-policy", *policy); err != nil {
+				if err := serverState.iam.SetPolicy("conditional-copy-policy", *policy); err != nil {
 					t.Fatal(err)
 				}
-				if err := globalIAMSys.PolicyDBSet(user, "conditional-copy-policy", false); err != nil {
+				if err := serverState.iam.PolicyDBSet(user, "conditional-copy-policy", false); err != nil {
 					t.Fatal(err)
 				}
 				request, err := newTestSignedRequestV4(http.MethodPut, "/"+bucket+"/"+test.name, 0, nil, user, password, map[string]string{

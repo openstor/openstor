@@ -69,7 +69,7 @@ func readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 	if err != nil {
 		return registry, false, err
 	}
-	if len(data) > lifecycleTargetRegistryMaxSize || !validConfigurationJSONEncoding(data) {
+	if len(data) > lifecycleTargetRegistryMaxSize || !types.ValidConfigurationJSONEncoding(data) {
 		return registry, false, types.ErrInvalidArgument
 	}
 	unique := json.NewDecoder(bytes.NewReader(data))
@@ -138,7 +138,7 @@ func saveLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 	if len(data) > lifecycleTargetRegistryMaxSize {
 		return types.ErrInvalidArgument
 	}
-	return saveConfig(ctx, obj, lifecycleRegistryKey(bucket), data)
+	return types.SaveConfig(ctx, obj, lifecycleRegistryKey(bucket), data)
 }
 
 func freshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucket string) (BucketMetadata, *madmin.BucketTargets, error) {

@@ -82,12 +82,12 @@ func TestMain(m *testing.M) {
 	// encrypted on-disk config back through a different process.
 	madmin.SetCheapTestIDKey()
 
-	globalActiveCred = auth.Credentials{
+	serverState.activeCred = auth.Credentials{
 		AccessKey: auth.DefaultAccessKey,
 		SecretKey: auth.DefaultSecretKey,
 	}
 
-	globalConfigEncrypted = true
+	serverState.configEncrypted = true
 
 	// disable ENVs which interfere with tests.
 	for _, env := range []string{} {
@@ -417,7 +417,7 @@ func UnstartedTestServer(t TestErrHandler, instanceType string) TestServer {
 
 	// Test Server needs to start before formatting of disks.
 	// Get credential.
-	credentials := globalActiveCred
+	credentials := serverState.activeCred
 
 	testServer.Obj = objLayer
 	testServer.Disks = mustGetPoolEndpoints(disks...)
@@ -530,9 +530,9 @@ func resetGlobalHealState() {
 	}
 }
 
-// sets globalIAMSys to `nil`.
+// sets serverState.iam to `nil`.
 func resetGlobalIAMSys() {
-	globalIAMSys = nil
+	serverState.iam = nil
 }
 
 // Resets all the globals used modified in tests.
@@ -550,7 +550,7 @@ func resetTestGlobals() {
 	resetGlobalIsErasure()
 	// Reset global heal state
 	resetGlobalHealState()
-	// Reset globalIAMSys to `nil`
+	// Reset serverState.iam to `nil`
 	resetGlobalIAMSys()
 }
 
@@ -1760,7 +1760,7 @@ func ExecObjectLayerAPITest(t *testing.T, objAPITest objAPITestType, endpoints [
 		t.Fatalf("Unable to initialize server config. %s", err)
 	}
 
-	credentials := globalActiveCred
+	credentials := serverState.activeCred
 
 	// Executing the object layer tests for single node setup.
 	objAPITest(objLayer, FSTestStr, bucketFS, fsAPIRouter, credentials, t)

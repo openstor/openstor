@@ -35,6 +35,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/xl"
@@ -272,7 +273,11 @@ func newAllSubsystems() {
 	globalConfigSys = NewConfigSys()
 
 	// Create new IAM system.
-	globalIAMSys = NewIAMSys()
+	sys, err := iam.NewSys(GlobalContext, iam.Deps{RootCreds: serverState.activeCred, OIDCConfig: globalOpenIDConfig, EncryptConfig: serverState.configEncrypted, Logger: globalLogger, Context: GlobalContext, IsDistErasure: globalIsDistErasure, RetriableError: configRetriableErrors, AcquireInitLock: acquireIAMInitLock})
+	if err != nil {
+		globalLogger.FatalIf(err, "Unable to initialize IAM system")
+	}
+	serverState.iam = sys
 
 	// Create new policy system.
 	globalPolicySys = NewPolicySys()
@@ -312,7 +317,7 @@ func configRetriableErrors(err error) bool {
 
 	// One of these retriable errors shall be retried.
 	return errors.Is(err, types.ErrDiskNotFound) ||
-		errors.Is(err, errConfigNotFound) ||
+		errors.Is(err, types.ErrConfigNotFound) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, types.ErrErasureWriteQuorum) ||
 		errors.Is(err, types.ErrErasureReadQuorum) ||
@@ -505,7 +510,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 		}
 	}
 
-	if !globalActiveCred.IsValid() && globalIsDistErasure {
+	if !serverState.activeCred.IsValid() && globalIsDistErasure {
 		globalLogger.Fatal(config.ErrEnvCredentialsMissingDistributed(nil),
 			"Unable to initialize the server in distributed mode")
 	}
@@ -613,13 +618,13 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	}
 
 	// Initialize users credentials and policies in background right after config has initialized.
-	go globalIAMSys.Init(GlobalContext, newObject)
+	go serverState.iam.Init(GlobalContext, newObject)
 
 	// Prints the formatted startup message, if err is not nil then it prints additional information as well.
 	printStartupMessage(getAPIEndpoints(), err)
 
-	if globalActiveCred.Equal(auth.DefaultCredentials) {
-		msg := fmt.Sprintf("Detected default credentials '%s', please change the credentials immediately using 'OPENSTOR_ROOT_USER' and 'OPENSTOR_ROOT_PASSWORD'", globalActiveCred)
+	if serverState.activeCred.Equal(auth.DefaultCredentials) {
+		msg := fmt.Sprintf("Detected default credentials '%s', please change the credentials immediately using 'OPENSTOR_ROOT_USER' and 'OPENSTOR_ROOT_PASSWORD'", serverState.activeCred)
 		globalLogger.StartupMessage(color.RedBold(msg))
 	}
 

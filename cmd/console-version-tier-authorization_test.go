@@ -108,7 +108,7 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 						policy, role = "review-tier-deny", "denied"
 					}
 					t.Run(backend+"/"+object+"/"+signature+"/"+role, func(t *testing.T) {
-						if err := globalIAMSys.PolicyDBSet(user.AccessKey, policy, false); err != nil {
+						if err := serverState.iam.PolicyDBSet(user.AccessKey, policy, false); err != nil {
 							t.Fatal(err)
 						}
 						response := httptest.NewRecorder()

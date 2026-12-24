@@ -98,15 +98,15 @@ func TestSignatureV4RejectsInjectedHeaders(t *testing.T) {
 			var err error
 			if mode == "streaming" {
 				r, err = newTestStreamingSignedRequest(http.MethodPut, "http://openstor.test/bucket/key", 4, 4,
-					bytes.NewReader([]byte("data")), globalActiveCred.AccessKey, globalActiveCred.SecretKey)
+					bytes.NewReader([]byte("data")), serverState.activeCred.AccessKey, serverState.activeCred.SecretKey)
 			} else {
 				r, err = http.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 				if err == nil {
 					r.Header.Set(xhttp.AmzContentSha256, unsignedPayload)
 					if mode == "presigned" {
-						err = preSignV4(r, globalActiveCred.AccessKey, globalActiveCred.SecretKey, 900)
+						err = preSignV4(r, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey, 900)
 					} else {
-						err = signRequestV4(r, globalActiveCred.AccessKey, globalActiveCred.SecretKey)
+						err = signRequestV4(r, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey)
 					}
 				}
 			}
@@ -136,7 +136,7 @@ func TestSignatureV4RejectsInjectedHeaders(t *testing.T) {
 
 func TestPresignedHoistedHeaderSignature(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPut, "http://openstor.test/dst/key?x-amz-copy-source=%2Fsrc%2Fkey", nil)
-	if err := preSignV4(r, globalActiveCred.AccessKey, globalActiveCred.SecretKey, 900); err != nil {
+	if err := preSignV4(r, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey, 900); err != nil {
 		t.Fatal(err)
 	}
 	r.Header.Set(xhttp.AmzCopySource, "/src/key")
@@ -159,7 +159,7 @@ func TestObjectTagsDoNotMutateSignedHeaders(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "http://openstor.test/bucket/key", nil)
 	r.Header.Set(xhttp.AmzObjectTagging, "dept=client")
 	r.Header.Set(xhttp.AmzContentSha256, unsignedPayload)
-	if err := signRequestV4(r, globalActiveCred.AccessKey, globalActiveCred.SecretKey); err != nil {
+	if err := signRequestV4(r, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey); err != nil {
 		t.Fatal(err)
 	}
 	for _, stored := range []string{"dept=stored", ""} {
@@ -183,9 +183,9 @@ func TestSignatureV4PayloadHeaderCompatibility(t *testing.T) {
 		// The SDK binds UNSIGNED-PAYLOAD into the canonical request even
 		// without a separate content-sha256 entry in SignedHeaders.
 		if mode == "presigned" {
-			r = signer.PreSignV4(*r, globalActiveCred.AccessKey, globalActiveCred.SecretKey, "", globalServerRegion, 900)
+			r = signer.PreSignV4(*r, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey, "", globalServerRegion, 900)
 		} else {
-			r = signer.SignV4(*r, globalActiveCred.AccessKey, globalActiveCred.SecretKey, "", globalServerRegion)
+			r = signer.SignV4(*r, serverState.activeCred.AccessKey, serverState.activeCred.SecretKey, "", globalServerRegion)
 		}
 		r.Header.Set(xhttp.AmzContentSha256, unsignedPayload)
 		if code := reqSignatureV4Verify(r, globalServerRegion, serviceS3); code != ErrNone {

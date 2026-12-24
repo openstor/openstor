@@ -194,7 +194,7 @@ func shouldProxy() bool {
 	if newObjectLayerFn() == nil {
 		return true
 	}
-	return !globalIAMSys.Initialized()
+	return !serverState.iam.Initialized()
 }
 
 // guessIsHealthCheckReq - returns true if incoming request looks

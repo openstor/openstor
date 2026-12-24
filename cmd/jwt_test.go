@@ -39,7 +39,7 @@ func TestBearerRequestAuthenticate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	creds := globalActiveCred
+	creds := serverState.activeCred
 	token, err := getTokenString(creds.AccessKey, creds.SecretKey)
 	if err != nil {
 		t.Fatalf("unable get token %s", err)
@@ -93,7 +93,7 @@ func BenchmarkParseJWTStandardClaims(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	creds := globalActiveCred
+	creds := serverState.activeCred
 	token, err := authenticateNode(creds.AccessKey, creds.SecretKey, "")
 	if err != nil {
 		b.Fatal(err)
@@ -121,7 +121,7 @@ func BenchmarkParseJWTMapClaims(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	creds := globalActiveCred
+	creds := serverState.activeCred
 	token, err := authenticateNode(creds.AccessKey, creds.SecretKey, "")
 	if err != nil {
 		b.Fatal(err)
@@ -151,7 +151,7 @@ func BenchmarkAuthenticateNode(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	creds := globalActiveCred
+	creds := serverState.activeCred
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
@@ -143,7 +144,7 @@ func bucketJSONKeys(object map[string]interface{}, allowed ...string) bool {
 }
 
 func validConditionalBucketPolicy(data []byte) bool {
-	if !validConfigurationJSONEncoding(data) {
+	if !types.ValidConfigurationJSONEncoding(data) {
 		return false
 	}
 	d := json.NewDecoder(bytes.NewReader(data))

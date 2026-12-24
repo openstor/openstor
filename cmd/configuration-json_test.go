@@ -2,15 +2,21 @@
 
 package cmd
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/openstor/openstor/internal/iam"
+
+	"github.com/openstor/openstor/internal/storage/types"
+)
 
 func TestBucketConfigJSONEncoding(t *testing.T) {
 	for _, value := range []string{`\ud800`, `\udc00`, `\ud800x`, `\ud800\u0041`, `\ud800\ud800`, "\xff"} {
 		doc := []byte(`{"newSecretKey":"secret-` + value + `"}`)
-		if validConfigurationJSONEncoding(doc) {
+		if types.ValidConfigurationJSONEncoding(doc) {
 			t.Errorf("accepted a substituted JSON string %q", doc)
 		}
-		if _, err := decodeSelfCredentialSecret(doc); err == nil {
+		if _, err := iam.DecodeSelfCredentialSecret(doc); err == nil {
 			t.Errorf("accepted a substituted secret %q", doc)
 		}
 	}
@@ -22,10 +28,10 @@ func TestBucketConfigJSONEncoding(t *testing.T) {
 		{`\\udc00`, `\udc00`},
 	} {
 		doc := []byte(`{"newSecretKey":"secret-` + tc.wire + `"}`)
-		if !validConfigurationJSONEncoding(doc) {
+		if !types.ValidConfigurationJSONEncoding(doc) {
 			t.Errorf("rejected a valid JSON string %q", doc)
 		}
-		secret, err := decodeSelfCredentialSecret(doc)
+		secret, err := iam.DecodeSelfCredentialSecret(doc)
 		if err != nil || secret != "secret-"+tc.decoded {
 			t.Errorf("changed valid secret %q into %q: %v", doc, secret, err)
 		}

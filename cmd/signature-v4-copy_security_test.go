@@ -148,10 +148,10 @@ func testAPISignedHeaderCopyIsolation(obj types.ObjectLayer, instanceType, bucke
 
 	// Properly signing a copy must not bypass the source IAM check either.
 	// The API test harness creates IAMSys without initializing its storage.
-	globalIAMSys.InitStore(obj)
+	serverState.iam.InitStore(obj)
 	const user = "upload-only-user"
 	const password = "upload-only-secret"
-	if err := globalIAMSys.CreateUser(user, madmin.UserInfo{SecretKey: password, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user, madmin.UserInfo{SecretKey: password, Status: madmin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	var uploadPolicy iampolicy.Policy
@@ -159,10 +159,10 @@ func testAPISignedHeaderCopyIsolation(obj types.ObjectLayer, instanceType, bucke
 	if err := json.Unmarshal([]byte(policyJSON), &uploadPolicy); err != nil {
 		t.Fatal(err)
 	}
-	if err := globalIAMSys.SetPolicy("upload-only-policy", uploadPolicy); err != nil {
+	if err := serverState.iam.SetPolicy("upload-only-policy", uploadPolicy); err != nil {
 		t.Fatal(err)
 	}
-	if err := globalIAMSys.PolicyDBSet(user, "upload-only-policy", false); err != nil {
+	if err := serverState.iam.PolicyDBSet(user, "upload-only-policy", false); err != nil {
 		t.Fatal(err)
 	}
 	limited := auth.Credentials{AccessKey: user, SecretKey: password}

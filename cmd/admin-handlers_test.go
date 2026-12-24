@@ -219,7 +219,7 @@ func testServicesCmdHandler(cmd cmdType, t *testing.T) {
 			testServiceSignalReceiver(cmd, t)
 		}()
 	}
-	credentials := globalActiveCred
+	credentials := serverState.activeCred
 
 	req, err := getServiceCmdRequest(cmd, credentials)
 	if err != nil {
@@ -256,7 +256,7 @@ func buildAdminRequest(queryVal url.Values, method, path string,
 		return nil, err
 	}
 
-	cred := globalActiveCred
+	cred := serverState.activeCred
 	err = signRequestV4(req, cred.AccessKey, cred.SecretKey)
 	if err != nil {
 		return nil, err

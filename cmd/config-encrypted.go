@@ -34,28 +34,28 @@ func handleEncryptedConfigBackend(objAPI types.ObjectLayer) error {
 		return fmt.Errorf("Unable to check config encryption: %w", err)
 	}
 	if encrypted {
-		if !globalConfigEncrypted || !globalActiveCred.IsValid() {
+		if !serverState.configEncrypted || !serverState.activeCred.IsValid() {
 			return config.ErrMissingCredentialsBackendEncrypted(nil)
 		}
 		return nil
 	}
-	if !globalConfigEncrypted {
+	if !serverState.configEncrypted {
 		return nil
 	}
-	if !globalActiveCred.IsValid() {
+	if !serverState.activeCred.IsValid() {
 		return config.ErrMissingCredentialsBackendEncrypted(nil)
 	}
 	// Fresh backends have no server config yet. An existing unencrypted config
 	// is legacy data; OpenStor does not migrate it automatically.
-	if data, err := readConfig(GlobalContext, objAPI, openstorConfigPrefix+types.SlashSeparator+openstorConfigFile); err == nil {
+	if data, err := types.ReadConfig(GlobalContext, objAPI, openstorConfigPrefix+types.SlashSeparator+openstorConfigFile); err == nil {
 		if utf8.Valid(data) {
 			return fmt.Errorf("unencrypted legacy configuration cannot be migrated; start with a new backend")
 		}
 		return fmt.Errorf("encrypted configuration exists without its encryption marker")
-	} else if err != errConfigNotFound {
+	} else if err != types.ErrConfigNotFound {
 		return err
 	}
-	return saveConfig(GlobalContext, objAPI, backendEncryptedFile, backendEncryptedMigrationComplete)
+	return types.SaveConfig(GlobalContext, objAPI, backendEncryptedFile, backendEncryptedMigrationComplete)
 }
 
 const (
@@ -68,8 +68,8 @@ var (
 )
 
 func checkBackendEncrypted(objAPI types.ObjectLayer) (bool, error) {
-	data, err := readConfig(GlobalContext, objAPI, backendEncryptedFile)
-	if err != nil && err != errConfigNotFound {
+	data, err := types.ReadConfig(GlobalContext, objAPI, backendEncryptedFile)
+	if err != nil && err != types.ErrConfigNotFound {
 		return false, err
 	}
 	return err == nil && bytes.Equal(data, backendEncryptedMigrationComplete), nil

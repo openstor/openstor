@@ -62,12 +62,12 @@ func listServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, with
 				CreateTime: obj.ModTime, // ModTime is createTime for config history entries.
 			}
 			if withData {
-				data, err := readConfig(ctx, objAPI, obj.Name)
+				data, err := types.ReadConfig(ctx, objAPI, obj.Name)
 				if err != nil {
 					return nil, err
 				}
-				if globalConfigEncrypted && !utf8.Valid(data) {
-					data, err = madmin.DecryptData(globalActiveCred.String(), bytes.NewReader(data))
+				if serverState.configEncrypted && !utf8.Valid(data) {
+					data, err = madmin.DecryptData(serverState.activeCred.String(), bytes.NewReader(data))
 					if err != nil {
 						return nil, err
 					}
@@ -100,13 +100,13 @@ func delServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, uuidK
 
 func readServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, uuidKV string) ([]byte, error) {
 	historyFile := types.PathJoin(openstorConfigHistoryPrefix, uuidKV+kvPrefix)
-	data, err := readConfig(ctx, objAPI, historyFile)
+	data, err := types.ReadConfig(ctx, objAPI, historyFile)
 	if err != nil {
 		return nil, err
 	}
 
-	if globalConfigEncrypted && !utf8.Valid(data) {
-		data, err = madmin.DecryptData(globalActiveCred.String(), bytes.NewReader(data))
+	if serverState.configEncrypted && !utf8.Valid(data) {
+		data, err = madmin.DecryptData(serverState.activeCred.String(), bytes.NewReader(data))
 	}
 
 	return data, err
@@ -117,15 +117,15 @@ func saveServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, kv [
 	historyFile := types.PathJoin(openstorConfigHistoryPrefix, uuidKV)
 
 	var err error
-	if globalConfigEncrypted {
-		kv, err = madmin.EncryptData(globalActiveCred.String(), kv)
+	if serverState.configEncrypted {
+		kv, err = madmin.EncryptData(serverState.activeCred.String(), kv)
 		if err != nil {
 			return err
 		}
 	}
 
 	// Save the new config KV settings into the history path.
-	return saveConfig(ctx, objAPI, historyFile, kv)
+	return types.SaveConfig(ctx, objAPI, historyFile, kv)
 }
 
 func saveServerConfig(ctx context.Context, objAPI types.ObjectLayer, config interface{}) error {
@@ -134,8 +134,8 @@ func saveServerConfig(ctx context.Context, objAPI types.ObjectLayer, config inte
 		return err
 	}
 
-	if globalConfigEncrypted {
-		data, err = madmin.EncryptData(globalActiveCred.String(), data)
+	if serverState.configEncrypted {
+		data, err = madmin.EncryptData(serverState.activeCred.String(), data)
 		if err != nil {
 			return err
 		}
@@ -143,23 +143,23 @@ func saveServerConfig(ctx context.Context, objAPI types.ObjectLayer, config inte
 
 	configFile := path.Join(openstorConfigPrefix, openstorConfigFile)
 	// Save the new config in the std config path
-	return saveConfig(ctx, objAPI, configFile, data)
+	return types.SaveConfig(ctx, objAPI, configFile, data)
 }
 
 func readServerConfig(ctx context.Context, objAPI types.ObjectLayer) (config.Config, error) {
 	configFile := path.Join(openstorConfigPrefix, openstorConfigFile)
-	configData, err := readConfig(ctx, objAPI, configFile)
+	configData, err := types.ReadConfig(ctx, objAPI, configFile)
 	if err != nil {
 		// Config not found for some reason, allow things to continue
 		// by initializing a new fresh config in safe mode.
-		if err == errConfigNotFound && newObjectLayerFn() == nil {
+		if err == types.ErrConfigNotFound && newObjectLayerFn() == nil {
 			return newServerConfig(), nil
 		}
 		return nil, err
 	}
 
-	if globalConfigEncrypted && !utf8.Valid(configData) {
-		configData, err = madmin.DecryptData(globalActiveCred.String(), bytes.NewReader(configData))
+	if serverState.configEncrypted && !utf8.Valid(configData) {
+		configData, err = madmin.DecryptData(serverState.activeCred.String(), bytes.NewReader(configData))
 		if err != nil {
 			if err == madmin.ErrMaliciousData {
 				return nil, config.ErrInvalidCredentialsBackendEncrypted(nil)
@@ -206,7 +206,7 @@ func initConfig(objAPI types.ObjectLayer) error {
 		return types.ErrServerNotInitialized
 	}
 	err := loadConfig(objAPI)
-	if errors.Is(err, errConfigNotFound) {
+	if errors.Is(err, types.ErrConfigNotFound) {
 		if err = newSrvConfig(objAPI); err != nil {
 			return err
 		}

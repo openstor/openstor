@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package iam
 
 import (
 	"bytes"
@@ -37,11 +37,13 @@ type IAMObjectStore struct {
 	// Protect assignment to objAPI
 	sync.RWMutex
 
-	objAPI types.ObjectLayer
+	objAPI        types.ObjectLayer
+	rootCreds     auth.Credentials
+	encryptConfig bool
 }
 
-func newIAMObjectStore(objAPI types.ObjectLayer) *IAMObjectStore {
-	return &IAMObjectStore{objAPI: objAPI}
+func newIAMObjectStore(objAPI types.ObjectLayer, rootCreds auth.Credentials, encryptConfig bool) *IAMObjectStore {
+	return &IAMObjectStore{objAPI: objAPI, rootCreds: rootCreds, encryptConfig: encryptConfig}
 }
 
 func (iamOS *IAMObjectStore) lock() {
@@ -65,22 +67,22 @@ func (iamOS *IAMObjectStore) saveIAMConfig(ctx context.Context, item interface{}
 	if err != nil {
 		return err
 	}
-	if globalConfigEncrypted {
-		data, err = madmin.EncryptData(globalActiveCred.String(), data)
+	if iamOS.encryptConfig {
+		data, err = madmin.EncryptData(iamOS.rootCreds.String(), data)
 		if err != nil {
 			return err
 		}
 	}
-	return saveConfig(ctx, iamOS.objAPI, path, data)
+	return types.SaveConfig(ctx, iamOS.objAPI, path, data)
 }
 
 func (iamOS *IAMObjectStore) loadIAMConfig(ctx context.Context, item interface{}, path string) error {
-	data, err := readConfig(ctx, iamOS.objAPI, path)
+	data, err := types.ReadConfig(ctx, iamOS.objAPI, path)
 	if err != nil {
 		return err
 	}
-	if globalConfigEncrypted && !utf8.Valid(data) {
-		data, err = madmin.DecryptData(globalActiveCred.String(), bytes.NewReader(data))
+	if iamOS.encryptConfig && !utf8.Valid(data) {
+		data, err = madmin.DecryptData(iamOS.rootCreds.String(), bytes.NewReader(data))
 		if err != nil {
 			return err
 		}
@@ -89,14 +91,14 @@ func (iamOS *IAMObjectStore) loadIAMConfig(ctx context.Context, item interface{}
 }
 
 func (iamOS *IAMObjectStore) deleteIAMConfig(ctx context.Context, path string) error {
-	return deleteConfig(ctx, iamOS.objAPI, path)
+	return types.DeleteConfig(ctx, iamOS.objAPI, path)
 }
 
 func (iamOS *IAMObjectStore) loadPolicyDoc(ctx context.Context, policy string, m map[string]iampolicy.Policy) error {
 	var p iampolicy.Policy
 	err := iamOS.loadIAMConfig(ctx, &p, getPolicyDocPath(policy))
 	if err != nil {
-		if err == errConfigNotFound {
+		if err == types.ErrConfigNotFound {
 			return types.ErrNoSuchPolicy
 		}
 		return err
@@ -119,11 +121,11 @@ func (iamOS *IAMObjectStore) loadPolicyDocs(ctx context.Context, m map[string]ia
 	return nil
 }
 
-func (iamOS *IAMObjectStore) loadUser(ctx context.Context, user string, userType IAMUserType, m map[string]auth.Credentials) error {
+func (iamOS *IAMObjectStore) loadUser(ctx context.Context, user string, userType UserType, m map[string]auth.Credentials) error {
 	var u UserIdentity
 	err := iamOS.loadIAMConfig(ctx, &u, getUserIdentityPath(user, userType))
 	if err != nil {
-		if err == errConfigNotFound {
+		if err == types.ErrConfigNotFound {
 			return types.ErrNoSuchUser
 		}
 		return err
@@ -144,12 +146,12 @@ func (iamOS *IAMObjectStore) loadUser(ctx context.Context, user string, userType
 	return nil
 }
 
-func (iamOS *IAMObjectStore) loadUsers(ctx context.Context, userType IAMUserType, m map[string]auth.Credentials) error {
+func (iamOS *IAMObjectStore) loadUsers(ctx context.Context, userType UserType, m map[string]auth.Credentials) error {
 	var basePrefix string
 	switch userType {
-	case srvAccUser:
+	case ServiceAccountUser:
 		basePrefix = iamConfigServiceAccountsPrefix
-	case stsUser:
+	case STSUser:
 		basePrefix = iamConfigSTSPrefix
 	default:
 		basePrefix = iamConfigUsersPrefix
@@ -172,7 +174,7 @@ func (iamOS *IAMObjectStore) loadGroup(ctx context.Context, group string, m map[
 	var g GroupInfo
 	err := iamOS.loadIAMConfig(ctx, &g, getGroupInfoPath(group))
 	if err != nil {
-		if err == errConfigNotFound {
+		if err == types.ErrConfigNotFound {
 			return types.ErrNoSuchGroup
 		}
 		return err
@@ -195,13 +197,13 @@ func (iamOS *IAMObjectStore) loadGroups(ctx context.Context, m map[string]GroupI
 	return nil
 }
 
-func (iamOS *IAMObjectStore) loadMappedPolicy(ctx context.Context, name string, userType IAMUserType, isGroup bool,
+func (iamOS *IAMObjectStore) loadMappedPolicy(ctx context.Context, name string, userType UserType, isGroup bool,
 	m map[string]MappedPolicy) error {
 
 	var p MappedPolicy
 	err := iamOS.loadIAMConfig(ctx, &p, getMappedPolicyPath(name, userType, isGroup))
 	if err != nil {
-		if err == errConfigNotFound {
+		if err == types.ErrConfigNotFound {
 			return types.ErrNoSuchPolicy
 		}
 		return err
@@ -210,15 +212,15 @@ func (iamOS *IAMObjectStore) loadMappedPolicy(ctx context.Context, name string, 
 	return nil
 }
 
-func (iamOS *IAMObjectStore) loadMappedPolicies(ctx context.Context, userType IAMUserType, isGroup bool, m map[string]MappedPolicy) error {
+func (iamOS *IAMObjectStore) loadMappedPolicies(ctx context.Context, userType UserType, isGroup bool, m map[string]MappedPolicy) error {
 	var basePath string
 	if isGroup {
 		basePath = iamConfigPolicyDBGroupsPrefix
 	} else {
 		switch userType {
-		case srvAccUser:
+		case ServiceAccountUser:
 			basePath = iamConfigPolicyDBServiceAccountsPrefix
-		case stsUser:
+		case STSUser:
 			basePath = iamConfigPolicyDBSTSUsersPrefix
 		default:
 			basePath = iamConfigPolicyDBUsersPrefix
@@ -238,8 +240,8 @@ func (iamOS *IAMObjectStore) loadMappedPolicies(ctx context.Context, userType IA
 	return nil
 }
 
-// Refresh IAMSys. If an object layer is passed in use that, otherwise load from global.
-func (iamOS *IAMObjectStore) loadAll(ctx context.Context, sys *IAMSys) error {
+// Refresh Sys. If an object layer is passed in use that, otherwise load from global.
+func (iamOS *IAMObjectStore) loadAll(ctx context.Context, sys *Sys) error {
 	return sys.Load(ctx, iamOS)
 }
 
@@ -247,11 +249,11 @@ func (iamOS *IAMObjectStore) savePolicyDoc(ctx context.Context, policyName strin
 	return iamOS.saveIAMConfig(ctx, &p, getPolicyDocPath(policyName))
 }
 
-func (iamOS *IAMObjectStore) saveMappedPolicy(ctx context.Context, name string, userType IAMUserType, isGroup bool, mp MappedPolicy, opts ...options) error {
+func (iamOS *IAMObjectStore) saveMappedPolicy(ctx context.Context, name string, userType UserType, isGroup bool, mp MappedPolicy, opts ...options) error {
 	return iamOS.saveIAMConfig(ctx, mp, getMappedPolicyPath(name, userType, isGroup), opts...)
 }
 
-func (iamOS *IAMObjectStore) saveUserIdentity(ctx context.Context, name string, userType IAMUserType, u UserIdentity, opts ...options) error {
+func (iamOS *IAMObjectStore) saveUserIdentity(ctx context.Context, name string, userType UserType, u UserIdentity, opts ...options) error {
 	return iamOS.saveIAMConfig(ctx, u, getUserIdentityPath(name, userType), opts...)
 }
 
@@ -261,23 +263,23 @@ func (iamOS *IAMObjectStore) saveGroupInfo(ctx context.Context, name string, gi 
 
 func (iamOS *IAMObjectStore) deletePolicyDoc(ctx context.Context, name string) error {
 	err := iamOS.deleteIAMConfig(ctx, getPolicyDocPath(name))
-	if err == errConfigNotFound {
+	if err == types.ErrConfigNotFound {
 		err = types.ErrNoSuchPolicy
 	}
 	return err
 }
 
-func (iamOS *IAMObjectStore) deleteMappedPolicy(ctx context.Context, name string, userType IAMUserType, isGroup bool) error {
+func (iamOS *IAMObjectStore) deleteMappedPolicy(ctx context.Context, name string, userType UserType, isGroup bool) error {
 	err := iamOS.deleteIAMConfig(ctx, getMappedPolicyPath(name, userType, isGroup))
-	if err == errConfigNotFound {
+	if err == types.ErrConfigNotFound {
 		err = types.ErrNoSuchPolicy
 	}
 	return err
 }
 
-func (iamOS *IAMObjectStore) deleteUserIdentity(ctx context.Context, name string, userType IAMUserType) error {
+func (iamOS *IAMObjectStore) deleteUserIdentity(ctx context.Context, name string, userType UserType) error {
 	err := iamOS.deleteIAMConfig(ctx, getUserIdentityPath(name, userType))
-	if err == errConfigNotFound {
+	if err == types.ErrConfigNotFound {
 		err = types.ErrNoSuchUser
 	}
 	return err
@@ -285,7 +287,7 @@ func (iamOS *IAMObjectStore) deleteUserIdentity(ctx context.Context, name string
 
 func (iamOS *IAMObjectStore) deleteGroupInfo(ctx context.Context, name string) error {
 	err := iamOS.deleteIAMConfig(ctx, getGroupInfoPath(name))
-	if err == errConfigNotFound {
+	if err == types.ErrConfigNotFound {
 		err = types.ErrNoSuchGroup
 	}
 	return err
@@ -332,12 +334,21 @@ func listIAMConfigItems(ctx context.Context, objAPI types.ObjectLayer, pathPrefi
 	return ch
 }
 
-func (iamOS *IAMObjectStore) watch(ctx context.Context, sys *IAMSys) {
-	// Refresh IAMSys.
+func (iamOS *IAMObjectStore) watch(ctx context.Context, sys *Sys) {
+	// Refresh Sys.
 	for {
-		time.Sleep(globalRefreshIAMInterval)
+		time.Sleep(sys.refreshInterval)
 		if err := iamOS.loadAll(ctx, sys); err != nil {
-			globalLogger.LogIf(ctx, err)
+			sys.logger.LogIf(ctx, err)
 		}
 	}
 }
+
+// TryLock attempts to acquire the store write lock without blocking.
+func (iamOS *IAMObjectStore) TryLock() bool { return iamOS.RWMutex.TryLock() }
+
+// Lock acquires the underlying write lock.
+func (iamOS *IAMObjectStore) Lock() { iamOS.RWMutex.Lock() }
+
+// Unlock releases the underlying write lock.
+func (iamOS *IAMObjectStore) Unlock() { iamOS.RWMutex.Unlock() }

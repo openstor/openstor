@@ -1,16 +1,18 @@
-// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+/*
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
+ * Licensed under the Apache License, Version 2.0.
+ */
 
-package cmd
+package types
 
 import (
 	"strconv"
 	"unicode/utf8"
 )
 
-// Go's JSON decoder replaces invalid UTF-8 and unpaired UTF-16 escapes with
-// U+FFFD. Signed configuration documents and secrets must not silently change
-// during decoding. Explicit U+FFFD and correctly paired escapes are valid.
-func validConfigurationJSONEncoding(data []byte) bool {
+// ValidConfigurationJSONEncoding rejects JSON encodings that Go's decoder would
+// silently rewrite (invalid UTF-8 and unpaired UTF-16 escapes).
+func ValidConfigurationJSONEncoding(data []byte) bool {
 	if !utf8.Valid(data) {
 		return false
 	}

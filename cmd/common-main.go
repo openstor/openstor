@@ -270,8 +270,8 @@ func handleCommonEnvVars() {
 			globalLogger.Fatal(config.ErrInvalidCredentials(err),
 				"Unable to validate credentials inherited from the shell environment")
 		}
-		globalActiveCred = cred
-		globalConfigEncrypted = true
+		serverState.activeCred = cred
+		serverState.configEncrypted = true
 	}
 
 }

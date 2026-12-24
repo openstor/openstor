@@ -3,245 +3,19 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
-	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
-type iamRelationshipGroupRequest struct {
-	Action  string   `json:"action"`
-	Target  string   `json:"target"`
-	Members []string `json:"members,omitempty"`
-}
-type iamRelationshipGroupInfo struct {
-	Name     string   `json:"name"`
-	Status   string   `json:"status"`
-	Members  []string `json:"members"`
-	Policies []string `json:"policies"`
-}
-type iamRelationshipGroupResult struct {
-	Outcome string                   `json:"outcome"`
-	Group   iamRelationshipGroupInfo `json:"group"`
-	Impact  iamRelationshipsSnapshot `json:"impact"`
-}
-
-func iamRelationshipGroupAction(action string) (iampolicy.AdminAction, bool) {
-	switch action {
-	case "group.add-members":
-		return iampolicy.AddUserToGroupAdminAction, true
-	case "group.remove-members", "group.delete":
-		return iampolicy.RemoveUserFromGroupAdminAction, true
-	case "group.enable":
-		return iampolicy.EnableGroupAdminAction, true
-	case "group.disable":
-		return iampolicy.DisableGroupAdminAction, true
-	default:
-		return "", false
-	}
-}
-func decodeIAMRelationshipGroupBody(data []byte) (iamRelationshipGroupRequest, error) {
-	var result iamRelationshipGroupRequest
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	seen := map[string]bool{}
-	start, err := decoder.Token()
-	if err != nil || start != json.Delim('{') {
-		return result, types.ErrInvalidArgument
-	}
-	for decoder.More() {
-		key, err := decoder.Token()
-		if err != nil {
-			return result, types.ErrInvalidArgument
-		}
-		name, ok := key.(string)
-		if !ok || seen[name] {
-			return result, types.ErrInvalidArgument
-		}
-		seen[name] = true
-		switch name {
-		case "action":
-			err = decoder.Decode(&result.Action)
-		case "target":
-			err = decoder.Decode(&result.Target)
-		case "members":
-			err = decoder.Decode(&result.Members)
-		default:
-			return result, types.ErrInvalidArgument
-		}
-		if err != nil {
-			return result, types.ErrInvalidArgument
-		}
-	}
-	end, err := decoder.Token()
-	if err != nil || end != json.Delim('}') || decoder.Decode(new(any)) != io.EOF || !seen["action"] || !seen["target"] {
-		return result, types.ErrInvalidArgument
-	}
-	action, ok := iamRelationshipGroupAction(result.Action)
-	if !ok || action == "" || !validIAMBindingName(result.Target) {
-		return result, types.ErrInvalidArgument
-	}
-	membership := result.Action == "group.add-members" || result.Action == "group.remove-members"
-	if membership && len(result.Members) == 0 {
-		return result, types.ErrInvalidArgument
-	}
-	if !membership && len(result.Members) != 0 {
-		return result, types.ErrInvalidArgument
-	}
-	members, err := canonicalIAMBindings(result.Members)
-	if err != nil {
-		return result, err
-	}
-	result.Members = members
-	return result, nil
-}
-func (sys *IAMSys) mutateNativeRelationshipGroup(ctx context.Context, args iamRelationshipGroupRequest, revision string, expires time.Time, guard iamMutationGuard) (iamRelationshipGroupResult, error) {
-	var result iamRelationshipGroupResult
-	action, ok := iamRelationshipGroupAction(args.Action)
-	if !ok || !validIAMBindingName(args.Target) {
-		return result, types.ErrInvalidArgument
-	}
-	// Enforce the same body constraints for non-HTTP callers/tests.
-	encoded, _ := json.Marshal(args)
-	validated, err := decodeIAMRelationshipGroupBody(encoded)
-	if err != nil {
-		return result, err
-	}
-	args = validated
-	if !sys.Initialized() {
-		return result, types.ErrServerNotInitialized
-	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	for _, permission := range []iampolicy.AdminAction{action, iampolicy.GetGroupAdminAction, iampolicy.ListUsersAdminAction} {
-		checked := guard
-		checked.args.Action = iampolicy.Action(permission)
-		if err := sys.checkIAMMutationGuardsLocked([]iamMutationGuard{checked}); err != nil {
-			return result, err
-		}
-	}
-	now := time.Now().UTC()
-	if !expires.After(now) || expires.After(now.Add(30*time.Second)) {
-		return result, errIAMBindingConflict
-	}
-	token, err := sys.nativeRelationshipTokenLocked("group", args.Target, expires)
-	if err != nil {
-		return result, err
-	}
-	if token != revision {
-		return result, errIAMBindingConflict
-	}
-	before, err := sys.nativeRelationshipsLocked("group", args.Target, now)
-	if err != nil {
-		return result, err
-	}
-	group := sys.iamGroupsMap[args.Target]
-	group.Members = append([]string{}, group.Members...)
-	for _, member := range args.Members {
-		credential, ok := sys.iamUsersMap[member]
-		if !ok {
-			return result, types.ErrNoSuchUser
-		}
-		if credential.IsTemp() || credential.IsServiceAccount() {
-			return result, types.ErrIAMActionNotAllowed
-		}
-	}
-	policies := append([]string{}, sys.iamGroupPolicyMap[args.Target].toSlice()...)
-	sort.Strings(policies)
-	if args.Action == "group.delete" {
-		if len(group.Members) != 0 {
-			return result, types.ErrGroupNotEmpty
-		}
-		if err := sys.store.deleteMappedPolicy(ctx, args.Target, regularUser, true); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
-			return result, err
-		}
-		// Reflect the first persisted step even if group deletion later fails.
-		delete(sys.iamGroupPolicyMap, args.Target)
-		if err := sys.store.deleteGroupInfo(ctx, args.Target); err != nil && !errors.Is(err, types.ErrNoSuchGroup) {
-			return result, errIAMRelationshipCommitted
-		}
-		delete(sys.iamGroupsMap, args.Target)
-		sys.nativeIdentityEpoch++
-		for user, membership := range sys.iamUserGroupMemberships {
-			if membership.Contains(args.Target) {
-				membership.Remove(args.Target)
-				sys.iamUserGroupMemberships[user] = membership
-			}
-		}
-		result.Group = iamRelationshipGroupInfo{Name: args.Target, Status: "deleted", Members: []string{}, Policies: []string{}}
-	} else {
-		members := set.CreateStringSet(group.Members...)
-		switch args.Action {
-		case "group.add-members":
-			for _, member := range args.Members {
-				members.Add(member)
-			}
-		case "group.remove-members":
-			for _, member := range args.Members {
-				members.Remove(member)
-			}
-		case "group.enable":
-			group.Status = statusEnabled
-		case "group.disable":
-			group.Status = statusDisabled
-		}
-		group.Members = members.ToSlice()
-		sort.Strings(group.Members)
-		if err := sys.store.saveGroupInfo(ctx, args.Target, group); err != nil {
-			return result, err
-		}
-		sys.iamGroupsMap[args.Target] = group
-		for _, member := range args.Members {
-			membership := sys.iamUserGroupMemberships[member]
-			if membership == nil {
-				membership = set.CreateStringSet()
-			}
-			if args.Action == "group.add-members" {
-				membership.Add(args.Target)
-			} else {
-				membership.Remove(args.Target)
-			}
-			sys.iamUserGroupMemberships[member] = membership
-		}
-		result.Group = iamRelationshipGroupInfo{Name: args.Target, Status: group.Status, Members: append([]string{}, group.Members...), Policies: policies}
-	}
-	impact := before
-	if args.Action != "group.delete" {
-		after, err := sys.nativeRelationshipsLocked("group", args.Target, now)
-		if err != nil {
-			return result, errIAMRelationshipCommitted
-		}
-		affected := set.CreateStringSet(before.AffectedAccessKeys...)
-		for _, key := range after.AffectedAccessKeys {
-			affected.Add(key)
-		}
-		impact.AffectedAccessKeys = affected.ToSlice()
-		sort.Strings(impact.AffectedAccessKeys)
-		if impact.AffectedAccessKeys == nil {
-			impact.AffectedAccessKeys = []string{}
-		}
-	}
-	impact.Revision, err = sys.nativeRelationshipTokenLocked("group", args.Target, impact.ExpiresAt)
-	if err != nil {
-		return result, errIAMRelationshipCommitted
-	}
-	result.Impact = impact
-	result.Outcome = "confirmed"
-	return result, nil
-}
 func signedGroupRelationshipCondition(r *http.Request) (string, time.Time, error) {
 	values := r.Header.Values(iamImpactCondition)
 	expiry := r.Header.Values(iamImpactExpires)
@@ -264,17 +38,18 @@ func signedGroupRelationshipCondition(r *http.Request) (string, time.Time, error
 	}
 	return values[0], expires, nil
 }
+
 func (a adminAPIHandlers) IAMRelationshipGroups(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMRelationshipGroups")
 	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	w.Header().Set("Cache-Control", "no-store")
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	target := query.Get("target")
-	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || query.Get("kind") != "group" || len(query["target"]) != 1 || !validIAMBindingName(target) {
+	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || query.Get("kind") != "group" || len(query["target"]) != 1 || !iam.ValidBindingName(target) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
-	if newObjectLayerFn() == nil || globalNotificationSys == nil || globalIAMSys == nil || !globalIAMSys.Initialized() {
+	if newObjectLayerFn() == nil || globalNotificationSys == nil || serverState.iam == nil || !serverState.iam.Initialized() {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrServerNotInitialized), r.URL)
 		return
 	}
@@ -312,7 +87,7 @@ func (a adminAPIHandlers) IAMRelationshipGroups(w http.ResponseWriter, r *http.R
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInvalidRequest), r.URL)
 		return
 	}
-	args, err := decodeIAMRelationshipGroupBody(body)
+	args, err := iam.DecodeRelationshipGroupBody(body)
 	if err != nil || args.Target != target {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
@@ -324,13 +99,13 @@ func (a adminAPIHandlers) IAMRelationshipGroups(w http.ResponseWriter, r *http.R
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrSlowDown), r.URL)
 		return
 	}
-	action, _ := iamRelationshipGroupAction(args.Action)
-	result, err := globalIAMSys.mutateNativeRelationshipGroup(ctx, args, revision, expires, newIAMMutationGuard(r, credential, action))
-	if errors.Is(err, errIAMBindingConflict) {
+	action, _ := iam.RelationshipGroupAction(args.Action)
+	result, err := serverState.iam.MutateNativeRelationshipGroup(ctx, args, revision, expires, newIAMMutationGuard(r, credential, action))
+	if errors.Is(err, iam.ErrBindingConflict) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
 		return
 	}
-	if errors.Is(err, errIAMRelationshipCommitted) {
+	if errors.Is(err, iam.ErrRelationshipCommitted) {
 		writeErrorResponseJSON(ctx, w, APIError{Code: "IAMPropagationIncomplete", Description: "The mutation may have committed but its acknowledgement could not be completed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
 		return
 	}

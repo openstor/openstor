@@ -120,7 +120,7 @@ func cmdXLConfig() xl.Config {
 			return nil
 		},
 		NewContext:             newContext,
-		ActiveCredentials:      func() auth.Credentials { return globalActiveCred },
+		ActiveCredentials:      func() auth.Credentials { return serverState.activeCred },
 		NewAuthToken:           newAuthToken,
 		ValidateRequest:        storageServerRequestValidate,
 		InternodeTransport:     func() http.RoundTripper { return globalInternodeTransport }(),

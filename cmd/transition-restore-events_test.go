@@ -106,7 +106,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 		w.Write(data)
 	}))
 	t.Cleanup(server.Close)
-	target := madmin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: "Restore", Type: madmin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: globalActiveCred.AccessKey, SecretKey: globalActiveCred.SecretKey}}
+	target := madmin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: "Restore", Type: madmin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: serverState.activeCred.AccessKey, SecretKey: serverState.activeCred.SecretKey}}
 	if err := targets.SetTarget(ctx, bucket, &target, false); err != nil {
 		t.Fatal(err)
 	}

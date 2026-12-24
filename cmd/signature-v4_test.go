@@ -39,7 +39,7 @@ func niceError(code APIErrorCode) string {
 func TestDoesPolicySignatureMatch(t *testing.T) {
 	credentialTemplate := "%s/%s/%s/s3/aws4_request"
 	now := types.UTCNow()
-	accessKey := globalActiveCred.AccessKey
+	accessKey := serverState.activeCred.AccessKey
 
 	testCases := []struct {
 		form     http.Header
@@ -75,7 +75,7 @@ func TestDoesPolicySignatureMatch(t *testing.T) {
 				},
 				"X-Amz-Date": []string{now.Format(iso8601Format)},
 				"X-Amz-Signature": []string{
-					getSignature(getSigningKey(globalActiveCred.SecretKey, now,
+					getSignature(getSigningKey(serverState.activeCred.SecretKey, now,
 						globalOpenStorDefaultRegion, serviceS3), "policy"),
 				},
 				"Policy": []string{"policy"},
@@ -109,7 +109,7 @@ func TestDoesPresignedSignatureMatch(t *testing.T) {
 	credentialTemplate := "%s/%s/%s/s3/aws4_request"
 
 	region := globalServerRegion
-	accessKeyID := globalActiveCred.AccessKey
+	accessKeyID := serverState.activeCred.AccessKey
 	testCases := []struct {
 		queryParams map[string]string
 		headers     map[string]string

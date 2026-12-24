@@ -20,10 +20,10 @@ func setConsoleVersionPolicy(t *testing.T, user auth.Credentials, name, document
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.SetPolicy(name, *parsed); err != nil {
+	if err = serverState.iam.SetPolicy(name, *parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.PolicyDBSet(user.AccessKey, name, false); err != nil {
+	if err = serverState.iam.PolicyDBSet(user.AccessKey, name, false); err != nil {
 		t.Fatal(err)
 	}
 }

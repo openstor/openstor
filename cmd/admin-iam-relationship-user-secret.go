@@ -12,77 +12,10 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/iam"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
-
-// Replace only the authoritative current secret. The binding fingerprint also
-// covers target secret/status and membership; graph condition covers children.
-func (sys *IAMSys) rotateNativeRelationshipUserSecret(ctx context.Context, target, bindingRevision, impactRevision string, expires time.Time, secret string, guard iamMutationGuard) (iamRelationshipMutationResult, error) {
-	var result iamRelationshipMutationResult
-	if !sys.Initialized() {
-		return result, types.ErrServerNotInitialized
-	}
-	if !validIAMBindingName(target) || !validSelfSecret(secret) {
-		return result, types.ErrInvalidArgument
-	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	for _, action := range []iampolicy.AdminAction{iampolicy.CreateUserAdminAction, iampolicy.ListUsersAdminAction, iampolicy.GetUserAdminAction} {
-		checked := guard
-		checked.args.Action = iampolicy.Action(action)
-		if err := sys.checkIAMMutationGuardsLocked([]iamMutationGuard{checked}); err != nil {
-			return result, err
-		}
-	}
-	now := time.Now().UTC()
-	if !expires.After(now) || expires.After(now.Add(30*time.Second)) {
-		return result, errIAMBindingConflict
-	}
-	token, err := sys.nativeRelationshipTokenLocked("user", target, expires)
-	if err != nil {
-		return result, err
-	}
-	if token != impactRevision {
-		return result, errIAMBindingConflict
-	}
-	binding, err := sys.nativeBindingsLocked("user", target)
-	if err != nil {
-		return result, err
-	}
-	if binding.Revision != bindingRevision {
-		return result, errIAMBindingConflict
-	}
-	impact, err := sys.nativeRelationshipsLocked("user", target, now)
-	if err != nil {
-		return result, err
-	}
-	credential := sys.iamUsersMap[target]
-	if credential.SecretKey == secret {
-		return result, types.ErrInvalidArgument
-	}
-	credential.SecretKey = secret
-	if err := sys.store.saveUserIdentity(ctx, target, regularUser, newUserIdentity(credential)); err != nil {
-		return result, err
-	}
-	sys.iamUsersMap[target] = credential
-	sys.nativeIdentityEpoch++
-	result.Bindings, err = sys.nativeBindingsLocked("user", target)
-	if err != nil {
-		return result, errIAMRelationshipCommitted
-	}
-	impact.Revision, err = sys.nativeRelationshipTokenLocked("user", target, impact.ExpiresAt)
-	if err != nil {
-		return result, errIAMRelationshipCommitted
-	}
-	result.Impact = impact
-	result.Outcome = "confirmed"
-	return result, nil
-}
 
 func (a adminAPIHandlers) IAMRelationshipUserSecret(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMRelationshipUserSecret")
@@ -90,7 +23,7 @@ func (a adminAPIHandlers) IAMRelationshipUserSecret(w http.ResponseWriter, r *ht
 	w.Header().Set("Cache-Control", "no-store")
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	target := query.Get("target")
-	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || query.Get("kind") != "user" || len(query["target"]) != 1 || !validIAMBindingName(target) {
+	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || query.Get("kind") != "user" || len(query["target"]) != 1 || !iam.ValidBindingName(target) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
@@ -136,7 +69,7 @@ func (a adminAPIHandlers) IAMRelationshipUserSecret(w http.ResponseWriter, r *ht
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminConfigBadJSON), r.URL)
 		return
 	}
-	secret, err := decodeSelfCredentialSecret(body)
+	secret, err := iam.DecodeSelfCredentialSecret(body)
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInvalidRequest), r.URL)
 		return
@@ -148,12 +81,12 @@ func (a adminAPIHandlers) IAMRelationshipUserSecret(w http.ResponseWriter, r *ht
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrSlowDown), r.URL)
 		return
 	}
-	result, err := globalIAMSys.rotateNativeRelationshipUserSecret(ctx, target, bindingRevision, impactRevision, expires, secret, newIAMMutationGuard(r, credential, iampolicy.CreateUserAdminAction))
-	if errors.Is(err, errIAMBindingConflict) {
+	result, err := serverState.iam.RotateNativeRelationshipUserSecret(ctx, target, bindingRevision, impactRevision, expires, secret, newIAMMutationGuard(r, credential, iampolicy.CreateUserAdminAction))
+	if errors.Is(err, iam.ErrBindingConflict) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrPreconditionFailed), r.URL)
 		return
 	}
-	if errors.Is(err, errIAMRelationshipCommitted) {
+	if errors.Is(err, iam.ErrRelationshipCommitted) {
 		writeErrorResponseJSON(ctx, w, APIError{Code: "IAMPropagationIncomplete", Description: "The mutation committed but its acknowledgement could not be completed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
 		return
 	}

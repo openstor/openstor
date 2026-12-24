@@ -42,19 +42,19 @@ func consoleReviewSignedRequest(t *testing.T, signature, method, target string, 
 
 func consoleReviewUser(t *testing.T, obj types.ObjectLayer, name, document string) auth.Credentials {
 	t.Helper()
-	globalIAMSys.InitStore(obj)
+	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: name, SecretKey: name + "-secret"}
-	if err := globalIAMSys.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	parsed, err := iampolicy.ParseConfig(strings.NewReader(document))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.SetPolicy(name, *parsed); err != nil {
+	if err = serverState.iam.SetPolicy(name, *parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err = globalIAMSys.PolicyDBSet(user.AccessKey, name, false); err != nil {
+	if err = serverState.iam.PolicyDBSet(user.AccessKey, name, false); err != nil {
 		t.Fatal(err)
 	}
 	return user

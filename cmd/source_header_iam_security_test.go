@@ -104,7 +104,7 @@ func TestHasAnyOpenStorSourceHeader(t *testing.T) {
 // promised by the SECURITY comment at the top of cmd/object-api-options.go:
 // a request that carries none of the IAM-gated source headers must never
 // reach the IAM evaluator, so it must return nil even when globalPolicySys
-// and globalIAMSys are completely unset. This is what guarantees that the
+// and serverState.iam are completely unset. This is what guarantees that the
 // new gate cannot regress the latency of normal S3 traffic.
 func TestEnforceSourceHeaderIAMNoHeaderSkips(t *testing.T) {
 	r, err := http.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)

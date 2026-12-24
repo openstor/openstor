@@ -6,99 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/auth"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
-
-// The epoch is process-local: in-flight requests cannot survive a restart.
-// It prevents native delete/recreate ABA even when credentials are identical.
-type nativeServiceCreationProof struct {
-	epoch       uint64
-	actor       auth.Credentials
-	parent      string
-	fingerprint string
-	revision    string
-	expires     time.Time
-}
-
-func (sys *IAMSys) captureNativeServiceCreation(actor auth.Credentials) (nativeServiceCreationProof, error) {
-	sys.store.rlock()
-	defer sys.store.runlock()
-	proof := nativeServiceCreationProof{epoch: sys.nativeIdentityEpoch, actor: actor}
-	// Authentication is fresh here; authorization is repeated after decoding.
-	guard := iamMutationGuard{credential: actor, args: iampolicy.Args{AccountName: actor.AccessKey, DenyOnly: true}}
-	if err := sys.checkIAMMutationGuardsLocked([]iamMutationGuard{guard}); err != nil {
-		return proof, err
-	}
-	return proof, nil
-}
-func (sys *IAMSys) captureNativeServiceParent(proof nativeServiceCreationProof, parent string) (nativeServiceCreationProof, error) {
-	sys.store.rlock()
-	defer sys.store.runlock()
-	credential, ok := sys.iamUsersMap[parent]
-	if proof.epoch != sys.nativeIdentityEpoch || !ok || parent == globalActiveCred.AccessKey || !credential.IsValid() || credential.Status == auth.AccountOff || credential.IsTemp() || credential.IsServiceAccount() || credential.ParentUser != "" {
-		return proof, types.ErrIAMActionNotAllowed
-	}
-	proof.parent = parent
-	proof.fingerprint = iamBindingsRevision("service-create-parent", parent, nil, credential)
-	return proof, nil
-}
-func (sys *IAMSys) createNativeServiceAccount(ctx context.Context, proof nativeServiceCreationProof, groups []string, opts newServiceAccountOpts, guard iamMutationGuard, callerArgs iampolicy.Args) (auth.Credentials, error) {
-	var policyBuf []byte
-	if opts.sessionPolicy != nil {
-		if err := opts.sessionPolicy.Validate(); err != nil {
-			return auth.Credentials{}, err
-		}
-		var err error
-		policyBuf, err = json.Marshal(opts.sessionPolicy)
-		if err != nil {
-			return auth.Credentials{}, err
-		}
-		if len(policyBuf) > 16*humanize.KiByte {
-			return auth.Credentials{}, types.ErrInvalidArgument
-		}
-	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := ctx.Err(); err != nil {
-		return auth.Credentials{}, err
-	}
-	if err := sys.checkIAMMutationGuardsLocked([]iamMutationGuard{guard}); err != nil {
-		return auth.Credentials{}, err
-	}
-	if proof.revision != "" {
-		now := time.Now().UTC()
-		if !proof.expires.After(now) || proof.expires.After(now.Add(30*time.Second)) {
-			return auth.Credentials{}, errIAMBindingConflict
-		}
-		token, err := sys.nativeRelationshipTokenLocked("user", proof.parent, proof.expires)
-		if err != nil {
-			return auth.Credentials{}, err
-		}
-		if token != proof.revision {
-			return auth.Credentials{}, errIAMBindingConflict
-		}
-	}
-	if proof.epoch != sys.nativeIdentityEpoch || guard.credential.AccessKey != proof.actor.AccessKey || guard.credential.SecretKey != proof.actor.SecretKey || proof.parent == "" || callerArgs.AccountName != proof.actor.AccessKey {
-		return auth.Credentials{}, types.ErrIAMActionNotAllowed
-	}
-	parent, ok := sys.iamUsersMap[proof.parent]
-	if !ok || proof.fingerprint != iamBindingsRevision("service-create-parent", proof.parent, nil, parent) {
-		return auth.Credentials{}, types.ErrIAMActionNotAllowed
-	}
-	if err := validateSubPolicyEscalationWith(callerArgs, opts.sessionPolicy, sys.nativePolicyAllowsLocked); err != nil {
-		return auth.Credentials{}, types.ErrIAMActionNotAllowed
-	}
-	return sys.newServiceAccountLocked(proof.parent, groups, opts, policyBuf)
-}
 
 const iamServiceCreationCapability = "X-OpenStor-IAM-Service-Creation"
 
