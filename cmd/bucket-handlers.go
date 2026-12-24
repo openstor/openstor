@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
@@ -472,7 +473,7 @@ func (api objectAPIHandlers) DeleteMultipleObjectsHandler(w http.ResponseWriter,
 			eventName = event.ObjectRemovedDeleteMarkerCreated
 		}
 
-		sendEvent(eventArgs{
+		sendEvent(notifypkg.EventArgs{
 			EventName:    eventName,
 			BucketName:   bucket,
 			Object:       objInfo,
@@ -542,7 +543,7 @@ func (api objectAPIHandlers) PutBucketHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// Load updated bucket metadata into memory.
-	globalNotificationSys.LoadBucketMetadata(GlobalContext, bucket)
+	serverState.notify.LoadBucketMetadata(GlobalContext, bucket)
 
 	// Make sure to add Location information here only for bucket
 	if cp := pathClean(r.URL.Path); cp != "" {
@@ -551,7 +552,7 @@ func (api objectAPIHandlers) PutBucketHandler(w http.ResponseWriter, r *http.Req
 
 	writeSuccessResponseHeadersOnly(w)
 
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.BucketCreated,
 		BucketName:   bucket,
 		ReqParams:    extractReqParams(r),
@@ -837,7 +838,7 @@ func (api objectAPIHandlers) PostPolicyBucketHandler(w http.ResponseWriter, r *h
 	w.Header().Set(xhttp.Location, getObjectLocation(r, globalDomainNames, bucket, object))
 
 	// Notify object created event.
-	defer sendEvent(eventArgs{
+	defer sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectCreatedPost,
 		BucketName:   objInfo.Bucket,
 		Object:       objInfo,
@@ -1022,12 +1023,12 @@ func (api objectAPIHandlers) DeleteBucketHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	globalNotificationSys.DeleteBucketMetadata(ctx, bucket)
+	serverState.notify.DeleteBucketMetadata(ctx, bucket)
 
 	// Write success response.
 	writeSuccessNoContent(w)
 
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.BucketRemoved,
 		BucketName:   bucket,
 		ReqParams:    extractReqParams(r),
@@ -1408,7 +1409,7 @@ func (api objectAPIHandlers) GetBucketReplicationMetricsHandler(w http.ResponseW
 		return
 	}
 
-	bucketStats := globalNotificationSys.GetClusterBucketStats(r.Context(), bucket)
+	bucketStats := serverState.notify.GetClusterBucketStats(r.Context(), bucket)
 	bucketReplStats := xl.BucketReplicationStats{}
 	// sum up metrics from each node in the cluster
 	for _, bucketStat := range bucketStats {

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 	"os"
 	"path"
 	"strings"
@@ -377,7 +378,7 @@ func executeExpiry(ctx context.Context, objLayer types.ObjectLayer, queued types
 		if deleted.DeleteMarker {
 			eventName = event.ObjectRemovedDeleteMarkerCreated
 		}
-		sendEvent(eventArgs{EventName: eventName, BucketName: queued.Bucket, Object: deleted, Host: "Internal: [ILM-EXPIRY]"})
+		sendEvent(notifypkg.EventArgs{EventName: eventName, BucketName: queued.Bucket, Object: deleted, Host: "Internal: [ILM-EXPIRY]"})
 	}
 	return true, nil
 }

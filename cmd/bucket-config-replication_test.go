@@ -18,14 +18,14 @@ func TestBucketConfigReplicationVersioningTransaction(t *testing.T) {
 		if instance != ErasureTestStr {
 			return
 		}
-		savedObject, savedMetadata, savedNotify := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys
+		savedObject, savedMetadata, savedNotify := newObjectLayerFn(), globalBucketMetadataSys, serverState.notify
 		defer func() {
 			setObjectLayer(savedObject)
-			globalBucketMetadataSys, globalNotificationSys = savedMetadata, savedNotify
+			globalBucketMetadataSys, serverState.notify = savedMetadata, savedNotify
 		}()
 		setObjectLayer(obj)
 		bucketSys := newTestBucketSys()
-		globalBucketMetadataSys, globalNotificationSys = bucketSys.Metadata, &NotificationSys{}
+		globalBucketMetadataSys, serverState.notify = bucketSys.Metadata, newTestNotifySys()
 		ctx := context.Background()
 		const bucket = "replication-transaction"
 		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {

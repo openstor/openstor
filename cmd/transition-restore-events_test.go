@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -35,10 +36,10 @@ type transitionRestoreEventLayer struct {
 }
 
 func TestTransitionEventRedactionKeepsCallerMetadata(t *testing.T) {
-	savedListen, savedNotify := globalHTTPListen, globalNotificationSys
+	savedListen, savedNotify := globalHTTPListen, serverState.notify
 	globalHTTPListen = pubsub.New()
-	globalNotificationSys = &NotificationSys{bucketRulesMap: make(map[string]event.RulesMap)}
-	t.Cleanup(func() { globalHTTPListen, globalNotificationSys = savedListen, savedNotify })
+	serverState.notify = newTestNotifySys()
+	t.Cleanup(func() { globalHTTPListen, serverState.notify = savedListen, savedNotify })
 	events, done := make(chan interface{}, 8), make(chan struct{})
 	globalHTTPListen.Subscribe(events, done, nil)
 	defer close(done)
@@ -51,7 +52,7 @@ func TestTransitionEventRedactionKeepsCallerMetadata(t *testing.T) {
 			}
 			before := types.CloneMSS(metadata)
 			oi := types.ObjectInfo{Bucket: "restore-events", Name: "item", VersionID: "version", ETag: "etag", Size: 17, UserDefined: metadata}
-			sendEvent(eventArgs{EventName: name, BucketName: oi.Bucket, Object: oi})
+			sendEvent(notifypkg.EventArgs{EventName: name, BucketName: oi.Bucket, Object: oi})
 			if !reflect.DeepEqual(metadata, before) {
 				t.Fatalf("event redaction modified the caller's metadata: got=%v want=%v", metadata, before)
 			}
@@ -117,7 +118,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 	savedListen := globalHTTPListen
 	globalHTTPListen = pubsub.New()
 	t.Cleanup(func() { globalHTTPListen = savedListen })
-	globalNotificationSys = &NotificationSys{bucketRulesMap: make(map[string]event.RulesMap)}
+	serverState.notify = newTestNotifySys()
 
 	for _, mode := range []string{"scanner-recovery", "request-snapshot", "api-scanner-race", "put-failure"} {
 		t.Run(mode, func(t *testing.T) {
@@ -145,7 +146,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 			})
 			defer close(done)
 			layer := &transitionRestoreEventLayer{ObjectLayer: obj}
-			snapshot := eventArgs{ReqParams: map[string]string{"region": "captured-region", "principalId": "original-user", "sourceIPAddress": "192.0.2.10"}, RespElements: map[string]string{"requestId": "original-request"}, Host: "192.0.2.10", UserAgent: "original-agent"}
+			snapshot := notifypkg.EventArgs{ReqParams: map[string]string{"region": "captured-region", "principalId": "original-user", "sourceIPAddress": "192.0.2.10"}, RespElements: map[string]string{"requestId": "original-request"}, Host: "192.0.2.10", UserAgent: "original-agent"}
 			requestContext := withTransitionRestoreEvent(ctx, snapshot)
 			// Reusing the original request or response must not change the
 			// asynchronous completion event's authenticated identity.

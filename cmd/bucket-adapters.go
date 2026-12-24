@@ -9,6 +9,7 @@ import (
 	"context"
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"io"
 	"net/http"
@@ -95,7 +96,7 @@ func restoreTransitionedObjectLocked(ctx context.Context, bucket, object string,
 func beginTransitionRestore(ctx context.Context, api types.ObjectLayer, bucket, object string, expected types.ObjectInfo, days int) (types.ObjectInfo, bool, error) {
 	return serverState.bucket.BeginTransitionRestore(ctx, api, bucket, object, expected, days)
 }
-func withTransitionRestoreEvent(ctx context.Context, args eventArgs) context.Context {
+func withTransitionRestoreEvent(ctx context.Context, args notifypkg.EventArgs) context.Context {
 	args.ReqParams = types.CloneMSS(args.ReqParams)
 	args.RespElements = types.CloneMSS(args.RespElements)
 	return bucketpkg.WithRestoreEvent(ctx, args)
@@ -208,4 +209,21 @@ func PolicyToBucketAccessPolicy(p *policy.Policy) (*openstorgopolicy.BucketAcces
 }
 func BucketAccessPolicyToPolicy(p *openstorgopolicy.BucketAccessPolicy) (*policy.Policy, error) {
 	return bucketpkg.BucketAccessPolicyToPolicy(p)
+}
+
+func GetTotalCapacity(diskInfo []madmin.Disk) uint64 { return notifypkg.GetTotalCapacity(diskInfo) }
+func GetTotalUsableCapacity(diskInfo []madmin.Disk, s types.StorageInfo) float64 {
+	return notifypkg.GetTotalUsableCapacity(diskInfo, s)
+}
+func GetTotalCapacityFree(diskInfo []madmin.Disk) uint64 {
+	return notifypkg.GetTotalCapacityFree(diskInfo)
+}
+func GetTotalUsableCapacityFree(diskInfo []madmin.Disk, s types.StorageInfo) float64 {
+	return notifypkg.GetTotalUsableCapacityFree(diskInfo, s)
+}
+
+func sendEvent(args notifypkg.EventArgs) {
+	if serverState.notify != nil && serverState.notify.Sys != nil {
+		serverState.notify.SendEvent(args)
+	}
 }

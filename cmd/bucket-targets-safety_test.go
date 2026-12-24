@@ -31,7 +31,7 @@ import (
 
 func targetTestSetup(t *testing.T) (types.ObjectLayer, *bucketpkg.BucketTargetSys, string) {
 	t.Helper()
-	savedObj, savedMeta, savedNotify, savedTargets := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys
+	savedObj, savedMeta, savedNotify, savedTargets := newObjectLayerFn(), globalBucketMetadataSys, serverState.notify, globalBucketTargetSys
 	savedVersioning := globalBucketVersioningSys
 	ctx, cancel := context.WithCancel(context.Background())
 	disks, err := getRandomDisks(4)
@@ -53,13 +53,13 @@ func targetTestSetup(t *testing.T) (types.ObjectLayer, *bucketpkg.BucketTargetSy
 		cancel()
 		removeRoots(disks)
 		setObjectLayer(savedObj)
-		globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys = savedMeta, savedNotify, savedTargets
+		globalBucketMetadataSys, serverState.notify, globalBucketTargetSys = savedMeta, savedNotify, savedTargets
 		globalBucketVersioningSys = savedVersioning
 	})
 	setObjectLayer(obj)
 	bucketSys = newTestBucketSys()
 	sys = bucketSys.Targets
-	globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys = bucketSys.Metadata, nil, sys
+	globalBucketMetadataSys, serverState.notify, globalBucketTargetSys = bucketSys.Metadata, nil, sys
 	globalBucketVersioningSys = bucketSys.Versioning
 	const bucket = "target-safety"
 	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {

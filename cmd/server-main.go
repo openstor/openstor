@@ -245,12 +245,12 @@ func newAllSubsystems() {
 
 	// Tear down the previous notification system (if any) before replacing it,
 	// otherwise the targetResCh consumer goroutine would leak across test runs.
-	if globalNotificationSys != nil {
-		globalNotificationSys.Shutdown(GlobalContext)
+	if serverState.notify != nil {
+		serverState.notify.Shutdown(GlobalContext)
 	}
 
 	// Create new notification system and initialize notification targets
-	globalNotificationSys = NewNotificationSys(globalEndpoints)
+	serverState.notify = NewNotificationSys(globalEndpoints)
 
 	// Stop the previous bucket bandwidth monitor (if any) before replacing it,
 	// to avoid leaking trackEWMA goroutines across repeated test setups.
@@ -432,7 +432,7 @@ func initAllSubsystems(ctx context.Context, newObject types.ObjectLayer) (err er
 	globalBucketMetadataSys.Init(ctx, buckets, newObject)
 
 	// Initialize notification system.
-	globalNotificationSys.Init(ctx, buckets, newObject)
+	serverState.notify.Init(ctx, buckets, newObject)
 
 	// Initialize bucket targets sub-system.
 	globalBucketTargetSys.Init(ctx, buckets, newObject)

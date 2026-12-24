@@ -43,12 +43,12 @@ func TestEmbeddedWebRemovalReservedRPCNamespaces(t *testing.T) {
 // accidentally remove management, STS, metrics or the separate listener.
 func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	savedObject := newObjectLayerFn()
-	savedIAM, savedCred, savedNotification := serverState.iam, serverState.activeCred, globalNotificationSys
+	savedIAM, savedCred, savedNotification := serverState.iam, serverState.activeCred, serverState.notify
 	savedDist, savedErasure := globalIsDistErasure, globalIsErasure
 	savedConsole := globalOpenStorConsoleAddr
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
-		serverState.iam, serverState.activeCred, globalNotificationSys = savedIAM, savedCred, savedNotification
+		serverState.iam, serverState.activeCred, serverState.notify = savedIAM, savedCred, savedNotification
 		globalIsDistErasure, globalIsErasure = savedDist, savedErasure
 		globalOpenStorConsoleAddr = savedConsole
 	})
@@ -59,7 +59,7 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	defer os.RemoveAll(fsDir)
 	setObjectLayer(obj)
 	serverState.activeCred = auth.Credentials{AccessKey: "protocol-root", SecretKey: "protocol-root-secret"}
-	globalNotificationSys = &NotificationSys{}
+	serverState.notify = newTestNotifySys()
 	globalIsDistErasure, globalIsErasure = false, false
 	serverState.iam = newTestIAMSystem()
 	serverState.iam.InitStore(obj)

@@ -101,7 +101,7 @@ func (a adminAPIHandlers) ServiceHandler(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Notify all other OpenStor peers signal service.
-	for _, nerr := range globalNotificationSys.SignalService(serviceSig) {
+	for _, nerr := range serverState.notify.SignalService(serviceSig) {
 		if nerr.Err != nil {
 			logger.GetReqInfo(ctx).SetTags("peerAddress", nerr.Host.String())
 			globalLogger.LogIf(ctx, nerr.Err)
@@ -338,7 +338,7 @@ func (a adminAPIHandlers) TopLocksHandler(w http.ResponseWriter, r *http.Request
 	}
 	stale := r.URL.Query().Get("stale") == "true" // list also stale locks
 
-	peerLocks := globalNotificationSys.GetLocks(ctx, r)
+	peerLocks := serverState.notify.GetLocks(ctx, r)
 
 	topLocks := topLockEntries(peerLocks, stale)
 
@@ -381,7 +381,7 @@ func (a adminAPIHandlers) StartProfilingHandler(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	if globalNotificationSys == nil {
+	if serverState.notify == nil {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrServerNotInitialized), r.URL)
 		return
 	}
@@ -413,7 +413,7 @@ func (a adminAPIHandlers) StartProfilingHandler(w http.ResponseWriter, r *http.R
 	// Start profiling on remote servers.
 	var hostErrs []NotificationPeerErr
 	for _, profiler := range profiles {
-		hostErrs = append(hostErrs, globalNotificationSys.StartProfiling(profiler)...)
+		hostErrs = append(hostErrs, serverState.notify.StartProfiling(profiler)...)
 
 		// Start profiling locally as well.
 		prof, err := startProfiler(profiler)
@@ -485,12 +485,12 @@ func (a adminAPIHandlers) DownloadProfilingHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	if globalNotificationSys == nil {
+	if serverState.notify == nil {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrServerNotInitialized), r.URL)
 		return
 	}
 
-	if !globalNotificationSys.DownloadProfilingData(ctx, w) {
+	if !serverState.notify.DownloadProfilingData(ctx, w) {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminProfilerNotEnabled), r.URL)
 		return
 	}
@@ -749,7 +749,7 @@ func getAggregatedBackgroundHealState(ctx context.Context, o types.ObjectLayer) 
 
 	if globalIsDistErasure {
 		// Get heal status from other peers
-		peersHealStates, nerrs := globalNotificationSys.BackgroundHealStatus()
+		peersHealStates, nerrs := serverState.notify.BackgroundHealStatus()
 		var errCount int
 		for _, nerr := range nerrs {
 			if nerr.Err != nil {
@@ -801,7 +801,7 @@ func validateAdminReq(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	var adminAPIErr APIErrorCode
 	// Get current object layer instance.
 	objectAPI := newObjectLayerFn()
-	if objectAPI == nil || globalNotificationSys == nil {
+	if objectAPI == nil || serverState.notify == nil {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrServerNotInitialized), r.URL)
 		return nil, cred
 	}
@@ -1164,7 +1164,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 			cpuInfo := getLocalCPUInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.CPUInfo = append(healthInfo.Sys.CPUInfo, cpuInfo)
-			healthInfo.Sys.CPUInfo = append(healthInfo.Sys.CPUInfo, globalNotificationSys.CPUInfo(deadlinedCtx)...)
+			healthInfo.Sys.CPUInfo = append(healthInfo.Sys.CPUInfo, serverState.notify.CPUInfo(deadlinedCtx)...)
 			partialWrite(healthInfo)
 		}
 
@@ -1172,7 +1172,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 			diskHwInfo := getLocalDiskHwInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.DiskHwInfo = append(healthInfo.Sys.DiskHwInfo, diskHwInfo)
-			healthInfo.Sys.DiskHwInfo = append(healthInfo.Sys.DiskHwInfo, globalNotificationSys.DiskHwInfo(deadlinedCtx)...)
+			healthInfo.Sys.DiskHwInfo = append(healthInfo.Sys.DiskHwInfo, serverState.notify.DiskHwInfo(deadlinedCtx)...)
 			partialWrite(healthInfo)
 		}
 
@@ -1180,7 +1180,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 			osInfo := getLocalOsInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.OsInfo = append(healthInfo.Sys.OsInfo, osInfo)
-			healthInfo.Sys.OsInfo = append(healthInfo.Sys.OsInfo, globalNotificationSys.OsInfo(deadlinedCtx)...)
+			healthInfo.Sys.OsInfo = append(healthInfo.Sys.OsInfo, serverState.notify.OsInfo(deadlinedCtx)...)
 			partialWrite(healthInfo)
 		}
 
@@ -1188,7 +1188,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 			memInfo := getLocalMemInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.MemInfo = append(healthInfo.Sys.MemInfo, memInfo)
-			healthInfo.Sys.MemInfo = append(healthInfo.Sys.MemInfo, globalNotificationSys.MemInfo(deadlinedCtx)...)
+			healthInfo.Sys.MemInfo = append(healthInfo.Sys.MemInfo, serverState.notify.MemInfo(deadlinedCtx)...)
 			partialWrite(healthInfo)
 		}
 
@@ -1196,7 +1196,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 			procInfo := getLocalProcInfo(deadlinedCtx, r)
 
 			healthInfo.Sys.ProcInfo = append(healthInfo.Sys.ProcInfo, procInfo)
-			healthInfo.Sys.ProcInfo = append(healthInfo.Sys.ProcInfo, globalNotificationSys.ProcInfo(deadlinedCtx)...)
+			healthInfo.Sys.ProcInfo = append(healthInfo.Sys.ProcInfo, serverState.notify.ProcInfo(deadlinedCtx)...)
 			partialWrite(healthInfo)
 		}
 
@@ -1230,7 +1230,7 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 			partialWrite(healthInfo)
 
 			// Notify all other OpenStor peers to report drive perf numbers
-			driveInfos := globalNotificationSys.DrivePerfInfoChan(deadlinedCtx)
+			driveInfos := serverState.notify.DrivePerfInfoChan(deadlinedCtx)
 			for obd := range driveInfos {
 				healthInfo.Perf.DriveInfo = append(healthInfo.Perf.DriveInfo, obd)
 				partialWrite(healthInfo)
@@ -1239,17 +1239,17 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 		}
 
 		if net := query.Get("perfnet"); net == "true" && globalIsDistErasure {
-			healthInfo.Perf.Net = append(healthInfo.Perf.Net, globalNotificationSys.NetInfo(deadlinedCtx))
+			healthInfo.Perf.Net = append(healthInfo.Perf.Net, serverState.notify.NetInfo(deadlinedCtx))
 			partialWrite(healthInfo)
 
-			netInfos := globalNotificationSys.DispatchNetPerfChan(deadlinedCtx)
+			netInfos := serverState.notify.DispatchNetPerfChan(deadlinedCtx)
 			for netInfo := range netInfos {
 				healthInfo.Perf.Net = append(healthInfo.Perf.Net, netInfo)
 				partialWrite(healthInfo)
 			}
 			partialWrite(healthInfo)
 
-			healthInfo.Perf.NetParallel = globalNotificationSys.NetPerfParallelInfo(deadlinedCtx)
+			healthInfo.Perf.NetParallel = serverState.notify.NetPerfParallelInfo(deadlinedCtx)
 			partialWrite(healthInfo)
 		}
 
@@ -1311,7 +1311,7 @@ func (a adminAPIHandlers) BandwidthMonitorHandler(w http.ResponseWriter, r *http
 			select {
 			case <-ctx.Done():
 				return
-			case reportCh <- globalNotificationSys.GetBandwidthReports(ctx, bucketsRequested...):
+			case reportCh <- serverState.notify.GetBandwidthReports(ctx, bucketsRequested...):
 				time.Sleep(time.Duration(rnd.Float64() * float64(2*time.Second)))
 			}
 		}
@@ -1359,7 +1359,7 @@ func (a adminAPIHandlers) ServerInfoHandler(w http.ResponseWriter, r *http.Reque
 	notifyTarget := fetchLambdaInfo()
 
 	local := getLocalServerProperty(globalEndpoints, r)
-	servers := globalNotificationSys.ServerInfo()
+	servers := serverState.notify.ServerInfo()
 	servers = append(servers, local)
 
 	assignPoolNumbers(servers)
@@ -1422,7 +1422,7 @@ func (a adminAPIHandlers) ServerInfoHandler(w http.ResponseWriter, r *http.Reque
 		Mode:         string(mode),
 		Domain:       domain,
 		Region:       globalServerRegion,
-		SQSARN:       globalNotificationSys.GetARNList(false),
+		SQSARN:       serverState.notify.GetARNList(false),
 		DeploymentID: globalDeploymentID,
 		Buckets:      buckets,
 		Objects:      objects,

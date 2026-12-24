@@ -146,11 +146,11 @@ func printServerCommonMsg(apiEndpoints []string) {
 
 // Prints bucket notification configurations.
 func printEventNotifiers() {
-	if globalNotificationSys == nil {
+	if serverState.notify == nil {
 		return
 	}
 
-	arns := globalNotificationSys.GetARNList(true)
+	arns := serverState.notify.GetARNList(true)
 	if len(arns) == 0 {
 		return
 	}

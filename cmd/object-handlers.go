@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
@@ -326,7 +327,7 @@ func (api objectAPIHandlers) GetObjectHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// Notify object accessed via a GET request.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectAccessedGet,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -520,7 +521,7 @@ func (api objectAPIHandlers) HeadObjectHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	// Notify object accessed via a HEAD request.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectAccessedHead,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -1089,7 +1090,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	writeSuccessResponseXML(w, encodedSuccessResponse)
 
 	// Notify object created event.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectCreatedCopy,
 		BucketName:   dstBucket,
 		Object:       objInfo,
@@ -1394,7 +1395,7 @@ func (api objectAPIHandlers) PutObjectHandler(w http.ResponseWriter, r *http.Req
 	writeSuccessResponseHeadersOnly(w)
 
 	// Notify object created event.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectCreatedPut,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -2746,7 +2747,7 @@ func (api objectAPIHandlers) CompleteMultipartUploadHandler(w http.ResponseWrite
 	writeSuccessResponseXML(w, encodedSuccessResponse)
 
 	// Notify object created event.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectCreatedCompleteMultipartUpload,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -2903,7 +2904,7 @@ func (api objectAPIHandlers) DeleteObjectHandler(w http.ResponseWriter, r *http.
 	}
 
 	// Notify object deleted event.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    eventName,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -3027,7 +3028,7 @@ func (api objectAPIHandlers) PutObjectLegalHoldHandler(w http.ResponseWriter, r 
 	writeSuccessResponseHeadersOnly(w)
 
 	// Notify object event.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectCreatedPutLegalHold,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -3089,7 +3090,7 @@ func (api objectAPIHandlers) GetObjectLegalHoldHandler(w http.ResponseWriter, r 
 
 	writeSuccessResponseXML(w, encodeResponse(legalHold))
 	// Notify object legal hold accessed via a GET request.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectAccessedGetLegalHold,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -3198,7 +3199,7 @@ func (api objectAPIHandlers) PutObjectRetentionHandler(w http.ResponseWriter, r 
 
 	writeSuccessNoContent(w)
 	// Notify object  event.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectCreatedPutRetention,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -3258,7 +3259,7 @@ func (api objectAPIHandlers) GetObjectRetentionHandler(w http.ResponseWriter, r 
 
 	writeSuccessResponseXML(w, encodeResponse(retention))
 	// Notify object retention accessed via a GET request.
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectAccessedGetRetention,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -3414,7 +3415,7 @@ func (api objectAPIHandlers) PutObjectTaggingHandler(w http.ResponseWriter, r *h
 
 	writeSuccessResponseHeadersOnly(w)
 
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectCreatedPutTagging,
 		BucketName:   bucket,
 		Object:       objInfo,
@@ -3499,7 +3500,7 @@ func (api objectAPIHandlers) DeleteObjectTaggingHandler(w http.ResponseWriter, r
 	}
 	writeSuccessNoContent(w)
 
-	sendEvent(eventArgs{
+	sendEvent(notifypkg.EventArgs{
 		EventName:    event.ObjectCreatedDeleteTagging,
 		BucketName:   bucket,
 		Object:       oi,
@@ -3599,7 +3600,7 @@ func (api objectAPIHandlers) PostRestoreObjectHandler(w http.ResponseWriter, r *
 		}
 	}
 
-	restoreEvent := eventArgs{
+	restoreEvent := notifypkg.EventArgs{
 		BucketName: bucket, ReqParams: extractReqParams(r), RespElements: extractRespElements(w),
 		UserAgent: r.UserAgent(), Host: handlers.GetSourceIP(r),
 	}

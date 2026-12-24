@@ -52,18 +52,18 @@ func TestBucketConfigTransactions(t *testing.T) {
 }
 
 func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t TestErrHandler) {
-	savedObject, savedMetadata, savedNotify := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys
+	savedObject, savedMetadata, savedNotify := newObjectLayerFn(), globalBucketMetadataSys, serverState.notify
 	savedIAM := serverState.iam
 	savedTargets := globalBucketTargetSys
 	defer func() {
 		setObjectLayer(savedObject)
-		globalBucketMetadataSys, globalNotificationSys = savedMetadata, savedNotify
+		globalBucketMetadataSys, serverState.notify = savedMetadata, savedNotify
 		serverState.iam = savedIAM
 		globalBucketTargetSys = savedTargets
 	}()
 	setObjectLayer(obj)
 	bucketSys := newTestBucketSys()
-	globalBucketMetadataSys, globalNotificationSys = bucketSys.Metadata, &NotificationSys{}
+	globalBucketMetadataSys, serverState.notify = bucketSys.Metadata, newTestNotifySys()
 	serverState.iam = newTestIAMSystem()
 	globalBucketTargetSys = bucketSys.Targets
 	serverState.iam.InitStore(obj)
@@ -536,12 +536,12 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 		}
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), ContentLength: 0, Request: r}, nil
 	})
-	globalNotificationSys.peerClients = []*xl.PeerRESTClient{{Host: host, RestClient: rest.NewClient(&url.URL{Scheme: "http", Host: host.String(), Path: xl.PeerRESTPath}, peerTransport, func(string) string { return "fixture-token" }, globalLogger, globalRESTMetrics)}}
+	serverState.notify.peerClients = []*xl.PeerRESTClient{{Host: host, RestClient: rest.NewClient(&url.URL{Scheme: "http", Host: host.String(), Path: xl.PeerRESTPath}, peerTransport, func(string) string { return "fixture-token" }, globalLogger, globalRESTMetrics)}}
 	peerCtx, peerCancel := context.WithTimeout(ctx, time.Second)
 	peerStart := time.Now()
 	err = globalBucketMetadataSys.UpdateWithContext(peerCtx, bucket, bucketPolicyConfig, policyData("peer-reload-committed"), "")
 	peerCancel()
-	globalNotificationSys.peerClients = nil
+	serverState.notify.peerClients = nil
 	if err != nil || time.Since(peerStart) > 500*time.Millisecond {
 		t.Fatalf("peer reload waited for held transaction: %v duration=%v", err, time.Since(peerStart))
 	}

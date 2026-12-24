@@ -15,7 +15,7 @@
  *
  */
 
-package cmd
+package notify
 
 import (
 	"github.com/openstor/openstor/internal/storage/types"

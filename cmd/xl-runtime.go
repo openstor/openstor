@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 	"io"
 	"net/http"
 	"sync"
@@ -115,7 +116,7 @@ func cmdXLConfig() xl.Config {
 		ObjectLayer:             newObjectLayerFn,
 		Metacache:               localMetacacheMgr,
 		ListingRPC: func(s string) metacache.ListingRPC {
-			if client := globalNotificationSys.restClientFromHash(s); client != nil {
+			if client := serverState.notify.restClientFromHash(s); client != nil {
 				return client
 			}
 			return nil
@@ -217,10 +218,10 @@ func cmdXLDeps() xl.Deps {
 			globalReplicationPool.QueueReplicaDeleteTask(ctx, doi)
 		},
 		UpdateBloomFilter: func(ctx context.Context, current uint64) (*types.BloomFilter, error) {
-			return globalNotificationSys.updateBloomFilter(ctx, current)
+			return serverState.notify.updateBloomFilter(ctx, current)
 		},
 		FindEarliestCleanBloomFilter: func(ctx context.Context, dir string) uint64 {
-			return globalNotificationSys.findEarliestCleanBloomFilter(ctx, dir)
+			return serverState.notify.findEarliestCleanBloomFilter(ctx, dir)
 		},
 		ObjectPathUpdated: func(path string) {
 			ObjectPathUpdated(path)
@@ -258,7 +259,7 @@ func cmdXLDeps() xl.Deps {
 			return deleteBucketMetadata(ctx, obj, bucket)
 		},
 		SendObjectEvent: func(eventName event.Name, bucket string, obj types.ObjectInfo, host string) {
-			sendEvent(eventArgs{EventName: eventName, BucketName: bucket, Object: obj, Host: host})
+			sendEvent(notifypkg.EventArgs{EventName: eventName, BucketName: bucket, Object: obj, Host: host})
 		},
 		CheckListArgs: func(ctx context.Context, bucket, prefix, marker string, obj interface {
 			GetBucketInfo(context.Context, string) (types.BucketInfo, error)
@@ -313,7 +314,7 @@ func cmdXLDeps() xl.Deps {
 			return -1, -1, -1
 		},
 		GetLocalDiskIDs: func(ctx context.Context) [][]string {
-			return globalNotificationSys.GetLocalDiskIDs(ctx)
+			return serverState.notify.GetLocalDiskIDs(ctx)
 		},
 		GetHealSequence: func(token string) (xl.HealSequenceHooks, bool) {
 			state := cmdBackgroundHealState()

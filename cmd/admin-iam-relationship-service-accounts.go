@@ -26,7 +26,7 @@ func (a adminAPIHandlers) IAMRelationshipServiceAccounts(w http.ResponseWriter, 
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAdminInvalidArgument), r.URL)
 		return
 	}
-	if newObjectLayerFn() == nil || globalNotificationSys == nil || serverState.iam == nil || !serverState.iam.Initialized() {
+	if newObjectLayerFn() == nil || serverState.notify == nil || serverState.iam == nil || !serverState.iam.Initialized() {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrServerNotInitialized), r.URL)
 		return
 	}

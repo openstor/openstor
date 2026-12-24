@@ -7,6 +7,7 @@ package cmd
 
 import (
 	"context"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 	"net/http"
 
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
@@ -31,22 +32,22 @@ func newBucketSys() *bucketpkg.Sys {
 		BandwidthMonitor:    globalBucketMonitor,
 		OperationTimeout:    globalOperationTimeout,
 		NotifyLoadBucketMetadata: func(ctx context.Context, b string) {
-			if globalNotificationSys != nil {
-				globalNotificationSys.LoadBucketMetadata(ctx, b)
+			if serverState.notify != nil {
+				serverState.notify.LoadBucketMetadata(ctx, b)
 			}
 		},
 		SendEvent: func(ctx context.Context, eventName event.Name, b string, obj types.ObjectInfo, host string) {
-			sendEvent(eventArgs{EventName: eventName, BucketName: b, Object: obj, Host: host})
+			sendEvent(notifypkg.EventArgs{EventName: eventName, BucketName: b, Object: obj, Host: host})
 		},
 		EmitRestoreEvent: func(ctx context.Context, b string, obj types.ObjectInfo) {
-			var args eventArgs
+			var args notifypkg.EventArgs
 			if v, ok := bucketpkg.RestoreEventFromContext(ctx); ok {
-				if parsed, ok := v.(eventArgs); ok {
+				if parsed, ok := v.(notifypkg.EventArgs); ok {
 					args = parsed
 				}
 			}
 			if args.ReqParams == nil && args.Host == "" {
-				args = eventArgs{ReqParams: map[string]string{"region": globalServerRegion}, Host: "Internal: [RESTORE]"}
+				args = notifypkg.EventArgs{ReqParams: map[string]string{"region": globalServerRegion}, Host: "Internal: [RESTORE]"}
 			}
 			args.EventName, args.BucketName, args.Object = event.ObjectRestorePostCompleted, b, obj
 			sendEvent(args)

@@ -23,6 +23,7 @@ import (
 type serverRuntimeState struct {
 	iam             *iam.Sys
 	bucket          *bucketpkg.Sys
+	notify          *NotificationSys
 	activeCred      auth.Credentials
 	configEncrypted bool
 }

@@ -1393,7 +1393,7 @@ func (c *openstorClusterCollector) Collect(out chan<- prometheus.Metric) {
 	}
 
 	// Call peer api to fetch metrics
-	peerCh := globalNotificationSys.GetClusterMetrics(GlobalContext)
+	peerCh := serverState.notify.GetClusterMetrics(GlobalContext)
 	selfCh := ReportMetrics(GlobalContext, GetAllGenerators)
 	wg.Add(2)
 	go publish(peerCh)

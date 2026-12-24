@@ -180,7 +180,7 @@ func validateConfig(s config.Config, setDriveCounts []int) error {
 	if _, err := logger.LookupConfig(s); err != nil {
 		return err
 	}
-	return notify.TestNotificationTargets(GlobalContext, s, NewHTTPTransport(), globalNotificationSys.ConfiguredTargetIDs(), globalLogger)
+	return notify.TestNotificationTargets(GlobalContext, s, NewHTTPTransport(), serverState.notify.ConfiguredTargetIDs(), globalLogger)
 }
 
 func lookupConfigs(s config.Config, setDriveCounts []int) {

@@ -51,18 +51,18 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 	globalObjLayerMutex.Lock()
 	savedObjectAPI := globalObjectAPI
 	globalObjLayerMutex.Unlock()
-	savedIAM, savedNotification := serverState.iam, globalNotificationSys
+	savedIAM, savedNotification := serverState.iam, serverState.notify
 	savedCred := serverState.activeCred
 	t.Cleanup(func() {
 		globalObjLayerMutex.Lock()
 		globalObjectAPI = savedObjectAPI
 		globalObjLayerMutex.Unlock()
-		serverState.iam, globalNotificationSys = savedIAM, savedNotification
+		serverState.iam, serverState.notify = savedIAM, savedNotification
 		serverState.activeCred = savedCred
 	})
 
 	serverState.activeCred = auth.Credentials{AccessKey: "account-info-root", SecretKey: "account-info-root-secret"}
-	globalNotificationSys = &NotificationSys{}
+	serverState.notify = newTestNotifySys()
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	objectAPI := accountInfoTestObjectLayer{buckets: []types.BucketInfo{
 		{Name: "read-bucket", Created: created},

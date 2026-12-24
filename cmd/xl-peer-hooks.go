@@ -89,7 +89,7 @@ func cmdPeerHooks() xl.PeerHooks {
 		OsInfo:          func(ctx context.Context, r *http.Request) madmin.ServerOsInfo { return getLocalOsInfo(ctx, r) },
 		ProcInfo:        func(ctx context.Context, r *http.Request) madmin.ServerProcInfo { return getLocalProcInfo(ctx, r) },
 		MemInfo:         func(ctx context.Context, r *http.Request) madmin.ServerMemInfo { return getLocalMemInfo(ctx, r) },
-		DispatchNetInfo: func(ctx context.Context) madmin.ServerNetHealthInfo { return globalNotificationSys.NetInfo(ctx) },
+		DispatchNetInfo: func(ctx context.Context) madmin.ServerNetHealthInfo { return serverState.notify.NetInfo(ctx) },
 		DeleteBucketMetadata: func(bucketName string) {
 			globalReplicationStats.Delete(bucketName)
 			globalBucketMetadataSys.Remove(bucketName)
@@ -106,7 +106,7 @@ func cmdPeerHooks() xl.PeerHooks {
 				return err
 			}
 			if meta.GetNotificationConfig() != nil {
-				globalNotificationSys.AddRulesMap(bucketName, meta.GetNotificationConfig().ToRulesMap())
+				serverState.notify.AddRulesMap(bucketName, meta.GetNotificationConfig().ToRulesMap())
 			}
 			if meta.GetBucketTargetsConfig() != nil {
 				globalBucketTargetSys.UpdateAllTargets(bucketName, meta.GetBucketTargetsConfig())
@@ -114,7 +114,7 @@ func cmdPeerHooks() xl.PeerHooks {
 			return nil
 		},
 		AddNotificationRules: func(bucketName string, rulesMap event.RulesMap) {
-			globalNotificationSys.AddRulesMap(bucketName, rulesMap)
+			serverState.notify.AddRulesMap(bucketName, rulesMap)
 		},
 		SignalService: func(ctx context.Context, objAPI types.ObjectLayer, si int) error {
 			signal := serviceSignal(si)

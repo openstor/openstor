@@ -57,7 +57,7 @@ func selfCredentialsRotationSupported() bool {
 func (a adminAPIHandlers) SelfCredentials(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "SelfCredentials")
 	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
-	if newObjectLayerFn() == nil || globalNotificationSys == nil || !serverState.iam.Initialized() {
+	if newObjectLayerFn() == nil || serverState.notify == nil || !serverState.iam.Initialized() {
 		writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrServerNotInitialized), r.URL)
 		return
 	}
@@ -135,7 +135,7 @@ func (a adminAPIHandlers) SelfCredentials(w http.ResponseWriter, r *http.Request
 	}
 	// Persistence has committed. A peer reload failure is an uncertain global
 	// outcome, rather than an invitation to retry with the old secret.
-	for _, peer := range globalNotificationSys.LoadUserWithContext(ctx, cred.AccessKey, false) {
+	for _, peer := range serverState.notify.LoadUserWithContext(ctx, cred.AccessKey, false) {
 		if peer.Err != nil {
 			writeErrorResponseJSON(ctx, w, APIError{Code: "CredentialPropagationIncomplete", Description: "The credential was saved, but a peer reload could not be confirmed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
 			return

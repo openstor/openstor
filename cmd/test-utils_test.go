@@ -134,8 +134,8 @@ func TestMain(m *testing.M) {
 	if globalDNSCache != nil {
 		globalDNSCache.Stop()
 	}
-	if globalNotificationSys != nil {
-		globalNotificationSys.Shutdown(GlobalContext)
+	if serverState.notify != nil {
+		serverState.notify.Shutdown(GlobalContext)
 	}
 	if globalBucketMonitor != nil {
 		globalBucketMonitor.Stop()
@@ -1840,8 +1840,8 @@ func ExecObjectLayerTest(t TestErrHandler, objTest objTestType) {
 	if err := objLayer.Shutdown(ctx); err != nil {
 		t.Logf("FS object layer Shutdown error: %v", err)
 	}
-	if globalNotificationSys != nil {
-		globalNotificationSys.Shutdown(ctx)
+	if serverState.notify != nil {
+		serverState.notify.Shutdown(ctx)
 	}
 
 	if localMetacacheMgr != nil {
@@ -1858,8 +1858,8 @@ func ExecObjectLayerTest(t TestErrHandler, objTest objTestType) {
 
 	defer func() {
 		objLayer.Shutdown(ctx)
-		if globalNotificationSys != nil {
-			globalNotificationSys.Shutdown(ctx)
+		if serverState.notify != nil {
+			serverState.notify.Shutdown(ctx)
 		}
 	}()
 

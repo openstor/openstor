@@ -28,15 +28,15 @@ func selfCredentialsFixture(t *testing.T) auth.Credentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	savedObj, savedIAM, savedNotify, savedCred := newObjectLayerFn(), serverState.iam, globalNotificationSys, serverState.activeCred
+	savedObj, savedIAM, savedNotify, savedCred := newObjectLayerFn(), serverState.iam, serverState.notify, serverState.activeCred
 	t.Cleanup(func() {
 		_ = obj.Shutdown(context.Background())
 		setObjectLayer(savedObj)
-		serverState.iam, globalNotificationSys, serverState.activeCred = savedIAM, savedNotify, savedCred
+		serverState.iam, serverState.notify, serverState.activeCred = savedIAM, savedNotify, savedCred
 		removeRoots([]string{root})
 	})
 	setObjectLayer(obj)
-	globalNotificationSys = &NotificationSys{}
+	serverState.notify = newTestNotifySys()
 	serverState.activeCred = auth.Credentials{AccessKey: "self-root", SecretKey: "self-root-secret"}
 	serverState.iam = newTestIAMSystem()
 	serverState.iam.InitStore(obj)

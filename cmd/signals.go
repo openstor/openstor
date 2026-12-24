@@ -47,8 +47,8 @@ func handleSignals() {
 		// send signal to various go-routines that they need to quit.
 		cancelGlobalContext()
 
-		if globalNotificationSys != nil {
-			globalNotificationSys.RemoveAllRemoteTargets()
+		if serverState.notify != nil {
+			serverState.notify.RemoveAllRemoteTargets()
 		}
 
 		shutdownErr := shutdownAllHTTPServers()

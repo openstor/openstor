@@ -163,14 +163,14 @@ func TestAdminRemovedPathsReturn404(t *testing.T) {
 	}
 	defer os.RemoveAll(fsDir)
 	savedObject := newObjectLayerFn()
-	savedCred, savedNotify, savedIAM := serverState.activeCred, globalNotificationSys, serverState.iam
+	savedCred, savedNotify, savedIAM := serverState.activeCred, serverState.notify, serverState.iam
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
-		serverState.activeCred, globalNotificationSys, serverState.iam = savedCred, savedNotify, savedIAM
+		serverState.activeCred, serverState.notify, serverState.iam = savedCred, savedNotify, savedIAM
 	})
 	setObjectLayer(obj)
 	serverState.activeCred = auth.Credentials{AccessKey: "admin-root", SecretKey: "admin-root-secret"}
-	globalNotificationSys = &NotificationSys{}
+	serverState.notify = newTestNotifySys()
 	serverState.iam = newTestIAMSystem()
 	serverState.iam.InitStore(obj)
 	testIAMEnsureLoaded(serverState.iam)
