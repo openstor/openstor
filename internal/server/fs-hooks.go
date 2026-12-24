@@ -100,6 +100,9 @@ func (r fsRuntimeHooks) ScanBucket(ctx context.Context, api types.ObjectLayer, f
 }
 
 func (r fsRuntimeHooks) EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage madmin.BucketUsageInfo) {
+	if r.app.bucket == nil {
+		return
+	}
 	r.app.bucket.EnforceFIFOQuotaBucket(ctx, api, bucket, usage)
 }
 

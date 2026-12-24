@@ -220,6 +220,7 @@ type Sys struct {
 	rootCreds       auth.Credentials
 	objectLayer     types.ObjectLayer
 	encryptConfig   bool
+	oidcMu          sync.RWMutex
 	oidcConfig      openid.Config
 	logger          *logger.Runtime
 	ctx             context.Context
@@ -2217,8 +2218,19 @@ func NewSys(ctx context.Context, deps Deps) (*Sys, error) {
 	return sys, nil
 }
 
+// SetOIDCConfig updates the OpenID claim mapping used for temporary
+// credentials after configuration load or reload.
+func (sys *Sys) SetOIDCConfig(cfg openid.Config) {
+	sys.oidcMu.Lock()
+	sys.oidcConfig = cfg
+	sys.oidcMu.Unlock()
+}
+
 func (sys *Sys) claimNameOpenID() string {
-	return sys.oidcConfig.ClaimPrefix + sys.oidcConfig.ClaimName
+	sys.oidcMu.RLock()
+	cfg := sys.oidcConfig
+	sys.oidcMu.RUnlock()
+	return cfg.ClaimPrefix + cfg.ClaimName
 }
 
 func (sys *Sys) claimNameSA() string {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/openstor/openstor/internal/config/heal"
 	"github.com/openstor/openstor/internal/metacache"
+	"github.com/openstor/openstor/internal/s3api"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/auth"
@@ -25,6 +26,41 @@ import (
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
 )
+
+// protocolHandler returns the initialized protocol handler, or a minimal
+// validation-only handler while the object layer is still being constructed.
+func (rt *App) protocolHandler() *s3api.Handler {
+	if rt.s3 != nil {
+		return rt.s3
+	}
+	return s3api.NewHandler(s3api.Deps{Logger: rt.logger, Context: rt.ctx})
+}
+
+func (rt *App) initLocalCaches() {
+	rt.metacacheMgr = xl.NewLocalMetacacheManager(metacache.Config{
+		Logger:         rt.logger,
+		DebugEnabled:   func() bool { return rt.debugLog },
+		ExtendListLife: func() time.Duration { return rt.apiConfig.GetExtendListLife() },
+		CurrentCycle: func() uint64 {
+			if rt.dataUpdateTracker == nil {
+				return 0
+			}
+			return rt.dataUpdateTracker.CurrentIndex()
+		},
+		IsReservedOrInvalidBucket: types.IsReservedOrInvalidBucket,
+		IsErasure:                 func() bool { return rt.isErasure },
+		ContextFunc:               func() context.Context { return rt.ctx },
+	}, xl.NewRuntime(xl.Config{
+		Logger:      rt.logger,
+		ObjectLayer: rt.newObjectLayerFn,
+		ContextFunc: func() context.Context { return rt.ctx },
+		IsErasure:   func() bool { return rt.isErasure },
+	}, xl.Deps{}))
+	rt.dataUpdateTracker = xl.NewDataUpdateTracker(xl.NewRuntime(xl.Config{
+		Logger:      rt.logger,
+		ContextFunc: func() context.Context { return rt.ctx },
+	}, xl.Deps{}), rt.debugLog)
+}
 
 // startSharedDataUpdateTracker starts the shared, package-level data update
 // tracker exactly once for the lifetime of the process.
@@ -125,8 +161,13 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			rcfg, _ := rt.bucketObjectLockSys.Get(bucket)
 			return rcfg.LockEnabled
 		},
-		EnforceRetentionForDeletion: rt.bucket.EnforceRetentionForDeletion,
-		TransitionDeletionPending:   bucketpkg.TransitionDeletionPending,
+		EnforceRetentionForDeletion: func(ctx context.Context, obj types.ObjectInfo) bool {
+			if rt.bucket == nil {
+				return false
+			}
+			return rt.bucket.EnforceRetentionForDeletion(ctx, obj)
+		},
+		TransitionDeletionPending: bucketpkg.TransitionDeletionPending,
 		ApplyActions: func(ctx context.Context, objLayer types.ObjectLayer, item *xl.ScannerItem, oi types.ObjectInfo, bitRotScan bool) int64 {
 			ci := &scannerItem{
 				app:        rt,
@@ -202,23 +243,47 @@ func (rt *App) cmdXLDeps() xl.Deps {
 		TransitionedObjectReader: func(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, oi types.ObjectInfo, opts types.ObjectOptions) (*types.GetObjectReader, error) {
 			return rt.bucket.GetTransitionedObjectReader(ctx, bucket, object, rs, h, oi, opts)
 		},
-		TransitionStorageClass: rt.bucket.TransitionSC,
-		RequireNewObject:       rt.s3.RequireNewErasureObject,
+		TransitionStorageClass: func(ctx context.Context, bucket string) string {
+			if rt.bucket == nil {
+				return ""
+			}
+			return rt.bucket.TransitionSC(ctx, bucket)
+		},
+		RequireNewObject: func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
+			return rt.protocolHandler().RequireNewErasureObject(ctx, bucket, object, opts, get)
+		},
 		QueueObjectHeal: func(bucket, object, versionID string, scan madmin.HealScanMode) {
 			if rt.backgroundHealState != nil {
 				rt.backgroundHealState.QueueHealObject(bucket, object, versionID, scan)
 			}
 		},
-		CleanupTransitionBeforeDelete: rt.bucket.CleanupTransitionBeforeDelete,
-		CheckDeletePreconditions:      rt.s3.CheckObjectDeletePreconditions,
-		CheckListMultipartArgs: func(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, obj types.ObjectLayer) error {
-			return rt.s3.CheckListMultipartArgs(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, obj)
+		CleanupTransitionBeforeDelete: func(ctx context.Context, oi types.ObjectInfo, opts types.ObjectOptions) error {
+			if rt.bucket == nil {
+				return types.ErrServerNotInitialized
+			}
+			return rt.bucket.CleanupTransitionBeforeDelete(ctx, oi, opts)
 		},
-		CheckNewMultipartArgs:      rt.s3.CheckNewMultipartArgs,
-		CheckPutObjectPartArgs:     rt.s3.CheckPutObjectPartArgs,
-		CheckListPartsArgs:         rt.s3.CheckListPartsArgs,
-		CheckAbortMultipartArgs:    rt.s3.CheckAbortMultipartArgs,
-		CheckCompleteMultipartArgs: rt.s3.CheckCompleteMultipartArgs,
+		CheckDeletePreconditions: func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
+			return rt.protocolHandler().CheckObjectDeletePreconditions(ctx, bucket, object, opts, get)
+		},
+		CheckListMultipartArgs: func(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, obj types.ObjectLayer) error {
+			return rt.protocolHandler().CheckListMultipartArgs(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, obj)
+		},
+		CheckNewMultipartArgs: func(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+			return rt.protocolHandler().CheckNewMultipartArgs(ctx, bucket, object, obj)
+		},
+		CheckPutObjectPartArgs: func(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+			return rt.protocolHandler().CheckPutObjectPartArgs(ctx, bucket, object, obj)
+		},
+		CheckListPartsArgs: func(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+			return rt.protocolHandler().CheckListPartsArgs(ctx, bucket, object, obj)
+		},
+		CheckAbortMultipartArgs: func(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+			return rt.protocolHandler().CheckAbortMultipartArgs(ctx, bucket, object, obj)
+		},
+		CheckCompleteMultipartArgs: func(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
+			return rt.protocolHandler().CheckCompleteMultipartArgs(ctx, bucket, object, obj)
+		},
 		GetAggregatedHealState: func(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, error) {
 			return rt.getAggregatedBackgroundHealState(ctx, o)
 		},
@@ -231,17 +296,25 @@ func (rt *App) cmdXLDeps() xl.Deps {
 		CheckListArgs: func(ctx context.Context, bucket, prefix, marker string, obj interface {
 			GetBucketInfo(context.Context, string) (types.BucketInfo, error)
 		}) error {
-			return rt.s3.CheckListObjsArgs(ctx, bucket, prefix, marker, obj)
+			return rt.protocolHandler().CheckListObjsArgs(ctx, bucket, prefix, marker, obj)
 		},
-		CheckGetObjArgs: rt.s3.CheckGetObjArgs,
-		CheckDelObjArgs: rt.s3.CheckDelObjArgs,
+		CheckGetObjArgs: func(ctx context.Context, bucket, object string) error {
+			return rt.protocolHandler().CheckGetObjArgs(ctx, bucket, object)
+		},
+		CheckDelObjArgs: func(ctx context.Context, bucket, object string) error {
+			return rt.protocolHandler().CheckDelObjArgs(ctx, bucket, object)
+		},
 		CheckPutObjectArgs: func(ctx context.Context, bucket, object string, obj interface {
 			GetBucketInfo(context.Context, string) (types.BucketInfo, error)
 		}) error {
-			return rt.s3.CheckPutObjectArgs(ctx, bucket, object, obj)
+			return rt.protocolHandler().CheckPutObjectArgs(ctx, bucket, object, obj)
 		},
-		CheckConditionalCopyOptions: rt.s3.CheckConditionalCopyOptions,
-		CheckWritePreconditions:     rt.s3.CheckObjectWritePreconditions,
+		CheckConditionalCopyOptions: func(opts types.ObjectOptions) error {
+			return rt.protocolHandler().CheckConditionalCopyOptions(opts)
+		},
+		CheckWritePreconditions: func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
+			return rt.protocolHandler().CheckObjectWritePreconditions(ctx, bucket, object, opts, get)
+		},
 		SaveBucketMetadata: func(ctx context.Context, objLayer types.ObjectLayer, bucket string, opts types.BucketOptions) error {
 			meta := bucketpkg.NewBucketMetadata(bucket)
 			if opts.LockEnabled {
@@ -261,7 +334,12 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			}
 			return meta.Created, true
 		},
-		EnforceFIFOQuota: rt.bucket.EnforceFIFOQuotaBucket,
+		EnforceFIFOQuota: func(ctx context.Context, api types.ObjectLayer, bucket string, usage madmin.BucketUsageInfo) {
+			if rt.bucket == nil {
+				return
+			}
+			rt.bucket.EnforceFIFOQuotaBucket(ctx, api, bucket, usage)
+		},
 		BucketMetadataTransactionKey: func(bucket string) string {
 			return bucketpkg.MetadataTransactionKey(bucket)
 		},

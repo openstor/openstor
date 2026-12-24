@@ -52,9 +52,11 @@ func (rt *App) newBucketSys() (*bucketpkg.Sys, error) {
 			args.EventName, args.BucketName, args.Object = event.ObjectRestorePostCompleted, b, obj
 			rt.sendEvent(args)
 		},
-		ApplyExpiry:        rt.applyExpiryRule,
-		ExecuteExpiry:      rt.executeExpiry,
-		NewGetObjectReader: rt.s3.NewGetObjectReader,
+		ApplyExpiry:   rt.applyExpiryRule,
+		ExecuteExpiry: rt.executeExpiry,
+		NewGetObjectReader: func(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {
+			return rt.protocolHandler().NewGetObjectReader(rs, oi, opts, cleanUpFns...)
+		},
 		LifecycleTransitionSupported: func(object types.ObjectLayer) bool {
 			backend, ok := object.(*xl.ErasureServerPools)
 			return ok && backend.SinglePool() && !rt.isDistErasure

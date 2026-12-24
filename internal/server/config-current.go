@@ -232,6 +232,9 @@ func (rt *App) lookupConfigs(s config.Config, setDriveCounts []int) {
 		rt.logger.LogIf(ctx, fmt.Errorf("Unable to initialize OpenID: %w", err))
 	}
 	rt.openIDValidators = getOpenIDValidators(rt.openIDConfig)
+	if rt.iam != nil {
+		rt.iam.SetOIDCConfig(rt.openIDConfig)
+	}
 
 	loggerCfg, err := logger.LookupConfig(s)
 	if err != nil {

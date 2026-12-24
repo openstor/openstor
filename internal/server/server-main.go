@@ -137,6 +137,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 
 	rt.config = mustNewRuntimeConfigController(defaultRuntimeSnapshot())
 	rt.lockServer = storagelock.NewLocalLocker(rt.endpoints.Localhost())
+	rt.initLocalCaches()
 
 	host := rt.openStorHost
 	if host == "" {
