@@ -21,25 +21,25 @@ package openid
 import (
 	"crypto"
 
-	"github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 
 	// Needed for SHA3 to work - See: https://golang.org/src/crypto/crypto.go?s=1034:1288
 	_ "golang.org/x/crypto/sha3" // There is no SHA-3 FIPS-140 2 compliant implementation
 )
 
 func init() {
-	rs3256 := &jwt.SigningMethodRSA{Name: "RS3256", Hash: crypto.SHA3_256}
-	jwt.RegisterSigningMethod(rs3256.Alg(), func() jwt.SigningMethod {
+	rs3256 := &jwtgo.SigningMethodRSA{Name: "RS3256", Hash: crypto.SHA3_256}
+	jwtgo.RegisterSigningMethod(rs3256.Alg(), func() jwtgo.SigningMethod {
 		return rs3256
 	})
 
-	rs3384 := &jwt.SigningMethodRSA{Name: "RS3384", Hash: crypto.SHA3_384}
-	jwt.RegisterSigningMethod(rs3384.Alg(), func() jwt.SigningMethod {
+	rs3384 := &jwtgo.SigningMethodRSA{Name: "RS3384", Hash: crypto.SHA3_384}
+	jwtgo.RegisterSigningMethod(rs3384.Alg(), func() jwtgo.SigningMethod {
 		return rs3384
 	})
 
-	rs3512 := &jwt.SigningMethodRSA{Name: "RS3512", Hash: crypto.SHA3_512}
-	jwt.RegisterSigningMethod(rs3512.Alg(), func() jwt.SigningMethod {
+	rs3512 := &jwtgo.SigningMethodRSA{Name: "RS3512", Hash: crypto.SHA3_512}
+	jwtgo.RegisterSigningMethod(rs3512.Alg(), func() jwtgo.SigningMethod {
 		return rs3512
 	})
 }

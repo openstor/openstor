@@ -21,8 +21,8 @@ import (
 	"net/http"
 	"time"
 
-	jwtgo "github.com/dgrijalva/jwt-go"
-	jwtreq "github.com/dgrijalva/jwt-go/request"
+	jwtgo "github.com/golang-jwt/jwt/v5"
+	jwtreq "github.com/golang-jwt/jwt/v5/request"
 	"github.com/openstor/openstor/internal/iam"
 	xjwt "github.com/openstor/openstor/internal/jwt"
 	"github.com/openstor/openstor/internal/storage/types"

@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	jwtgo "github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 	jsoniter "github.com/json-iterator/go"
 )
 
@@ -55,20 +55,98 @@ func signingMethod(name string) (*SigningMethodHMAC, bool) {
 	}
 }
 
-// StandardClaims are basically standard claims with "accessKey"
+// StandardClaims are standard JWT claims with an OpenStor "accessKey" field.
+// The fields and JSON encoding remain wire-compatible with existing tokens.
 type StandardClaims struct {
 	AccessKey string `json:"accessKey,omitempty"`
-	jwtgo.StandardClaims
+	Issuer    string `json:"iss,omitempty"`
+	Subject   string `json:"sub,omitempty"`
+	Audience  string `json:"aud,omitempty"`
+	ExpiresAt int64  `json:"exp,omitempty"`
+	NotBefore int64  `json:"nbf,omitempty"`
+	IssuedAt  int64  `json:"iat,omitempty"`
+	ID        string `json:"jti,omitempty"`
 }
 
-// MapClaims - implements custom unmarshaller
+func numericDate(seconds int64) *jwtgo.NumericDate {
+	if seconds == 0 {
+		return nil
+	}
+	return jwtgo.NewNumericDate(time.Unix(seconds, 0))
+}
+
+func (c *StandardClaims) GetExpirationTime() (*jwtgo.NumericDate, error) {
+	if c == nil {
+		return nil, nil
+	}
+	return numericDate(c.ExpiresAt), nil
+}
+func (c *StandardClaims) GetIssuedAt() (*jwtgo.NumericDate, error) {
+	if c == nil {
+		return nil, nil
+	}
+	return numericDate(c.IssuedAt), nil
+}
+func (c *StandardClaims) GetNotBefore() (*jwtgo.NumericDate, error) {
+	if c == nil {
+		return nil, nil
+	}
+	return numericDate(c.NotBefore), nil
+}
+func (c *StandardClaims) GetIssuer() (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	return c.Issuer, nil
+}
+func (c *StandardClaims) GetSubject() (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	return c.Subject, nil
+}
+func (c *StandardClaims) GetAudience() (jwtgo.ClaimStrings, error) {
+	if c == nil || c.Audience == "" {
+		return nil, nil
+	}
+	return jwtgo.ClaimStrings{c.Audience}, nil
+}
+
+// NewStandardClaims initializes standard OpenStor claims.
+func NewStandardClaims() *StandardClaims { return &StandardClaims{} }
+
+// SetIssuer sets issuer for these claims.
+func (c *StandardClaims) SetIssuer(issuer string) { c.Issuer = issuer }
+
+// SetAudience sets audience for these claims.
+func (c *StandardClaims) SetAudience(aud string) { c.Audience = aud }
+
+// SetExpiry sets expiry in unix epoch seconds.
+func (c *StandardClaims) SetExpiry(t time.Time) { c.ExpiresAt = t.Unix() }
+
+// SetAccessKey sets access key as JWT subject and "accessKey" field.
+func (c *StandardClaims) SetAccessKey(accessKey string) {
+	c.Subject = accessKey
+	c.AccessKey = accessKey
+}
+
+// Valid validates standard claims and the required OpenStor access key/subject.
+func (c *StandardClaims) Valid() error {
+	if err := jwtgo.NewValidator().Validate(c); err != nil {
+		return err
+	}
+	if c.AccessKey == "" && c.Subject == "" {
+		return fmt.Errorf("%w: accessKey/sub missing", jwtgo.ErrTokenInvalidClaims)
+	}
+	return nil
+}
+
+// MapClaims is the map-backed claims type with the legacy AccessKey field.
 type MapClaims struct {
 	AccessKey string `json:"accessKey,omitempty"`
 	jwtgo.MapClaims
 }
 
-// GetAccessKey will return the access key.
-// If nil an empty string will be returned.
 func (c *MapClaims) GetAccessKey() string {
 	if c == nil {
 		return ""
@@ -76,94 +154,99 @@ func (c *MapClaims) GetAccessKey() string {
 	return c.AccessKey
 }
 
-// NewStandardClaims - initializes standard claims
-func NewStandardClaims() *StandardClaims {
-	return &StandardClaims{}
-}
-
-// SetIssuer sets issuer for these claims
-func (c *StandardClaims) SetIssuer(issuer string) {
-	c.Issuer = issuer
-}
-
-// SetAudience sets audience for these claims
-func (c *StandardClaims) SetAudience(aud string) {
-	c.Audience = aud
-}
-
-// SetExpiry sets expiry in unix epoch secs
-func (c *StandardClaims) SetExpiry(t time.Time) {
-	c.ExpiresAt = t.Unix()
-}
-
-// SetAccessKey sets access key as jwt subject and custom
-// "accessKey" field.
-func (c *StandardClaims) SetAccessKey(accessKey string) {
-	c.Subject = accessKey
-	c.AccessKey = accessKey
-}
-
-// Valid - implements https://godoc.org/github.com/dgrijalva/jwt-go#Claims compatible
-// claims interface, additionally validates "accessKey" fields.
-func (c *StandardClaims) Valid() error {
-	if err := c.StandardClaims.Valid(); err != nil {
-		return err
-	}
-
-	if c.AccessKey == "" && c.Subject == "" {
-		return jwtgo.NewValidationError("accessKey/sub missing",
-			jwtgo.ValidationErrorClaimsInvalid)
-	}
-
-	return nil
-}
-
-// NewMapClaims - Initializes a new map claims
 func NewMapClaims() *MapClaims {
 	return &MapClaims{MapClaims: jwtgo.MapClaims{}}
 }
 
-// Lookup returns the value and if the key is found.
 func (c *MapClaims) Lookup(key string) (value string, ok bool) {
 	if c == nil {
 		return "", false
 	}
-	var vinterface interface{}
-	vinterface, ok = c.MapClaims[key]
+	vinterface, ok := c.MapClaims[key]
 	if ok {
 		value, ok = vinterface.(string)
 	}
 	return
 }
 
-// SetExpiry sets expiry in unix epoch secs
-func (c *MapClaims) SetExpiry(t time.Time) {
-	c.MapClaims["exp"] = t.Unix()
-}
+func (c *MapClaims) SetExpiry(t time.Time) { c.MapClaims["exp"] = t.Unix() }
 
-// SetAccessKey sets access key as jwt subject and custom
-// "accessKey" field.
 func (c *MapClaims) SetAccessKey(accessKey string) {
 	c.MapClaims["sub"] = accessKey
 	c.MapClaims["accessKey"] = accessKey
+	c.AccessKey = accessKey
 }
 
-// Valid - implements https://godoc.org/github.com/dgrijalva/jwt-go#Claims compatible
-// claims interface, additionally validates "accessKey" fields.
+func (c *MapClaims) VerifyIssuer(cmp string, req bool) bool {
+	issuer, err := c.GetIssuer()
+	if err != nil {
+		return false
+	}
+	if issuer == "" {
+		return !req
+	}
+	return issuer == cmp
+}
+
+func (c *MapClaims) VerifyAudience(cmp string, req bool) bool {
+	aud, err := c.GetAudience()
+	if err != nil {
+		return false
+	}
+	if len(aud) == 0 {
+		return !req
+	}
+	for _, value := range aud {
+		if value == cmp {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *MapClaims) VerifyExpiresAt(cmp int64, req bool) bool {
+	expires, err := c.GetExpirationTime()
+	if err != nil {
+		return false
+	}
+	if expires == nil {
+		return !req
+	}
+	return expires.Unix() >= cmp
+}
+
+func (c *MapClaims) VerifyIssuedAt(cmp int64, req bool) bool {
+	issued, err := c.GetIssuedAt()
+	if err != nil {
+		return false
+	}
+	if issued == nil {
+		return !req
+	}
+	return issued.Unix() <= cmp
+}
+
+func (c *MapClaims) VerifyNotBefore(cmp int64, req bool) bool {
+	notBefore, err := c.GetNotBefore()
+	if err != nil {
+		return false
+	}
+	if notBefore == nil {
+		return !req
+	}
+	return notBefore.Unix() <= cmp
+}
+
 func (c *MapClaims) Valid() error {
-	if err := c.MapClaims.Valid(); err != nil {
+	if err := jwtgo.NewValidator().Validate(jwtgo.MapClaims(c.MapClaims)); err != nil {
 		return err
 	}
-
 	if c.AccessKey == "" {
-		return jwtgo.NewValidationError("accessKey/sub missing",
-			jwtgo.ValidationErrorClaimsInvalid)
+		return fmt.Errorf("%w: accessKey/sub missing", jwtgo.ErrTokenInvalidClaims)
 	}
-
 	return nil
 }
 
-// Map returns underlying low-level map claims.
 func (c *MapClaims) Map() map[string]interface{} {
 	if c == nil {
 		return nil
@@ -171,150 +254,110 @@ func (c *MapClaims) Map() map[string]interface{} {
 	return c.MapClaims
 }
 
-// MarshalJSON marshals the MapClaims struct
 func (c *MapClaims) MarshalJSON() ([]byte, error) {
 	return json.Marshal(c.MapClaims)
 }
 
-// ParseWithStandardClaims - parse the token string, valid methods.
+func malformedError(inner error) error {
+	return fmt.Errorf("%w: %v", jwtgo.ErrTokenMalformed, inner)
+}
+
 func ParseWithStandardClaims(tokenStr string, claims *StandardClaims, key []byte) error {
-	// Key is not provided.
 	if key == nil {
-		// keyFunc was not provided, return error.
-		return jwtgo.NewValidationError("no key was provided.", jwtgo.ValidationErrorUnverifiable)
+		return fmt.Errorf("%w: no key was provided", jwtgo.ErrTokenUnverifiable)
 	}
-
 	buf := make([]byte, base64.RawURLEncoding.DecodedLen(len(tokenStr))+32)
-
 	signer, err := ParseUnverifiedStandardClaims(tokenStr, claims, buf)
 	if err != nil {
 		return err
 	}
-
 	i := strings.LastIndex(tokenStr, ".")
 	if i < 0 {
-		return jwtgo.ErrSignatureInvalid
+		return jwtgo.ErrTokenSignatureInvalid
 	}
-
 	n, err := base64Decode(tokenStr[i+1:], buf)
 	if err != nil {
 		return err
 	}
-
 	hasher := hmac.New(signer.Hash.New, key)
 	hasher.Write([]byte(tokenStr[:i]))
 	if !hmac.Equal(buf[:n], hasher.Sum(nil)) {
-		return jwtgo.ErrSignatureInvalid
+		return jwtgo.ErrTokenSignatureInvalid
 	}
-
 	if claims.AccessKey == "" && claims.Subject == "" {
-		return jwtgo.NewValidationError("accessKey/sub missing",
-			jwtgo.ValidationErrorClaimsInvalid)
+		return fmt.Errorf("%w: accessKey/sub missing", jwtgo.ErrTokenInvalidClaims)
 	}
-
-	// Signature is valid, lets validate the claims for
-	// other fields such as expiry etc.
 	return claims.Valid()
 }
 
-// https://tools.ietf.org/html/rfc7519#page-11
 type jwtHeader struct {
 	Algorithm string `json:"alg"`
 	Type      string `json:"typ"`
 }
 
-// ParseUnverifiedStandardClaims - WARNING: Don't use this method unless you know what you're doing
-//
-// This method parses the token but doesn't validate the signature. It's only
-// ever useful in cases where you know the signature is valid (because it has
-// been checked previously in the stack) and you want to extract values from
-// it.
 func ParseUnverifiedStandardClaims(tokenString string, claims *StandardClaims, buf []byte) (*SigningMethodHMAC, error) {
 	if strings.Count(tokenString, ".") != 2 {
-		return nil, jwtgo.ErrSignatureInvalid
+		return nil, jwtgo.ErrTokenSignatureInvalid
 	}
-
 	i := strings.Index(tokenString, ".")
 	j := strings.LastIndex(tokenString, ".")
-
 	n, err := base64Decode(tokenString[:i], buf)
 	if err != nil {
-		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
+		return nil, malformedError(err)
 	}
-
-	var header = jwtHeader{}
-	var json = jsoniter.ConfigCompatibleWithStandardLibrary
-	if err = json.Unmarshal(buf[:n], &header); err != nil {
-		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
+	header := jwtHeader{}
+	jsonCodec := jsoniter.ConfigCompatibleWithStandardLibrary
+	if err = jsonCodec.Unmarshal(buf[:n], &header); err != nil {
+		return nil, malformedError(err)
 	}
-
 	n, err = base64Decode(tokenString[i+1:j], buf)
 	if err != nil {
-		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
+		return nil, malformedError(err)
 	}
-
-	if err = json.Unmarshal(buf[:n], claims); err != nil {
-		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
+	if err = jsonCodec.Unmarshal(buf[:n], claims); err != nil {
+		return nil, malformedError(err)
 	}
-
 	signer, ok := signingMethod(header.Algorithm)
 	if ok {
 		return signer, nil
 	}
-	return nil, jwtgo.NewValidationError(fmt.Sprintf("signing method (%s) is unavailable.", header.Algorithm),
-		jwtgo.ValidationErrorUnverifiable)
+	return nil, fmt.Errorf("%w: signing method (%s) is unavailable", jwtgo.ErrTokenUnverifiable, header.Algorithm)
 }
 
-// ParseWithClaims - parse the token string, valid methods.
 func ParseWithClaims(tokenStr string, claims *MapClaims, fn func(*MapClaims) ([]byte, error)) error {
-	// Key lookup function has to be provided.
 	if fn == nil {
-		// keyFunc was not provided, return error.
-		return jwtgo.NewValidationError("no Keyfunc was provided.", jwtgo.ValidationErrorUnverifiable)
+		return fmt.Errorf("%w: no Keyfunc was provided", jwtgo.ErrTokenUnverifiable)
 	}
-
 	buf := make([]byte, base64.RawURLEncoding.DecodedLen(len(tokenStr))+32)
-
 	signer, err := ParseUnverifiedMapClaims(tokenStr, claims, buf)
 	if err != nil {
 		return err
 	}
-
 	i := strings.LastIndex(tokenStr, ".")
 	if i < 0 {
-		return jwtgo.ErrSignatureInvalid
+		return jwtgo.ErrTokenSignatureInvalid
 	}
-
 	n, err := base64Decode(tokenStr[i+1:], buf)
 	if err != nil {
 		return err
 	}
-
 	var ok bool
 	claims.AccessKey, ok = claims.Lookup("accessKey")
 	if !ok {
 		claims.AccessKey, ok = claims.Lookup("sub")
 		if !ok {
-			return jwtgo.NewValidationError("accessKey/sub missing",
-				jwtgo.ValidationErrorClaimsInvalid)
+			return fmt.Errorf("%w: accessKey/sub missing", jwtgo.ErrTokenInvalidClaims)
 		}
 	}
-
-	// Lookup key from claims, claims may not be valid and may return
-	// invalid key which is okay as the signature verification will fail.
 	key, err := fn(claims)
 	if err != nil {
 		return err
 	}
-
 	hasher := hmac.New(signer.Hash.New, key)
 	hasher.Write([]byte(tokenStr[:i]))
 	if !hmac.Equal(buf[:n], hasher.Sum(nil)) {
-		return jwtgo.ErrSignatureInvalid
+		return jwtgo.ErrTokenSignatureInvalid
 	}
-
-	// Signature is valid, lets validate the claims for
-	// other fields such as expiry etc.
 	return claims.Valid()
 }
 
@@ -331,7 +374,7 @@ func base64Decode(s string, buf []byte) (int, error) {
 // it.
 func ParseUnverifiedMapClaims(tokenString string, claims *MapClaims, buf []byte) (*SigningMethodHMAC, error) {
 	if strings.Count(tokenString, ".") != 2 {
-		return nil, jwtgo.ErrSignatureInvalid
+		return nil, jwtgo.ErrTokenSignatureInvalid
 	}
 
 	i := strings.Index(tokenString, ".")
@@ -339,28 +382,27 @@ func ParseUnverifiedMapClaims(tokenString string, claims *MapClaims, buf []byte)
 
 	n, err := base64Decode(tokenString[:i], buf)
 	if err != nil {
-		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
+		return nil, malformedError(err)
 	}
 
 	var header = jwtHeader{}
 	var json = jsoniter.ConfigCompatibleWithStandardLibrary
 	if err = json.Unmarshal(buf[:n], &header); err != nil {
-		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
+		return nil, malformedError(err)
 	}
 
 	n, err = base64Decode(tokenString[i+1:j], buf)
 	if err != nil {
-		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
+		return nil, malformedError(err)
 	}
 
 	if err = json.Unmarshal(buf[:n], &claims.MapClaims); err != nil {
-		return nil, &jwtgo.ValidationError{Inner: err, Errors: jwtgo.ValidationErrorMalformed}
+		return nil, malformedError(err)
 	}
 
 	signer, ok := signingMethod(header.Algorithm)
 	if ok {
 		return signer, nil
 	}
-	return nil, jwtgo.NewValidationError(fmt.Sprintf("signing method (%s) is unavailable.", header.Algorithm),
-		jwtgo.ValidationErrorUnverifiable)
+	return nil, fmt.Errorf("%w: signing method (%s) is unavailable", jwtgo.ErrTokenUnverifiable, header.Algorithm)
 }

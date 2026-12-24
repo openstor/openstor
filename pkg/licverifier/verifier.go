@@ -23,12 +23,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 )
 
 // LicenseVerifier needs an ECDSA public key in PEM format for initialization.
 type LicenseVerifier struct {
 	ecPubKey *ecdsa.PublicKey
+	timeFunc func() time.Time
 }
 
 // LicenseInfo holds customer metadata present in the license key.
@@ -54,7 +55,7 @@ const (
 // NewLicenseVerifier returns an initialized license verifier with the given
 // ECDSA public key in PEM format.
 func NewLicenseVerifier(pemBytes []byte) (*LicenseVerifier, error) {
-	pbKey, err := jwt.ParseECPublicKeyFromPEM(pemBytes)
+	pbKey, err := jwtgo.ParseECPublicKeyFromPEM(pemBytes)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to parse public key: %s", err)
 	}
@@ -65,7 +66,7 @@ func NewLicenseVerifier(pemBytes []byte) (*LicenseVerifier, error) {
 
 // toLicenseInfo extracts LicenseInfo from claims. It returns an error if any of
 // the claim values are invalid.
-func toLicenseInfo(claims jwt.MapClaims) (LicenseInfo, error) {
+func toLicenseInfo(claims jwtgo.MapClaims) (LicenseInfo, error) {
 	accID, ok := claims[accountID].(float64)
 	if !ok || ok && accID <= 0 {
 		return LicenseInfo{}, errors.New("Invalid accountId in claims")
@@ -104,14 +105,19 @@ func toLicenseInfo(claims jwt.MapClaims) (LicenseInfo, error) {
 
 // Verify verifies the license key and validates the claims present in it.
 func (lv *LicenseVerifier) Verify(license string) (LicenseInfo, error) {
-	token, err := jwt.ParseWithClaims(license, &jwt.MapClaims{}, func(_ *jwt.Token) (interface{}, error) {
+	parseOptions := []jwtgo.ParserOption{}
+	if lv.timeFunc != nil {
+		parseOptions = append(parseOptions, jwtgo.WithTimeFunc(lv.timeFunc))
+	}
+	claims := jwtgo.MapClaims{}
+	token, err := jwtgo.ParseWithClaims(license, &claims, func(_ *jwtgo.Token) (any, error) {
 		return lv.ecPubKey, nil
-	})
+	}, parseOptions...)
 	if err != nil {
 		return LicenseInfo{}, fmt.Errorf("Failed to verify license: %s", err)
 	}
-	if claims, ok := token.Claims.(*jwt.MapClaims); ok && token.Valid {
-		return toLicenseInfo(*claims)
+	if token.Valid {
+		return toLicenseInfo(claims)
 	}
 	return LicenseInfo{}, errors.New("Invalid claims found in license")
 }

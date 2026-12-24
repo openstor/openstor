@@ -32,7 +32,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 )
 
 const (
@@ -100,13 +100,13 @@ func getEnvValueFromHTTP(urlStr, envKey string) (string, string, string, error) 
 		return "", "", "", err
 	}
 
-	claims := &jwt.StandardClaims{
-		ExpiresAt: int64(15 * time.Minute),
+	claims := &jwtgo.RegisteredClaims{
+		ExpiresAt: jwtgo.NewNumericDate(time.Now().Add(15 * time.Minute)),
 		Issuer:    username,
 		Subject:   envKey,
 	}
 
-	token := jwt.NewWithClaims(jwt.SigningMethodHS512, claims)
+	token := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, claims)
 	ss, err := token.SignedString([]byte(password))
 	if err != nil {
 		return "", "", "", err

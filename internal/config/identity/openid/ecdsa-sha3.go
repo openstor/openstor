@@ -21,25 +21,25 @@ package openid
 import (
 	"crypto"
 
-	"github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 
 	// Needed for SHA3 to work - See: https://golang.org/src/crypto/crypto.go?s=1034:1288
 	_ "golang.org/x/crypto/sha3" // There is no SHA-3 FIPS-140 2 compliant implementation
 )
 
 func init() {
-	es3256 := &jwt.SigningMethodECDSA{Name: "ES3256", Hash: crypto.SHA3_256, KeySize: 32, CurveBits: 256}
-	jwt.RegisterSigningMethod(es3256.Alg(), func() jwt.SigningMethod {
+	es3256 := &jwtgo.SigningMethodECDSA{Name: "ES3256", Hash: crypto.SHA3_256, KeySize: 32, CurveBits: 256}
+	jwtgo.RegisterSigningMethod(es3256.Alg(), func() jwtgo.SigningMethod {
 		return es3256
 	})
 
-	es3384 := &jwt.SigningMethodECDSA{Name: "ES3384", Hash: crypto.SHA3_384, KeySize: 48, CurveBits: 384}
-	jwt.RegisterSigningMethod(es3384.Alg(), func() jwt.SigningMethod {
+	es3384 := &jwtgo.SigningMethodECDSA{Name: "ES3384", Hash: crypto.SHA3_384, KeySize: 48, CurveBits: 384}
+	jwtgo.RegisterSigningMethod(es3384.Alg(), func() jwtgo.SigningMethod {
 		return es3384
 	})
 
-	es3512 := &jwt.SigningMethodECDSA{Name: "ES3512", Hash: crypto.SHA3_512, KeySize: 66, CurveBits: 521}
-	jwt.RegisterSigningMethod(es3512.Alg(), func() jwt.SigningMethod {
+	es3512 := &jwtgo.SigningMethodECDSA{Name: "ES3512", Hash: crypto.SHA3_512, KeySize: 66, CurveBits: 521}
+	jwtgo.RegisterSigningMethod(es3512.Alg(), func() jwtgo.SigningMethod {
 		return es3512
 	})
 }

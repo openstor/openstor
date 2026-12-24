@@ -33,7 +33,7 @@ import (
 	"github.com/dswarbrick/smart/scsi"
 	"github.com/dswarbrick/smart/utils"
 
-	"gopkg.in/yaml.v2"
+	"go.yaml.in/yaml/v3"
 )
 
 // GetInfo - gets info about device

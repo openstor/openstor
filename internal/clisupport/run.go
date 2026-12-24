@@ -64,7 +64,7 @@ func (lex *argumentLexer) scope(command *cli.Command, args []string) []string {
 		return append([]string(nil), args...)
 	}
 	if command.StopOnNthArg != nil && *command.StopOnNthArg == 0 {
-		return append([]string{"--"}, args...)
+		return append([]string(nil), args...)
 	}
 	var flags, positional []string
 	for i := 0; i < len(args); i++ {

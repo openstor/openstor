@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 
-	homedir "github.com/mitchellh/go-homedir"
 	"github.com/openstor/openstor/internal/storage/types"
 )
 
@@ -47,7 +46,7 @@ type ConfigDir struct {
 }
 
 func getDefaultConfigDir() string {
-	homeDir, err := homedir.Dir()
+	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}

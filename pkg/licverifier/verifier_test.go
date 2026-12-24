@@ -20,15 +20,14 @@ import (
 	"fmt"
 	"testing"
 	"time"
-
-	"github.com/dgrijalva/jwt-go"
 )
 
-// at fixes the jwt.TimeFunc at t and calls f in that context.
-func at(t time.Time, f func()) {
-	jwt.TimeFunc = func() time.Time { return t }
+// at fixes the verifier clock at t and calls f in that context.
+func at(lv *LicenseVerifier, t time.Time, f func()) {
+	original := lv.timeFunc
+	lv.timeFunc = func() time.Time { return t }
 	f()
-	jwt.TimeFunc = time.Now
+	lv.timeFunc = original
 }
 
 func areEqLicenseInfo(a, b LicenseInfo) bool {
@@ -68,7 +67,7 @@ mr/cKCUyBL7rcAvg0zNq1vcSrUSGlAmY3SEDCu3GOKnjG/U4E7+p957ocWSV+mQU
 	for i, tc := range testCases {
 		// Fixing the jwt.TimeFunc at 2021-01-06 05:16:09 +0000 UTC to
 		// ensure that the license JWT doesn't expire ever.
-		at(time.Unix(int64(1609910169), 0), func() {
+		at(lv, time.Unix(int64(1609910169), 0), func() {
 			licInfo, err := lv.Verify(tc.lic)
 			if err != nil && tc.shouldPass {
 				t.Fatalf("%d: Expected license to pass verification but failed with %s", i+1, err)

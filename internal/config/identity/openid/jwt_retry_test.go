@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	jwtgo "github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 

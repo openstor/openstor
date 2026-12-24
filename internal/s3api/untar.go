@@ -30,7 +30,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	gzip "github.com/klauspost/pgzip"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/pierrec/lz4"
+	"github.com/pierrec/lz4/v4"
 )
 
 func (s3 *Handler) detect(r *bufio.Reader) format {

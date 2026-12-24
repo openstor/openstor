@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	jwtgo "github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 	"github.com/openstor/openstor/internal/jwt"
 )
 

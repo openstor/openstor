@@ -28,7 +28,7 @@ import (
 	"sync"
 	"time"
 
-	jwtgo "github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/env"
@@ -173,37 +173,33 @@ func updateClaimsExpiry(dsecs string, claims map[string]interface{}) error {
 
 // Validate - validates the access token.
 func (p *JWT) Validate(token, dsecs string) (map[string]interface{}, error) {
-	jp := new(jwtgo.Parser)
-	jp.ValidMethods = []string{
+	validMethods := []string{
 		"RS256", "RS384", "RS512", "ES256", "ES384", "ES512",
 		"RS3256", "RS3384", "RS3512", "ES3256", "ES3384", "ES3512",
 	}
-
-	keyFuncCallback := func(jwtToken *jwtgo.Token) (interface{}, error) {
+	keyFuncCallback := func(jwtToken *jwtgo.Token) (any, error) {
 		kid, ok := jwtToken.Header["kid"].(string)
 		if !ok {
 			return nil, fmt.Errorf("Invalid kid value %v", jwtToken.Header["kid"])
 		}
 		return p.publicKeys[kid], nil
 	}
-
+	parseOptions := []jwtgo.ParserOption{
+		jwtgo.WithValidMethods(validMethods),
+		jwtgo.WithExpirationRequired(),
+	}
 	var claims jwtgo.MapClaims
-	jwtToken, err := jp.ParseWithClaims(token, &claims, keyFuncCallback)
+	_, err := jwtgo.ParseWithClaims(token, &claims, keyFuncCallback, parseOptions...)
 	if err != nil {
-		// Re-populate the public key in-case the JWKS
-		// pubkeys are refreshed
+		// Re-populate the public key in-case the JWKS pubkeys are refreshed.
 		if err = p.PopulatePublicKey(); err != nil {
 			return nil, err
 		}
 		// Preserve the algorithm allowlist when retrying with refreshed keys.
-		jwtToken, err = jp.ParseWithClaims(token, &claims, keyFuncCallback)
+		_, err = jwtgo.ParseWithClaims(token, &claims, keyFuncCallback, parseOptions...)
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	if !jwtToken.Valid {
-		return nil, ErrTokenExpired
 	}
 
 	if err = updateClaimsExpiry(dsecs, claims); err != nil {

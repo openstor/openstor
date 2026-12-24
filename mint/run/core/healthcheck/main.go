@@ -28,7 +28,7 @@ import (
 	"os"
 	"time"
 
-	jwtgo "github.com/dgrijalva/jwt-go"
+	jwtgo "github.com/golang-jwt/jwt/v5"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -160,7 +160,7 @@ func testPrometheusEndpoint(endpoint string) {
 		failureLog(function, nil, startTime, "", "URL Parsing for Healthcheck Prometheus handler failed", err).Fatal()
 	}
 
-	jwt := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, jwtgo.StandardClaims{
+	jwt := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, jwtgo.RegisteredClaims{
 		ExpiresAt: time.Now().UTC().Add(defaultPrometheusJWTExpiry).Unix(),
 		Subject:   os.Getenv("ACCESS_KEY"),
 		Issuer:    "prometheus",
@@ -207,7 +207,7 @@ func testPrometheusEndpointV2(endpoint string) {
 		failureLog(function, nil, startTime, "", "URL Parsing for Healthcheck Prometheus handler failed", err).Fatal()
 	}
 
-	jwt := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, jwtgo.StandardClaims{
+	jwt := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, jwtgo.RegisteredClaims{
 		ExpiresAt: time.Now().UTC().Add(defaultPrometheusJWTExpiry).Unix(),
 		Subject:   os.Getenv("ACCESS_KEY"),
 		Issuer:    "prometheus",
