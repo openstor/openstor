@@ -23,8 +23,8 @@ openstor server http://server{1...8}/mnt/hdd{1...16}
 或者
 
 ```sh
-mc admin config set myopenstor/ api requests_max=1600
-mc admin service restart myopenstor/
+openstor-cli admin config set myopenstor/ api requests_max=1600
+openstor-cli admin service restart myopenstor/
 ```
 
 > 注意: `requests_max`为零意味着无限制，这也是默认的行为。
@@ -47,7 +47,7 @@ openstor server http://server{1...8}/mnt/hdd{1...16}
 或者
 
 ```sh
-mc admin config set myopenstor/ api requests_max=1600 requests_deadline=2m
-mc admin service restart myopenstor/
+openstor-cli admin config set myopenstor/ api requests_max=1600 requests_deadline=2m
+openstor-cli admin service restart myopenstor/
 ```
 

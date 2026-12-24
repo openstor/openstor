@@ -9,14 +9,14 @@
 
 | 项目 | 核对值 |
 | --- | --- |
-| 上次发布基线 | [RELEASE.2026-10-04T09-24-10Z](https://github.com/soulteary/otterio/releases/tag/RELEASE.2026-10-04T09-24-10Z)；本次检查时 GitHub latest 也指向它 |
+| 上次发布基线 | [RELEASE.2026-10-04T09-24-10Z](https://github.com/openstor/openstor/releases/tag/RELEASE.2026-10-04T09-24-10Z)；本次检查时 GitHub latest 也指向它 |
 | 基线源码 | `560e1046431af99675092e39a21d46be14fa060c` |
-| 上一份准备稿 | [7db1d42 / #25](https://github.com/soulteary/otterio/commit/7db1d42027710d65c002456e5b703a6c31c5075b) |
+| 上一份准备稿 | [7db1d42 / #25](https://github.com/openstor/openstor/commit/7db1d42027710d65c002456e5b703a6c31c5075b) |
 | 本轮实现核对截止 | `c5ecf86801011576468737d2a1d349be7a5e3999`，已包含 #26 和 #27 |
 | 增量范围 | 基线之后共 10 个合并提交，对应 #18–#27；本准备 PR 自身是后续文档增量 |
 | 最终发布标签 / 源码 SHA | 待准备 PR 合并并核验 main CI 后确定；不得把本文截止 SHA 当作最终发布提交 |
 
-[固定截止点的完整比较](https://github.com/soulteary/otterio/compare/560e1046431af99675092e39a21d46be14fa060c...c5ecf86801011576468737d2a1d349be7a5e3999)。
+[固定截止点的完整比较](https://github.com/openstor/openstor/compare/560e1046431af99675092e39a21d46be14fa060c...c5ecf86801011576468737d2a1d349be7a5e3999)。
 如 main 在准备期间继续前进，发布前必须补查后续提交并更新说明。
 GitHub latest 只是发布标记，不能代替对各 registry 固定标签、摘要和运行产物的验证。
 
@@ -24,16 +24,16 @@ GitHub latest 只是发布标记，不能代替对各 registry 固定标签、�
 
 | PR | 合并提交 | 变化与发布说明处理 |
 | --- | --- | --- |
-| [#18](https://github.com/soulteary/otterio/pull/18) | `be06908` | 使用 Oren Yomtov of Act Security 批准的公开署名；这是致谢更新，不是新的运行时修复。 |
-| [#19](https://github.com/soulteary/otterio/pull/19) | `1802864` | 流式响应不可变状态快照、提交前异常与流错误边界；保留并发可靠性说明，不宣称性能提升。 |
-| [#20](https://github.com/soulteary/otterio/pull/20) | `0484b9b` | Docker 从给定本地上下文构建，保留嵌入前端和源码身份校验；不是逐字节可复现构建承诺。 |
-| [#21](https://github.com/soulteary/otterio/pull/21) | `73a3c43` | 容器凭据与独立 secret 文件校验、安全 Compose 和兼容帮助命令；必须保留升级前配置提醒。 |
-| [#22](https://github.com/soulteary/otterio/pull/22) | `e5d808b` | 固定版本镜像、草稿下载比对、清单、独立串行晋升；包含 Docker Hub 引用规范化和草稿状态保护。 |
-| [#23](https://github.com/soulteary/otterio/pull/23) | `6742405` | Go 1.27.1、服务端/浏览器依赖、生成代码和实际前端产物更新；引用版本记录，不扩大为全依赖零风险声明。 |
-| [#24](https://github.com/soulteary/otterio/pull/24) | `20d625b` | 工具链读取 go.mod、缓存分离和完整 race 诊断；不把减少测试或未经测量的加速写成成果。 |
-| [#25](https://github.com/soulteary/otterio/pull/25) | `7db1d42` | 原双语说明、中文公告、索引和发布指南；本 PR 在这四份文档上继续补充，不改写历史提交。 |
-| [#26](https://github.com/soulteary/otterio/pull/26) | `707c0f9` | 新增内部存储边界、元数据/算术、MessagePack 与缓冲资源限制；补齐威胁模型、全节点升级及兼容性。 |
-| [#27](https://github.com/soulteary/otterio/pull/27) | `c5ecf86` | 修复 secret 过滤导致跨 job 仓库名丢失；生成和晋升共用校验，缺失构建元数据提前失败。 |
+| [#18](https://github.com/openstor/openstor/pull/18) | `be06908` | 使用 Oren Yomtov of Act Security 批准的公开署名；这是致谢更新，不是新的运行时修复。 |
+| [#19](https://github.com/openstor/openstor/pull/19) | `1802864` | 流式响应不可变状态快照、提交前异常与流错误边界；保留并发可靠性说明，不宣称性能提升。 |
+| [#20](https://github.com/openstor/openstor/pull/20) | `0484b9b` | Docker 从给定本地上下文构建，保留嵌入前端和源码身份校验；不是逐字节可复现构建承诺。 |
+| [#21](https://github.com/openstor/openstor/pull/21) | `73a3c43` | 容器凭据与独立 secret 文件校验、安全 Compose 和兼容帮助命令；必须保留升级前配置提醒。 |
+| [#22](https://github.com/openstor/openstor/pull/22) | `e5d808b` | 固定版本镜像、草稿下载比对、清单、独立串行晋升；包含 Docker Hub 引用规范化和草稿状态保护。 |
+| [#23](https://github.com/openstor/openstor/pull/23) | `6742405` | Go 1.27.1、服务端/浏览器依赖、生成代码和实际前端产物更新；引用版本记录，不扩大为全依赖零风险声明。 |
+| [#24](https://github.com/openstor/openstor/pull/24) | `20d625b` | 工具链读取 go.mod、缓存分离和完整 race 诊断；不把减少测试或未经测量的加速写成成果。 |
+| [#25](https://github.com/openstor/openstor/pull/25) | `7db1d42` | 原双语说明、中文公告、索引和发布指南；本 PR 在这四份文档上继续补充，不改写历史提交。 |
+| [#26](https://github.com/openstor/openstor/pull/26) | `707c0f9` | 新增内部存储边界、元数据/算术、MessagePack 与缓冲资源限制；补齐威胁模型、全节点升级及兼容性。 |
+| [#27](https://github.com/openstor/openstor/pull/27) | `c5ecf86` | 修复 secret 过滤导致跨 job 仓库名丢失；生成和晋升共用校验，缺失构建元数据提前失败。 |
 
 ### 不重复计为本次新增
 
@@ -47,7 +47,7 @@ SigV4 反馈者的署名不应被改写为本轮所有安全问题的报告者�
 ## 3. 上次失败尝试与本轮处理
 
 `RELEASE.2026-10-04T18-48-37Z` 对应旧源码 `7db1d42`。
-[运行 37225865246 的晋升任务](https://github.com/soulteary/otterio/actions/runs/37225865246/job/111511269838)
+[运行 37225865246 的晋升任务](https://github.com/openstor/openstor/actions/runs/37225865246/job/111511269838)
 在清单身份校验阶段报错：
 
 ```text

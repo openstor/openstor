@@ -1,12 +1,12 @@
 # Embedded Web Console deprecation history and migration gates
 
-OpenStor's embedded Web is being replaced by the independently delivered OC Console.
+OpenStor's embedded Web is being replaced by the independently delivered OpenStor Console.
 This source branch is a removal candidate requested for review. It does not certify
 a released replacement, completed notice cycles or a completed fallback window.
 See the [candidate assessment and configuration](web-console-removal.md).
 
 Technical migration preparation now targets the October 10 stable server to
-Web-free main `c3b3665` and newer OC `26a0fa6`. Follow the
+Web-free main `c3b3665` and newer OpenStor CLI `26a0fa6`. Follow the
 [configuration preflight and real upgrade/rollback rehearsal](console-migration-preparation.md).
 The accelerated migration decision is now authorized: explicit notice plus
 verified older-server/snapshot rollback replaces the original sequence for the
@@ -42,12 +42,12 @@ candidate does not mark those historical requirements complete.
 
 ## Replacement capability and delivery
 
-OC `RELEASE.2026-10-10T11-42-18Z` distributes both `oc` and `openstor-console`.
-The image's default entry point remains `oc`; use `--entrypoint openstor-console` for
+OpenStor CLI `RELEASE.2026-10-10T11-42-18Z` distributes both `openstor-cli` and `openstor-console`.
+The image's default entry point remains `openstor-cli`; use `--entrypoint openstor-console` for
 the browser program. Select actual archive/checksum/source-manifest and immutable
 image identities rather than inferring availability from a merged PR.
 
-OC's newer [source candidate](https://github.com/openstor/openstor-cli/commit/d944a0508942b278934a37908f4afc798e84504b)
+OpenStor CLI's newer [source candidate](https://github.com/openstor/openstor-cli/commit/d944a0508942b278934a37908f4afc798e84504b)
 implements independent native IAM and browser OIDC sessions, conditional IAM writes,
 and Range downloads. [Development evidence](https://github.com/openstor/openstor-cli/blob/d944a0508942b278934a37908f4afc798e84504b/docs/console-parallel-plans/next-iteration/handoff.md)
 includes native IAM and real-browser OIDC runs against identified development
@@ -63,14 +63,14 @@ IAM management by substituting administrator credentials.
 
 ## Migration and rollback boundaries
 
-Follow the [OC Console guide](https://github.com/openstor/openstor-cli/blob/main/docs/console.md)
+Follow the [OpenStor Console guide](https://github.com/openstor/openstor-cli/blob/main/docs/console.md)
 and [release gates](https://github.com/openstor/openstor-cli/blob/main/docs/console-release-migration.md).
 Preserve data volumes, deployment configuration, actual S3/Admin endpoints, proxy
 mappings, credential identity and both CA trust settings. In split mode,
 `--console-address` and `--console-certs-dir` still configure OpenStor's Admin
 listener. The environment equivalents `OPENSTOR_BROWSER_ADDRESS` and
 `OPENSTOR_BROWSER_CERTS_DIR` remain compatible. Example ports 9000/9001 do not
-override an existing deployment's addresses; OC's browser endpoint is separate.
+override an existing deployment's addresses; OpenStor CLI's browser endpoint is separate.
 
 On a version that still includes the embedded Web, opt-in migration uses
 `OPENSTOR_BROWSER=off`; same-server UI rollback uses `on` and restores the intended
@@ -78,7 +78,7 @@ access mapping. This restores only the UI. It does not undo objects, policies,
 secret rotation or lifecycle transitions.
 
 In this removal candidate, omission or `OPENSTOR_BROWSER=off` permits startup;
-explicit `on` fails with guidance to OC. The old webpage cannot be restored with
+explicit `on` fails with guidance to OpenStor CLI. The old webpage cannot be restored with
 an environment toggle after its code has been removed. A server rollback therefore
 requires a retained supported version and prior data/configuration compatibility
 validation; do not require or assume an unverified storage downgrade.
@@ -104,7 +104,7 @@ gap is addressed by newer development protocols, which still require a compatibl
 published replacement pair. The [28-entry capability gate](https://github.com/openstor/openstor-cli/blob/d944a0508942b278934a37908f4afc798e84504b/docs/console-parity-gate.md)
 has not certified a complete released replacement.
 
-- [ ] Publish and verify the new OC/OpenStor pair, exact source commits, archive
+- [ ] Publish and verify the new OpenStor CLI/OpenStor pair, exact source commits, archive
       checksums and image digests; run supported native platforms and both Linux
       amd64/arm64 container architectures.
 - [ ] Validate promised single/dual HTTP/TLS, independent CAs, proxies, server/gateway
@@ -125,11 +125,11 @@ removal is documented separately from these outstanding release requirements.
 
 # 内置 Web Console 弃用历史与迁移门槛
 
-内置网页迁移到独立 OC Console。本源码分支按用户要求提供可审查的删除候选，
+内置网页迁移到独立 OpenStor Console。本源码分支按用户要求提供可审查的删除候选，
 不表示正式替代发行、通知周期或回退窗口已经完成。配置与删除边界见
 [删除分析](web-console-removal.md)。
 
-本轮提前做技术适配，以 10 月 10 日稳定版到 `c3b3665` 和 OC `26a0fa6` 为
+本轮提前做技术适配，以 10 月 10 日稳定版到 `c3b3665` 和 OpenStor CLI `26a0fa6` 为
 基线，按[配置预检与真实升级回退指南](console-migration-preparation.md)演练。
 这不废除历史通知／回退策略；若提前公开发行无内置 Web 版本，须明确记录策略
 调整、支持范围与替代回退边界，不能用源码或 CI 通过代替已承诺的发行窗口。
@@ -140,15 +140,15 @@ removal is documented separately from these outstanding release requirements.
 的显式开启回退窗口，窗口结束后审查删除。截至 2026-10-12，第二次通知和窗口
 结束均无完成记录。本候选不伪称这些要求已经满足，也不承诺新的删除日期或版本。
 
-OC 最新源码已实现 native IAM、浏览器 OIDC 独立会话与条件 IAM 协议，并有真实
-浏览器开发验收；不能把更早正式 OC 程序当作已经获得新功能。多用户使用相应身份
+OpenStor CLI 最新源码已实现 native IAM、浏览器 OIDC 独立会话与条件 IAM 协议，并有真实
+浏览器开发验收；不能把更早正式 OpenStor CLI 程序当作已经获得新功能。多用户使用相应身份
 模式及每个用户自身的服务端权限，不共享管理员 alias。缺少原子协议或权威 native
 父关系时拒绝相应写入，不借管理员权限补齐。
 
 迁移保留 S3/Admin 地址、代理映射、数据卷、身份和独立 CA；`--console-address`、
-`--console-certs-dir` 与对应环境变量继续配置 Admin 监听器，9001 不是 OC 网页。
+`--console-certs-dir` 与对应环境变量继续配置 Admin 监听器，9001 不是 OpenStor CLI 网页。
 含旧 Web 的版本可通过 `off`／`on` 切换网页；本删除候选省略或 `off` 可启动，
-显式 `on` 报错并引导 OC，不能通过开关恢复已删除代码。回退到保留的旧服务端前
+显式 `on` 报错并引导 OpenStor CLI，不能通过开关恢复已删除代码。回退到保留的旧服务端前
 必须验证数据／配置兼容，不能把网页回退等同于撤销对象、策略、密钥或生命周期变更。
 
 上方清单仍要求新的正式配对、能力与权限矩阵、全平台和双架构运行、真实升级回退、

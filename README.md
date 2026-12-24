@@ -1,10 +1,23 @@
+<div align="center">
+
+[![OpenStor — S3-compatible object storage](./.github/openstor-banner.svg)](https://github.com/openstor/openstor)
+
 # OpenStor
+
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg?logo=go&logoColor=white)](./go.mod)
+[![Go checks](https://github.com/openstor/openstor/actions/workflows/go.yml/badge.svg)](https://github.com/openstor/openstor/actions/workflows/go.yml)
+[![Release](https://github.com/openstor/openstor/actions/workflows/release.yml/badge.svg)](https://github.com/openstor/openstor/actions/workflows/release.yml)
+
+English · [简体中文](./README_zh_CN.md)
+
+</div>
 
 OpenStor is an independently maintained, S3-compatible object storage server.
 
 It provides FS and Erasure backends, static-endpoint distributed Erasure, multiple Server Pools, standard S3 with AWS SigV4, versioning, Object Lock, lifecycle and `<Days>` `RestoreObject`, Admin v3, native IAM, service accounts, OIDC, Replication, ILM remote tiers, Webhook-only persistent notifications, `listen-notification`, and local SSE-S3/SSE-C encryption.
 
-OpenStor is a greenfield project derived from Apache-licensed object-storage code. It is not affiliated with, endorsed by, or sponsored by MinIO, Inc. Original copyright notices and attribution remain in [`LICENSE`](./LICENSE), [`NOTICE`](./NOTICE), and [`CREDITS`](./CREDITS).
+OpenStor is a greenfield project derived from Apache-licensed object-storage code. It is not affiliated with, endorsed by, or sponsored by any upstream project. Original copyright notices and attribution remain in [`LICENSE`](./LICENSE), [`NOTICE`](./NOTICE), and [`CREDITS`](./CREDITS).
 
 ## Quick Start
 
@@ -124,4 +137,4 @@ Issues and pull requests are welcome at <https://github.com/openstor/openstor>. 
 
 ## License and provenance
 
-OpenStor is licensed under the [Apache License, Version 2.0](./LICENSE). Attribution and third-party notices are retained in [`NOTICE`](./NOTICE) and [`CREDITS`](./CREDITS). "MinIO" is a trademark of MinIO, Inc.; OpenStor is not affiliated with, endorsed by, or sponsored by MinIO, Inc.
+OpenStor is licensed under the [Apache License, Version 2.0](./LICENSE). Attribution and third-party notices are retained in [`NOTICE`](./NOTICE) and [`CREDITS`](./CREDITS). "OpenStor" is a trademark of any upstream project; OpenStor is not affiliated with, endorsed by, or sponsored by any upstream project

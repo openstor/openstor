@@ -49,4 +49,4 @@ aws --endpoint-url http://127.0.0.1:9000 s3api put-object \
 
 将桶名和端点替换为实际值，访问远端端点时使用 HTTPS。8 盘集合配置低冗余 `EC:2` 时，该对象使用 6 个数据分片和 2 个奇偶校验分片。[OpenStor Go SDK](https://github.com/openstor/openstor-sdk)也提供 `PutObjectOptions.StorageClass` 上传选项。
 
-OpenStor 的当前行为以[奇偶校验数验证](../../../../cmd/config/storageclass/storage-class.go)和[默认奇偶校验数](../../../../cmd/format-erasure.go)实现为准。[AWS CLI 上传文档](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html)用于了解客户端语法，其中 AWS 的存储层级选项不会扩展 OpenStor 支持的本地存储类型。
+OpenStor 的当前行为以[奇偶校验数验证](../../../../internal/config/storageclass/storage-class.go)和默认奇偶校验数实现为准。[AWS CLI 上传文档](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html)用于了解客户端语法，其中 AWS 的存储层级选项不会扩展 OpenStor 支持的本地存储类型。

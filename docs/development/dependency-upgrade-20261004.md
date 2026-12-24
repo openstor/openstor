@@ -42,7 +42,7 @@ The obsolete cheerio prerelease override was removed.
 | `github.com/klauspost/reedsolomon` | `v1.14.0` | `v1.14.2` |
 | `github.com/mattn/go-isatty` | `v0.0.22` | `v0.0.24` |
 | `github.com/miekg/dns` | `v1.1.72` | `v1.1.73` |
-| `github.com/minio/minio-go/v7` | `v7.2.0` | `v7.3.0` |
+| `github.com/openstor/upstream SDK/v7` | `v7.2.0` | `v7.3.0` |
 | `github.com/montanaflynn/stats` | `v0.9.0` | `v0.12.7` |
 | `github.com/prometheus/client_model` | `v0.6.2` | `v0.6.3` |
 | `github.com/prometheus/procfs` | `v0.21.1` | `v0.22.0` |

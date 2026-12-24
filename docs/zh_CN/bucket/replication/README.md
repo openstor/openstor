@@ -14,14 +14,14 @@ Bucket replication is designed to replicate selected objects in a bucket to a de
 如下所示在源群集上创建复制目标：
 
 ```
-mc admin bucket remote add myopenstor/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1
+openstor-cli admin bucket remote add myopenstor/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1
 Role ARN = 'arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
 ```
 
 请注意，admin需要具有源集群上的*s3:GetReplicationConfigurationAction*权限。在目标上使用的凭据需要具有*s3:ReplicateObject*权限. 成功创建并授权后，将生成复制目标ARN。下面的命令列出了所有当前授权的复制目标：:
 
 ```
-mc admin bucket remote ls myopenstor/srcbucket --service "replication"
+openstor-cli admin bucket remote ls myopenstor/srcbucket --service "replication"
 Role ARN = 'arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
 ```
 
@@ -60,7 +60,7 @@ Role ARN = 'arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3
 ```
 
 ```
-mc replicate add myopenstor/srcbucket/Tax --priority 1 --arn "arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket" --tags "Year=2019&Company=AcmeCorp" --storage-class "STANDARD"
+openstor-cli replicate add myopenstor/srcbucket/Tax --priority 1 --arn "arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket" --tags "Year=2019&Company=AcmeCorp" --storage-class "STANDARD"
 Replication configuration applied successfully to myopenstor/srcbucket.
 ```
 

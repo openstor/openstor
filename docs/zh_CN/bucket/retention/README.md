@@ -53,7 +53,7 @@ aws s3api put-object --bucket testbucket --key legalhold --object-lock-legal-hol
 
 ## 进一步探索
 
-- [使用`oc`](https://github.com/openstor/openstor-cli#readme)
+- [使用`openstor-cli`](https://github.com/openstor/openstor-cli#readme)
 - [使用`aws-cli`](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
 - [使用`s3cmd`](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md)
 - [使用`openstor-go`](https://github.com/openstor/openstor-sdk#readme)

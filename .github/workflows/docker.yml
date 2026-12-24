@@ -1,19 +1,19 @@
-name: Docker (edge)
+name: Docker (canary)
 
 # Build a multi-arch development image on every push to main.
 #
 # Tagging strategy:
-#   - :edge                always points to latest main
+#   - :canary              always points to latest main
 #   - :sha-<short_sha>     immutable tag for traceability
 #
 # Pushed to:
 #   - ghcr.io/<owner>/openstor   (always; uses GITHUB_TOKEN)
-#   - docker.io/<user>/openstor  (only if DOCKERHUB_USERNAME / DOCKERHUB_TOKEN
+#   - docker.io/openstor/openstor  (only if DOCKERHUB_USERNAME / DOCKERHUB_TOKEN
 #                                secrets are configured)
 #
 # This is intentionally separate from release.yml: release.yml is tag-driven
 # and produces immutable versioned images, while this workflow is branch-driven
-# and produces a moving "edge" tag for testers.
+# and produces a moving "canary" tag for testers.
 
 on:
   push:
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: docker-edge-${{ github.ref }}
+  group: docker-canary-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -79,12 +79,12 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: edge-binaries
+          name: canary-binaries
           path: dist/
           retention-days: 3
 
   docker:
-    name: Build and push edge image
+    name: Build and push canary image
     runs-on: ubuntu-latest
     needs: binaries
     env:
@@ -95,7 +95,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: edge-binaries
+          name: canary-binaries
           path: dist
 
       - name: Make Linux binaries executable
@@ -141,10 +141,10 @@ jobs:
           set -euo pipefail
           OWNER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
           GHCR_REPO="ghcr.io/${OWNER}/${IMAGE_NAME}"
-          TAGS="${GHCR_REPO}:edge,${GHCR_REPO}:sha-${SHORT_SHA}"
+          TAGS="${GHCR_REPO}:canary,${GHCR_REPO}:sha-${SHORT_SHA}"
           if [ -n "${DOCKERHUB_USERNAME}" ]; then
-            DH_REPO="${DOCKERHUB_USERNAME}/${IMAGE_NAME}"
-            TAGS="${TAGS},${DH_REPO}:edge,${DH_REPO}:sha-${SHORT_SHA}"
+            DH_REPO="openstor/${IMAGE_NAME}"
+            TAGS="${TAGS},${DH_REPO}:canary,${DH_REPO}:sha-${SHORT_SHA}"
           fi
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
           echo "Image tags: ${TAGS}"
@@ -156,9 +156,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            RELEASE=edge-${{ needs.binaries.outputs.short_sha }}
+            RELEASE=canary-${{ needs.binaries.outputs.short_sha }}
             RUNTIME_REFRESH=${{ steps.runtime.outputs.key }}
           tags: ${{ steps.tags.outputs.tags }}
           provenance: false
-          cache-from: type=gha,scope=openstor-edge
-          cache-to: type=gha,scope=openstor-edge,mode=max
+          cache-from: type=gha,scope=openstor-canary
+          cache-to: type=gha,scope=openstor-canary,mode=max

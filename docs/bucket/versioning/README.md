@@ -65,8 +65,8 @@ Only users with explicit permissions or the root credential can configure the ve
 Use your configured OpenStor CLI alias and an existing bucket:
 
 ```sh
-oc version enable store/my-bucketname
-oc version info store/my-bucketname
+openstor-cli version enable store/my-bucketname
+openstor-cli version info store/my-bucketname
 ```
 
 For an initialized [OpenStor Go SDK](https://github.com/openstor/openstor-sdk) client,

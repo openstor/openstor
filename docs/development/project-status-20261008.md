@@ -1,15 +1,15 @@
-# OtterIO 项目现状分析（2026-10-08）
+# OpenStor 项目现状分析（2026-10-08）
 
 [文档索引](../README.md) · [中文索引](../zh_CN/README.md) · [贡献指南](../../CONTRIBUTING.md)
 
 本分析核对源码基线
-[`8ead9fb67ad2c644d01752707e22ecc6c8098db4`](https://github.com/soulteary/otterio/commit/8ead9fb67ad2c644d01752707e22ecc6c8098db4)，
+[`8ead9fb67ad2c644d01752707e22ecc6c8098db4`](https://github.com/openstor/openstor/commit/8ead9fb67ad2c644d01752707e22ecc6c8098db4)，
 并读取 GitHub 正式发布和该提交的 CI 状态。日期按北京时间标记。它是一份固定基线
 的分析记录；之后的功能、发布与检查结果应重新核对，不能把本文当作持续更新的状态页。
 
 ## 总体判断
 
-OtterIO 已有独立的服务端、OC 管理客户端、Go SDK、kits 依赖及固定版本发布流程。
+OpenStor 已有独立的服务端、OpenStor CLI 管理客户端、Go SDK、kits 依赖及固定版本发布流程。
 项目保留 Apache 2.0 上游基线的对象存储能力，也在持续处理 HTTP、签名、存储与兼容
 问题。当前主要文档缺口是：专题指南仍混入上游命令与历史限制，新实现的后端边界没有
 同步说明，源码修复、正式发布与实际部署之间的关系容易被误读。
@@ -28,24 +28,24 @@ OtterIO 已有独立的服务端、OC 管理客户端、Go SDK、kits 依赖及�
 | 存储 | 单本地端点使用 FS；多端点使用纠删池；保留 NAS / S3 gateway | 功能支持取决于后端、池数与运行配置 |
 | 对象与后台任务 | multipart、versioning、lifecycle、replication、healing、IAM / STS 等 | 路由存在或 XML 可解析，不等于所有后端都有同等运行能力 |
 | 控制台 | `browser/` SPA，Go embed 已提交的 production 资源 | 修改依赖或源码后必须重新生成嵌入资源 |
-| 客户端与依赖 | OC；`otterio-sdk/v7 v7.3.1`；OtterIO kits | SDK 仍有历史包名，跨模块的具名 Go 类型不能直接混用 |
+| 客户端与依赖 | OpenStor CLI；`openstor-sdk/v7 v7.3.1`；OpenStor kits | SDK 仍有历史包名，跨模块的具名 Go 类型不能直接混用 |
 
 源码入口：[main.go](../../main.go)、[cmd/main.go](../../cmd/main.go)、
-[server-main.go](../../cmd/server-main.go)、[Fiber 路由](../../cmd/fiber_router.go)、
-[S3 路由与桥接](../../cmd/fiber_api_router.go)、[存储接口](../../cmd/object-api-interface.go)、
+[server-main.go](../../cmd/server-main.go)、[Fiber 路由](../../internal/server/fiber_router.go)、
+[S3 路由与桥接](../../internal/s3api/fiber_api_router.go)、[存储接口](../../cmd/object-api-interface.go)、
 [嵌入资源](../../browser/assets.go)。兼容说明见 [CLI 迁移](../cli-migration.md)与
 [SDK/kits 迁移](sdk-kits-migration-20261008.md)。
 
 ## 源码与正式版本的界线
 
 查询时最新正式版为
-[`RELEASE.2026-10-07T14-09-17Z`](https://github.com/soulteary/otterio/releases/tag/RELEASE.2026-10-07T14-09-17Z)，
+[`RELEASE.2026-10-07T14-09-17Z`](https://github.com/openstor/openstor/releases/tag/RELEASE.2026-10-07T14-09-17Z)，
 源码为 `c8a09caf06c56483e1d21a1c9cdedc3dc3b76381`，GitHub 记录的发布时间为
 `2026-10-07T14:19:39Z`，即北京时间 10 月 7 日 22:19:39。该 release 有六个原始
 二进制、一个校验和文件及 `release-manifest.json`。版本名中的 UTC 时间不是发布
 完成时间。
 
-[该正式版到分析基线的差异](https://github.com/soulteary/otterio/compare/c8a09caf06c56483e1d21a1c9cdedc3dc3b76381...8ead9fb67ad2c644d01752707e22ecc6c8098db4)
+[该正式版到分析基线的差异](https://github.com/openstor/openstor/compare/c8a09caf06c56483e1d21a1c9cdedc3dc3b76381...8ead9fb67ad2c644d01752707e22ecc6c8098db4)
 包含账户信息与条件写入、CLI v3、SDK/kits 迁移、gateway 测试就绪修正、Mint SDK
 安装器修正、CI 缓存调整、存储类型同步和生命周期迁移／版本恢复工作。因此，当前
 `main` 文档描述的能力不一定存在于这份正式产物中。
@@ -65,7 +65,7 @@ OtterIO 已有独立的服务端、OC 管理客户端、Go SDK、kits 依赖及�
 多一个分片。节点故障容忍取决于每个集合的实际分布，不能从节点总数直接套公式。
 
 本次同步修正[纠删码](../erasure/README.md)、[存储类型](../erasure/storage-class/README.md)、
-[分布式](../distributed/README.md)及[服务限制](../otterio-limits.md)中英指南，移除
+[分布式](../distributed/README.md)及[服务限制](../openstor-limits.md)中英指南，移除
 “每台至少四盘”和固定半数仲裁的误导表述。
 
 ### 条件写入与桶配置更新
@@ -73,11 +73,11 @@ OtterIO 已有独立的服务端、OC 管理客户端、Go SDK、kits 依赖及�
 当前对象条件写入只承诺 PUT 和完成分片上传时的 `If-None-Match: *`。文件系统与
 单池纠删码后端可支持；gateway、多池和 write-back 缓存不声明该能力。已存在对象
 返回 412，不支持的条件或后端返回 501；这些写入操作没有 `If-Match` 能力。
-客户端应核对 `X-Otterio-Conditional-Writes: v1`，不能把条件失败退化成无条件覆盖。
+客户端应核对 `X-OpenStor-Conditional-Writes: v1`，不能把条件失败退化成无条件覆盖。
 
 此外，桶配置有独立的条件更新协议：
-[配置条件更新](../../cmd/bucket-config-conditional.go)和
-[配置校验](../../cmd/bucket-config-validation.go)负责修订身份、签名覆盖与文档校验。
+[配置条件更新](../../internal/s3api/bucket-config-conditional.go)和
+[配置校验](../../internal/s3api/bucket-config-validation.go)负责修订身份、签名覆盖与文档校验。
 它不等同于对象的 HTTP 条件写入，也不应被描述为所有后端都支持的通用 CAS。
 
 ### 生命周期迁移与恢复
@@ -98,9 +98,9 @@ OtterIO 已有独立的服务端、OC 管理客户端、Go SDK、kits 依赖及�
 
 ### S3 与管理兼容性
 
-OtterIO 管理路径是 `/otterio/admin/v3`，上游 `mc admin` 使用不同路径。管理示例应
-使用当前 OC。S3 客户端仍需按自身操作和签名方式验证，不能把管理路径变化扩展成
-“所有上游 S3 客户端不能用”，也不能声称任意版本 OC 都有最新参数。
+OpenStor 管理路径是 `/openstor/admin/v3`，上游 `openstor-cli admin` 使用不同路径。管理示例应
+使用当前 OpenStor CLI。S3 客户端仍需按自身操作和签名方式验证，不能把管理路径变化扩展成
+“所有上游 S3 客户端不能用”，也不能声称任意版本 OpenStor CLI 都有最新参数。
 
 本次修正配置、IAM、管理、通知及加密指南中的确定问题。服务限制同时区分占位 ACL
 响应和真实授权、服务级 CORS 和逐桶 CORS、事件通知和 S3 访问日志，并统一对象大小
@@ -156,18 +156,18 @@ workflow 还有路径过滤，不会对每次提交都执行。
 ## 本次核对的验证证据
 
 北京时间 2026-10-08 21:32 查询分析基线的 GitHub 检查时，
-[Lint](https://github.com/soulteary/otterio/actions/runs/37783363623)、
-[Release checks](https://github.com/soulteary/otterio/actions/runs/37783363834)、
-[CLI compatibility](https://github.com/soulteary/otterio/actions/runs/37783363883)及
-[Docker edge](https://github.com/soulteary/otterio/actions/runs/37783363791)已成功；
-[Go workflow](https://github.com/soulteary/otterio/actions/runs/37783364209)仍在运行。
+[Lint](https://github.com/openstor/openstor/actions/runs/37783363623)、
+[Release checks](https://github.com/openstor/openstor/actions/runs/37783363834)、
+[CLI compatibility](https://github.com/openstor/openstor/actions/runs/37783363883)及
+[Docker edge](https://github.com/openstor/openstor/actions/runs/37783363791)已成功；
+[Go workflow](https://github.com/openstor/openstor/actions/runs/37783364209)仍在运行。
 这些是该时间点的状态，不是全部门禁已经通过的声明。
 
 本次文档修正另外执行了：
 
 - 从分析基线构建服务端，核对 server 帮助，并通过临时目录／随机本地端口的 S3
   启动、建桶、上传、下载字节比对和删除 smoke。
-- 构建当前 OC，在独立双监听器服务中验证 S3/admin alias、admin info、对象往返、
+- 构建当前 OpenStor CLI，在独立双监听器服务中验证 S3/admin alias、admin info、对象往返、
   IAM policy/user/group、禁用／启用／删除、委派策略管理和配置帮助。
 - 容器 entrypoint 与文档示例检查共 36 项；最终提供本次构建二进制运行时，全部
   通过，没有跳过真实 CLI 用例。

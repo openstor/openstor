@@ -6,7 +6,7 @@ OpenStor supports long-term IAM users in addition to the root credentials suppli
 
 - Install [OpenStor](../../README.md) and the current [OpenStor CLI](https://github.com/openstor/openstor-cli).
 - Use root credentials, or an IAM account authorized for the corresponding administration operations.
-- For gateway IAM or federation, see the [etcd guide](../sts/etcd.md). Available administration operations depend on the gateway backend and its configuration.
+- For gateway IAM or federation, see the [etcd guide](../sts/README.md). Available administration operations depend on the gateway backend and its configuration.
 
 The examples use a single listener on port 9000. Configure an administrator alias:
 
@@ -54,7 +54,7 @@ openstor-cli mb myopenstor/my-bucketname
 printf 'hello OpenStor\n' > my-objectname
 openstor-cli cp my-objectname myopenstor/my-bucketname/my-objectname
 openstor-cli alias set myopenstor-newuser http://localhost:9000 newuser "$OPENSTOR_TEST_USER_PASSWORD" --api S3v4 --path on
-oc cat myopenstor-newuser/my-bucketname/my-objectname
+openstor-cli cat myopenstor-newuser/my-bucketname/my-objectname
 ```
 
 ## Create a group

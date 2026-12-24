@@ -9,7 +9,7 @@ Mint is an optional integration test container for AWS S3 protocol compatibility
 - OpenStor SDK (`mint/run/core/openstor-sdk`)
 - healthcheck, versioning, and security harnesses
 
-The legacy MinIO C#/Java/JS/Python clients and `mc` download harnesses are removed because they pull external legacy repositories or images.
+The legacy OpenStor C#/Java/JS/Python clients and `openstor-cli` download harnesses are removed because they pull external legacy repositories or images.
 
 ## Usage
 

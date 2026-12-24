@@ -22,8 +22,8 @@ STANDARD 默认校验数为：4–5 盘 `EC:2`，6–7 盘 `EC:3`，8–16 盘 `
 修改存储类型影响新对象，不会重写已有对象的布局。详见[存储类型](erasure/storage-class/README.md)、
 [分布式部署](distributed/README.md)和[容量配置示例（英文）](../distributed/SIZING.md)。
 
-源码依据：[集合大小与布局](../../cmd/endpoint-ellipses.go)、
-[对象仲裁](../../cmd/erasure-metadata.go)、[存储类型默认值](../../cmd/config/storageclass/storage-class.go)。
+源码依据：[集合大小与布局](../../internal/server/endpoint-ellipses.go)、
+[对象仲裁](../../internal/storage/xl/erasure-metadata.go)、[存储类型默认值](../../internal/config/storageclass/storage-class.go)。
 
 ## S3 请求限制
 
@@ -42,11 +42,11 @@ TiB、GiB、MiB 是二进制单位。客户端可以请求更小的页面；请�
 时的默认值，显式分页与后端行为可能不同。这些是实现数值，不是经过实测的容量或吞吐
 保证。桶与对象总数仍受空间、元数据负载与运维资源约束。
 
-源码依据：[对象与分片大小常量](../../cmd/utils.go)、[响应限制](../../cmd/api-response.go)、
-[metacache 块大小](../../cmd/metacache.go)与[请求参数解析](../../cmd/api-resources.go)。
+源码依据：对象与分片大小常量、[响应限制](../../internal/s3api/api-response.go)、
+[metacache 块大小](../../internal/metacache/metacache.go)与[请求参数解析](../../internal/s3api/api-resources.go)。
 
 浏览器上传由独立的 [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/zh_CN/console.md)处理，
-它有自己的上传限制和分片传输实现。限制还取决于所选 OC 版本、浏览器、代理及后端配置，
+它有自己的上传限制和分片传输实现。限制还取决于所选 OpenStor CLI 版本、浏览器、代理及后端配置，
 不能把服务端 S3 上限写成已验证的浏览器 5 TiB 上传能力。
 超过 Console 配置限制的文件请使用支持分片上传的 S3 客户端。
 
@@ -119,9 +119,9 @@ RDMA 原生接口无法透传条件，携带 `If-Match` 或 `If-None-Match` 的�
 
 条件创建能力晚于 `RELEASE.2026-10-07T14-09-17Z`，匹配能力晚于
 `RELEASE.2026-11-25T20-30-00Z`，使用前请确认所选版本包含实现。
-详见[条件创建契约](../../cmd/object-conditional-write.go)、
-[匹配契约](../../cmd/object-conditional-match.go)、
-[不支持操作的防护](../../cmd/object-write-condition-routes.go)与
+详见[条件创建契约](../../internal/s3api/object-conditional-write.go)、
+[匹配契约](../../internal/s3api/object-conditional-match.go)、
+[不支持操作的防护](../../internal/s3api/object-write-condition-routes.go)与
 [条件创建发布核对记录](../releases/2026-10-08-release-review.md)。
 
 ### 条件复制
@@ -159,17 +159,17 @@ ETag 不匹配返回 `412`；有权限的调用者访问不存在的当前对象
 客户端可以使用条件复制后接条件删除来重命名。它们仍然是两个独立操作：复制后源对象的 ETag
 发生变化时，删除失败，已复制的目标保留。该流程不是两键原子重命名，也不会自动回滚目标；
 客户端应报告部分完成，在重新读取状态后再决定下一步。
-参见[条件删除实现](../../cmd/object-conditional-delete.go)。
+参见[条件删除实现](../../internal/s3api/object-conditional-delete.go)。
 
 ## 部分支持或未实现的 S3 功能
 
 - **Bucket/Object ACL：**兼容处理器接受 private 访问，返回占位的 owner
   `FULL_CONTROL` ACL，没有实现 AWS ACL 授权模型。权限管理请使用
-  [IAM 与桶策略（英文）](../multi-user/README.md)。见 [ACL 处理器](../../cmd/acl-handlers.go)。
+  [IAM 与桶策略（英文）](../multi-user/README.md)。见 [ACL 处理器](../../internal/s3api/acl-handlers.go)。
 - **逐桶 CORS 配置：**未实现。兼容 GET 返回 `NoSuchCORSConfiguration`。
   跨域访问由服务端 `api cors_allow_origin` 或 `OPENSTOR_API_CORS_ALLOW_ORIGIN`
-  控制，默认 `*`。见[配置指南](config/README.md)、[CORS 中间件](../../cmd/fiber_router.go)
-  与 [API 配置](../../cmd/config/api/api.go)。
+  控制，默认 `*`。见[配置指南](config/README.md)、[CORS 中间件](../../internal/server/fiber_router.go)
+  与 API 配置。
 - **BucketWebsite、BucketAnalytics、BucketMetrics、BucketLogging、BucketRequestPayment：**
   未完整实现 AWS 行为。部分路由的兼容响应不代表功能已经实现。静态网站可使用
   Web 服务器，指标见 [Prometheus（英文）](../metrics/prometheus/README.md)，审计事件见
@@ -179,8 +179,8 @@ ETag 不匹配返回 `412`；有权限的调用者访问不存在的当前对象
 - **生命周期分层迁移与恢复：**仅支持本地、单池纠删码服务，目标要求与恢复限制见
   [生命周期指南](bucket/lifecycle/README.md)。
 
-路由与兼容行为以 [S3 路由表](../../cmd/fiber_api_router.go)和
-[兼容处理器](../../cmd/dummy-handlers.go)为准。功能需求可提交到
+路由与兼容行为以 [S3 路由表](../../internal/s3api/fiber_api_router.go)和
+[兼容处理器](../../internal/s3api/dummy-handlers.go)为准。功能需求可提交到
 [OpenStor issues](https://github.com/openstor/openstor/issues)。
 
 ## 对象名称

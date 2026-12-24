@@ -1,8 +1,8 @@
 # 在 Kubernetes 上部署 OpenStor
 
-[English](../../../orchestration/kubernetes/README.md) · [文档目录](../../README.md)
+[English](../../orchestration/kubernetes/README.md) · [文档目录](../../README.md)
 
-本仓库发布 OpenStor 容器镜像，但没有提供 OpenStor Helm Chart、Kubernetes Operator 或经过 Kubernetes 验收的部署清单。本页旧版本链接的 MinIO Operator 和 Chart 属于上游 MinIO，不能作为 OpenStor 的安装渠道。旧命令 `helm install stable/openstor` 也不是本项目提供的 Chart。
+本仓库发布 OpenStor 容器镜像，但没有提供 OpenStor Helm Chart、Kubernetes Operator 或经过 Kubernetes 验收的部署清单。本页旧版本链接的 OpenStor Operator 和 Chart 属于上游 OpenStor，不能作为 OpenStor 的安装渠道。旧命令 `helm install stable/openstor` 也不是本项目提供的 Chart。
 
 先按照 [Docker 指南](../../docker/README.md)在本机验证镜像、凭据和服务端参数。Kubernetes 部署需要根据存储、网络和可用性要求编写清单；下面的准备说明不代表已经完成 Kubernetes 验收。
 

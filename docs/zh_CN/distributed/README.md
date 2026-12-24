@@ -34,7 +34,7 @@ openstor server 'http://host{1...4}:9000/export{1...4}'
 
 使用 OpenStor 的三个点范围语法（`{1...4}`），并为端点模式加上引号。服务端会展开模式，并在 4 到 16 之间选择能整除端点数量、同时满足模式对称性的集合大小。Shell 的 `{1..4}` 是另一种语法，可能改变端点顺序和分组。
 
-![多节点、多硬盘分布式部署示意图](../../screenshots/Architecture-diagram_distributed_nm.png)
+![多节点、多硬盘分布式部署示意图](../../screenshots/openstor-distributed-architecture.svg)
 
 所有节点必须使用完整且顺序相同的端点列表。客户端可以通过负载均衡器或选定节点访问服务，相关配置需要保留 S3 请求签名所需的信息。
 
@@ -55,6 +55,6 @@ openstor server 'http://host{1...4}:9000/export{1...4}' \
 
 ## 验证部署
 
-为面向客户端的端点配置 S3 客户端，例如 `oc`、AWS CLI 或 [OpenStor Go SDK](https://github.com/openstor/openstor-sdk)。验证创建桶、上传、下载内容校验和列举操作。在可丢弃的测试集群中，按集合级读写法定数量测试受控节点故障，并确认节点恢复后的数据状态。
+为面向客户端的端点配置 S3 客户端，例如 `openstor-cli`、AWS CLI 或 [OpenStor Go SDK](https://github.com/openstor/openstor-sdk)。验证创建桶、上传、下载内容校验和列举操作。在可丢弃的测试集群中，按集合级读写法定数量测试受控节点故障，并确认节点恢复后的数据状态。
 
-本指南以[端点分组](../../../cmd/endpoint-ellipses.go)、[存储池初始化和放置](../../../cmd/erasure-server-pool.go)及[读写法定数量](../../../cmd/erasure-metadata.go)的实现为依据。上游 MinIO 文档可以帮助理解通用 S3 工作流，但不能定义当前 OpenStor 版本的能力和限制。
+本指南以[端点分组](../../../internal/server/endpoint-ellipses.go)、[存储池初始化和放置](../../../internal/storage/xl/erasure-server-pool.go)及[读写法定数量](../../../internal/storage/xl/erasure-metadata.go)的实现为依据。上游 OpenStor 文档可以帮助理解通用 S3 工作流，但不能定义当前 OpenStor 版本的能力和限制。

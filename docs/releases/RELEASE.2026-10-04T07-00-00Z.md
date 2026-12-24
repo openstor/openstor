@@ -33,9 +33,9 @@ Security and compatibility release. Operators using presigned URLs should upgrad
   特别感谢 Oren Yomtov of Act Security 私下报告 SigV4 问题，
   并提供详尽分析及可复现测试；按其确认的署名致谢，不公开联系方式或邮件原文。
 
-See the [project acknowledgment records](https://github.com/soulteary/otterio/blob/main/ACKNOWLEDGMENTS.md)
-for contribution details. No OtterIO-specific CVE assignment is claimed.
-详细贡献见项目致谢记录；本说明不宣称 OtterIO 已获得专属 CVE 编号。
+See the [project acknowledgment records](https://github.com/openstor/openstor/blob/main/ACKNOWLEDGMENTS.md)
+for contribution details. No OpenStor-specific CVE assignment is claimed.
+详细贡献见项目致谢记录；本说明不宣称 OpenStor 已获得专属 CVE 编号。
 
 ## Distribution
 
@@ -50,4 +50,4 @@ for contribution details. No OtterIO-specific CVE assignment is claimed.
 
 同时修复 Windows 目录读取及启动问题，更新 Go 安全基线与依赖。升级前备份配置和数据，在测试环境验证上传、下载、预签名 URL，以及正常签名的对象复制；LDAP 部署从早期版本升级时仍需阅读 [DN 迁移说明](../security/ldap-dn-normalization-migration.md)。
 
-[Full changelog](https://github.com/soulteary/otterio/compare/RELEASE.2026-06-07T11-32-46Z...RELEASE.2026-10-04T07-00-00Z)
+[Full changelog](https://github.com/openstor/openstor/compare/RELEASE.2026-06-07T11-32-46Z...RELEASE.2026-10-04T07-00-00Z)

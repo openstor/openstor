@@ -49,4 +49,4 @@ aws --endpoint-url http://127.0.0.1:9000 s3api put-object \
 
 Replace the bucket and endpoint with your deployment values; use HTTPS for remote endpoints. For an 8-drive set with `EC:2` reduced redundancy, the object uses 6 data and 2 parity shards. The [OpenStor Go SDK](https://github.com/openstor/openstor-sdk) also exposes `PutObjectOptions.StorageClass` for uploads.
 
-See the implementation of [parity validation](../../../cmd/config/storageclass/storage-class.go) and [default parity](../../../cmd/format-erasure.go) for OpenStor's current behavior. The [AWS CLI upload reference](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html) describes client syntax; its AWS storage-tier options do not expand OpenStor's supported local classes.
+See the implementation of [parity validation](../../../internal/config/storageclass/storage-class.go) and default parity for OpenStor's current behavior. The [AWS CLI upload reference](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html) describes client syntax; its AWS storage-tier options do not expand OpenStor's supported local classes.

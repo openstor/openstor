@@ -34,7 +34,7 @@ openstor server 'http://host{1...4}:9000/export{1...4}'
 
 Use OpenStor's literal three-dot range syntax (`{1...4}`) and quote the endpoint pattern. The server expands it and chooses a supported set size from 4 through 16 that divides the endpoint count while accounting for pattern symmetry. Shell expansion with `{1..4}` is a different syntax and can change endpoint ordering and grouping.
 
-![Distributed deployment with multiple nodes and drives](../screenshots/Architecture-diagram_distributed_nm.png)
+![Distributed deployment with multiple nodes and drives](../screenshots/openstor-distributed-architecture.svg)
 
 All nodes must agree on the complete endpoint list and ordering. Use a load balancer or a chosen node endpoint for client access, with a configuration that preserves S3 request signing.
 
@@ -55,6 +55,6 @@ Placement of new objects is weighted by available space in eligible pools. Withi
 
 ## Validate the deployment
 
-Configure an S3 client such as `oc`, the AWS CLI, or the [OpenStor Go SDK](https://github.com/openstor/openstor-sdk) for a client-facing endpoint. Verify bucket creation, upload, download checksums, and listing. In a disposable test cluster, test controlled node outages against the set-level read and write thresholds and verify recovery after the nodes return.
+Configure an S3 client such as `openstor-cli`, the AWS CLI, or the [OpenStor Go SDK](https://github.com/openstor/openstor-sdk) for a client-facing endpoint. Verify bucket creation, upload, download checksums, and listing. In a disposable test cluster, test controlled node outages against the set-level read and write thresholds and verify recovery after the nodes return.
 
-The [endpoint grouping](../../cmd/endpoint-ellipses.go), [pool initialization and placement](../../cmd/erasure-server-pool.go), and [quorum implementation](../../cmd/erasure-metadata.go) define the behavior described here. Upstream MinIO documentation can explain general S3 workflows, but it does not define the capabilities or limits of this OpenStor revision.
+The [endpoint grouping](../../internal/server/endpoint-ellipses.go), [pool initialization and placement](../../internal/storage/xl/erasure-server-pool.go), and [quorum implementation](../../internal/storage/xl/erasure-metadata.go) define the behavior described here. Upstream OpenStor documentation can explain general S3 workflows, but it does not define the capabilities or limits of this OpenStor revision.

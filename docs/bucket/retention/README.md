@@ -53,7 +53,7 @@ See https://docs.aws.amazon.com/AmazonS3/latest/dev/object-lock-overview.html fo
 
 ## Explore Further
 
-- [Use `oc` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
+- [Use `openstor-cli` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
 - [Use `aws-cli` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
 - [Use `s3cmd` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
 - [Use OpenStor SDK with OpenStor Server](https://github.com/openstor/openstor-sdk#readme)

@@ -61,7 +61,7 @@ class ManifestTests(unittest.TestCase):
         manifest = self.build(repository="GitHub-Owner/OpenStor",
                               dockerhub_published="true", dockerhub_user="docker-owner")
         self.assertEqual([image["repository"] for image in manifest["images"]],
-                         ["ghcr.io/github-owner/openstor", "docker-owner/openstor"])
+                         ["ghcr.io/github-owner/openstor", "openstor/openstor"])
 
     def test_configured_username_without_a_push_does_not_add_dockerhub(self):
         self.assertEqual(len(self.build(dockerhub_user="openstor")["images"]), 1)
@@ -182,7 +182,7 @@ class WorkflowManifestTests(unittest.TestCase):
                 result = self.write_manifest()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 manifest = json.loads((self.root / "dist/release-manifest.json").read_text())
-                expected = ["ghcr.io/openstor/openstor", user + "/openstor"]
+                expected = ["ghcr.io/openstor/openstor", "openstor/openstor"]
                 self.assertEqual([item["repository"] for item in manifest["images"]], expected)
                 self.assertEqual((self.root / "references").read_text().splitlines(),
                                  [name + ":" + TAG for name in expected])

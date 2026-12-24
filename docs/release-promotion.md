@@ -33,7 +33,7 @@ and stable promotion are separate operations:
 
 The draft workflow's **release job**, manual publication and the entire
 `Stable release promotion` workflow use the literal concurrency group
-`oc-stable-promotion`. Promotion holds it before
+`openstor-cli-stable-promotion`. Promotion holds it before
 reading the published-release list and keeps it through version-digest checks,
 registry alias writes, and the GitHub latest update. A mere extra read immediately
 before writing would still leave a check-to-use race; the shared lock prevents

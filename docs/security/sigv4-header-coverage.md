@@ -1,6 +1,6 @@
 # SigV4 request-header coverage
 
-OtterIO must authenticate the headers that select and modify an S3 operation,
+OpenStor must authenticate the headers that select and modify an S3 operation,
 not just the subset that the client lists in `SignedHeaders`. Earlier code
 allowed additional unsigned S3 headers to change an otherwise valid request.
 For example, a delegated upload could become a server-side copy using the
@@ -15,13 +15,13 @@ The affected extraction logic is present in
 `a8f27bf7532928343becf38eacee155e6198601d`. Do not assume an existing image tag
 contains this fix: deploy a build that includes the header-coverage change.
 The equivalent Ceph vulnerability, CVE-2026-54330, is a reference for the bug
-class, **not an assigned OtterIO CVE**.
+class, **not an assigned OpenStor CVE**.
 
 ## Enforcement and compatibility
 
 | Request input | Required behavior |
 | --- | --- |
-| `x-amz-*` and `x-otterio-*` headers | Must be covered by the signature; an uncovered header returns HTTP 403 `AccessDenied`. Empty values are still headers. |
+| `x-amz-*` and `x-openstor-*` headers | Must be covered by the signature; an uncovered header returns HTTP 403 `AccessDenied`. Empty values are still headers. |
 | Presigned query parameters repeated as headers | Must have exactly matching values, including value count and order. Conflicting representations return `InvalidRequest`. |
 | `x-amz-content-sha256` | May be omitted from `SignedHeaders` because its effective value is already bound through `HashedPayload`. A conflicting presigned query/header value is rejected. |
 | Ordinary transport/client headers | `User-Agent`, `Accept-Encoding`, and unsigned `Content-Type` remain compatible. |

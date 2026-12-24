@@ -22,7 +22,7 @@ def image_repositories(repository, dockerhub_user=""):
     if dockerhub_user:
         if not isinstance(dockerhub_user, str) or not re.fullmatch(r"[a-z0-9_-]+", dockerhub_user):
             raise ValueError("invalid Docker Hub username")
-        names.append(dockerhub_user + "/openstor")
+        names.append("openstor/openstor")
     return names
 
 

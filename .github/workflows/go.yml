@@ -103,10 +103,10 @@ jobs:
         shell: bash
         run: |
           # Build the binary we ship on windows/amd64. Keep the full
-          # ./cmd/... test suite on Linux: it inherits MinIO's POSIX-only test
+          # ./cmd/... test suite on Linux: it inherits the upstream POSIX-only test
           # assumptions (e.g. erasure format/healing paths, data-usage
           # scanner) and either deadlocks or fails on Windows file system
-          # semantics. Upstream MinIO itself runs its Go tests only on
+          # semantics. The upstream project itself runs its Go tests only on
           # Linux for the same reason; the full ./... matrix lives on the
           # Linux job below where it actually exercises real behaviour.
           #

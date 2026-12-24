@@ -157,7 +157,7 @@ func uniqueEntries(paths []string) []string {
 }
 
 // Init sets the trimStrings to possible GOPATHs
-// and GOROOT directories. Also append github.com/soulteary/openstor
+// and GOROOT directories. Also append github.com/openstor/openstor
 // This is done to clean up the filename, when stack trace is
 // displayed when an error happens.
 func (r *Runtime) Init(goPath string, goRoot string) {

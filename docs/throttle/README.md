@@ -23,8 +23,8 @@ openstor server http://server{1...8}/mnt/hdd{1...16}
 or
 
 ```sh
-mc admin config set myopenstor/ api requests_max=1600
-mc admin service restart myopenstor/
+openstor-cli admin config set myopenstor/ api requests_max=1600
+openstor-cli admin service restart myopenstor/
 ```
 
 > NOTE: A zero value of `requests_max` means unlimited and that is the default behavior.
@@ -47,7 +47,7 @@ openstor server http://server{1...8}/mnt/hdd{1...16}
 or
 
 ```sh
-mc admin config set myopenstor/ api requests_max=1600 requests_deadline=2m
-mc admin service restart myopenstor/
+openstor-cli admin config set myopenstor/ api requests_max=1600 requests_deadline=2m
+openstor-cli admin service restart myopenstor/
 ```
 

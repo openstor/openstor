@@ -30,7 +30,7 @@ executes:
   listing.
 
 The lookup-order change aligns with upstream
-[minio/pkg#226](https://github.com/minio/pkg/pull/226).
+openstor/pkg#226.
 
 ## Impact
 
@@ -52,11 +52,11 @@ migration is required. Review policies that use `s3:prefix`, `s3:delimiter`,
 carry the values the policy expects. Do not add client-side workarounds for the
 affected headers or duplicate query parameters.
 
-Retain the previous exact server/OC programs and images and back up
+Retain the previous exact server/OpenStor CLI programs and images and back up
 configuration before rollout. The
 [Console migration and rollback guide](docs/console-migration-preparation.md)
 and the [release procedure](docs/releasing.md) continue to apply. The release
 body includes the full English Console migration announcement. Publication
-requires acceptance of the exact packaged OpenStor/OC pair, immutable images,
+requires acceptance of the exact packaged OpenStor pair, immutable images,
 manifests, release notes and the existing native/HTTPS/OIDC, permissions,
 S3/Range, readiness and migration/rollback scope.

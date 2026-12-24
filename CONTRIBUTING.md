@@ -3,7 +3,7 @@
 Start with the [project README](README.md), [documentation index](docs/README.md)
 and [security reporting policy](SECURITY.md). Report suspected vulnerabilities
 privately through that policy. This guide describes this fork's workflow;
-upstream MinIO instructions may refer to different commands, APIs or dependencies.
+upstream OpenStor instructions may refer to different commands, APIs or dependencies.
 
 ## Repository layout
 
@@ -12,8 +12,8 @@ upstream MinIO instructions may refer to different commands, APIs or dependencie
 - `cmd/gateway/` registers the remaining NAS and S3 gateways.
 - `pkg/` contains policy, lifecycle, notification, encryption and other
   supporting packages; `internal/clisupport/` maintains CLI compatibility helpers.
-- The standalone Web Console is maintained in [OC](https://github.com/openstor/openstor-cli),
-  outside this server repository. See the [OC Console guide](https://github.com/openstor/openstor-cli/blob/main/docs/console.md).
+- The standalone Web Console is maintained in [OpenStor CLI](https://github.com/openstor/openstor-cli),
+  outside this server repository. See the [OpenStor Console guide](https://github.com/openstor/openstor-cli/blob/main/docs/console.md).
 - `buildscripts/`, `.github/workflows/` and `testdata/cli/` define checks, release
   tooling and the CLI compatibility contract.
 - `docs/` and `docs/zh_CN/` contain operational guides and translations;
@@ -75,12 +75,12 @@ that input may skip their real-binary cases. Consult
 [container CI](.github/workflows/container-security-checks.yml) for that setup.
 
 For CLI behavior changes, use the archived contract and fixture checks in
-[CLI compatibility CI](.github/workflows/cli-compat.yml) and read the
-[CLI migration notes](docs/cli-migration.md). Do not regenerate a baseline merely
+[CLI compatibility CI](.github/workflows/go.yml) and read the
+[CLI migration notes](docs/README.md). Do not regenerate a baseline merely
 to hide a compatibility failure.
 
 For Web Console changes, follow the contribution and test instructions in
-[OC](https://github.com/openstor/openstor-cli). Server integration changes should preserve
+[OpenStor CLI](https://github.com/openstor/openstor-cli). Server integration changes should preserve
 the S3, Admin and STS protocols, authentication, separate listener addresses and
 independent S3/Admin CA configuration. Verify the affected operations using
 the actual backend identity and permissions.
@@ -102,8 +102,8 @@ The older `verify` CI job is disabled; the healing job remains active.
 ## Documentation and pull requests
 
 Verify documented flags, environment variables, limits and backend support
-against the current source. Use **OC** for OpenStor administration:
-`/openstor/admin/v3` differs from upstream `mc admin`. A split-listener deployment
+against the current source. Use **OpenStor CLI** for OpenStor administration:
+`/openstor/admin/v3` differs from upstream `openstor-cli admin`. A split-listener deployment
 requires a client that can configure separate S3 and admin URLs.
 
 Keep English and Chinese versions consistent when both exist. Prefer relative

@@ -1,8 +1,8 @@
-# Accelerated migration announcement: move the Web Console to OC
+# Accelerated migration announcement: move the Web Console to OpenStor CLI
 
 **Status: accelerated migration approved; publication pending.** The selected
 policy is an explicit notice plus verified older-server/snapshot rollback for
-the first public Web-free OtterIO release containing this announcement. The
+the first public Web-free OpenStor release containing this announcement. The
 decision is authorized, but its revision of the published policy becomes
 effective only at that actual publication. Committing or merging the notice
 does not publish a release or enact the revision. Final artifact acceptance and
@@ -11,18 +11,18 @@ or support deadline is assigned by this draft.
 
 ## What changes for users
 
-The browser application moves from the OtterIO server to the independently
-deployed OC Console, `oc-console`. Separating the browser assets, login handlers
+The browser application moves from the OpenStor server to the independently
+deployed OpenStor Console, `openstor-cli-console`. Separating the browser assets, login handlers
 and Web adapters from the storage server reduces the server's exposed routes and
 keeps browser delivery independent of server maintenance. S3, Admin, STS/OpenID
 validation, health, authenticated metrics, node communication, shared JWT/TLS,
 terminal output and Admin logs remain server responsibilities.
 
-The compatible OC release includes both `oc` and `oc-console` in its platform
-archives and images. An OC image still starts `oc` by default; select
-`--entrypoint oc-console` for the browser application. Use the exact OC/OtterIO
+The compatible OpenStor CLI release includes both `openstor-cli` and `openstor-cli-console` in its platform
+archives and images. An OpenStor CLI image still starts `openstor-cli` by default; select
+`--entrypoint openstor-cli-console` for the browser application. Use the exact OpenStor CLI/OpenStor
 tags, sources, archive hashes and image digests recorded by the final paired
-acceptance. The October 10 OC artifacts do not acquire newer native/OIDC features
+acceptance. The October 10 OpenStor CLI artifacts do not acquire newer native/OIDC features
 because a newer server is installed.
 
 Choose native IAM or OIDC for independent browser users. Requests use each user's
@@ -30,22 +30,22 @@ actual backend permissions, including explicit denies. Native login requires an
 enabled native IAM user and refuses root, service-account, STS and directory
 identities. OIDC uses a fixed issuer, Authorization Code with S256 PKCE, RS256
 verification and WebIdentity STS. Local alias mode shares one startup identity;
-it is suitable only where that sharing is intended. OC has no LDAP browser login
+it is suitable only where that sharing is intended. OpenStor CLI has no LDAP browser login
 mode; the server's LDAP STS API remains available.
 
-The first offered deployment is one OC instance with direct browser HTTPS and
+The first offered deployment is one OpenStor CLI instance with direct browser HTTPS and
 fixed HTTPS S3/Admin endpoints. Configure browser TLS and S3, Admin and IdP CA
 trust independently, keep confidential-client secrets in private files, and
 persist preferences by identity. Sessions remain in memory and a restart
 requires a fresh login. Writes and sharing are opt-ins subject to backend
 permissions. OIDC native IAM management and Console secret rotation remain
 disabled. Follow the [configuration and migration guide](../console-migration-preparation.md)
-and [OC HTTPS recipes](https://github.com/soulteary/oc/blob/main/deploy/README.console-https.md).
+and [OpenStor CLI HTTPS recipes](https://github.com/openstor/openstor-cli/blob/main/deploy/README.console-https.md).
 
 ## The selected policy and when it becomes effective
 
 The first notice was published with
-[OtterIO `RELEASE.2026-10-10T16-38-05Z`](https://github.com/soulteary/otterio/releases/tag/RELEASE.2026-10-10T16-38-05Z)
+[OpenStor `RELEASE.2026-10-10T16-38-05Z`](https://github.com/openstor/openstor/releases/tag/RELEASE.2026-10-10T16-38-05Z)
 at `2026-10-10T16:46:29Z`. That release still defaults to the embedded Web and
 retains its old login and Web routes. Those published bytes and their history
 remain unchanged.
@@ -57,7 +57,7 @@ completed. This decision does not count source merges or acceptance runs as
 additional notice cycles or as elapsed fallback time.
 
 For the early Web-free release, the selected replacement gate is successful
-acceptance of the exact packaged OC/OtterIO pair, an explicitly limited supported
+acceptance of the exact packaged OpenStor CLI/OpenStor pair, an explicitly limited supported
 scope, a tested prior-release/snapshot restore boundary, and operator approval
 of publication. The accelerated policy departure has been authorized. Publishing
 the first approved Web-free release containing this announcement will make that
@@ -66,7 +66,7 @@ remains the published commitment. This is an explicit change
 to the sequence, not a claim that its previous windows were fulfilled.
 
 There will be no embedded-Web enablement window in the new program. Leave
-`OTTERIO_BROWSER` unset or set it to `off`; explicit `on` fails startup with OC
+`OPENSTOR_BROWSER` unset or set it to `off`; explicit `on` fails startup with OpenStor CLI
 guidance. To retain or restore the old Web, use a retained, verified older server
 program and a compatible data/configuration state. An environment switch cannot
 restore code removed from the new program. This draft assigns no maintenance
@@ -80,7 +80,7 @@ Range, diagnostics and real OIDC/Chromium profiles, plus the October 10 → new
 pair → previous-program upgrade and rollback path. Darwin arm64 packaged
 execution is separate local evidence and cannot replace the official attestation.
 Linux amd64/arm64 image runtime can be claimed only after the actual digest-bound
-checks pass: package-byte comparison, version/help and OC copy, plus the server's
+checks pass: package-byte comparison, version/help and OpenStor CLI copy, plus the server's
 signed S3 startup/round-trip probe. These are not the whole Console functional
 suite inside each container. Hosted arm64 checks may use QEMU and do not certify
 native arm64 hardware. Read the actual reports for the programs, images,
@@ -99,17 +99,17 @@ information, global storage capacity and full bucket-policy prefix summaries.
 Service diagnostics provides a permission-scoped snapshot with
 `admin:ServerInfo`; it does not borrow an administrator identity. It is not a
 certification of the old diagnostic stream, cancellation or long-lived resource
-behavior. The [28-capability mapping](https://github.com/soulteary/oc/blob/main/docs/console-migration-capabilities.md)
+behavior. The [28-capability mapping](https://github.com/openstor/openstor-cli/blob/main/docs/console-migration-capabilities.md)
 records replacements, withdrawals and uncovered scope; passing the source suite
 does not mark all historical capability gates verified.
 
 ## Before upgrading, and how to restore
 
-Keep the prior verified server and OC programs/images, configuration, CA material
+Keep the prior verified server and OpenStor CLI programs/images, configuration, CA material
 and a consistent backup of data and backend configuration/IAM, including the
 credentials needed to decrypt them. Stop writes when taking the snapshot. Preserve
 the actual S3/Admin endpoints; `--console-address`, `--console-certs-dir` and
-their legacy environment equivalents still configure **Admin**, while OC has its
+their legacy environment equivalents still configure **Admin**, while OpenStor CLI has its
 own browser listener. Do not rotate root credentials as part of this migration.
 
 Rehearse the published-old → new pair → published-old path on isolated storage
@@ -131,15 +131,15 @@ Do not use an unverified storage downgrade as a fallback.
 The release process has three separate operations. A tag build prepares verified
 stable **drafts** and fixed-version images. Those images may already be publicly
 pullable; a GitHub draft is neither an RC nor a guarantee of private artifacts.
-The [official packaged-pair acceptance](https://github.com/soulteary/oc/blob/main/docs/console-release-acceptance.md)
+The [official packaged-pair acceptance](https://github.com/openstor/openstor-cli/blob/main/docs/console-release-acceptance.md)
 then binds both repositories' exact asset bytes, manifest/source identities,
 programs, immutable image digests and actual runtime checks.
 
 Manual publication consumes a successful official main-branch acceptance run and
 its independently reviewed attestation SHA-256. It rechecks the accepted bytes
 and publishes the same stable release without rebuilding, replacing assets or
-changing `latest`. Publish OC first; the OtterIO publication verifies that its
-accepted OC partner is public. A separate manual stable promotion may later move
+changing `latest`. Publish OpenStor CLI first; the OpenStor publication verifies that its
+accepted OpenStor CLI partner is public. A separate manual stable promotion may later move
 registry aliases and GitHub's latest marker to the newest published stable
 release. Neither draft preparation nor publication calls promotion.
 

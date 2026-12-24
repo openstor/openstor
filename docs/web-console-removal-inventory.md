@@ -1,16 +1,16 @@
 # 旧 Web Console 物理删除依赖清单
 
 本清单约束用户要求的源码删除候选，区分 Web 专属代码与必须保留的后端。
-原调查基线为 OtterIO `ff6e66f3fbd7e57198ef5df016fdd79e5545fc7b`；本轮候选
-从 `703eef50e36c3ef163810561c8cd4f7f8c7c1d28` 出发，OC 分析基线为
-`d944a0508942b278934a37908f4afc798e84504b`。OC 已实现 native/OIDC 独立会话，
+原调查基线为 OpenStor `ff6e66f3fbd7e57198ef5df016fdd79e5545fc7b`；本轮候选
+从 `703eef50e36c3ef163810561c8cd4f7f8c7c1d28` 出发，OpenStor CLI 分析基线为
+`d944a0508942b278934a37908f4afc798e84504b`。OpenStor CLI 已实现 native/OIDC 独立会话，
 但源码验收不等于正式发行组合验收，通知周期及 fallback 门槛仍未完成。
 本分支删除用于评审，不宣称生产迁移或发布完成。完整分析见
 [删除候选](web-console-removal.md)，历史要求见[弃用公告及门禁](web-console-deprecation.md)。
 
 ## 发布删除版本之前尚需完成的外部依赖
 
-- 发布包含 `oc-console` 的固定 OC/OtterIO 组合，记录 tag、源提交、二进制
+- 发布包含 `openstor-cli-console` 的固定 OpenStor CLI/OpenStor 组合，记录 tag、源提交、二进制
   SHA-256、镜像 digest、Linux amd64/arm64 镜像和支持平台原生执行结果。
 - 完成单/双监听 HTTP/TLS、独立 CA、代理/容器真实浏览器验收，保留 OIDC
   登录、刷新、退出和失败路径；真实时钟偏差不能通过静默重试掩盖。
@@ -27,8 +27,8 @@
 - `browser/`：`assets.go` embed、`production/` 页面/JS/CSS/字体/图标，
   `app/`、Webpack、Bun manifest/lock、UI tests 和开发说明。
 - `cmd/fiber_web_router.go`：Web JSON-RPC codec/service 注册、静态资产 SPA
-  回退、`/otterio/webrpc`、`/otterio/upload/{bucket}/{object}`、
-  `/otterio/download/{bucket}/{object}?token=...`、`/otterio/zip?token=...`。
+  回退、`/openstor/webrpc`、`/openstor/upload/{bucket}/{object}`、
+  `/openstor/download/{bucket}/{object}?token=...`、`/openstor/zip?token=...`。
   包含 Web 专用压缩/asset handling 和 Web 请求 audit/trace bridge。
 - `cmd/web-router.go`：`webAPIHandlers`、`assetPrefix`、`specialAssets`。
 - `cmd/web-handlers.go`：Web RPC 请求/回复、旧账号登录/SetAuth、URL token、
@@ -47,8 +47,8 @@
   toolchain job/paths、`.dockerignore` 的 embed 例外，以及 dependency/race/
   build-metadata/container-security 脚本中仅 Web 的断言/fixture。
   保留 Docker server build、source provenance、双架构与安全检查。
-- README/运行示例随候选改为 OC 网页入口；9001 示例保留为 Admin 端口。
-  保留弃用和迁移历史，不删除 OC 接入、TLS、实际 Admin 地址与回退边界。
+- README/运行示例随候选改为 OpenStor CLI 网页入口；9001 示例保留为 Admin 端口。
+  保留弃用和迁移历史，不删除 OpenStor CLI 接入、TLS、实际 Admin 地址与回退边界。
 
 ## 混合文件必须逐分支拆分
 
@@ -63,8 +63,8 @@
 - `cmd/api-response.go`、`cmd/fiber_response.go`：只审查 browser 格式化
   分支，保留标准 S3 XML/JSON 状态、错误映射和 streaming bridge。
 - `cmd/common-main.go`、`cmd/globals.go`、`cmd/config/constants.go`、
-  server/gateway startup：候选接受省略或 `OTTERIO_BROWSER=off`，显式 `on`
-  报已移除并引导 OC；删除后的环境开关不能恢复旧网页。不得连带删除管理
+  server/gateway startup：候选接受省略或 `OPENSTOR_BROWSER=off`，显式 `on`
+  报已移除并引导 OpenStor CLI；删除后的环境开关不能恢复旧网页。不得连带删除管理
   监听器配置、TLS 加载与启动日志。该行为随候选评审，未宣称已经正式发布。
 - `cmd/fiber_test_router.go` 和泛化 HTTP tests：仅拆 Web fixture/register，
   保留 S3/Admin/STS/health/metrics 和 split-listener 测试基础设施。
@@ -84,13 +84,13 @@
   token validity helper 可在全仓零生产调用证明后单独清理；其底层 shared
   JWT claim/parser/credential lookup、STS 临时用户处理不能连带删除。
 - 保留 `--console-address`、`--console-certs-dir`，以及
-  `OTTERIO_BROWSER_ADDRESS`、`OTTERIO_BROWSER_CERTS_DIR` 的现有管理监听
+  `OPENSTOR_BROWSER_ADDRESS`、`OPENSTOR_BROWSER_CERTS_DIR` 的现有管理监听
   兼容语义。CLI 命名虽然含 console/browser，端口同时承载 Admin；不得因
-  页面删除让 OC `--admin-url` 或已有自动化失去服务。改名是另一个兼容变更。
+  页面删除让 OpenStor CLI `--admin-url` 或已有自动化失去服务。改名是另一个兼容变更。
 - 保留 S3/API router、Admin router（含 conditional IAM/relationships、
   self-credentials、配置、日志流）、STS/OpenID validator/provider、IAM
   parent/group/service/temporary credential 与 policy 校验、health、metrics。
-- 保留 [终端输出](../pkg/console/console.go)、[管理日志](../cmd/consolelogger.go)、Admin ConsoleLog 和 logger
+- 保留 [终端输出](../pkg/console/console.go)、[管理日志](../internal/server/consolelogger.go)、Admin ConsoleLog 和 logger
   console target：它们是终端打印、后台存储任务/运维日志，不是内置网页。
 - 保留 `pkg/env/web_env.go`：它实现 `env://`/`env+tls://` 远程环境值获取，
   不是 Web Console。`pkg/event/target/webhook.go` 与 JWT policy conditions
@@ -104,14 +104,14 @@
   和原子条件 `PreconditionFailed` 可保留会话；超时、失联、无法解析/不一致
   ack、5xx（除规范明确的 501 unsupported）进入 `outcome_unknown`。
   不自动重试写，不用 postflight 读取替代结果证明。
-- OC backend 查询并捕获 immutable scope，验证独立固定 S3+Admin target、
+- OpenStor CLI backend 查询并捕获 immutable scope，验证独立固定 S3+Admin target、
   actor/session、backend instance/lifetime、能力、expiry 和 single use。
   confirmed 与 unknown 都退休 pre-submit 集合；返回额外/缺失影响集合视为
   unknown，不能相信浏览器关系字段。自身操作先响应再退休。
 - user/group binding plan 保留浏览器已审阅 binding revision；fresh read 不匹配
   立即拒绝，不能用 fresh revision 覆盖旧 review。user secret 同时使用 binding
   和 graph revision。group/service 修改使用 signed graph revision+expiry。
-- OtterIO 同一 persistence write lock 下重验 actor 当前 secret/status/native
+- OpenStor 同一 persistence write lock 下重验 actor 当前 secret/status/native
   类别、当前 user+group allow/explicit deny，并检查条件后持久化。过时签名
   不能因先前 HTTP 授权而继续写。拒绝 distributed/etcd/OPA 场景的本机原子假设。
 - graph HMAC 覆盖 credentials（含 secret、JWT、parent、groups、expiry/status）、
@@ -135,9 +135,9 @@
 ## 原生 IAM 的当前范围与历史差异
 
 早期调查中的 user.enable/disable/delete 与 service-account.create 尚未采用
-完整关系条件；该描述不再代表当前源码。当前后端已有[用户条件修改](../cmd/admin-iam-relationship-users.go)、
-[服务账号关系修改](../cmd/admin-iam-relationship-service-accounts.go)和
-[受保护服务账号创建](../cmd/admin-iam-service-account-create.go)。OC 开发验收
+完整关系条件；该描述不再代表当前源码。当前后端已有[用户条件修改](../internal/adminapi/admin-iam-relationship-users.go)、
+[服务账号关系修改](../internal/adminapi/admin-iam-relationship-service-accounts.go)和
+[受保护服务账号创建](../internal/adminapi/admin-iam-service-account-create.go)。OpenStor CLI 开发验收
 包含父身份停用／恢复／删除、子 service/STS 权限变化及旧 cookie 不复活。
 
 这些证据仍限定于记录的程序与环境。新源码协议不能自动赋予旧正式服务端能力，
@@ -154,7 +154,7 @@
    监听与认证。Browser UA 不再触发 SPA，旧 route 必须不再被任何入口挂载。
 4. 删除零引用 Web 库/测试/工具链，重生成 dependency/SBOM/license inventory；
    仅实际零引用依赖可移除，不能按 browser/Web/console 关键词批量删除。
-5. 跑支持平台 build、S3/Admin/STS/metrics/health/节点回归和真实浏览器 OC
+5. 跑支持平台 build、S3/Admin/STS/metrics/health/节点回归和真实浏览器 OpenStor CLI
    replacement；验证双监听、自定义端口、独立证书/CA、代理、升级与回退。
    记录 exact source/tree/dirty、binary hash、镜像 digest 和可重放验收报告。
 
@@ -175,8 +175,8 @@ LDAP/OPA、临时或服务凭据调用保留原有授权和 session policy 限�
 的 temporary、自身 target、空 ParentUser 条件开启，不能通过请求选择任意临时父。
 该兼容分支不构成新 coupled 协议的 native parent 映射。
 
-OC 新创建能力要求关系查询声明 `coupledServiceCreation`，并发送 SigV4 覆盖的
-`X-Otterio-IAM-Service-Creation: v1` 与 graph If-Match/Expires；同一写锁校验
+OpenStor CLI 新创建能力要求关系查询声明 `coupledServiceCreation`，并发送 SigV4 覆盖的
+`X-OpenStor-IAM-Service-Creation: v1` 与 graph If-Match/Expires；同一写锁校验
 用户关系 review revision（目标为加密 body 的 TargetUser），缺少或过期 proof
 不得写入。同名父身份在 preflight 后重建也返回条件失败。protected encrypted
 响应只增加权威 ParentUser，不包含 JWT。能力声明路径仅在本地原生 supported

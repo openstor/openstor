@@ -27,9 +27,9 @@ layout of existing objects. See [storage classes](erasure/storage-class/README.m
 [distributed deployment](distributed/README.md) and the
 [sizing examples](distributed/SIZING.md).
 
-Source: [set sizes and layout](../cmd/endpoint-ellipses.go),
-[object quorum](../cmd/erasure-metadata.go),
-[storage-class defaults](../cmd/config/storageclass/storage-class.go).
+Source: [set sizes and layout](../internal/server/endpoint-ellipses.go),
+[object quorum](../internal/storage/xl/erasure-metadata.go),
+[storage-class defaults](../internal/config/storageclass/storage-class.go).
 
 ## S3 request limits
 
@@ -51,13 +51,13 @@ implementation values, not measured capacity
 or throughput guarantees. Bucket and object counts remain constrained by storage,
 metadata workload and operational resources.
 
-Source: [object and part size constants](../cmd/utils.go),
-[response limits](../cmd/api-response.go), [metacache block size](../cmd/metacache.go)
-and [request argument parsing](../cmd/api-resources.go).
+Source: object and part size constants,
+[response limits](../internal/s3api/api-response.go), [metacache block size](../internal/metacache/metacache.go)
+and [request argument parsing](../internal/s3api/api-resources.go).
 
 Browser uploads are handled by the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md#upload-semantics),
 which has its own upload limits and multipart transfer implementation. Its limits
-also depend on the selected OC version, browser, proxy and backend configuration;
+also depend on the selected OpenStor CLI version, browser, proxy and backend configuration;
 the server's S3 ceiling is not a verified 5 TiB browser-upload guarantee.
 Use a multipart-capable S3 client for transfers beyond the Console's configured limit.
 
@@ -149,9 +149,9 @@ cannot forward them. Do not remove the condition to work around this error.
 
 The create-only capability is newer than `RELEASE.2026-10-07T14-09-17Z`; the match
 capability is newer than `RELEASE.2026-11-25T20-30-00Z`. Verify the selected release.
-Sources: [create-only contract](../cmd/object-conditional-write.go),
-[match contract](../cmd/object-conditional-match.go),
-[unsupported operation guards](../cmd/object-write-condition-routes.go) and
+Sources: [create-only contract](../internal/s3api/object-conditional-write.go),
+[match contract](../internal/s3api/object-conditional-match.go),
+[unsupported operation guards](../internal/s3api/object-write-condition-routes.go) and
 [create-only release review](releases/2026-10-08-release-review.md).
 
 ### Conditional copy
@@ -202,19 +202,19 @@ A client can use conditional copy followed by conditional deletion for a rename.
 These remain two operations: if the source ETag changes after the copy, deletion fails
 and the copied destination remains. There is no atomic two-key rename or automatic
 rollback of the destination; report the partial outcome and require a fresh read
-before retrying. See the [conditional deletion implementation](../cmd/object-conditional-delete.go).
+before retrying. See the [conditional deletion implementation](../internal/s3api/object-conditional-delete.go).
 
 ## Partial or unavailable S3 features
 
 - **Bucket/Object ACLs:** compatibility handlers accept private access and return
   a dummy owner `FULL_CONTROL` ACL. They do not implement AWS ACL grants; use
   [IAM and bucket policies](multi-user/README.md) for authorization. See
-  [ACL handlers](../cmd/acl-handlers.go).
+  [ACL handlers](../internal/s3api/acl-handlers.go).
 - **Per-bucket CORS configuration:** not implemented. The compatibility GET
   returns `NoSuchCORSConfiguration`; cross-origin access is governed by server
   configuration `api cors_allow_origin` or `OPENSTOR_API_CORS_ALLOW_ORIGIN`
   (default `*`). See [configuration](config/README.md),
-  [CORS middleware](../cmd/fiber_router.go) and [API configuration](../cmd/config/api/api.go).
+  [CORS middleware](../internal/server/fiber_router.go) and API configuration.
 - **BucketWebsite, BucketAnalytics, BucketMetrics, BucketLogging and
   BucketRequestPayment:** full AWS behavior is not implemented. Some routes
   return compatibility responses, which do not establish feature support. Use
@@ -227,8 +227,8 @@ before retrying. See the [conditional deletion implementation](../cmd/object-con
   single-pool erasure server; see the [lifecycle guide](bucket/lifecycle/README.md)
   for target requirements and restore restrictions.
 
-The [S3 route table](../cmd/fiber_api_router.go) and
-[compatibility handlers](../cmd/dummy-handlers.go) are the source of truth for
+The [S3 route table](../internal/s3api/fiber_api_router.go) and
+[compatibility handlers](../internal/s3api/dummy-handlers.go) are the source of truth for
 these endpoints. Report missing functionality in
 [OpenStor issues](https://github.com/openstor/openstor/issues).
 

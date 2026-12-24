@@ -61,7 +61,7 @@ This issue already has a brief acknowledgment; the following adds the final outc
 ## PR #11: acknowledgment already present / 已有致谢
 
 No new comment is needed. The existing
-[reply](https://github.com/soulteary/otterio/pull/11#issuecomment-5977245250)
+[reply](https://github.com/openstor/openstor/pull/11#issuecomment-5977245250)
 thanks @MikhailIzvekov and @929496959, explains which approach was retained,
 and links the merged replacement #12. Keep #11 in the permanent acknowledgment
 records despite its unmerged status.

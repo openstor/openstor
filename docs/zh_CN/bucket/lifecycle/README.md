@@ -111,5 +111,5 @@ aws --endpoint-url http://127.0.0.1:9000 s3api head-object \
 ## 参考
 
 - [OpenStor 生命周期规则计算](../../../../pkg/bucket/lifecycle/lifecycle.go)
-- [OpenStor 转移和恢复实现](../../../../cmd/bucket-lifecycle.go)
+- OpenStor 转移和恢复实现
 - [AWS CLI 生命周期请求格式](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-lifecycle-configuration.html)与[恢复命令](https://docs.aws.amazon.com/cli/latest/reference/s3api/restore-object.html)（用于了解客户端语法，AWS 服务能力与 OpenStor 不同）

@@ -2,7 +2,7 @@
 
 Bucket replication is designed to replicate selected objects in a bucket to a destination bucket.
 
-The contents of this page have been migrated to the new [OpenStor Baremetal Documentation: Bucket Replication](https://docs.min.io/minio/baremetal/replication/replication-overview.html#) page. The [Bucket Replication](https://docs.min.io/minio/baremetal/replication/replication-overview.html#) section includes dedicated tutorials for configuring one-way "Active-Passive" and two-way "Active-Active" bucket replication. Please update your bookmarks to use the new OpenStor documentation, as this legacy documentation will be deprecated and removed in the future.
+The contents of this page have been migrated to the new [OpenStor Baremetal Documentation: Bucket Replication](https://docs.min.io/openstor/baremetal/replication/replication-overview.html#) page. The [Bucket Replication](https://docs.min.io/openstor/baremetal/replication/replication-overview.html#) section includes dedicated tutorials for configuring one-way "Active-Passive" and two-way "Active-Active" bucket replication. Please update your bookmarks to use the new OpenStor documentation, as this legacy documentation will be deprecated and removed in the future.
 
 To replicate objects in a bucket to a destination bucket on a target site either in the same cluster or a different cluster, start by enabling [versioning](https://github.com/openstor/openstor/blob/main/docs/bucket/versioning/README.md) for both source and destination buckets. Finally, the target site and the destination bucket need to be configured on the source OpenStor server.
 
@@ -13,12 +13,12 @@ To replicate objects in a bucket to a destination bucket on a target site either
 - Active-Active replication
 
 ## How to use?
-Ensure that versioning is enabled on the source and target buckets with `mc version` command. If object locking is required, the buckets should have been created with `mc mb --with-lock`
+Ensure that versioning is enabled on the source and target buckets with `openstor-cli version` command. If object locking is required, the buckets should have been created with `openstor-cli mb --with-lock`
 
 Create a replication target on the source cluster as shown below:
 
 ```
-mc admin bucket remote add myopenstor/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1
+openstor-cli admin bucket remote add myopenstor/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1
 Role ARN = 'arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
 ```
 
@@ -99,7 +99,7 @@ Please note that the permissions required by the admin user on the target cluste
 
 Once successfully created and authorized, the `openstor-cli admin bucket remote add` command generates a replication target ARN.  This command lists all the currently authorized replication targets:
 ```
-mc admin bucket remote ls myopenstor/srcbucket --service "replication"
+openstor-cli admin bucket remote ls myopenstor/srcbucket --service "replication"
 Role ARN = 'arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket'
 ```
 
@@ -155,7 +155,7 @@ To perform bi-directional replication, repeat the above process on the target si
 
 Delete marker replication is allowed in [AWS V1 Configuration](https://aws.amazon.com/blogs/storage/managing-delete-marker-replication-in-amazon-s3/) but not in V2 configuration. The OpenStor implementation above is based on V2 configuration, however it has been extended to allow both DeleteMarker replication and replication of versioned deletes with the `DeleteMarkerReplication` and `DeleteReplication` fields in the replication configuration above. By default, this is set to `Disabled` unless the user specifies it while adding a replication rule.
 
-When an object is deleted from the source bucket, the corresponding replica version will be marked deleted if delete marker replication is enabled in the replication configuration. Replication of deletes that specify a version id (a.k.a hard deletes) can be enabled by setting the `DeleteReplication` status to enabled in the replication configuration. This is a OpenStor specific extension that can be enabled using the `mc replicate add` or `mc replicate edit` command with the --replicate "delete" flag.
+When an object is deleted from the source bucket, the corresponding replica version will be marked deleted if delete marker replication is enabled in the replication configuration. Replication of deletes that specify a version id (a.k.a hard deletes) can be enabled by setting the `DeleteReplication` status to enabled in the replication configuration. This is a OpenStor specific extension that can be enabled using the `openstor-cli replicate add` or `openstor-cli replicate edit` command with the --replicate "delete" flag.
 
 Note that due to this extension behavior, AWS SDK's may not support the extension functionality pertaining to replicating versioned deletes.
 
@@ -163,7 +163,7 @@ To add a replication rule allowing both delete marker replication, versioned del
 
 Additional permission of "s3:ReplicateDelete" action would need to be specified on the access key configured for the target cluster if Delete Marker replication or versioned delete replication is enabled.
 ```
-mc replicate add myopenstor/srcbucket/Tax --priority 1 --arn "arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket" --tags "Year=2019&Company=AcmeCorp" --storage-class "STANDARD" --remote-bucket "destbucket" --replicate "delete,delete-marker"
+openstor-cli replicate add myopenstor/srcbucket/Tax --priority 1 --arn "arn:openstor:replication:us-east-1:c5be6b16-769d-432a-9ef1-4567081f3566:destbucket" --tags "Year=2019&Company=AcmeCorp" --storage-class "STANDARD" --remote-bucket "destbucket" --replicate "delete,delete-marker"
 Replication configuration applied successfully to myopenstor/srcbucket.
 ```
 
@@ -173,7 +173,7 @@ Status of delete marker replication can be viewed by doing a GET/HEAD on the obj
 
 ![delete](https://raw.githubusercontent.com/openstor/openstor/main/docs/bucket/replication/DELETE_bucket_replication.png)
 
-The status of replication can be monitored by configuring event notifications on the source and target buckets using `mc event add`.On the source side, the `s3:PutObject`, `s3:Replication:OperationCompletedReplication` and `s3:Replication:OperationFailedReplication` events show the status of replication in the `X-Amz-Replication-Status` metadata.
+The status of replication can be monitored by configuring event notifications on the source and target buckets using `openstor-cli event add`.On the source side, the `s3:PutObject`, `s3:Replication:OperationCompletedReplication` and `s3:Replication:OperationFailedReplication` events show the status of replication in the `X-Amz-Replication-Status` metadata.
 
 On the target bucket, `s3:PutObject` event shows `X-Amz-Replication-Status` status of `REPLICA` in the metadata. Additional metrics to monitor backlog state for the purpose of bandwidth management and resource allocation are exposed via Prometheus - see https://github.com/openstor/openstor/blob/main/docs/metrics/prometheus/list.md for more details.
 
@@ -181,7 +181,7 @@ On the target bucket, `s3:PutObject` event shows `X-Amz-Replication-Status` stat
 By default, replication is completed asynchronously. If synchronous replication is desired, set the --sync flag while adding a
 remote replication target using the `openstor-cli admin bucket remote add` command
 ```
- mc admin bucket remote add myopenstor/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1 --sync --healthcheck-seconds 100
+ openstor-cli admin bucket remote add myopenstor/srcbucket https://accessKey:secretKey@replica-endpoint:9000/destbucket --service replication --region us-east-1 --sync --healthcheck-seconds 100
 ```
 
 ## Explore Further

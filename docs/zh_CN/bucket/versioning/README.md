@@ -62,11 +62,11 @@ OpenStor的版本控制，可以让一个存储通里的某个对象具有多个
 
 ## 使用 OpenStor CLI 或 OpenStor SDK 配置版本控制
 
-使用已配置的 OC 别名和已存在的存储桶：
+使用已配置的 OpenStor CLI 别名和已存在的存储桶：
 
 ```sh
-oc version enable store/my-bucketname
-oc version info store/my-bucketname
+openstor-cli version enable store/my-bucketname
+openstor-cli version info store/my-bucketname
 ```
 
 对已初始化的 [OpenStor Go SDK](https://github.com/openstor/openstor-sdk) 客户端，

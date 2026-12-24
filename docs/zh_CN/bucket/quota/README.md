@@ -11,7 +11,7 @@
 
 ## 前置条件
 - 安装OpenStor - [OpenStor快速入门指南](https://github.com/openstor/openstor/blob/main/docs/zh_CN/README.md).
-- [`oc`和OpenStor Server一起使用](https://github.com/openstor/openstor-cli#readme)
+- [`openstor-cli`和OpenStor Server一起使用](https://github.com/openstor/openstor-cli#readme)
 
 ## 设置存储桶配额
 

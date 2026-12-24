@@ -10,17 +10,17 @@ openstor server /data
 
 Default trace is succinct only to indicate the API operations being called and the HTTP response status.
 ```sh
-mc admin trace myopenstor
+openstor-cli admin trace myopenstor
 ```
 
 To trace entire HTTP request
 ```sh
-mc admin trace --verbose myopenstor
+openstor-cli admin trace --verbose myopenstor
 ```
 
 To trace entire HTTP request and also internode communication
 ```sh
-mc admin trace --all --verbose myopenstor
+openstor-cli admin trace --all --verbose myopenstor
 ```
 
 
@@ -34,7 +34,7 @@ openstor server /data
 
 The command takes no flags
 ```sh
-mc admin subnet health myopenstor
+openstor-cli admin subnet health myopenstor
 ```
 
 The output printed will be of the form
@@ -53,7 +53,7 @@ The output printed will be of the form
      ** THIS FILE MAY CONTAIN SENSITIVE INFORMATION ABOUT YOUR ENVIRONMENT **
      ** PLEASE INSPECT CONTENTS BEFORE SHARING IT ON ANY PUBLIC FORUM **
 *********************************************************************************
-mc: Health data saved to dc-11-health_20200321053323.json.gz
+openstor-cli: Health data saved to dc-11-health_20200321053323.json.gz
 ```
 
 The gzipped output contains debugging information for your system

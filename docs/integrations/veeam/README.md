@@ -14,13 +14,13 @@ __Prerequisites__
 Create a bucket for Veeam Backup, e.g.,
 
 ```
-mc mb myopenstor/veeambackup
+openstor-cli mb myopenstor/veeambackup
 ```
 
 > NOTE: For Veeam Backup with Immutability, create the bucket with object lock enabled, e.g.,
 
 ```
-mc mb -l myopenstor/veeambackup
+openstor-cli mb -l myopenstor/veeambackup
 ```
 
 > Object locking requires erasure coding enabled on the openstor server. For more information see https://github.com/openstor/openstor/blob/main/docs/README.md
@@ -30,7 +30,6 @@ Follow the steps from the Veeam documentation for adding OpenStor as an object s
 
 For Veeam Backup with Immutability, choose the amount of days you want to make backups immutable for
 
-![Choose Immutability Days for Object Store](https://raw.githubusercontent.com/openstor/openstor/main/docs/integrations/veeam/screenshots/object_store_immutable_days.png)
 
 ### Creating the Scale-out Backup Repository
 
@@ -53,18 +52,16 @@ For Veeam Backup with Immutability, choose the amount of days you want to make b
 
 - For Veeam Backup with Immutability, you can choose a number of restore points or days to make backups immutable.
 
-![Choose Immutability Options for Backups](https://raw.githubusercontent.com/openstor/openstor/main/docs/integrations/veeam/screenshots/backup_job_immutable_days.png)
 
 #### Backup Office 365 with VBO
 - Create a new bucket for VBO backups
 
 ```
-mc mb -l myopenstor/vbo
+openstor-cli mb -l myopenstor/vbo
 ```
 
 - Under Backup Infrastructure, right click on Object Storage Repositories and choose "Add object storage"
 
-![Adding Object Storage to VBO Step 1](https://raw.githubusercontent.com/openstor/openstor/main/docs/integrations/veeam/screenshots/1_add_object_store.png)
 
 - Follow through the wizard as above for Veeam Backup and Replication as the steps are the same between both products
 
@@ -72,7 +69,6 @@ mc mb -l myopenstor/vbo
 
 - Follow the wizard.  Under the "Object Storage Backup Repository" section, choose the OpenStor object storage you created above
 
-![Adding Object Storage to VBO Backup Repository](https://raw.githubusercontent.com/openstor/openstor/main/docs/integrations/veeam/screenshots/6_add_sobr_with_object_store.png)
 
 - When you create your backup job, choose the backup repository you created above.
 

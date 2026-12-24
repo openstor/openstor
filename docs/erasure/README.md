@@ -22,7 +22,7 @@ Changing storage-class configuration affects new writes and does not rewrite the
 
 Objects are encoded independently, so healing can repair an individual object's missing or damaged shards. Failed drives still need operational attention and replacement; erasure coding does not remove that requirement. Healing requires enough healthy shards to reconstruct the object.
 
-The erasure backend uses [HighwayHash checksums](../../cmd/bitrot.go) to detect silent corruption, also called bit rot. Detection allows reconstruction when enough valid shards remain; it cannot recover data after losses exceed the object's redundancy.
+The erasure backend uses [HighwayHash checksums](../../internal/storage/xl/bitrot.go) to detect silent corruption, also called bit rot. Detection allows reconstruction when enough valid shards remain; it cannot recover data after losses exceed the object's redundancy.
 
 ![Illustration of object-level erasure coding](../screenshots/erasure-code.jpg)
 
@@ -65,4 +65,4 @@ The published port is available only on the Docker host. For remote access, use 
 
 Use a disposable test deployment with known object contents and checksums. Confirm uploads and downloads while healthy, then simulate a controlled drive outage within the set's read and write thresholds, verify the expected operations, and restore the drive. Recheck object contents after healing. Do not infer production fault tolerance from directory count alone.
 
-The implementation of [default parity](../../cmd/format-erasure.go), [write quorum](../../cmd/erasure-object.go), and [endpoint grouping](../../cmd/endpoint-ellipses.go) is the source of truth for this guide.
+The implementation of default parity, [write quorum](../../internal/storage/xl/erasure-object.go), and [endpoint grouping](../../internal/server/endpoint-ellipses.go) is the source of truth for this guide.

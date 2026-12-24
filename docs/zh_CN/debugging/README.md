@@ -10,17 +10,17 @@ openstor server /data
 
 默认只跟踪API调用操作和HTTP响应状态。
 ```sh
-mc admin trace myopenstor
+openstor-cli admin trace myopenstor
 ```
 
 跟踪整个HTTP请求
 ```sh
-mc admin trace --verbose myopenstor
+openstor-cli admin trace --verbose myopenstor
 ```
 
 跟踪整个HTTP请求和节点间通信
 ```sh
-mc admin trace --all --verbose myopenstor
+openstor-cli admin trace --all --verbose myopenstor
 ```
 
 
@@ -34,7 +34,7 @@ openstor server /data
 
 该命令不带标志
 ```sh
-mc admin subnet health myopenstor
+openstor-cli admin subnet health myopenstor
 ```
 
 使用如下格式打印结果输出
@@ -53,7 +53,7 @@ mc admin subnet health myopenstor
      ** THIS FILE MAY CONTAIN SENSITIVE INFORMATION ABOUT YOUR ENVIRONMENT **
      ** PLEASE INSPECT CONTENTS BEFORE SHARING IT ON ANY PUBLIC FORUM **
 *********************************************************************************
-mc: Health data saved to dc-11-health_20200321053323.json.gz
+openstor-cli: Health data saved to dc-11-health_20200321053323.json.gz
 ```
 
 gzip输出包含系统的调试信息

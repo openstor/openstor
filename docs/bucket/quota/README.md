@@ -11,7 +11,7 @@ Buckets can be configured to have one of two types of quota configuration - FIFO
 
 ## Prerequisites
 - Install OpenStor - [OpenStor Quickstart Guide](https://github.com/openstor/openstor#quick-start).
-- [Use `oc` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
+- [Use `openstor-cli` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
 
 ## Set bucket quota configuration
 

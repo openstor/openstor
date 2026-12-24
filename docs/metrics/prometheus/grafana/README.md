@@ -13,4 +13,4 @@ Visualize OpenStor metrics with our official Grafana dashboard available on the 
 
 Refer to the dashboard [json file here](https://raw.githubusercontent.com/openstor/openstor/main/docs/metrics/prometheus/grafana/openstor-overview.json).
 
-![Grafana](https://raw.githubusercontent.com/openstor/openstor/main/docs/metrics/prometheus/grafana/grafana-openstor.png)
+![Grafana](https://raw.githubusercontent.com/openstor/openstor/main/docs/metrics/prometheus/grafana/grafana-openstor.svg)

@@ -13,19 +13,19 @@ The [maintainer release guide](../releasing.md) covers tag creation, exact-commi
 main CI, staged publication, artifact verification and separate digest promotion.
 Preparing or merging these documents does not create a tag or publish artifacts.
 
-[Move the Web Console to OC](console-migration-announcement.en.md) is the current
+[Move the Web Console to OpenStor CLI](console-migration-announcement.en.md) is the current
 English announcement draft. It records the approved accelerated decision and
 limited support/restore boundary, and remains unissued; the revision becomes
 effective at the first approved public Web-free release containing it. No tag,
 removal deadline or completed historical window is invented by the draft.
-The [official packaged-pair acceptance guide](https://github.com/soulteary/oc/blob/main/docs/console-release-acceptance.md)
+The [official packaged-pair acceptance guide](https://github.com/openstor/openstor-cli/blob/main/docs/console-release-acceptance.md)
 separates local evidence from the main-branch attestation required for publication.
 
 ## Current preparation
 
 [Console migration preparation](../console-migration-preparation.md) covers the
 October 10 stable server `RELEASE.2026-10-10T16-38-05Z` (`8cc518b3`) to
-`c3b3665`, with OC `26a0fa6` source. The root release body records the complete
+`c3b3665`, with OpenStor CLI `26a0fa6` source. The root release body records the complete
 production delta: conditional native IAM and live-parent STS authority (#41),
 then embedded Web removal (#42). Configuration preflight preserves storage,
 credentials, S3/Admin listeners and CA trust; actual previous-release upgrade and
@@ -64,7 +64,7 @@ historical release review.
 
 ## Historical announcement draft
 
-[OtterIO 新版本：补强存储安全边界，完善容器部署与发布](2026-10-05-announcement.zh-CN.md)
+[OpenStor 新版本：补强存储安全边界，完善容器部署与发布](2026-10-05-announcement.zh-CN.md)
 is the historical Chinese announcement prepared on 2026-10-05. Its baseline is the published
 `RELEASE.2026-10-04T09-24-10Z`; it distinguishes the new changes from retained
 security fixes. Choose and verify a fresh tag before publishing the article.
@@ -91,7 +91,7 @@ unless attribution is approved; do not publish contact details or correspondence
 
 下一版本的中英双语 Release 正文以根目录 [RELEASE_NOTES.md](../../RELEASE_NOTES.md)
 为准。本次[迁移准备](../console-migration-preparation.md)以 10 月 10 日稳定版
-`8cc518b3` 到 `c3b3665` 为范围，OC 源码为 `26a0fa6`：包含条件 native IAM、
+`8cc518b3` 到 `c3b3665` 为范围，OpenStor CLI 源码为 `26a0fa6`：包含条件 native IAM、
 STS 当前父账户权限检查和内置 Web 移除。保留数据、凭据、S3/Admin 端口与 CA，
 真实旧版升级／回退报告单独记录，不改写原开发证据。
 新的 darwin/arm64 四目录纠删码样本、单／双 TLS 演练已通过新增对象后的旧程序回退

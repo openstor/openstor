@@ -1,6 +1,6 @@
 # Releasing OpenStor / 发布指南
 
-OpenStor releases use immutable UTC timestamp tags: `RELEASE.YYYY-MM-DDTHH-MM-SSZ`. The release workflow builds a verified stable draft, manual publication publishes accepted unchanged bytes, and optional promotion updates aliases only after verifying recorded digests. Draft, publication, and promotion share the `oc-stable-promotion` concurrency lock; publication and promotion require explicit manual dispatch.
+OpenStor releases use immutable UTC timestamp tags: `RELEASE.YYYY-MM-DDTHH-MM-SSZ`. The release workflow builds a verified stable draft, manual publication publishes accepted unchanged bytes, and optional promotion updates aliases only after verifying recorded digests. Draft, publication, and promotion share the `openstor-cli-stable-promotion` concurrency lock; publication and promotion require explicit manual dispatch.
 
 ## 1. Prepare and verify
 

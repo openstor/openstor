@@ -1,10 +1,23 @@
+<div align="center">
+
+[![OpenStor — S3-compatible object storage](./.github/openstor-banner.svg)](https://github.com/openstor/openstor)
+
 # OpenStor
+
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg?logo=go&logoColor=white)](./go.mod)
+[![Go checks](https://github.com/openstor/openstor/actions/workflows/go.yml/badge.svg)](https://github.com/openstor/openstor/actions/workflows/go.yml)
+[![Release](https://github.com/openstor/openstor/actions/workflows/release.yml/badge.svg)](https://github.com/openstor/openstor/actions/workflows/release.yml)
+
+English · [简体中文](./README_zh_CN.md)
+
+</div>
 
 OpenStor 是独立维护的 S3 兼容对象存储服务端。
 
 它提供 FS 与 Erasure 后端、静态端点的分布式 Erasure、多个 Server Pools、仅使用 AWS SigV4 的标准 S3、版本管理、Object Lock、基础 lifecycle 与 `<Days>` `RestoreObject`、Admin v3、原生 IAM、service accounts、OIDC、Replication、ILM 远端层、仅 Webhook 的持久通知、`listen-notification`，以及本地 SSE-S3/SSE-C 加密。
 
-OpenStor 是基于 Apache 许可对象存储代码重建的 greenfield 项目，与 MinIO, Inc. 无关联，也未获得其认可或赞助。原始版权声明与归属保留在 [`LICENSE`](./LICENSE)、[`NOTICE`](./NOTICE) 和 [`CREDITS`](./CREDITS)。
+OpenStor 是基于 Apache 许可对象存储代码重建的 greenfield 项目，与 any upstream project 无关联，也未获得其认可或赞助。原始版权声明与归属保留在 [`LICENSE`](./LICENSE)、[`NOTICE`](./NOTICE) 和 [`CREDITS`](./CREDITS)。
 
 ## 快速开始
 
@@ -90,7 +103,7 @@ openstor server \
 
 - 本地 SSE-S3 使用 `OPENSTOR_KMS_MASTER_KEY`，格式为 `KEY_ID:64_HEX_CHARS`；支持 SSE-C 与 SSE-S3（`AES256`）。
 - SSE-KMS、外部 KMS 服务、Gateway 后端、LDAP、外部 OPA、SigV2、etcd/CoreDNS 联邦、Disk Cache 与非 Webhook 通知驱动均不属于 OpenStor，会被明确拒绝。
-- Erasure set 包含 4–16 块磁盘；静态端点支持单机/分布式 Erasure 与多个 Server Pools。详见[纠删码](./docs/zh_CN/erasure/README.md)、[分布式部署](./docs/distributed/README.md)与[服务限制](./docs/zh_CN/openstor-limits.md)。
+- Erasure set 包含 4–16 块磁盘；静态端点支持单机/分布式 Erasure 与多个 Server Pools。详见[纠删码](./docs/erasure/README.md)、[分布式部署](./docs/distributed/README.md)与[服务限制](./docs/openstor-limits.md)。
 
 ## 验证
 
@@ -102,8 +115,8 @@ openstor server \
 ## 文档
 
 - [文档索引](./docs/zh_CN/README.md)
-- [Docker 指南](./docs/zh_CN/docker/README.md)
-- [纠删码](./docs/zh_CN/erasure/README.md)
+- [Docker 指南](./docs/docker/README.md)
+- [纠删码](./docs/erasure/README.md)
 - [分布式部署](./docs/distributed/README.md)
 - [用户与 IAM](./docs/multi-user/README.md)
 - [临时凭据（STS）](./docs/sts/README.md)
@@ -124,4 +137,4 @@ openstor server \
 
 ## 许可证与来源
 
-OpenStor 使用 [Apache License, Version 2.0](./LICENSE)。归属与第三方声明保留在 [`NOTICE`](./NOTICE) 与 [`CREDITS`](./CREDITS)。“MinIO”是 MinIO, Inc. 的商标；OpenStor 与 MinIO, Inc. 无关联，也未获得其认可或赞助。
+OpenStor 使用 [Apache License, Version 2.0](./LICENSE)。归属与第三方声明保留在 [`NOTICE`](./NOTICE) 与 [`CREDITS`](./CREDITS)。“OpenStor”是 any upstream project 的商标；OpenStor 与 any upstream project 无关联，也未获得其认可或赞助。

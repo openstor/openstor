@@ -4,9 +4,9 @@
 
 ## Baseline & threat model
 
-OpenStor is forked from the last Apache 2.0 release of upstream MinIO
+OpenStor is forked from the last Apache 2.0 release of upstream OpenStor
 (approximately `RELEASE.2021-04-22T15-44-28Z`). Every CVE / GHSA published
-against `minio/minio` after that date is treated as **potentially applicable
+against `openstor/openstor` after that date is treated as **potentially applicable
 to OpenStor until proven otherwise**, and is tracked in
 [`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md).
 
@@ -57,8 +57,8 @@ Instead, contact the maintainer privately:
 When reporting, include:
 
 1. The OpenStor commit hash you tested against (`git rev-parse HEAD`).
-2. A minimal reproduction (curl / `mc` / Go program). For CVEs that map to a
-   known upstream MinIO advisory, citing the GHSA / CVE identifier is
+2. A minimal reproduction (curl / `openstor-cli` / Go program). For CVEs that map to a
+   known upstream OpenStor advisory, citing the GHSA / CVE identifier is
    sufficient.
 3. The impact you observed (information disclosure, privilege escalation,
    data corruption, denial of service, …).
@@ -85,8 +85,8 @@ disclosure.
 
 ## Out of scope
 
-- CVEs against MinIO Console, `mc`, `kes`, or other MinIO satellite projects.
-  The standalone [OC Web Console](https://github.com/openstor/openstor-cli) is maintained
+- CVEs against OpenStor Console, `openstor-cli`, `kes`, or other OpenStor satellite projects.
+  The standalone [OpenStor Console](https://github.com/openstor/openstor-cli) is maintained
   in a separate repository and needs its own security assessment.
 - Pure dependency CVEs already fixed by a `go.mod` upgrade — please open a
   regular pull request.
@@ -100,8 +100,8 @@ disclosure.
 
 ### 基线与威胁模型
 
-OpenStor 派生自 MinIO 最后一个 Apache 2.0 版本（约
-`RELEASE.2021-04-22T15-44-28Z`）。该版本之后上游 `minio/minio` 发布的所有
+OpenStor 派生自 OpenStor 最后一个 Apache 2.0 版本（约
+`RELEASE.2021-04-22T15-44-28Z`）。该版本之后上游 `openstor/openstor` 发布的所有
 CVE / GHSA，**在被明确排除之前**都视为可能影响 OpenStor，相关清单维护在
 [`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md)。
 
@@ -138,7 +138,7 @@ vendored 副本不受维护者支持；这不构成特定标签的长期维护�
 报告时请附上：
 
 1. 复现使用的 OpenStor commit（`git rev-parse HEAD`）。
-2. 最小复现（curl / `mc` / Go 程序）。若是已知上游 MinIO advisory，引用
+2. 最小复现（curl / `openstor-cli` / Go 程序）。若是已知上游 OpenStor advisory，引用
    对应的 GHSA / CVE 编号即可。
 3. 观察到的影响（信息泄露、权限提升、数据损坏、拒绝服务……）。
 4. 可分享的日志或调用栈。
@@ -158,8 +158,8 @@ vendored 副本不受维护者支持；这不构成特定标签的长期维护�
 
 ### 不在范围内的项目
 
-- 针对 MinIO Console、`mc`、`kes` 等 MinIO 周边项目的 CVE。独立的
-  [OC Web Console](https://github.com/openstor/openstor-cli)由单独的仓库维护，需要单独评估其安全性。
+- 针对 OpenStor Console、`openstor-cli`、`kes` 等 OpenStor 周边项目的 CVE。独立的
+  [OpenStor Console](https://github.com/openstor/openstor-cli)由单独的仓库维护，需要单独评估其安全性。
 - 已经可以通过升级 `go.mod` 修复的纯依赖 CVE — 请直接提交 PR。
 - 需要攻击者控制 **服务端二进制** 或底层磁盘存储才能利用的问题；威胁模型
   假定这些是可信的。

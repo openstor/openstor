@@ -154,7 +154,7 @@ jobs:
           echo "ghcr_repository=$GHCR_REPO" >> "$GITHUB_OUTPUT"
           dockerhub_published=false
           if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            DH_REPO="${DOCKERHUB_USERNAME}/openstor"
+            DH_REPO="openstor/openstor"
             TAGS="${TAGS},${DH_REPO}:${RELEASE_TAG}"
             dockerhub_published=true
           fi

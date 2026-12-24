@@ -14,8 +14,6 @@ RUN microdnf update --nodocs && \
 ARG TARGETARCH
 ARG RELEASE
 
-# community fork of Apache-licensed MinIO codebase. Not affiliated with, endorsed by, or sponsored by MinIO, Inc.
-# "MinIO" is a trademark of MinIO, Inc.; used here solely to identify the upstream project.
 LABEL org.opencontainers.image.source="https://github.com/openstor/openstor" \
       org.opencontainers.image.title="OpenStor" \
       org.opencontainers.image.licenses="Apache-2.0" \

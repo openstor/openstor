@@ -111,5 +111,5 @@ A new restore returns HTTP 202 and runs asynchronously. Inspect the `Restore` fi
 ## References
 
 - [OpenStor lifecycle rule evaluation](../../../pkg/bucket/lifecycle/lifecycle.go)
-- [OpenStor transition and restore implementation](../../../cmd/bucket-lifecycle.go)
+- OpenStor transition and restore implementation
 - [AWS CLI lifecycle request format](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-lifecycle-configuration.html) and [restore command](https://docs.aws.amazon.com/cli/latest/reference/s3api/restore-object.html) (client syntax; AWS service capabilities differ from OpenStor)

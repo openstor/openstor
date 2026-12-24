@@ -14,7 +14,7 @@
 - [Sample Response](#sample-response)
 - [Using WebIdentity API](#using-webidentity-api)
 - [Authorization Flow](#authorization-flow)
-- [Browser access with OpenStor CLI OIDC](#browser-access-with-oc-oidc)
+- [Browser access with OpenStor CLI OIDC](#browser-access-with-openstor-cli-oidc)
 - [Explore Further](#explore-further)
 
 ## Introduction
@@ -101,9 +101,9 @@ export OPENSTOR_IDENTITY_OPENID_CLIENT_ID="843351d4-1080-11ea-aa20-271ecba3924a"
 openstor server /mnt/export
 ```
 
-or using `oc`
+or using `openstor-cli`
 ```
-mc admin config get myopenstor identity_openid
+openstor-cli admin config get myopenstor identity_openid
 identity_openid config_url=https://accounts.google.com/.well-known/openid-configuration client_id=843351d4-1080-11ea-aa20-271ecba3924a
 ```
 
@@ -143,9 +143,9 @@ $ go run web-identity.go -cid 204367807228-ok7601k6gj1pgge7m09h7d79co8p35xx.apps
 
 ## Browser access with OpenStor CLI OIDC
 
-The server does not provide an embedded OpenID login page. Browser access uses the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) from source or a release containing `--auth-mode oidc`. The administrator configures OC's fixed issuer/client ID, browser HTTPS origin and callback, and actual S3/Admin HTTPS URLs with independent CA trust. Register OC's callback with the IdP and validate its profile against the selected OC version. Each browser session uses that user's STS credentials and server policy, without a shared administrator identity. See [removal scope and release gates](../web-console-removal.md); older releases do not acquire OIDC browser login automatically.
+The server does not provide an embedded OpenID login page. Browser access uses the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) from source or a release containing `--auth-mode oidc`. The administrator configures OpenStor CLI's fixed issuer/client ID, browser HTTPS origin and callback, and actual S3/Admin HTTPS URLs with independent CA trust. Register OpenStor CLI's callback with the IdP and validate its profile against the selected OpenStor CLI version. Each browser session uses that user's STS credentials and server policy, without a shared administrator identity. See [removal scope and release gates](../web-console-removal.md); older releases do not acquire OIDC browser login automatically.
 
-The server's STS endpoint still needs OpenID configuration. Use an OC alias authorized for administration, with its separate `--admin-url` if the server uses `--console-address`, then restart OpenStor after applying the configuration:
+The server's STS endpoint still needs OpenID configuration. Use an OpenStor CLI alias authorized for administration, with its separate `--admin-url` if the server uses `--console-address`, then restart OpenStor after applying the configuration:
 
 ```
 openstor-cli admin config set myopenstor identity_openid config_url="<CONFIG_URL>" client_id="<client_identifier>"
@@ -161,7 +161,7 @@ Sample URLs for Keycloak are
 
 JWT token returned by the Identity Provider should include a custom claim for the policy, this is required to create a STS user in OpenStor. The name of the custom claim could be either `policy` or `<NAMESPACE_PREFIX>policy`.  If there is no namespace then `claim_prefix` can be ignored. For example if the custom claim name is `https://min.io/policy` then, `claim_prefix` should be set as `https://min.io/`.
 
-The earlier sample application and STS API flow remain separate from OC's browser login. Do not use the sample application's callback URL as OC's callback or assume its HTTP IdP example meets OC's HTTPS requirements.
+The earlier sample application and STS API flow remain separate from OpenStor CLI's browser login. Do not use the sample application's callback URL as OpenStor CLI's callback or assume its HTTP IdP example meets OpenStor CLI's HTTPS requirements.
 
 ## Explore Further
 - [OpenStor Admin Complete Guide](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
