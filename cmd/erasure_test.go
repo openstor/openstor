@@ -23,6 +23,8 @@ import (
 	"io"
 	"os"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 var erasureEncodeDecodeTests = []struct {
@@ -52,7 +54,7 @@ func TestErasureEncodeDecode(t *testing.T) {
 		buffer := make([]byte, len(data), 2*len(data))
 		copy(buffer, data)
 
-		erasure, err := NewErasure(context.Background(), test.dataBlocks, test.parityBlocks, blockSizeV2)
+		erasure, err := NewErasure(context.Background(), test.dataBlocks, test.parityBlocks, types.BlockSizeV2)
 		if err != nil {
 			t.Fatalf("Test %d: failed to create erasure: %v", i, err)
 		}
@@ -114,7 +116,7 @@ type erasureTestSetup struct {
 	parityBlocks int
 	blockSize    int64
 	diskPaths    []string
-	disks        []StorageAPI
+	disks        []types.StorageAPI
 }
 
 // Removes the temporary disk directories.
@@ -127,7 +129,7 @@ func (e erasureTestSetup) Remove() {
 // Returns an initialized setup for erasure tests.
 func newErasureTestSetup(dataBlocks int, parityBlocks int, blockSize int64) (*erasureTestSetup, error) {
 	diskPaths := make([]string, dataBlocks+parityBlocks)
-	disks := make([]StorageAPI, len(diskPaths))
+	disks := make([]types.StorageAPI, len(diskPaths))
 	var err error
 	for i := range diskPaths {
 		disks[i], diskPaths[i], err = newXLStorageTestSetup()

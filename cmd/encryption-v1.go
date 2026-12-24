@@ -23,29 +23,14 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
-	"encoding/hex"
-	"errors"
 	"io"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"github.com/openstor/openstor-kits/sio"
 	"github.com/openstor/openstor/internal/crypto"
-	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/fips"
-)
-
-var (
-	// AWS errors for invalid SSE-C requests.
-	errEncryptedObject      = errors.New("The object was stored using a form of SSE")
-	errInvalidSSEParameters = errors.New("The SSE-C key for key-rotation is not correct") // special access denied
-	errKMSNotConfigured     = errors.New("KMS not configured for a server side encrypted object")
-	// Additional OpenStor errors for SSE-C requests.
-	errObjectTampered = errors.New("The requested object was modified and may be compromised")
-	// error returned when invalid encryption parameters are specified
-	errInvalidEncryptionParameters = errors.New("The encryption parameters are not applicable to this object")
 )
 
 const (
@@ -63,28 +48,6 @@ const (
 	SSEDAREPackageMetaSize = 32 // 32 bytes
 
 )
-
-// isEncryptedMultipart returns true if the current object is
-// uploaded by the user using multipart mechanism:
-// initiate new multipart, upload part, complete upload
-func isEncryptedMultipart(objInfo ObjectInfo) bool {
-	if len(objInfo.Parts) == 0 {
-		return false
-	}
-	if !crypto.IsMultiPart(objInfo.UserDefined) {
-		return false
-	}
-	for _, part := range objInfo.Parts {
-		_, err := sio.DecryptedSize(uint64(part.Size))
-		if err != nil {
-			return false
-		}
-	}
-	// Further check if this object is uploaded using multipart mechanism
-	// by the user and it is not about Erasure internally splitting the
-	// object into parts in PutObject()
-	return !(objInfo.backendType == BackendErasure && len(objInfo.ETag) == 32)
-}
 
 // ParseSSECopyCustomerRequest parses the SSE-C header fields of the provided request.
 // It returns the client provided key on success.
@@ -117,7 +80,7 @@ func ParseSSECustomerHeader(header http.Header) (key []byte, err error) {
 func rotateKey(oldKey []byte, newKey []byte, bucket, object string, metadata map[string]string) error {
 	switch {
 	default:
-		return errObjectTampered
+		return crypto.ErrObjectTampered
 	case crypto.SSEC.IsEncrypted(metadata):
 		sealedKey, err := crypto.SSEC.ParseMetadata(metadata)
 		if err != nil {
@@ -127,7 +90,7 @@ func rotateKey(oldKey []byte, newKey []byte, bucket, object string, metadata map
 		var objectKey crypto.ObjectKey
 		if err = objectKey.Unseal(oldKey, sealedKey, crypto.SSEC.String(), bucket, object); err != nil {
 			if subtle.ConstantTimeCompare(oldKey, newKey) == 1 {
-				return errInvalidSSEParameters // AWS returns special error for equal but invalid keys.
+				return crypto.ErrInvalidSSEParameters // AWS returns special error for equal but invalid keys.
 			}
 			return crypto.ErrInvalidCustomerKey // To provide strict AWS S3 compatibility we return: access denied.
 
@@ -140,7 +103,7 @@ func rotateKey(oldKey []byte, newKey []byte, bucket, object string, metadata map
 		return nil
 	case crypto.S3.IsEncrypted(metadata):
 		if GlobalKMS == nil {
-			return errKMSNotConfigured
+			return crypto.ErrKMSNotConfigured
 		}
 		keyID, kmsKey, sealedKey, err := crypto.S3.ParseMetadata(metadata)
 		if err != nil {
@@ -169,7 +132,7 @@ func newEncryptMetadata(key []byte, bucket, object string, metadata map[string]s
 	var sealedKey crypto.SealedKey
 	if sseS3 {
 		if GlobalKMS == nil {
-			return crypto.ObjectKey{}, errKMSNotConfigured
+			return crypto.ObjectKey{}, crypto.ErrKMSNotConfigured
 		}
 		key, err := GlobalKMS.GenerateKey("", crypto.ObjectBindingContext(bucket, object))
 		if err != nil {
@@ -251,7 +214,7 @@ func decryptObjectInfo(key []byte, bucket, object string, metadata map[string]st
 	switch kind, _ := crypto.IsEncrypted(metadata); kind {
 	case crypto.S3:
 		if GlobalKMS == nil {
-			return nil, errKMSNotConfigured
+			return nil, crypto.ErrKMSNotConfigured
 		}
 		objectKey, err := crypto.S3.UnsealObjectKey(GlobalKMS, metadata, bucket, object)
 		if err != nil {
@@ -269,7 +232,7 @@ func decryptObjectInfo(key []byte, bucket, object string, metadata map[string]st
 		}
 		return objectKey[:], nil
 	default:
-		return nil, errObjectTampered
+		return nil, crypto.ErrObjectTampered
 	}
 }
 
@@ -329,11 +292,11 @@ func newDecryptReaderWithObjectKey(client io.Reader, objectEncryptionKey []byte,
 
 // DecryptBlocksRequestR - same as DecryptBlocksRequest but with a
 // reader
-func DecryptBlocksRequestR(inputReader io.Reader, h http.Header, seqNumber uint32, partStart int, oi ObjectInfo, copySource bool) (io.Reader, error) {
+func DecryptBlocksRequestR(inputReader io.Reader, h http.Header, seqNumber uint32, partStart int, oi types.ObjectInfo, copySource bool) (io.Reader, error) {
 
 	bucket, object := oi.Bucket, oi.Name
 	// Single part case
-	if !isEncryptedMultipart(oi) {
+	if !crypto.IsEncryptedMultipart(oi) {
 		var reader io.Reader
 		var err error
 		if copySource {
@@ -388,7 +351,7 @@ type DecryptBlocksReader struct {
 	// Current part index
 	partIndex int
 	// Parts information
-	parts          []ObjectPartInfo
+	parts          []types.ObjectPartInfo
 	header         http.Header
 	bucket, object string
 	metadata       map[string]string
@@ -488,264 +451,6 @@ func (d *DecryptBlocksReader) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// DecryptedSize returns the size of the object after decryption in bytes.
-// It returns an error if the object is not encrypted or marked as encrypted
-// but has an invalid size.
-func (o *ObjectInfo) DecryptedSize() (int64, error) {
-	if _, ok := crypto.IsEncrypted(o.UserDefined); !ok {
-		return 0, errors.New("Cannot compute decrypted size of an unencrypted object")
-	}
-	if !isEncryptedMultipart(*o) {
-		size, err := sio.DecryptedSize(uint64(o.Size))
-		if err != nil {
-			err = errObjectTampered // assign correct error type
-		}
-		return int64(size), err
-	}
-
-	var size int64
-	for _, part := range o.Parts {
-		partSize, err := sio.DecryptedSize(uint64(part.Size))
-		if err != nil {
-			return 0, errObjectTampered
-		}
-		size += int64(partSize)
-	}
-	return size, nil
-}
-
-// DecryptETag decrypts the ETag that is part of given object
-// with the given object encryption key.
-//
-// However, DecryptETag does not try to decrypt the ETag if
-// it consists of a 128 bit hex value (32 hex chars) and exactly
-// one '-' followed by a 32-bit number.
-// This special case addresses randomly-generated ETags generated
-// by the OpenStor server when running in non-compat mode. These
-// random ETags are not encrypt.
-//
-// Calling DecryptETag with a non-randomly generated ETag will
-// fail.
-func DecryptETag(key crypto.ObjectKey, object ObjectInfo) (string, error) {
-	if n := strings.Count(object.ETag, "-"); n > 0 {
-		if n != 1 {
-			return "", errObjectTampered
-		}
-		i := strings.IndexByte(object.ETag, '-')
-		if len(object.ETag[:i]) != 32 {
-			return "", errObjectTampered
-		}
-		if _, err := hex.DecodeString(object.ETag[:32]); err != nil {
-			return "", errObjectTampered
-		}
-		if _, err := strconv.ParseInt(object.ETag[i+1:], 10, 32); err != nil {
-			return "", errObjectTampered
-		}
-		return object.ETag, nil
-	}
-
-	etag, err := hex.DecodeString(object.ETag)
-	if err != nil {
-		return "", err
-	}
-	etag, err = key.UnsealETag(etag)
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(etag), nil
-}
-
-// For encrypted objects, the ETag sent by client if available
-// is stored in encrypted form in the backend. Decrypt the ETag
-// if ETag was previously encrypted.
-func getDecryptedETag(headers http.Header, objInfo ObjectInfo, copySource bool) (decryptedETag string) {
-	var (
-		key [32]byte
-		err error
-	)
-	// If ETag is contentMD5Sum return it as is.
-	if len(objInfo.ETag) == 32 {
-		return objInfo.ETag
-	}
-
-	if crypto.IsMultiPart(objInfo.UserDefined) {
-		return objInfo.ETag
-	}
-
-	if crypto.SSECopy.IsRequested(headers) {
-		key, err = crypto.SSECopy.ParseHTTP(headers)
-		if err != nil {
-			return objInfo.ETag
-		}
-	}
-
-	// As per AWS S3 Spec, ETag for SSE-C encrypted objects need not be MD5Sum of the data.
-	// Since server side copy with same source and dest just replaces the ETag, we save
-	// encrypted content MD5Sum as ETag for both SSE-C and SSE-S3, we standardize the ETag
-	// encryption across SSE-C and SSE-S3, and only return last 32 bytes for SSE-C
-	if crypto.SSEC.IsEncrypted(objInfo.UserDefined) && !copySource {
-		return objInfo.ETag[len(objInfo.ETag)-32:]
-	}
-
-	objectEncryptionKey, err := decryptObjectInfo(key[:], objInfo.Bucket, objInfo.Name, objInfo.UserDefined)
-	if err != nil {
-		return objInfo.ETag
-	}
-	return tryDecryptETag(objectEncryptionKey, objInfo.ETag, false)
-}
-
-// helper to decrypt Etag given object encryption key and encrypted ETag
-func tryDecryptETag(key []byte, encryptedETag string, ssec bool) string {
-	// ETag for SSE-C encrypted objects need not be content MD5Sum.While encrypted
-	// md5sum is stored internally, return just the last 32 bytes of hex-encoded and
-	// encrypted md5sum string for SSE-C
-	if ssec {
-		return encryptedETag[len(encryptedETag)-32:]
-	}
-	var objectKey crypto.ObjectKey
-	copy(objectKey[:], key)
-	encBytes, err := hex.DecodeString(encryptedETag)
-	if err != nil {
-		return encryptedETag
-	}
-	etagBytes, err := objectKey.UnsealETag(encBytes)
-	if err != nil {
-		return encryptedETag
-	}
-	return hex.EncodeToString(etagBytes)
-}
-
-// GetDecryptedRange - To decrypt the range (off, length) of the
-// decrypted object stream, we need to read the range (encOff,
-// encLength) of the encrypted object stream to decrypt it, and
-// compute skipLen, the number of bytes to skip in the beginning of
-// the encrypted range.
-//
-// In addition we also compute the object part number for where the
-// requested range starts, along with the DARE sequence number within
-// that part. For single part objects, the partStart will be 0.
-func (o *ObjectInfo) GetDecryptedRange(rs *HTTPRangeSpec) (encOff, encLength, skipLen int64, seqNumber uint32, partStart int, err error) {
-	if _, ok := crypto.IsEncrypted(o.UserDefined); !ok {
-		err = errors.New("Object is not encrypted")
-		return
-	}
-
-	if rs == nil {
-		// No range, so offsets refer to the whole object.
-		return 0, o.Size, 0, 0, 0, nil
-	}
-
-	// Assemble slice of (decrypted) part sizes in `sizes`
-	var sizes []int64
-	var decObjSize int64 // decrypted total object size
-	if isEncryptedMultipart(*o) {
-		sizes = make([]int64, len(o.Parts))
-		for i, part := range o.Parts {
-			var partSize uint64
-			partSize, err = sio.DecryptedSize(uint64(part.Size))
-			if err != nil {
-				err = errObjectTampered
-				return
-			}
-			sizes[i] = int64(partSize)
-			decObjSize += int64(partSize)
-		}
-	} else {
-		var partSize uint64
-		partSize, err = sio.DecryptedSize(uint64(o.Size))
-		if err != nil {
-			err = errObjectTampered
-			return
-		}
-		sizes = []int64{int64(partSize)}
-		decObjSize = sizes[0]
-	}
-
-	var off, length int64
-	off, length, err = rs.GetOffsetLength(decObjSize)
-	if err != nil {
-		return
-	}
-
-	// At this point, we have:
-	//
-	// 1. the decrypted part sizes in `sizes` (single element for
-	//    single part object) and total decrypted object size `decObjSize`
-	//
-	// 2. the (decrypted) start offset `off` and (decrypted)
-	//    length to read `length`
-	//
-	// These are the inputs to the rest of the algorithm below.
-
-	// Locate the part containing the start of the required range
-	var partEnd int
-	var cumulativeSum, encCumulativeSum int64
-	for i, size := range sizes {
-		if off < cumulativeSum+size {
-			partStart = i
-			break
-		}
-		cumulativeSum += size
-		encPartSize, _ := sio.EncryptedSize(uint64(size))
-		encCumulativeSum += int64(encPartSize)
-	}
-	// partStart is always found in the loop above,
-	// because off is validated.
-
-	sseDAREEncPackageBlockSize := int64(SSEDAREPackageBlockSize + SSEDAREPackageMetaSize)
-	startPkgNum := (off - cumulativeSum) / SSEDAREPackageBlockSize
-
-	// Now we can calculate the number of bytes to skip
-	skipLen = (off - cumulativeSum) % SSEDAREPackageBlockSize
-
-	encOff = encCumulativeSum + startPkgNum*sseDAREEncPackageBlockSize
-	// Locate the part containing the end of the required range
-	endOffset := off + length - 1
-	for i1, size := range sizes[partStart:] {
-		i := partStart + i1
-		if endOffset < cumulativeSum+size {
-			partEnd = i
-			break
-		}
-		cumulativeSum += size
-		encPartSize, _ := sio.EncryptedSize(uint64(size))
-		encCumulativeSum += int64(encPartSize)
-	}
-	// partEnd is always found in the loop above, because off and
-	// length are validated.
-	endPkgNum := (endOffset - cumulativeSum) / SSEDAREPackageBlockSize
-	// Compute endEncOffset with one additional DARE package (so
-	// we read the package containing the last desired byte).
-	endEncOffset := encCumulativeSum + (endPkgNum+1)*sseDAREEncPackageBlockSize
-	// Check if the DARE package containing the end offset is a
-	// full sized package (as the last package in the part may be
-	// smaller)
-	lastPartSize, _ := sio.EncryptedSize(uint64(sizes[partEnd]))
-	if endEncOffset > encCumulativeSum+int64(lastPartSize) {
-		endEncOffset = encCumulativeSum + int64(lastPartSize)
-	}
-	encLength = endEncOffset - encOff
-	// Set the sequence number as the starting package number of
-	// the requested block
-	seqNumber = uint32(startPkgNum)
-	return encOff, encLength, skipLen, seqNumber, partStart, nil
-}
-
-// EncryptedSize returns the size of the object after encryption.
-// An encrypted object is always larger than a plain object
-// except for zero size objects.
-func (o *ObjectInfo) EncryptedSize() int64 {
-	size, err := sio.EncryptedSize(uint64(o.Size))
-	if err != nil {
-		// This cannot happen since AWS S3 allows parts to be 5GB at most
-		// sio max. size is 256 TB
-		reqInfo := (&logger.ReqInfo{}).AppendTags("size", strconv.FormatUint(size, 10))
-		ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-		globalLogger.CriticalIf(ctx, err)
-	}
-	return int64(size)
-}
-
 // DecryptObjectInfo tries to decrypt the provided object if it is encrypted.
 // It fails if the object is encrypted and the HTTP headers don't contain
 // SSE-C headers or the object is not encrypted but SSE-C headers are provided. (AWS behavior)
@@ -753,13 +458,13 @@ func (o *ObjectInfo) EncryptedSize() int64 {
 // decryption succeeded.
 //
 // DecryptObjectInfo also returns whether the object is encrypted or not.
-func DecryptObjectInfo(info *ObjectInfo, r *http.Request) (encrypted bool, err error) {
+func DecryptObjectInfo(info *types.ObjectInfo, r *http.Request) (encrypted bool, err error) {
 	// Directories are never encrypted.
 	if info.IsDir {
 		return false, nil
 	}
 	if r == nil {
-		return false, errInvalidArgument
+		return false, types.ErrInvalidArgument
 	}
 
 	headers := r.Header
@@ -768,34 +473,34 @@ func DecryptObjectInfo(info *ObjectInfo, r *http.Request) (encrypted bool, err e
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		if crypto.S3.IsRequested(headers) {
-			return false, errInvalidEncryptionParameters
+			return false, crypto.ErrInvalidEncryptionParameters
 		}
 	}
 
 	_, encrypted = crypto.IsEncrypted(info.UserDefined)
 	if !encrypted && crypto.SSEC.IsRequested(headers) && r.Header.Get(xhttp.AmzCopySource) == "" {
-		return false, errInvalidEncryptionParameters
+		return false, crypto.ErrInvalidEncryptionParameters
 	}
 
 	if encrypted {
 		if crypto.SSEC.IsEncrypted(info.UserDefined) {
 			if !(crypto.SSEC.IsRequested(headers) || crypto.SSECopy.IsRequested(headers)) {
-				return encrypted, errEncryptedObject
+				return encrypted, crypto.ErrEncryptedObject
 			}
 		}
 
 		if (crypto.S3.IsEncrypted(info.UserDefined)) && r.Header.Get(xhttp.AmzCopySource) == "" {
 			if crypto.SSEC.IsRequested(headers) || crypto.SSECopy.IsRequested(headers) {
-				return encrypted, errEncryptedObject
+				return encrypted, crypto.ErrEncryptedObject
 			}
 		}
 
-		if _, err = info.DecryptedSize(); err != nil {
+		if _, err = crypto.DecryptedSize(info); err != nil {
 			return encrypted, err
 		}
 
 		if _, ok := crypto.IsEncrypted(info.UserDefined); ok && !crypto.IsMultiPart(info.UserDefined) {
-			info.ETag = getDecryptedETag(headers, *info, false)
+			info.ETag = crypto.GetDecryptedETag(headers, *info, false, GlobalKMS)
 		}
 	}
 

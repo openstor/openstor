@@ -27,6 +27,7 @@ import (
 
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/storage/types"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 
@@ -37,7 +38,7 @@ import (
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-func testStorageAPIDiskInfo(t *testing.T, storage StorageAPI) {
+func testStorageAPIDiskInfo(t *testing.T, storage types.StorageAPI) {
 	testCases := []struct {
 		expectErr bool
 	}{
@@ -51,13 +52,13 @@ func testStorageAPIDiskInfo(t *testing.T, storage StorageAPI) {
 		if expectErr != testCase.expectErr {
 			t.Fatalf("case %v: error: expected: %v, got: %v", i+1, testCase.expectErr, expectErr)
 		}
-		if err != errUnformattedDisk {
-			t.Fatalf("case %v: error: expected: %v, got: %v", i+1, errUnformattedDisk, err)
+		if err != types.ErrUnformattedDisk {
+			t.Fatalf("case %v: error: expected: %v, got: %v", i+1, types.ErrUnformattedDisk, err)
 		}
 	}
 }
 
-func testStorageAPIMakeVol(t *testing.T, storage StorageAPI) {
+func testStorageAPIMakeVol(t *testing.T, storage types.StorageAPI) {
 	testCases := []struct {
 		volumeName string
 		expectErr  bool
@@ -77,14 +78,14 @@ func testStorageAPIMakeVol(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIListVols(t *testing.T, storage StorageAPI) {
+func testStorageAPIListVols(t *testing.T, storage types.StorageAPI) {
 	testCases := []struct {
 		volumeNames    []string
-		expectedResult []VolInfo
+		expectedResult []types.VolInfo
 		expectErr      bool
 	}{
-		{nil, []VolInfo{{Name: ".openstor.sys"}}, false},
-		{[]string{"foo"}, []VolInfo{{Name: ".openstor.sys"}, {Name: "foo"}}, false},
+		{nil, []types.VolInfo{{Name: ".openstor.sys"}}, false},
+		{[]string{"foo"}, []types.VolInfo{{Name: ".openstor.sys"}, {Name: "foo"}}, false},
 	}
 
 	for i, testCase := range testCases {
@@ -110,7 +111,7 @@ func testStorageAPIListVols(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIStatVol(t *testing.T, storage StorageAPI) {
+func testStorageAPIStatVol(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
@@ -141,7 +142,7 @@ func testStorageAPIStatVol(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIDeleteVol(t *testing.T, storage StorageAPI) {
+func testStorageAPIDeleteVol(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
@@ -166,12 +167,12 @@ func testStorageAPIDeleteVol(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPICheckFile(t *testing.T, storage StorageAPI) {
+func testStorageAPICheckFile(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
-	err = storage.AppendFile(context.Background(), "foo", pathJoin("myobject", xlStorageFormatFile), []byte("foo"))
+	err = storage.AppendFile(context.Background(), "foo", types.PathJoin("myobject", xlStorageFormatFile), []byte("foo"))
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -196,7 +197,7 @@ func testStorageAPICheckFile(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIListDir(t *testing.T, storage StorageAPI) {
+func testStorageAPIListDir(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
@@ -233,7 +234,7 @@ func testStorageAPIListDir(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIReadAll(t *testing.T, storage StorageAPI) {
+func testStorageAPIReadAll(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
@@ -270,7 +271,7 @@ func testStorageAPIReadAll(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIReadFile(t *testing.T, storage StorageAPI) {
+func testStorageAPIReadFile(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
@@ -310,7 +311,7 @@ func testStorageAPIReadFile(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIAppendFile(t *testing.T, storage StorageAPI) {
+func testStorageAPIAppendFile(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
@@ -338,7 +339,7 @@ func testStorageAPIAppendFile(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIDeleteFile(t *testing.T, storage StorageAPI) {
+func testStorageAPIDeleteFile(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
@@ -371,7 +372,7 @@ func testStorageAPIDeleteFile(t *testing.T, storage StorageAPI) {
 	}
 }
 
-func testStorageAPIRenameFile(t *testing.T, storage StorageAPI) {
+func testStorageAPIRenameFile(t *testing.T, storage types.StorageAPI) {
 	err := storage.MakeVol(context.Background(), "foo")
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
@@ -442,12 +443,12 @@ func newStorageRESTHTTPServerClient(t *testing.T) (*httptest.Server, *storageRES
 		t.Fatalf("NewEndpoint failed %v", endpoint)
 	}
 
-	if err = endpoint.UpdateIsLocal(); err != nil {
+	if err = updateEndpointIsLocal(&endpoint); err != nil {
 		t.Fatalf("UpdateIsLocal failed %v", err)
 	}
 
-	registerStorageRESTHandlersFiber(app, []PoolEndpoints{{
-		Endpoints: Endpoints{endpoint},
+	registerStorageRESTHandlersFiber(app, []types.PoolEndpoints{{
+		Endpoints: types.Endpoints{endpoint},
 	}})
 
 	prevGlobalServerConfig := globalServerConfig

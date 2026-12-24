@@ -5,6 +5,8 @@ package cmd
 import (
 	"context"
 	"net/http"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 const conditionalWritesHeader = "X-OpenStor-Conditional-Writes"
@@ -39,19 +41,19 @@ func conditionalWriteOptions(r *http.Request) (bool, APIErrorCode) {
 }
 
 // Called only with the destination namespace write lock already held.
-func requireNewObject(ctx context.Context, bucket, object string, get func(context.Context, string, string) (ObjectInfo, error)) error {
+func requireNewObject(ctx context.Context, bucket, object string, get func(context.Context, string, string) (types.ObjectInfo, error)) error {
 	_, err := get(ctx, bucket, object)
 	if err == nil {
-		return PreConditionFailed{}
+		return types.PreConditionFailed{}
 	}
-	if isErrObjectNotFound(toObjectErr(err, bucket, object)) {
+	if types.IsErrObjectNotFound(types.ToObjectErr(err, bucket, object)) {
 		return nil
 	}
 	return err
 }
 
-func requireNewErasureObject(ctx context.Context, bucket, object string, opts ObjectOptions, get GetObjectInfoFn) error {
-	return requireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (ObjectInfo, error) {
-		return get(ctx, bucket, object, ObjectOptions{NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended})
+func requireNewErasureObject(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
+	return requireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (types.ObjectInfo, error) {
+		return get(ctx, bucket, object, types.ObjectOptions{NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended})
 	})
 }

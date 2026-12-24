@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
@@ -13,10 +14,10 @@ func TestTransitionStorageClassHeaderSurvivesRuleRemoval(t *testing.T) {
 	previousLifecycle, previousMetadata := globalLifecycleSys, globalBucketMetadataSys
 	globalLifecycleSys, globalBucketMetadataSys = NewLifecycleSys(), NewBucketMetadataSys()
 	t.Cleanup(func() { globalLifecycleSys, globalBucketMetadataSys = previousLifecycle, previousMetadata })
-	oi := ObjectInfo{Bucket: "removed-lifecycle", Name: "old-version", VersionID: "specific-version", Size: 21,
+	oi := types.ObjectInfo{Bucket: "removed-lifecycle", Name: "old-version", VersionID: "specific-version", Size: 21,
 		TransitionStatus: lifecycle.TransitionComplete, StorageClass: "ARCHIVE"}
 	w := httptest.NewRecorder()
-	if err := setObjectHeaders(w, oi, nil, ObjectOptions{VersionID: oi.VersionID}); err != nil {
+	if err := setObjectHeaders(w, oi, nil, types.ObjectOptions{VersionID: oi.VersionID}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.Header().Get(xhttp.AmzStorageClass); got != "ARCHIVE" {

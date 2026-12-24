@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -221,7 +222,7 @@ func TestSelfCredentialsRevocationAndUnsupportedTopology(t *testing.T) {
 	globalIAMSys.iamPolicyDocsMap["revoked"] = *parseTestPolicy(t, `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["admin:CreateUser"]}]}`)
 	globalIAMSys.iamUserPolicyMap[user.AccessKey] = newMappedPolicy("revoked")
 	globalIAMSys.store.unlock()
-	if err := globalIAMSys.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "revocation-new-secret", iampolicy.Args{}); !errors.Is(err, errIAMActionNotAllowed) {
+	if err := globalIAMSys.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "revocation-new-secret", iampolicy.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("revoked policy mutation=%v", err)
 	}
 	globalIAMSys.store.lock()
@@ -241,7 +242,7 @@ func TestSelfCredentialsRevocationAndUnsupportedTopology(t *testing.T) {
 		if rec.Code != 403 {
 			t.Fatalf("%s PUT=%d", topology, rec.Code)
 		}
-		if err := globalIAMSys.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "topology-new-secret", iampolicy.Args{}); !errors.Is(err, errIAMActionNotAllowed) {
+		if err := globalIAMSys.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "topology-new-secret", iampolicy.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatalf("%s IAM mutation=%v", topology, err)
 		}
 	}

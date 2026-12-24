@@ -37,6 +37,8 @@ import (
 	"testing"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	ioutilx "github.com/openstor/openstor/pkg/ioutil"
@@ -60,7 +62,7 @@ func TestAPIHeadObjectHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPIHeadObjectHandler, []string{"HeadObject"})
 }
 
-func testAPIHeadObjectHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIHeadObjectHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 	objectName := "test-object"
 	// set of byte data for PutObject.
@@ -85,7 +87,7 @@ func testAPIHeadObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 	// iterate through the above set of inputs and upload the object.
 	for i, input := range putObjectInputs {
 		// uploading the object.
-		_, err := obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), ObjectOptions{UserDefined: input.metaData})
+		_, err := obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), types.ObjectOptions{UserDefined: input.metaData})
 		// if object upload fails stop the test.
 		if err != nil {
 			t.Fatalf("Put Object case %d:  Error uploading object: <ERROR> %v", i+1, err)
@@ -191,7 +193,7 @@ func TestAPIHeadObjectHandlerWithEncryption(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPIHeadObjectHandlerWithEncryption, []string{"NewMultipart", "PutObjectPart", "CompleteMultipart", "GetObject", "PutObject", "HeadObject"})
 }
 
-func testAPIHeadObjectHandlerWithEncryption(_ ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIHeadObjectHandlerWithEncryption(_ types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	// Set SSL to on to do encryption tests
@@ -313,7 +315,7 @@ func TestAPIGetObjectHandler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPIGetObjectHandler, []string{"GetObject"})
 }
 
-func testAPIGetObjectHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIGetObjectHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	objectName := "test-object"
@@ -340,7 +342,7 @@ func testAPIGetObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 	// iterate through the above set of inputs and upload the object.
 	for i, input := range putObjectInputs {
 		// uploading the object.
-		_, err := obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), ObjectOptions{UserDefined: input.metaData})
+		_, err := obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), types.ObjectOptions{UserDefined: input.metaData})
 		// if object upload fails stop the test.
 		if err != nil {
 			t.Fatalf("Put Object case %d:  Error uploading object: <ERROR> %v", i+1, err)
@@ -464,8 +466,8 @@ func testAPIGetObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 			secretKey:  credentials.SecretKey,
 
 			expectedContent: encodeResponse(getAPIErrorResponse(ctx,
-				getAPIError(ErrNoSuchKey),
-				SlashSeparator+bucketName+SlashSeparator+". ./. ./etc", "", "")),
+				getAPIError(ErrNoSuchKey), types.SlashSeparator+
+					bucketName+types.SlashSeparator+". ./. ./etc", "", "")),
 			expectedRespStatus: http.StatusNotFound,
 		},
 		// Test case - 9.
@@ -478,8 +480,8 @@ func testAPIGetObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 			secretKey:  credentials.SecretKey,
 
 			expectedContent: encodeResponse(getAPIErrorResponse(ctx,
-				getAPIError(ErrInvalidObjectName),
-				SlashSeparator+bucketName+SlashSeparator+". ./../etc", "", "")),
+				getAPIError(ErrInvalidObjectName), types.SlashSeparator+
+					bucketName+types.SlashSeparator+". ./../etc", "", "")),
 			expectedRespStatus: http.StatusBadRequest,
 		},
 		// Test case - 10.
@@ -589,7 +591,7 @@ func TestAPIGetObjectWithMPHandler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPIGetObjectWithMPHandler, []string{"NewMultipart", "PutObjectPart", "CompleteMultipart", "GetObject", "PutObject"})
 }
 
-func testAPIGetObjectWithMPHandler(_ ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIGetObjectWithMPHandler(_ types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	// Set SSL to on to do encryption tests
@@ -689,9 +691,9 @@ func testAPIGetObjectWithMPHandler(_ ObjectLayer, instanceType, bucketName strin
 		}
 
 		var off, length int64
-		var rs *HTTPRangeSpec
+		var rs *types.HTTPRangeSpec
 		if byteRange != "" {
-			rs, err = parseRequestRangeSpec(byteRange)
+			rs, err = types.ParseRequestRangeSpec(byteRange)
 			if err != nil {
 				t.Fatalf("Object: %s Case %d ByteRange: %s: Unexpected err: %v", object, i+1, byteRange, err)
 			}
@@ -787,7 +789,7 @@ func TestAPIGetObjectWithPartNumberHandler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPIGetObjectWithPartNumberHandler, []string{"NewMultipart", "PutObjectPart", "CompleteMultipart", "GetObject", "PutObject"})
 }
 
-func testAPIGetObjectWithPartNumberHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIGetObjectWithPartNumberHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	// Set SSL to on to do encryption tests
@@ -873,13 +875,13 @@ func testAPIGetObjectWithPartNumberHandler(obj ObjectLayer, instanceType, bucket
 				instanceType, object, oindex, partNumber, rec.Code, string(bd), err1)
 		}
 
-		oinfo, err := obj.GetObjectInfo(context.Background(), bucketName, object, ObjectOptions{})
+		oinfo, err := obj.GetObjectInfo(context.Background(), bucketName, object, types.ObjectOptions{})
 		if err != nil {
 			t.Fatalf("Object: %s Object Index %d: Unexpected err: %v", object, oindex, err)
 		}
 
 		rs := partNumberToRangeSpec(oinfo, partNumber)
-		size, err := oinfo.GetActualSize()
+		size, err := crypto.GetActualSize(oinfo)
 		if err != nil {
 			t.Fatalf("Object: %s Object Index %d: Unexpected err: %v", object, oindex, err)
 		}
@@ -915,7 +917,7 @@ func TestAPIPutObjectStreamSigV4Handler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPIPutObjectStreamSigV4Handler, []string{"PutObject"})
 }
 
-func testAPIPutObjectStreamSigV4Handler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIPutObjectStreamSigV4Handler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	objectName := "test-object"
@@ -1196,7 +1198,7 @@ func testAPIPutObjectStreamSigV4Handler(obj ObjectLayer, instanceType, bucketNam
 		if err != nil {
 			t.Fatalf("Test %d: %s: Failed parsing response body: <ERROR> %v", i+1, instanceType, err)
 		}
-		opts := ObjectOptions{}
+		opts := types.ObjectOptions{}
 		if testCase.shouldPass {
 			// Verify whether the bucket obtained object is same as the one created.
 			if !bytes.Equal(testCase.expectedContent, actualContent) {
@@ -1215,7 +1217,7 @@ func testAPIPutObjectStreamSigV4Handler(obj ObjectLayer, instanceType, bucketNam
 				t.Fatalf("Test %d: %s: ContentEncoding is set to \"%s\" which is unexpected, expected \"%s\"", i+1, instanceType, objInfo.ContentEncoding, expectedContentEncoding)
 			}
 			buffer := new(bytes.Buffer)
-			r, err := obj.GetObjectNInfo(context.Background(), testCase.bucketName, testCase.objectName, nil, nil, readLock, opts)
+			r, err := obj.GetObjectNInfo(context.Background(), testCase.bucketName, testCase.objectName, nil, nil, types.ReadLock, opts)
 			if err != nil {
 				t.Fatalf("Test %d: %s: Failed to fetch the copied object: <ERROR> %s", i+1, instanceType, err)
 			}
@@ -1237,12 +1239,12 @@ func TestAPIPutObjectHandler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPIPutObjectHandler, []string{"PutObject"})
 }
 
-func testAPIPutObjectHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIPutObjectHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	var err error
 	objectName := "test-object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// byte data for PutObject.
 	bytesData := generateBytesData(6 * humanize.KiByte)
 
@@ -1391,7 +1393,7 @@ func testAPIPutObjectHandler(obj ObjectLayer, instanceType, bucketName string, a
 		if testCase.expectedRespStatus == http.StatusOK {
 			buffer := new(bytes.Buffer)
 			// Fetch the object to check whether the content is same as the one uploaded via PutObject.
-			gr, err := obj.GetObjectNInfo(context.Background(), testCase.bucketName, testCase.objectName, nil, nil, readLock, opts)
+			gr, err := obj.GetObjectNInfo(context.Background(), testCase.bucketName, testCase.objectName, nil, nil, types.ReadLock, opts)
 			if err != nil {
 				t.Fatalf("Test %d: %s: Failed to fetch the copied object: <ERROR> %s", i+1, instanceType, err)
 			}
@@ -1448,12 +1450,12 @@ func TestAPICopyObjectPartHandlerSanity(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPICopyObjectPartHandlerSanity, []string{"CopyObjectPart"})
 }
 
-func testAPICopyObjectPartHandlerSanity(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPICopyObjectPartHandlerSanity(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	objectName := "test-object"
 	var err error
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// set of byte data for PutObject.
 	// object has to be created before running tests for Copy Object.
 	// this is required even to assert the copied object,
@@ -1478,7 +1480,7 @@ func testAPICopyObjectPartHandlerSanity(obj ObjectLayer, instanceType, bucketNam
 	for i, input := range putObjectInputs {
 		// uploading the object.
 		_, err = obj.PutObject(context.Background(), input.bucketName, input.objectName,
-			mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), ObjectOptions{UserDefined: input.metaData})
+			mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), types.ObjectOptions{UserDefined: input.metaData})
 		// if object upload fails stop the test.
 		if err != nil {
 			t.Fatalf("Put Object case %d:  Error uploading object: <ERROR> %v", i+1, err)
@@ -1499,7 +1501,7 @@ func testAPICopyObjectPartHandlerSanity(obj ObjectLayer, instanceType, bucketNam
 
 	a := 0
 	b := globalMinPartSize
-	var parts []CompletePart
+	var parts []types.CompletePart
 	for partNumber := 1; partNumber <= 2; partNumber++ {
 		// initialize HTTP NewRecorder, this records any mutations to response writer inside the handler.
 		rec := httptest.NewRecorder()
@@ -1513,7 +1515,7 @@ func testAPICopyObjectPartHandlerSanity(obj ObjectLayer, instanceType, bucketNam
 		}
 
 		// "X-Amz-Copy-Source" header contains the information about the source bucket and the object to copied.
-		req.Header.Set("X-Amz-Copy-Source", url.QueryEscape(pathJoin(bucketName, objectName)))
+		req.Header.Set("X-Amz-Copy-Source", url.QueryEscape(types.PathJoin(bucketName, objectName)))
 		req.Header.Set("X-Amz-Copy-Source-Range", fmt.Sprintf("bytes=%d-%d", a, b))
 
 		// Copy headers must be part of the signature, not appended after signing.
@@ -1537,13 +1539,13 @@ func testAPICopyObjectPartHandlerSanity(obj ObjectLayer, instanceType, bucketNam
 			t.Fatalf("Test failed to decode XML response: <ERROR> %v", err)
 		}
 
-		parts = append(parts, CompletePart{
+		parts = append(parts, types.CompletePart{
 			PartNumber: partNumber,
 			ETag:       canonicalizeETag(resp.ETag),
 		})
 	}
 
-	result, err := obj.CompleteMultipartUpload(context.Background(), bucketName, testObject, uploadID, parts, ObjectOptions{})
+	result, err := obj.CompleteMultipartUpload(context.Background(), bucketName, testObject, uploadID, parts, types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("Test: %s complete multipart upload failed: <ERROR> %v", instanceType, err)
 	}
@@ -1552,7 +1554,7 @@ func testAPICopyObjectPartHandlerSanity(obj ObjectLayer, instanceType, bucketNam
 	}
 
 	var buf bytes.Buffer
-	r, err := obj.GetObjectNInfo(context.Background(), bucketName, testObject, nil, nil, readLock, ObjectOptions{})
+	r, err := obj.GetObjectNInfo(context.Background(), bucketName, testObject, nil, nil, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("Test: %s reading completed file failed: <ERROR> %v", instanceType, err)
 	}
@@ -1572,12 +1574,12 @@ func TestAPICopyObjectPartHandler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPICopyObjectPartHandler, []string{"CopyObjectPart"})
 }
 
-func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPICopyObjectPartHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	objectName := "test-object"
 	var err error
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// set of byte data for PutObject.
 	// object has to be created before running tests for Copy Object.
 	// this is required even to assert the copied object,
@@ -1601,7 +1603,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 	// iterate through the above set of inputs and upload the object.
 	for i, input := range putObjectInputs {
 		// uploading the object.
-		_, err = obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), ObjectOptions{UserDefined: input.metaData})
+		_, err = obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), types.ObjectOptions{UserDefined: input.metaData})
 		// if object upload fails stop the test.
 		if err != nil {
 			t.Fatalf("Put Object case %d:  Error uploading object: <ERROR> %v", i+1, err)
@@ -1637,7 +1639,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:         bucketName,
 			uploadID:           uploadID,
-			copySourceHeader:   url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
 			expectedRespStatus: http.StatusOK,
@@ -1648,7 +1650,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       bucketName,
 			uploadID:         uploadID,
-			copySourceHeader: url.QueryEscape(SlashSeparator),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -1661,7 +1663,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       bucketName,
 			uploadID:         uploadID,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + testObject),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + testObject),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -1673,7 +1675,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       bucketName,
 			uploadID:         uploadID,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copySourceRange:  "bytes=500-4096",
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
@@ -1686,7 +1688,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       bucketName,
 			uploadID:         uploadID,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copySourceRange:  "bytes=6145-",
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
@@ -1699,7 +1701,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       bucketName,
 			uploadID:         uploadID,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copySourceRange:  "bytes=0-6144",
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
@@ -1727,7 +1729,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       bucketName,
 			uploadID:         uploadID,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + "non-existent-object"),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + "non-existent-object"),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -1741,7 +1743,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       "non-existent-destination-bucket",
 			uploadID:         uploadID,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -1753,7 +1755,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       bucketName,
 			uploadID:         uploadID,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			accessKey:        "Invalid-AccessID",
 			secretKey:        credentials.SecretKey,
 
@@ -1765,7 +1767,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:       bucketName,
 			uploadID:         "-1",
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -1776,7 +1778,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:         bucketName,
 			uploadID:           uploadID,
-			copySourceHeader:   url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			invalidPartNumber:  true,
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
@@ -1787,7 +1789,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:         bucketName,
 			uploadID:           uploadID,
-			copySourceHeader:   url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			maximumPartNumber:  true,
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
@@ -1797,7 +1799,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:         bucketName,
 			uploadID:           uploadID,
-			copySourceHeader:   url.QueryEscape(SlashSeparator+bucketName+SlashSeparator+objectName) + "?versionId=null",
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator+bucketName+types.SlashSeparator+objectName) + "?versionId=null",
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
 			expectedRespStatus: http.StatusOK,
@@ -1806,7 +1808,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		{
 			bucketName:         bucketName,
 			uploadID:           uploadID,
-			copySourceHeader:   url.QueryEscape(SlashSeparator+bucketName+SlashSeparator+objectName) + "?versionId=17",
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator+bucketName+types.SlashSeparator+objectName) + "?versionId=17",
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
 			expectedRespStatus: http.StatusNotFound,
@@ -1854,8 +1856,8 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 		if rec.Code == http.StatusOK {
 			// See if the new part has been uploaded.
 			// testing whether the copy was successful.
-			var results ListPartsInfo
-			results, err = obj.ListObjectParts(context.Background(), testCase.bucketName, testObject, testCase.uploadID, 0, 1, ObjectOptions{})
+			var results types.ListPartsInfo
+			results, err = obj.ListObjectParts(context.Background(), testCase.bucketName, testObject, testCase.uploadID, 0, 1, types.ObjectOptions{})
 			if err != nil {
 				t.Fatalf("Test %d: %s: Failed to look for copied object part: <ERROR> %s", i+1, instanceType, err)
 			}
@@ -1881,7 +1883,7 @@ func testAPICopyObjectPartHandler(obj ObjectLayer, instanceType, bucketName stri
 	// Below is how CopyObjectPartHandler is registered.
 	// bucket.Methods(http.MethodPut).Path("/{object:.+}").HeadersRegexp("X-Amz-Copy-Source", ".*?(\\/|%2F).*?").HandlerFunc(api.CopyObjectPartHandler).Queries("partNumber", "{partNumber:[0-9]+}", "uploadId", "{uploadId:.*}")
 	// Its necessary to set the "X-Amz-Copy-Source" header for the request to be accepted by the handler.
-	nilReq.Header.Set("X-Amz-Copy-Source", url.QueryEscape(SlashSeparator+nilBucket+SlashSeparator+nilObject))
+	nilReq.Header.Set("X-Amz-Copy-Source", url.QueryEscape(types.SlashSeparator+nilBucket+types.SlashSeparator+nilObject))
 
 	// execute the object layer set to `nil` test.
 	// `ExecObjectLayerAPINilTest` manages the operation.
@@ -1895,7 +1897,7 @@ func TestAPICopyObjectHandler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPICopyObjectHandler, []string{"CopyObject"})
 }
 
-func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPICopyObjectHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	objectName := "test?object" // use file with ? to test URL parsing...
@@ -1905,7 +1907,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 	// object used for anonymous HTTP request test.
 	anonObject := "anon-object"
 	var err error
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// set of byte data for PutObject.
 	// object has to be created before running tests for Copy Object.
 	// this is required even to assert the copied object,
@@ -1944,8 +1946,8 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 	// iterate through the above set of inputs and upload the object.
 	for i, input := range putObjectInputs {
 		// uploading the object.
-		var objInfo ObjectInfo
-		objInfo, err = obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.md5sum, ""), ObjectOptions{UserDefined: input.metaData})
+		var objInfo types.ObjectInfo
+		objInfo, err = obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.md5sum, ""), types.ObjectOptions{UserDefined: input.metaData})
 		// if object upload fails stop the test.
 		if err != nil {
 			t.Fatalf("Put Object case %d:  Error uploading object: <ERROR> %v", i+1, err)
@@ -1979,7 +1981,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		1: {
 			bucketName:       bucketName,
 			newObjectName:    "newObject1",
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 			metadata: map[string]string{
@@ -1993,7 +1995,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		2: {
 			bucketName:       bucketName,
 			newObjectName:    "newObject1",
-			copySourceHeader: url.QueryEscape(SlashSeparator),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -2005,7 +2007,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		3: {
 			bucketName:       bucketName,
 			newObjectName:    objectName,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			accessKey:        credentials.AccessKey,
 			copySourceSame:   true,
 			secretKey:        credentials.SecretKey,
@@ -2020,7 +2022,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 			bucketName:       bucketName,
 			newObjectName:    objectName,
 			copySourceSame:   true,
-			copySourceHeader: url.QueryEscape(bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(bucketName + types.SlashSeparator + objectName),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -2033,7 +2035,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		5: {
 			bucketName:       bucketName,
 			newObjectName:    objectName,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			metadata: map[string]string{
 				"Content-Type": "application/json",
 			},
@@ -2049,7 +2051,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		6: {
 			bucketName:       bucketName,
 			newObjectName:    "newObject1",
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			metadata: map[string]string{
 				"Content-Type": "application/json",
 			},
@@ -2066,7 +2068,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		7: {
 			bucketName:       bucketName,
 			newObjectName:    objectName,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			metadata: map[string]string{
 				"Content-Type": "application/json",
 			},
@@ -2085,7 +2087,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		8: {
 			bucketName:       bucketName,
 			newObjectName:    objectName,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + "non-existent-object"),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + "non-existent-object"),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -2099,7 +2101,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		9: {
 			bucketName:       "non-existent-destination-bucket",
 			newObjectName:    objectName,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			accessKey:        credentials.AccessKey,
 			secretKey:        credentials.SecretKey,
 
@@ -2111,7 +2113,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		10: {
 			bucketName:       bucketName,
 			newObjectName:    objectName,
-			copySourceHeader: url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader: url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			accessKey:        "Invalid-AccessID",
 			secretKey:        credentials.SecretKey,
 
@@ -2121,7 +2123,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		11: {
 			bucketName:         bucketName,
 			newObjectName:      "newObject1",
-			copySourceHeader:   url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copyModifiedHeader: "Mon, 02 Jan 2006 15:04:05 GMT",
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
@@ -2131,7 +2133,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		12: {
 			bucketName:         bucketName,
 			newObjectName:      "newObject1",
-			copySourceHeader:   url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copyModifiedHeader: "Mon, 02 Jan 2217 15:04:05 GMT",
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
@@ -2141,7 +2143,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		13: {
 			bucketName:         bucketName,
 			newObjectName:      "newObject1",
-			copySourceHeader:   url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copyModifiedHeader: "Mon, 02 Jan 2217 15:04:05 +00:00",
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
@@ -2151,7 +2153,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		14: {
 			bucketName:           bucketName,
 			newObjectName:        "newObject1",
-			copySourceHeader:     url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:     url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copyUnmodifiedHeader: "Mon, 02 Jan 2217 15:04:05 GMT",
 			accessKey:            credentials.AccessKey,
 			secretKey:            credentials.SecretKey,
@@ -2161,7 +2163,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		15: {
 			bucketName:           bucketName,
 			newObjectName:        "newObject1",
-			copySourceHeader:     url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:     url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copyUnmodifiedHeader: "Mon, 02 Jan 2007 15:04:05 GMT",
 			accessKey:            credentials.AccessKey,
 			secretKey:            credentials.SecretKey,
@@ -2171,7 +2173,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		16: {
 			bucketName:           bucketName,
 			newObjectName:        "newObject1",
-			copySourceHeader:     url.QueryEscape(SlashSeparator + bucketName + SlashSeparator + objectName),
+			copySourceHeader:     url.QueryEscape(types.SlashSeparator + bucketName + types.SlashSeparator + objectName),
 			copyUnmodifiedHeader: "Mon, 02 Jan 2007 15:04:05 +00:00",
 			accessKey:            credentials.AccessKey,
 			secretKey:            credentials.SecretKey,
@@ -2181,7 +2183,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		17: {
 			bucketName:         bucketName,
 			newObjectName:      "newObject1",
-			copySourceHeader:   url.QueryEscape(SlashSeparator+bucketName+SlashSeparator+objectName) + "?versionId=null",
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator+bucketName+types.SlashSeparator+objectName) + "?versionId=null",
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
 			expectedRespStatus: http.StatusOK,
@@ -2190,7 +2192,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 		18: {
 			bucketName:         bucketName,
 			newObjectName:      "newObject1",
-			copySourceHeader:   url.QueryEscape(SlashSeparator+bucketName+SlashSeparator+objectName) + "?versionId=17",
+			copySourceHeader:   url.QueryEscape(types.SlashSeparator+bucketName+types.SlashSeparator+objectName) + "?versionId=17",
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
 			expectedRespStatus: http.StatusNotFound,
@@ -2265,7 +2267,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 			// Note that this goes directly to the file system,
 			// so encryption/compression may interfere at some point.
 			buffers[0].Reset()
-			r, err := obj.GetObjectNInfo(context.Background(), testCase.bucketName, testCase.newObjectName, nil, nil, readLock, opts)
+			r, err := obj.GetObjectNInfo(context.Background(), testCase.bucketName, testCase.newObjectName, nil, nil, types.ReadLock, opts)
 			if err != nil {
 				t.Fatalf("Test %d: %s reading completed file failed: <ERROR> %v", i, instanceType, err)
 			}
@@ -2294,7 +2296,7 @@ func testAPICopyObjectHandler(obj ObjectLayer, instanceType, bucketName string, 
 	// Below is how CopyObjectHandler is registered.
 	// bucket.Methods(http.MethodPut).Path("/{object:.+}").HeadersRegexp("X-Amz-Copy-Source", ".*?(\\/|%2F).*?")
 	// Its necessary to set the "X-Amz-Copy-Source" header for the request to be accepted by the handler.
-	nilReq.Header.Set("X-Amz-Copy-Source", url.QueryEscape(SlashSeparator+nilBucket+SlashSeparator+nilObject))
+	nilReq.Header.Set("X-Amz-Copy-Source", url.QueryEscape(types.SlashSeparator+nilBucket+types.SlashSeparator+nilObject))
 	if err != nil {
 		t.Errorf("OpenStor %s: Failed to create HTTP request for testing the response when object Layer is set to `nil`.", instanceType)
 	}
@@ -2313,7 +2315,7 @@ func TestAPINewMultipartHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPINewMultipartHandler, []string{"NewMultipart"})
 }
 
-func testAPINewMultipartHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPINewMultipartHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	objectName := "test-object-new-multipart"
@@ -2342,7 +2344,7 @@ func testAPINewMultipartHandler(obj ObjectLayer, instanceType, bucketName string
 		t.Fatalf("Error decoding the recorded response Body")
 	}
 	// verify the uploadID my making an attempt to list parts.
-	_, err = obj.ListObjectParts(context.Background(), bucketName, objectName, multipartResponse.UploadID, 0, 1, ObjectOptions{})
+	_, err = obj.ListObjectParts(context.Background(), bucketName, objectName, multipartResponse.UploadID, 0, 1, types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("Invalid UploadID: <ERROR> %s", err)
 	}
@@ -2407,7 +2409,7 @@ func TestAPINewMultipartHandlerParallel(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPINewMultipartHandlerParallel, []string{"NewMultipart"})
 }
 
-func testAPINewMultipartHandlerParallel(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPINewMultipartHandlerParallel(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 	// used for storing the uploadID's parsed on concurrent HTTP requests for NewMultipart upload on the same object.
 	testUploads := struct {
@@ -2457,7 +2459,7 @@ func testAPINewMultipartHandlerParallel(obj ObjectLayer, instanceType, bucketNam
 	wg.Wait()
 	// Validate the upload ID by an attempt to list parts using it.
 	for _, uploadID := range testUploads.uploads {
-		_, err := obj.ListObjectParts(context.Background(), bucketName, objectName, uploadID, 0, 1, ObjectOptions{})
+		_, err := obj.ListObjectParts(context.Background(), bucketName, objectName, uploadID, 0, 1, types.ObjectOptions{})
 		if err != nil {
 			t.Fatalf("Invalid UploadID: <ERROR> %s", err)
 		}
@@ -2470,12 +2472,12 @@ func TestAPICompleteMultipartHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPICompleteMultipartHandler, []string{"CompleteMultipart"})
 }
 
-func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPICompleteMultipartHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	var err error
 
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	// object used for the test.
 	objectName := "test-object-new-multipart"
 
@@ -2535,19 +2537,19 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 	}
 	// Parts to be sent as input for CompleteMultipartUpload.
 	inputParts := []struct {
-		parts []CompletePart
+		parts []types.CompletePart
 	}{
 		// inputParts - 0.
 		// Case for replicating ETag mismatch.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: "abcd", PartNumber: 1},
 			},
 		},
 		// inputParts - 1.
 		// should error out with part too small.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: "e2fc714c4727ee9395f324cd2e7f331f", PartNumber: 1},
 				{ETag: "1f7690ebdd9b4caf8fab49ca1757bf27", PartNumber: 2},
 			},
@@ -2555,7 +2557,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		// inputParts - 2.
 		// Case with invalid Part number.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: "e2fc714c4727ee9395f324cd2e7f331f", PartNumber: 10},
 			},
 		},
@@ -2563,7 +2565,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		// Case with valid parts,but parts are unsorted.
 		// Part size greater than 5 MiB.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: validPartMD5, PartNumber: 6},
 				{ETag: validPartMD5, PartNumber: 5},
 			},
@@ -2572,7 +2574,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		// Case with valid part.
 		// Part size greater than 5 MiB.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: validPartMD5, PartNumber: 5},
 				{ETag: validPartMD5, PartNumber: 6},
 			},
@@ -2582,7 +2584,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		// Used for the case of testing for anonymous API request.
 		// Part size greater than 5 MiB.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: validPartMD5, PartNumber: 1},
 				{ETag: validPartMD5, PartNumber: 2},
 			},
@@ -2602,7 +2604,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		bucket    string
 		object    string
 		uploadID  string
-		parts     []CompletePart
+		parts     []types.CompletePart
 		accessKey string
 		secretKey string
 		// Expected output of CompleteMultipartUpload.
@@ -2621,7 +2623,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 			secretKey: credentials.SecretKey,
 
 			expectedContent: encodeResponse(getAPIErrorResponse(ctx,
-				toAPIError(ctx, InvalidPart{}),
+				toAPIError(ctx, types.InvalidPart{}),
 				getGetObjectURL("", bucketName, objectName), "", "")),
 			expectedRespStatus: http.StatusBadRequest,
 		},
@@ -2632,7 +2634,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 			bucket:    bucketName,
 			object:    objectName,
 			uploadID:  uploadIDs[0],
-			parts:     []CompletePart{},
+			parts:     []types.CompletePart{},
 			accessKey: credentials.AccessKey,
 			secretKey: credentials.SecretKey,
 
@@ -2653,7 +2655,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 			secretKey: credentials.SecretKey,
 
 			expectedContent: encodeResponse(getAPIErrorResponse(ctx,
-				toAPIError(ctx, InvalidUploadID{UploadID: "abc"}),
+				toAPIError(ctx, types.InvalidUploadID{UploadID: "abc"}),
 				getGetObjectURL("", bucketName, objectName), "", "")),
 			expectedRespStatus: http.StatusNotFound,
 		},
@@ -2668,7 +2670,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 			secretKey: credentials.SecretKey,
 
 			expectedContent: encodeResponse(getAPIErrorResponse(ctx,
-				toAPIError(ctx, PartTooSmall{PartNumber: 1}),
+				toAPIError(ctx, types.PartTooSmall{PartNumber: 1}),
 				getGetObjectURL("", bucketName, objectName), "", "")),
 			expectedRespStatus: http.StatusBadRequest,
 		},
@@ -2683,7 +2685,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 			secretKey: credentials.SecretKey,
 
 			expectedContent: encodeResponse(getAPIErrorResponse(ctx,
-				toAPIError(ctx, InvalidPart{}),
+				toAPIError(ctx, types.InvalidPart{}),
 				getGetObjectURL("", bucketName, objectName), "", "")),
 			expectedRespStatus: http.StatusBadRequest,
 		},
@@ -2739,7 +2741,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 		var req *http.Request
 		var completeBytes, actualContent []byte
 		// Complete multipart upload parts.
-		completeUploads := &CompleteMultipartUpload{
+		completeUploads := &types.CompleteMultipartUpload{
 			Parts: testCase.parts,
 		}
 		completeBytes, err = xml.Marshal(completeUploads)
@@ -2795,7 +2797,7 @@ func testAPICompleteMultipartHandler(obj ObjectLayer, instanceType, bucketName s
 	// Testing for anonymous API request.
 	var completeBytes []byte
 	// Complete multipart upload parts.
-	completeUploads := &CompleteMultipartUpload{
+	completeUploads := &types.CompleteMultipartUpload{
 		Parts: inputParts[5].parts,
 	}
 	completeBytes, err = xml.Marshal(completeUploads)
@@ -2842,11 +2844,11 @@ func TestAPIAbortMultipartHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPIAbortMultipartHandler, []string{"AbortMultipart"})
 }
 
-func testAPIAbortMultipartHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIAbortMultipartHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	var err error
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// object used for the test.
 	objectName := "test-object-new-multipart"
 
@@ -3005,7 +3007,7 @@ func TestAPIDeleteObjectHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPIDeleteObjectHandler, []string{"DeleteObject"})
 }
 
-func testAPIDeleteObjectHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIDeleteObjectHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	var err error
@@ -3036,7 +3038,7 @@ func testAPIDeleteObjectHandler(obj ObjectLayer, instanceType, bucketName string
 	// iterate through the above set of inputs and upload the object.
 	for i, input := range putObjectInputs {
 		// uploading the object.
-		_, err = obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), ObjectOptions{UserDefined: input.metaData})
+		_, err = obj.PutObject(context.Background(), input.bucketName, input.objectName, mustGetPutObjReader(t, bytes.NewReader(input.textData), input.contentLength, input.metaData[""], ""), types.ObjectOptions{UserDefined: input.metaData})
 		// if object upload fails stop the test.
 		if err != nil {
 			t.Fatalf("Put Object case %d:  Error uploading object: <ERROR> %v", i+1, err)
@@ -3146,7 +3148,7 @@ func TestAPIPutObjectPartHandlerStreaming(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPIPutObjectPartHandlerStreaming, []string{"NewMultipart", "PutObjectPart"})
 }
 
-func testAPIPutObjectPartHandlerStreaming(_ ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIPutObjectPartHandlerStreaming(_ types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 	testObject := "testobject"
 	rec := httptest.NewRecorder()
@@ -3235,12 +3237,12 @@ func TestAPIPutObjectPartHandler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPIPutObjectPartHandler, []string{"PutObjectPart"})
 }
 
-func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIPutObjectPartHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	// Initiate Multipart upload for testing PutObjectPartHandler.
 	testObject := "testobject"
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	// PutObjectPart API HTTP Handler has to be tested in isolation,
 	// that is without any other handler being registered,
 	// That's why NewMultipartUpload is initiated using ObjectLayer.
@@ -3311,7 +3313,7 @@ func testAPIPutObjectPartHandler(obj ObjectLayer, instanceType, bucketName strin
 		{
 			objectName: testObject,
 			reader:     bytes.NewReader([]byte("hello")),
-			partNumber: strconv.Itoa(globalMaxPartID + 1),
+			partNumber: strconv.Itoa(types.MaxPartID + 1),
 			fault:      None,
 			accessKey:  credentials.AccessKey,
 			secretKey:  credentials.SecretKey,
@@ -3535,7 +3537,7 @@ func TestAPIListObjectPartsHandlerPreSign(t *testing.T) {
 		[]string{"PutObjectPart", "NewMultipart", "ListObjectParts"})
 }
 
-func testAPIListObjectPartsHandlerPreSign(_ ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIListObjectPartsHandlerPreSign(_ types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 	testObject := "testobject"
 	rec := httptest.NewRecorder()
@@ -3603,10 +3605,10 @@ func TestAPIListObjectPartsHandler(t *testing.T) {
 	ExecExtendedObjectLayerAPITest(t, testAPIListObjectPartsHandler, []string{"ListObjectParts"})
 }
 
-func testAPIListObjectPartsHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIListObjectPartsHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 	testObject := "testobject"
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	// PutObjectPart API HTTP Handler has to be tested in isolation,
 	// that is without any other handler being registered,
 	// That's why NewMultipartUpload is initiated using ObjectLayer.

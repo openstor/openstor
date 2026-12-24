@@ -27,6 +27,7 @@ import (
 
 	"github.com/openstor/openstor/internal/config/identity/openid"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -234,7 +235,7 @@ func (sts *stsAPIHandlers) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Requ
 	defer globalLogger.AuditLog(ctx, w, r, nil)
 
 	if globalOpenIDValidators == nil {
-		writeSTSErrorResponse(ctx, w, true, ErrSTSNotInitialized, errServerNotInitialized)
+		writeSTSErrorResponse(ctx, w, true, ErrSTSNotInitialized, types.ErrServerNotInitialized)
 		return
 	}
 

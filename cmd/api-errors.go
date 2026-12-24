@@ -25,6 +25,9 @@ import (
 	"net/url"
 	"strings"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	openstor "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
@@ -1280,7 +1283,7 @@ var errorCodes = errorCodeMap{
 	},
 	ErrObjectTampered: {
 		Code:           "XOpenStorObjectTampered",
-		Description:    errObjectTampered.Error(),
+		Description:    crypto.ErrObjectTampered.Error(),
 		HTTPStatusCode: http.StatusPartialContent,
 	},
 	ErrMaximumExpires: {
@@ -1815,27 +1818,27 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 	}
 
 	switch err {
-	case errInvalidArgument:
+	case types.ErrInvalidArgument:
 		apiErr = ErrAdminInvalidArgument
 	case errAccessDeniedReplicationHeader:
 		apiErr = ErrAccessDeniedReplicationHeader
-	case errNoSuchUser:
+	case types.ErrNoSuchUser:
 		apiErr = ErrAdminNoSuchUser
-	case errNoSuchServiceAccount:
+	case types.ErrNoSuchServiceAccount:
 		apiErr = ErrAdminServiceAccountNotFound
-	case errNoSuchGroup:
+	case types.ErrNoSuchGroup:
 		apiErr = ErrAdminNoSuchGroup
-	case errGroupNotEmpty:
+	case types.ErrGroupNotEmpty:
 		apiErr = ErrAdminGroupNotEmpty
-	case errNoSuchPolicy:
+	case types.ErrNoSuchPolicy:
 		apiErr = ErrAdminNoSuchPolicy
-	case errSignatureMismatch:
+	case types.ErrSignatureMismatch:
 		apiErr = ErrSignatureDoesNotMatch
-	case errInvalidRange:
+	case types.ErrInvalidRange:
 		apiErr = ErrInvalidRange
-	case errDataTooLarge:
+	case types.ErrDataTooLarge:
 		apiErr = ErrEntityTooLarge
-	case errDataTooSmall:
+	case types.ErrDataTooSmall:
 		apiErr = ErrEntityTooSmall
 	case errAuthentication:
 		apiErr = ErrAccessDenied
@@ -1844,7 +1847,7 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 	case auth.ErrInvalidSecretKeyLength:
 		apiErr = ErrAdminInvalidSecretKey
 	// SSE errors
-	case errInvalidEncryptionParameters:
+	case crypto.ErrInvalidEncryptionParameters:
 		apiErr = ErrInvalidEncryptionParameters
 	case crypto.ErrInvalidEncryptionMethod:
 		apiErr = ErrInvalidEncryptionMethod
@@ -1856,21 +1859,21 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 		apiErr = ErrMissingSSECustomerKeyMD5
 	case crypto.ErrCustomerKeyMD5Mismatch:
 		apiErr = ErrSSECustomerKeyMD5Mismatch
-	case errObjectTampered:
+	case crypto.ErrObjectTampered:
 		apiErr = ErrObjectTampered
-	case errEncryptedObject:
+	case crypto.ErrEncryptedObject:
 		apiErr = ErrSSEEncryptedObject
-	case errInvalidSSEParameters:
+	case crypto.ErrInvalidSSEParameters:
 		apiErr = ErrInvalidSSECustomerParameters
 	case crypto.ErrInvalidCustomerKey, crypto.ErrSecretKeyMismatch:
 		apiErr = ErrAccessDenied // no access without correct key
 	case crypto.ErrIncompatibleEncryptionMethod:
 		apiErr = ErrIncompatibleEncryptionMethod
-	case errKMSNotConfigured:
+	case crypto.ErrKMSNotConfigured:
 		apiErr = ErrKMSNotConfigured
 	case context.Canceled, context.DeadlineExceeded:
 		apiErr = ErrOperationTimedOut
-	case errDiskNotFound:
+	case types.ErrDiskNotFound:
 		apiErr = ErrSlowDown
 	case objectlock.ErrInvalidRetentionDate:
 		apiErr = ErrInvalidRetentionDate
@@ -1886,7 +1889,7 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 
 	// Compression errors
 	switch err {
-	case errInvalidDecompressedSize:
+	case crypto.ErrInvalidDecompressedSize:
 		apiErr = ErrInvalidDecompressedSize
 	}
 
@@ -1896,115 +1899,115 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 	}
 
 	switch err.(type) {
-	case StorageFull:
+	case types.StorageFull:
 		apiErr = ErrStorageFull
 	case hash.BadDigest:
 		apiErr = ErrBadDigest
-	case AllAccessDisabled:
+	case types.AllAccessDisabled:
 		apiErr = ErrAllAccessDisabled
-	case IncompleteBody:
+	case types.IncompleteBody:
 		apiErr = ErrIncompleteBody
-	case ObjectExistsAsDirectory:
+	case types.ObjectExistsAsDirectory:
 		apiErr = ErrObjectExistsAsDirectory
-	case PrefixAccessDenied:
+	case types.PrefixAccessDenied:
 		apiErr = ErrAccessDenied
-	case ParentIsObject:
+	case types.ParentIsObject:
 		apiErr = ErrParentIsObject
-	case BucketNameInvalid:
+	case types.BucketNameInvalid:
 		apiErr = ErrInvalidBucketName
-	case BucketNotFound:
+	case types.BucketNotFound:
 		apiErr = ErrNoSuchBucket
-	case BucketAlreadyOwnedByYou:
+	case types.BucketAlreadyOwnedByYou:
 		apiErr = ErrBucketAlreadyOwnedByYou
-	case BucketNotEmpty:
+	case types.BucketNotEmpty:
 		apiErr = ErrBucketNotEmpty
-	case BucketAlreadyExists:
+	case types.BucketAlreadyExists:
 		apiErr = ErrBucketAlreadyExists
-	case BucketExists:
+	case types.BucketExists:
 		apiErr = ErrBucketAlreadyOwnedByYou
-	case ObjectNotFound:
+	case types.ObjectNotFound:
 		apiErr = ErrNoSuchKey
-	case PreConditionFailed:
+	case types.PreConditionFailed:
 		apiErr = ErrPreconditionFailed
-	case MethodNotAllowed:
+	case types.MethodNotAllowed:
 		apiErr = ErrMethodNotAllowed
-	case InvalidVersionID:
+	case types.InvalidVersionID:
 		apiErr = ErrInvalidVersionID
-	case VersionNotFound:
+	case types.VersionNotFound:
 		apiErr = ErrNoSuchVersion
-	case ObjectAlreadyExists:
+	case types.ObjectAlreadyExists:
 		apiErr = ErrMethodNotAllowed
-	case ObjectNameInvalid:
+	case types.ObjectNameInvalid:
 		apiErr = ErrInvalidObjectName
-	case ObjectNamePrefixAsSlash:
+	case types.ObjectNamePrefixAsSlash:
 		apiErr = ErrInvalidObjectNamePrefixSlash
-	case InvalidUploadID:
+	case types.InvalidUploadID:
 		apiErr = ErrNoSuchUpload
-	case InvalidPart:
+	case types.InvalidPart:
 		apiErr = ErrInvalidPart
-	case InsufficientWriteQuorum:
+	case types.InsufficientWriteQuorum:
 		apiErr = ErrSlowDown
-	case InsufficientReadQuorum:
+	case types.InsufficientReadQuorum:
 		apiErr = ErrSlowDown
-	case InvalidMarkerPrefixCombination:
+	case types.InvalidMarkerPrefixCombination:
 		apiErr = ErrNotImplemented
-	case InvalidUploadIDKeyCombination:
+	case types.InvalidUploadIDKeyCombination:
 		apiErr = ErrNotImplemented
-	case MalformedUploadID:
+	case types.MalformedUploadID:
 		apiErr = ErrNoSuchUpload
-	case PartTooSmall:
+	case types.PartTooSmall:
 		apiErr = ErrEntityTooSmall
-	case SignatureDoesNotMatch:
+	case types.SignatureDoesNotMatch:
 		apiErr = ErrSignatureDoesNotMatch
 	case hash.SHA256Mismatch:
 		apiErr = ErrContentSHA256Mismatch
-	case ObjectTooLarge:
+	case types.ObjectTooLarge:
 		apiErr = ErrEntityTooLarge
-	case ObjectTooSmall:
+	case types.ObjectTooSmall:
 		apiErr = ErrEntityTooSmall
-	case NotImplemented:
+	case types.NotImplemented:
 		apiErr = ErrNotImplemented
-	case PartTooBig:
+	case types.PartTooBig:
 		apiErr = ErrEntityTooLarge
-	case UnsupportedMetadata:
+	case types.UnsupportedMetadata:
 		apiErr = ErrUnsupportedMetadata
-	case BucketPolicyNotFound:
+	case types.BucketPolicyNotFound:
 		apiErr = ErrNoSuchBucketPolicy
-	case BucketLifecycleNotFound:
+	case types.BucketLifecycleNotFound:
 		apiErr = ErrNoSuchLifecycleConfiguration
-	case BucketSSEConfigNotFound:
+	case types.BucketSSEConfigNotFound:
 		apiErr = ErrNoSuchBucketSSEConfig
-	case BucketTaggingNotFound:
+	case types.BucketTaggingNotFound:
 		apiErr = ErrBucketTaggingNotFound
-	case BucketObjectLockConfigNotFound:
+	case types.BucketObjectLockConfigNotFound:
 		apiErr = ErrObjectLockConfigurationNotFound
-	case BucketQuotaConfigNotFound:
+	case types.BucketQuotaConfigNotFound:
 		apiErr = ErrAdminNoSuchQuotaConfiguration
-	case BucketReplicationConfigNotFound:
+	case types.BucketReplicationConfigNotFound:
 		apiErr = ErrReplicationConfigurationNotFoundError
-	case BucketRemoteDestinationNotFound:
+	case types.BucketRemoteDestinationNotFound:
 		apiErr = ErrRemoteDestinationNotFoundError
-	case BucketReplicationDestinationMissingLock:
+	case types.BucketReplicationDestinationMissingLock:
 		apiErr = ErrReplicationDestinationMissingLock
-	case BucketRemoteTargetNotFound:
+	case types.BucketRemoteTargetNotFound:
 		apiErr = ErrRemoteTargetNotFoundError
-	case BucketRemoteConnectionErr:
+	case types.BucketRemoteConnectionErr:
 		apiErr = ErrReplicationRemoteConnectionError
-	case BucketRemoteAlreadyExists:
+	case types.BucketRemoteAlreadyExists:
 		apiErr = ErrBucketRemoteAlreadyExists
-	case BucketRemoteLabelInUse:
+	case types.BucketRemoteLabelInUse:
 		apiErr = ErrBucketRemoteLabelInUse
-	case BucketRemoteArnTypeInvalid:
+	case types.BucketRemoteArnTypeInvalid:
 		apiErr = ErrBucketRemoteArnTypeInvalid
-	case BucketRemoteArnInvalid:
+	case types.BucketRemoteArnInvalid:
 		apiErr = ErrBucketRemoteArnInvalid
-	case BucketRemoteRemoveDisallowed:
+	case types.BucketRemoteRemoveDisallowed:
 		apiErr = ErrBucketRemoteRemoveDisallowed
-	case BucketRemoteTargetNotVersioned:
+	case types.BucketRemoteTargetNotVersioned:
 		apiErr = ErrRemoteTargetNotVersionedError
-	case BucketReplicationSourceNotVersioned:
+	case types.BucketReplicationSourceNotVersioned:
 		apiErr = ErrReplicationSourceNotVersionedError
-	case BucketQuotaExceeded:
+	case types.BucketQuotaExceeded:
 		apiErr = ErrAdminBucketQuotaExceeded
 	case *event.ErrInvalidEventName:
 		apiErr = ErrEventNotification
@@ -2028,11 +2031,11 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 		apiErr = ErrOverlappingFilterNotification
 	case *event.ErrUnsupportedConfiguration:
 		apiErr = ErrUnsupportedNotification
-	case OperationTimedOut:
+	case storagelock.OperationTimedOut:
 		apiErr = ErrOperationTimedOut
-	case BackendDown:
+	case types.BackendDown:
 		apiErr = ErrBackendDown
-	case ObjectNameTooLong:
+	case types.ObjectNameTooLong:
 		apiErr = ErrKeyTooLongError
 	default:
 		var ie, iw int
@@ -2072,7 +2075,7 @@ func toAPIError(ctx context.Context, err error) APIError {
 	var apiErr = errorCodes.ToAPIErr(toAPIErrorCode(ctx, err))
 	if apiErr.Code == "NotImplemented" {
 		switch e := err.(type) {
-		case NotImplemented:
+		case types.NotImplemented:
 			desc := e.Error()
 			if desc == "" {
 				desc = apiErr.Description
@@ -2091,7 +2094,7 @@ func toAPIError(ctx context.Context, err error) APIError {
 		// any underlying errors if possible depending on
 		// their internal error types. This code is only
 		switch e := err.(type) {
-		case InvalidArgument:
+		case types.InvalidArgument:
 			apiErr = APIError{
 				Code:           "InvalidArgument",
 				Description:    e.Error(),

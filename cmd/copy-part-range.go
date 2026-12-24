@@ -20,15 +20,17 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Writes S3 compatible copy part range error.
 func writeCopyPartErr(ctx context.Context, w http.ResponseWriter, err error, url *url.URL) {
 	switch err {
-	case errInvalidRange:
+	case types.ErrInvalidRange:
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidCopyPartRange), url)
 		return
-	case errInvalidRangeSource:
+	case types.ErrInvalidRangeSource:
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidCopyPartRangeSource), url)
 		return
 	default:
@@ -46,13 +48,13 @@ func writeCopyPartErr(ctx context.Context, w http.ResponseWriter, err error, url
 // http://docs.aws.amazon.com/AmazonS3/latest/API/mpUploadUploadPartCopy.html
 // for full details. This function treats an empty rangeString as
 // referring to the whole resource.
-func parseCopyPartRangeSpec(rangeString string) (hrange *HTTPRangeSpec, err error) {
-	hrange, err = parseRequestRangeSpec(rangeString)
+func parseCopyPartRangeSpec(rangeString string) (hrange *types.HTTPRangeSpec, err error) {
+	hrange, err = types.ParseRequestRangeSpec(rangeString)
 	if err != nil {
 		return nil, err
 	}
 	if hrange.IsSuffixLength || hrange.Start < 0 || hrange.End < 0 {
-		return nil, errInvalidRange
+		return nil, types.ErrInvalidRange
 	}
 	return hrange, nil
 }
@@ -60,12 +62,12 @@ func parseCopyPartRangeSpec(rangeString string) (hrange *HTTPRangeSpec, err erro
 // checkCopyPartRangeWithSize adds more check to the range string in case of
 // copy object part. This API requires having specific start and end  range values
 // e.g. 'bytes=3-10'. Other use cases will be rejected.
-func checkCopyPartRangeWithSize(rs *HTTPRangeSpec, resourceSize int64) (err error) {
+func checkCopyPartRangeWithSize(rs *types.HTTPRangeSpec, resourceSize int64) (err error) {
 	if rs == nil {
 		return nil
 	}
 	if rs.IsSuffixLength || rs.Start >= resourceSize || rs.End >= resourceSize {
-		return errInvalidRangeSource
+		return types.ErrInvalidRangeSource
 	}
 	return nil
 }

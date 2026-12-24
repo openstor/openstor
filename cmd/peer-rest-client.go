@@ -31,10 +31,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
+
 	"github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/rest"
-	"github.com/openstor/openstor/internal/xhttp"
-	xhttp "github.com/openstor/openstor/internal/xhttp"
+	http "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -89,12 +92,12 @@ func (client *peerRESTClient) Close() error {
 }
 
 // GetLocks - fetch older locks for a remote node.
-func (client *peerRESTClient) GetLocks() (lockMap map[string][]lockRequesterInfo, err error) {
+func (client *peerRESTClient) GetLocks() (lockMap map[string][]storagelock.LockRequesterInfo, err error) {
 	respBody, err := client.call(peerRESTMethodGetLocks, nil, nil, -1)
 	if err != nil {
 		return
 	}
-	lockMap = map[string][]lockRequesterInfo{}
+	lockMap = map[string][]storagelock.LockRequesterInfo{}
 	defer http.DrainBody(respBody)
 	err = gob.NewDecoder(respBody).Decode(&lockMap)
 	return lockMap, err
@@ -479,7 +482,7 @@ func (client *peerRESTClient) DeleteBucketMetadata(bucket string) error {
 // The response will contain a bloom filter starting at index x up to, but not including index y.
 // If y is 0, the response will not update y, but return the currently recorded information
 // from the current x to y-1.
-func (client *peerRESTClient) cycleServerBloomFilter(ctx context.Context, req bloomFilterRequest) (*bloomFilterResponse, error) {
+func (client *peerRESTClient) cycleServerBloomFilter(ctx context.Context, req types.BloomFilterRequest) (*types.BloomFilterResponse, error) {
 	var reader bytes.Buffer
 	err := gob.NewEncoder(&reader).Encode(req)
 	if err != nil {
@@ -489,7 +492,7 @@ func (client *peerRESTClient) cycleServerBloomFilter(ctx context.Context, req bl
 	if err != nil {
 		return nil, err
 	}
-	var resp bloomFilterResponse
+	var resp types.BloomFilterResponse
 	defer http.DrainBody(respBody)
 	return &resp, gob.NewDecoder(respBody).Decode(&resp)
 }
@@ -840,12 +843,12 @@ func (client *peerRESTClient) ConsoleLog(logCh chan interface{}, doneCh <-chan s
 // The two slices will point to the same clients,
 // but 'all' will contain nil entry for local client.
 // The 'all' slice will be in the same order across the cluster.
-func newPeerRestClients(endpoints EndpointServerPools) (remote, all []*peerRESTClient) {
+func newPeerRestClients(endpoints types.EndpointServerPools) (remote, all []*peerRESTClient) {
 	if !globalIsDistErasure {
 		// Only useful in distributed setups
 		return nil, nil
 	}
-	hosts := endpoints.hostsSorted()
+	hosts := endpointServerPoolsHostsSorted(endpoints)
 	remote = make([]*peerRESTClient, 0, len(hosts))
 	all = make([]*peerRESTClient, len(hosts))
 	for i, host := range hosts {

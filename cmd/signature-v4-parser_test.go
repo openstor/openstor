@@ -23,6 +23,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // generates credential string from its fields.
@@ -37,7 +39,7 @@ func joinWithSlash(accessKey, date, region, service, requestVersion string) stri
 		date,
 		region,
 		service,
-		requestVersion}, SlashSeparator)
+		requestVersion}, types.SlashSeparator)
 }
 
 // generate CredentialHeader from its fields.

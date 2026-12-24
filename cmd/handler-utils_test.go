@@ -27,6 +27,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Tests validate bucket LocationConstraint.
@@ -113,7 +115,7 @@ func TestValidateFormFieldSize(t *testing.T) {
 			header: http.Header{
 				"Garbage": []string{strings.Repeat("a", int(maxFormFieldSize)+1)},
 			},
-			err: errSizeUnexpected,
+			err: types.ErrSizeUnexpected,
 		},
 	}
 

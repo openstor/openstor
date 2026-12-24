@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -119,8 +120,8 @@ func TestConsoleVersionAuthorizationActionsAreIndependent(t *testing.T) {
 }
 
 func TestConsoleVersionAuthorizationNullPaginationMarker(t *testing.T) {
-	versions := FileInfoVersions{Versions: []FileInfo{{VersionID: "new"}, {VersionID: ""}}}
-	if index := versions.findVersionIndex(nullVersionID); index != 1 {
+	versions := types.FileInfoVersions{Versions: []types.FileInfo{{VersionID: "new"}, {VersionID: ""}}}
+	if index := versions.FindVersionIndex(types.NullVersionID); index != 1 {
 		t.Fatalf("S3 null marker did not identify legacy null version: %d", index)
 	}
 }

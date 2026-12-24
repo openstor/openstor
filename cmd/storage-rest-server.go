@@ -36,6 +36,7 @@ import (
 	jwtreq "github.com/dgrijalva/jwt-go/request"
 	"github.com/openstor/openstor/internal/config"
 	xjwt "github.com/openstor/openstor/internal/jwt"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
@@ -104,7 +105,7 @@ func storageServerRequestValidate(r *http.Request) error {
 // IsValid - To authenticate and verify the time difference.
 func (s *storageRESTServer) IsValid(w http.ResponseWriter, r *http.Request) bool {
 	if s.storage == nil {
-		s.writeErrorResponse(w, errDiskNotFound)
+		s.writeErrorResponse(w, types.ErrDiskNotFound)
 		return false
 	}
 
@@ -161,8 +162,8 @@ func (s *storageRESTServer) NSScannerHandler(w http.ResponseWriter, r *http.Requ
 
 	setEventStreamHeaders(w)
 
-	var cache dataUsageCache
-	err := cache.deserialize(r.Body)
+	var cache types.DataUsageCache
+	err := cache.Deserialize(r.Body)
 	if err != nil {
 		globalLogger.LogIf(r.Context(), err)
 		s.writeErrorResponse(w, err)
@@ -175,7 +176,7 @@ func (s *storageRESTServer) NSScannerHandler(w http.ResponseWriter, r *http.Requ
 		resp.CloseWithError(err)
 		return
 	}
-	resp.CloseWithError(usageInfo.serializeTo(resp))
+	resp.CloseWithError(usageInfo.SerializeTo(resp))
 }
 
 // MakeVolHandler - make a volume.
@@ -213,7 +214,7 @@ func (s *storageRESTServer) ListVolsHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(r.Context(), msgp.Encode(w, VolsInfo(infos)))
+	globalLogger.LogIf(r.Context(), msgp.Encode(w, types.VolsInfo(infos)))
 }
 
 // StatVolHandler - stat a volume.
@@ -253,7 +254,7 @@ func (s *storageRESTServer) AppendFileHandler(w http.ResponseWriter, r *http.Req
 	filePath := r.URL.Query().Get(storageRESTFilePath)
 
 	if !validStorageRESTBufferSize(r.ContentLength) {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 	buf := make([]byte, r.ContentLength)
@@ -296,16 +297,16 @@ func (s *storageRESTServer) DeleteVersionHandler(w http.ResponseWriter, r *http.
 	filePath := r.URL.Query().Get(storageRESTFilePath)
 	forceDelMarker, err := strconv.ParseBool(r.URL.Query().Get(storageRESTForceDelMarker))
 	if err != nil {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 
-	var fi FileInfo
+	var fi types.FileInfo
 	if err := decodeStorageFileInfo(r, &fi); err != nil {
 		s.writeErrorResponse(w, err)
 		return
@@ -349,11 +350,11 @@ func (s *storageRESTServer) WriteMetadataHandler(w http.ResponseWriter, r *http.
 	filePath := r.URL.Query().Get(storageRESTFilePath)
 
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 
-	var fi FileInfo
+	var fi types.FileInfo
 	if err := decodeStorageFileInfo(r, &fi); err != nil {
 		s.writeErrorResponse(w, err)
 		return
@@ -373,10 +374,10 @@ func (s *storageRESTServer) RepairMetadataHandler(w http.ResponseWriter, r *http
 	volume := r.URL.Query().Get(storageRESTVolume)
 	filePath := r.URL.Query().Get(storageRESTFilePath)
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
-	var fi FileInfo
+	var fi types.FileInfo
 	if err := decodeStorageFileInfo(r, &fi); err != nil {
 		s.writeErrorResponse(w, err)
 		return
@@ -395,11 +396,11 @@ func (s *storageRESTServer) UpdateMetadataHandler(w http.ResponseWriter, r *http
 	filePath := r.URL.Query().Get(storageRESTFilePath)
 
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 
-	var fi FileInfo
+	var fi types.FileInfo
 	if err := decodeStorageFileInfo(r, &fi); err != nil {
 		s.writeErrorResponse(w, err)
 		return
@@ -420,11 +421,11 @@ func (s *storageRESTServer) WriteAllHandler(w http.ResponseWriter, r *http.Reque
 	filePath := r.URL.Query().Get(storageRESTFilePath)
 
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 	if !validStorageRESTBufferSize(r.ContentLength) {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 	tmp := make([]byte, r.ContentLength)
@@ -448,11 +449,11 @@ func (s *storageRESTServer) CheckPartsHandler(w http.ResponseWriter, r *http.Req
 	filePath := r.URL.Query().Get(storageRESTFilePath)
 
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 
-	var fi FileInfo
+	var fi types.FileInfo
 	if err := decodeStorageFileInfo(r, &fi); err != nil {
 		s.writeErrorResponse(w, err)
 		return
@@ -512,10 +513,10 @@ func (s *storageRESTServer) ReadFileHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if offset < 0 || !validStorageRESTBufferSize(int64(length)) || int64(offset) > int64(^uint64(0)>>1)-int64(length) {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
-	var verifier *BitrotVerifier
+	var verifier *types.BitrotVerifier
 	if r.URL.Query().Get(storageRESTBitrotAlgo) != "" {
 		hashStr := r.URL.Query().Get(storageRESTBitrotHash)
 		var hash []byte
@@ -524,11 +525,11 @@ func (s *storageRESTServer) ReadFileHandler(w http.ResponseWriter, r *http.Reque
 			s.writeErrorResponse(w, err)
 			return
 		}
-		if !BitrotAlgorithmFromString(r.URL.Query().Get(storageRESTBitrotAlgo)).Available() {
-			s.writeErrorResponse(w, errFileCorrupt)
+		if !types.BitrotAlgorithmFromString(r.URL.Query().Get(storageRESTBitrotAlgo)).Available() {
+			s.writeErrorResponse(w, types.ErrFileCorrupt)
 			return
 		}
-		verifier = NewBitrotVerifier(BitrotAlgorithmFromString(r.URL.Query().Get(storageRESTBitrotAlgo)), hash)
+		verifier = types.NewBitrotVerifier(types.BitrotAlgorithmFromString(r.URL.Query().Get(storageRESTBitrotAlgo)), hash)
 	}
 	buf := make([]byte, length)
 	_, err = s.storage.ReadFile(r.Context(), volume, filePath, int64(offset), buf, verifier)
@@ -639,7 +640,7 @@ func (s *storageRESTServer) DeleteVersionsHandler(w http.ResponseWriter, r *http
 	}
 
 	if !validStorageRESTVersionCount(totalVersions) {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 	versions, err := decodeStorageFileInfos(r, totalVersions)
@@ -651,7 +652,7 @@ func (s *storageRESTServer) DeleteVersionsHandler(w http.ResponseWriter, r *http
 		s.writeErrorResponse(w, err)
 		return
 	}
-	if err = validateStorageVersions(versions); err != nil {
+	if err = types.ValidateStorageVersions(versions); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -665,7 +666,7 @@ func (s *storageRESTServer) DeleteVersionsHandler(w http.ResponseWriter, r *http
 	done(nil)
 	for idx := range versions {
 		if errs[idx] != nil {
-			dErrsResp.Errs[idx] = StorageErr(errs[idx].Error())
+			dErrsResp.Errs[idx] = types.StorageErr(errs[idx].Error())
 		}
 	}
 	encoder.Encode(dErrsResp)
@@ -684,11 +685,11 @@ func (s *storageRESTServer) RenameDataHandler(w http.ResponseWriter, r *http.Req
 	dstFilePath := r.URL.Query().Get(storageRESTDstPath)
 
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 
-	var fi FileInfo
+	var fi types.FileInfo
 	if err := decodeStorageFileInfo(r, &fi); err != nil {
 		s.writeErrorResponse(w, err)
 		return
@@ -960,25 +961,25 @@ func (s *storageRESTServer) VerifyFileHandler(w http.ResponseWriter, r *http.Req
 	filePath := r.URL.Query().Get(storageRESTFilePath)
 
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 
-	var fi FileInfo
+	var fi types.FileInfo
 	if err := decodeStorageFileInfo(r, &fi); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
 
-	if !validStoragePath(filePath) {
-		s.writeErrorResponse(w, errFileAccessDenied)
+	if !types.ValidStoragePath(filePath) {
+		s.writeErrorResponse(w, types.ErrFileAccessDenied)
 		return
 	}
 	if _, err := s.storage.getVolDir(volume); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
-	if err := validateStorageVerifyInfo(fi); err != nil {
+	if err := types.ValidateStorageVerifyInfo(fi); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -990,7 +991,7 @@ func (s *storageRESTServer) VerifyFileHandler(w http.ResponseWriter, r *http.Req
 	done(nil)
 	vresp := &VerifyFileResp{}
 	if err != nil {
-		vresp.Err = StorageErr(err.Error())
+		vresp.Err = types.StorageErr(err.Error())
 	}
 	encoder.Encode(vresp)
 	w.(http.Flusher).Flush()
@@ -1003,10 +1004,10 @@ func (s *storageRESTServer) VerifyFileHandler(w http.ResponseWriter, r *http.Req
 // FIXME: This is an unusual function but serves its purpose for
 // now, need to revisit the overall erroring structure here.
 // Do not like it :-(
-func logFatalErrs(err error, endpoint Endpoint, exit bool) {
-	if errors.Is(err, errMinDiskSize) {
+func logFatalErrs(err error, endpoint types.Endpoint, exit bool) {
+	if errors.Is(err, types.ErrMinDiskSize) {
 		globalLogger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", err.Error()), "Unable to initialize backend")
-	} else if errors.Is(err, errUnsupportedDisk) {
+	} else if errors.Is(err, types.ErrUnsupportedDisk) {
 		var hint string
 		if endpoint.URL != nil {
 			hint = fmt.Sprintf("Disk '%s' does not support O_DIRECT flags, OpenStor erasure coding requires filesystems with O_DIRECT support", endpoint.Path)
@@ -1014,7 +1015,7 @@ func logFatalErrs(err error, endpoint Endpoint, exit bool) {
 			hint = "Disks do not support O_DIRECT flags, OpenStor erasure coding requires filesystems with O_DIRECT support"
 		}
 		globalLogger.Fatal(config.ErrUnsupportedBackend(err).Hint("%s", hint), "Unable to initialize backend")
-	} else if errors.Is(err, errDiskNotDir) {
+	} else if errors.Is(err, types.ErrDiskNotDir) {
 		var hint string
 		if endpoint.URL != nil {
 			hint = fmt.Sprintf("Disk '%s' is not a directory, OpenStor erasure coding needs a directory", endpoint.Path)
@@ -1022,7 +1023,7 @@ func logFatalErrs(err error, endpoint Endpoint, exit bool) {
 			hint = "Disks are not directories, OpenStor erasure coding needs directories"
 		}
 		globalLogger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", hint), "Unable to initialize backend")
-	} else if errors.Is(err, errFileAccessDenied) {
+	} else if errors.Is(err, types.ErrFileAccessDenied) {
 		// Show a descriptive error with a hint about how to fix it.
 		var username string
 		if u, err := user.Current(); err == nil {
@@ -1038,13 +1039,13 @@ func logFatalErrs(err error, endpoint Endpoint, exit bool) {
 			hint = fmt.Sprintf("Run the following command to add write permissions: `sudo chown -R %s. <path> && sudo chmod u+rxw <path>`", username)
 		}
 		globalLogger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", hint), "Unable to initialize backend")
-	} else if errors.Is(err, errFaultyDisk) {
+	} else if errors.Is(err, types.ErrFaultyDisk) {
 		if !exit {
 			globalLogger.LogIf(GlobalContext, fmt.Errorf("disk is faulty at %s, please replace the drive - disk will be offline", endpoint))
 		} else {
 			globalLogger.Fatal(err, "Unable to initialize backend")
 		}
-	} else if errors.Is(err, errDiskFull) {
+	} else if errors.Is(err, types.ErrDiskFull) {
 		if !exit {
 			globalLogger.LogIf(GlobalContext, fmt.Errorf("disk is already full at %s, incoming I/O will fail - disk will be offline", endpoint))
 		} else {

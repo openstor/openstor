@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Checks on GetObject arguments, bucket and object.
@@ -39,21 +40,21 @@ func checkDelObjArgs(ctx context.Context, bucket, object string) error {
 func checkBucketAndObjectNames(ctx context.Context, bucket, object string) error {
 	// Verify if bucket is valid.
 	if !isOpenStorMetaBucketName(bucket) && s3utils.CheckValidBucketName(bucket) != nil {
-		globalLogger.LogIf(ctx, BucketNameInvalid{Bucket: bucket})
-		return BucketNameInvalid{Bucket: bucket}
+		globalLogger.LogIf(ctx, types.BucketNameInvalid{Bucket: bucket})
+		return types.BucketNameInvalid{Bucket: bucket}
 	}
 	// Verify if object is valid.
 	if len(object) == 0 {
-		globalLogger.LogIf(ctx, ObjectNameInvalid{Bucket: bucket, Object: object})
-		return ObjectNameInvalid{Bucket: bucket, Object: object}
+		globalLogger.LogIf(ctx, types.ObjectNameInvalid{Bucket: bucket, Object: object})
+		return types.ObjectNameInvalid{Bucket: bucket, Object: object}
 	}
 	if !IsValidObjectPrefix(object) {
-		globalLogger.LogIf(ctx, ObjectNameInvalid{Bucket: bucket, Object: object})
-		return ObjectNameInvalid{Bucket: bucket, Object: object}
+		globalLogger.LogIf(ctx, types.ObjectNameInvalid{Bucket: bucket, Object: object})
+		return types.ObjectNameInvalid{Bucket: bucket, Object: object}
 	}
 	if runtime.GOOS == globalWindowsOSName && strings.Contains(object, "\\") {
 		// Objects cannot be contain \ in Windows and is listed as `Characters to Avoid`.
-		return ObjectNameInvalid{Bucket: bucket, Object: object}
+		return types.ObjectNameInvalid{Bucket: bucket, Object: object}
 	}
 	return nil
 }
@@ -70,22 +71,22 @@ func checkListObjsArgs(ctx context.Context, bucket, prefix, marker string, obj g
 	}
 	// Validates object prefix validity after bucket exists.
 	if !IsValidObjectPrefix(prefix) {
-		globalLogger.LogIf(ctx, ObjectNameInvalid{
+		globalLogger.LogIf(ctx, types.ObjectNameInvalid{
 			Bucket: bucket,
 			Object: prefix,
 		})
-		return ObjectNameInvalid{
+		return types.ObjectNameInvalid{
 			Bucket: bucket,
 			Object: prefix,
 		}
 	}
 	// Verify if marker has prefix.
-	if marker != "" && !HasPrefix(marker, prefix) {
-		globalLogger.LogIf(ctx, InvalidMarkerPrefixCombination{
+	if marker != "" && !types.HasPrefix(marker, prefix) {
+		globalLogger.LogIf(ctx, types.InvalidMarkerPrefixCombination{
 			Marker: marker,
 			Prefix: prefix,
 		})
-		return InvalidMarkerPrefixCombination{
+		return types.InvalidMarkerPrefixCombination{
 			Marker: marker,
 			Prefix: prefix,
 		}
@@ -94,25 +95,25 @@ func checkListObjsArgs(ctx context.Context, bucket, prefix, marker string, obj g
 }
 
 // Checks for all ListMultipartUploads arguments validity.
-func checkListMultipartArgs(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, _ string, obj ObjectLayer) error {
+func checkListMultipartArgs(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, _ string, obj types.ObjectLayer) error {
 	if err := checkListObjsArgs(ctx, bucket, prefix, keyMarker, obj); err != nil {
 		return err
 	}
 	if uploadIDMarker != "" {
-		if HasSuffix(keyMarker, SlashSeparator) {
+		if types.HasSuffix(keyMarker, types.SlashSeparator) {
 
-			globalLogger.LogIf(ctx, InvalidUploadIDKeyCombination{
+			globalLogger.LogIf(ctx, types.InvalidUploadIDKeyCombination{
 				UploadIDMarker: uploadIDMarker,
 				KeyMarker:      keyMarker,
 			})
-			return InvalidUploadIDKeyCombination{
+			return types.InvalidUploadIDKeyCombination{
 				UploadIDMarker: uploadIDMarker,
 				KeyMarker:      keyMarker,
 			}
 		}
 		if _, err := uuid.Parse(uploadIDMarker); err != nil {
 			globalLogger.LogIf(ctx, err)
-			return MalformedUploadID{
+			return types.MalformedUploadID{
 				UploadID: uploadIDMarker,
 			}
 		}
@@ -121,32 +122,32 @@ func checkListMultipartArgs(ctx context.Context, bucket, prefix, keyMarker, uplo
 }
 
 // Checks for NewMultipartUpload arguments validity, also validates if bucket exists.
-func checkNewMultipartArgs(ctx context.Context, bucket, object string, obj ObjectLayer) error {
+func checkNewMultipartArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
 	return checkObjectArgs(ctx, bucket, object, obj)
 }
 
 // Checks for PutObjectPart arguments validity, also validates if bucket exists.
-func checkPutObjectPartArgs(ctx context.Context, bucket, object string, obj ObjectLayer) error {
+func checkPutObjectPartArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
 	return checkObjectArgs(ctx, bucket, object, obj)
 }
 
 // Checks for ListParts arguments validity, also validates if bucket exists.
-func checkListPartsArgs(ctx context.Context, bucket, object string, obj ObjectLayer) error {
+func checkListPartsArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
 	return checkObjectArgs(ctx, bucket, object, obj)
 }
 
 // Checks for CompleteMultipartUpload arguments validity, also validates if bucket exists.
-func checkCompleteMultipartArgs(ctx context.Context, bucket, object string, obj ObjectLayer) error {
+func checkCompleteMultipartArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
 	return checkObjectArgs(ctx, bucket, object, obj)
 }
 
 // Checks for AbortMultipartUpload arguments validity, also validates if bucket exists.
-func checkAbortMultipartArgs(ctx context.Context, bucket, object string, obj ObjectLayer) error {
+func checkAbortMultipartArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
 	return checkObjectArgs(ctx, bucket, object, obj)
 }
 
 // Checks Object arguments validity, also validates if bucket exists.
-func checkObjectArgs(ctx context.Context, bucket, object string, obj ObjectLayer) error {
+func checkObjectArgs(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
 	// Verify if bucket exists before validating object name.
 	// This is done on purpose since the order of errors is
 	// important here bucket does not exist error should
@@ -162,7 +163,7 @@ func checkObjectArgs(ctx context.Context, bucket, object string, obj ObjectLayer
 
 	// Validates object name validity after bucket exists.
 	if !IsValidObjectName(object) {
-		return ObjectNameInvalid{
+		return types.ObjectNameInvalid{
 			Bucket: bucket,
 			Object: object,
 		}
@@ -187,7 +188,7 @@ func checkPutObjectArgs(ctx context.Context, bucket, object string, obj getBucke
 	}
 	if len(object) == 0 ||
 		!IsValidObjectPrefix(object) {
-		return ObjectNameInvalid{
+		return types.ObjectNameInvalid{
 			Bucket: bucket,
 			Object: object,
 		}
@@ -196,7 +197,7 @@ func checkPutObjectArgs(ctx context.Context, bucket, object string, obj getBucke
 }
 
 type getBucketInfoI interface {
-	GetBucketInfo(ctx context.Context, bucket string) (bucketInfo BucketInfo, err error)
+	GetBucketInfo(ctx context.Context, bucket string) (bucketInfo types.BucketInfo, err error)
 }
 
 // Checks whether bucket exists and returns appropriate error if not.

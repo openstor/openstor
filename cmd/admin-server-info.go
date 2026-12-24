@@ -22,13 +22,14 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // getLocalServerProperty - returns madmin.ServerProperties for only the
 // local endpoints from given list of endpoints
-func getLocalServerProperty(endpointServerPools EndpointServerPools, r *http.Request) madmin.ServerProperties {
-	var localEndpoints Endpoints
+func getLocalServerProperty(endpointServerPools types.EndpointServerPools, r *http.Request) madmin.ServerProperties {
+	var localEndpoints types.Endpoints
 	addr := r.Host
 	if globalIsDistErasure {
 		addr = globalLocalNodeName

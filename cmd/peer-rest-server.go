@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -62,7 +63,7 @@ func (s *peerRESTServer) DeletePolicyHandler(w http.ResponseWriter, r *http.Requ
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -89,7 +90,7 @@ func (s *peerRESTServer) LoadPolicyHandler(w http.ResponseWriter, r *http.Reques
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -116,7 +117,7 @@ func (s *peerRESTServer) LoadPolicyMappingHandler(w http.ResponseWriter, r *http
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -144,7 +145,7 @@ func (s *peerRESTServer) DeleteServiceAccountHandler(w http.ResponseWriter, r *h
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -171,7 +172,7 @@ func (s *peerRESTServer) LoadServiceAccountHandler(w http.ResponseWriter, r *htt
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -198,7 +199,7 @@ func (s *peerRESTServer) DeleteUserHandler(w http.ResponseWriter, r *http.Reques
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -225,7 +226,7 @@ func (s *peerRESTServer) LoadUserHandler(w http.ResponseWriter, r *http.Request)
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -263,7 +264,7 @@ func (s *peerRESTServer) LoadGroupHandler(w http.ResponseWriter, r *http.Request
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -564,7 +565,7 @@ func (s *peerRESTServer) LoadBucketMetadataHandler(w http.ResponseWriter, r *htt
 
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -592,7 +593,7 @@ func (s *peerRESTServer) CycleServerBloomFilterHandler(w http.ResponseWriter, r 
 
 	ctx := newContext(r, w, "CycleServerBloomFilter")
 
-	var req bloomFilterRequest
+	var req types.BloomFilterRequest
 	err := gob.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
 		s.writeErrorResponse(w, err)
@@ -661,7 +662,7 @@ func (s *peerRESTServer) PutBucketNotificationHandler(w http.ResponseWriter, r *
 
 	var rulesMap event.RulesMap
 	if r.ContentLength < 0 {
-		s.writeErrorResponse(w, errInvalidArgument)
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}
 
@@ -721,13 +722,13 @@ func (s *peerRESTServer) GetLocalDiskIDs(w http.ResponseWriter, r *http.Request)
 
 	// Service not initialized yet
 	if objLayer == nil {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
 	z, ok := objLayer.(*erasureServerPools)
 	if !ok {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
@@ -765,7 +766,7 @@ func (s *peerRESTServer) SignalServiceHandler(w http.ResponseWriter, r *http.Req
 	case serviceReloadDynamic:
 		objAPI := newObjectLayerFn()
 		if objAPI == nil {
-			s.writeErrorResponse(w, errServerNotInitialized)
+			s.writeErrorResponse(w, types.ErrServerNotInitialized)
 			return
 		}
 		srvCfg, err := getValidConfig(objAPI)
@@ -955,7 +956,7 @@ func (s *peerRESTServer) BackgroundHealStatusHandler(w http.ResponseWriter, r *h
 
 	state, ok := getBackgroundHealStatus(ctx, newObjectLayerFn())
 	if !ok {
-		s.writeErrorResponse(w, errServerNotInitialized)
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 

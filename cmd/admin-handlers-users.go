@@ -25,12 +25,13 @@ import (
 	"net/http"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func validateAdminUsersReq(ctx context.Context, w http.ResponseWriter, r *http.Request, action iampolicy.AdminAction) (ObjectLayer, auth.Credentials) {
+func validateAdminUsersReq(ctx context.Context, w http.ResponseWriter, r *http.Request, action iampolicy.AdminAction) (types.ObjectLayer, auth.Credentials) {
 	var cred auth.Credentials
 	var adminAPIErr APIErrorCode
 
@@ -70,7 +71,7 @@ func (a adminAPIHandlers) RemoveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ok {
-		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, errIAMActionNotAllowed), r.URL)
+		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, types.ErrIAMActionNotAllowed), r.URL)
 		return
 	}
 
@@ -297,7 +298,7 @@ func (a adminAPIHandlers) SetGroupStatus(w http.ResponseWriter, r *http.Request)
 	} else if status == statusDisabled {
 		err = globalIAMSys.SetGroupStatus(group, false)
 	} else {
-		err = errInvalidArgument
+		err = types.ErrInvalidArgument
 	}
 	if err != nil {
 		writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
@@ -1040,7 +1041,7 @@ func (a adminAPIHandlers) AccountInfoHandler(w http.ResponseWriter, r *http.Requ
 	r.Header.Set("prefix", "")
 
 	// Set delimiter value for "s3:delimiter" policy conditionals.
-	r.Header.Set("delimiter", SlashSeparator)
+	r.Header.Set("delimiter", types.SlashSeparator)
 
 	isAllowedAccess := func(bucketName string) (rd, wr bool) {
 		// Use the following trick to filter in place
@@ -1292,12 +1293,12 @@ func (a adminAPIHandlers) SetPolicyForUserOrGroup(w http.ResponseWriter, r *http
 
 	if !isGroup {
 		ok, _, err := globalIAMSys.IsTempUser(entityName)
-		if err != nil && err != errNoSuchUser {
+		if err != nil && err != types.ErrNoSuchUser {
 			writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
 			return
 		}
 		if ok {
-			writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, errIAMActionNotAllowed), r.URL)
+			writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, types.ErrIAMActionNotAllowed), r.URL)
 			return
 		}
 	}

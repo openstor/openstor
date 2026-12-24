@@ -21,22 +21,23 @@ import (
 	"errors"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // list all errors that can be ignore in a bucket operation.
-var bucketOpIgnoredErrs = append(baseIgnoredErrs, errDiskAccessDenied, errUnformattedDisk)
+var bucketOpIgnoredErrs = append(types.BaseIgnoredErrs, types.ErrDiskAccessDenied, types.ErrUnformattedDisk)
 
 // list all errors that can be ignored in a bucket metadata operation.
-var bucketMetadataOpIgnoredErrs = append(bucketOpIgnoredErrs, errVolumeNotFound)
+var bucketMetadataOpIgnoredErrs = append(bucketOpIgnoredErrs, types.ErrVolumeNotFound)
 
 /// Bucket operations
 
 // MakeBucket - make a bucket.
-func (er erasureObjects) MakeBucketWithLocation(ctx context.Context, bucket string, _ BucketOptions) error {
+func (er erasureObjects) MakeBucketWithLocation(ctx context.Context, bucket string, _ types.BucketOptions) error {
 	// Verify if bucket is valid.
 	if err := s3utils.CheckValidBucketNameStrict(bucket); err != nil {
-		return BucketNameInvalid{Bucket: bucket}
+		return types.BucketNameInvalid{Bucket: bucket}
 	}
 
 	storageDisks := er.getDisks()
@@ -49,23 +50,23 @@ func (er erasureObjects) MakeBucketWithLocation(ctx context.Context, bucket stri
 		g.Go(func() error {
 			if storageDisks[index] != nil {
 				if err := storageDisks[index].MakeVol(ctx, bucket); err != nil {
-					if !errors.Is(err, errVolumeExists) {
+					if !errors.Is(err, types.ErrVolumeExists) {
 						globalLogger.LogIf(ctx, err)
 					}
 					return err
 				}
 				return nil
 			}
-			return errDiskNotFound
+			return types.ErrDiskNotFound
 		}, index)
 	}
 
 	writeQuorum := getWriteQuorum(len(storageDisks))
 	err := reduceWriteQuorumErrs(ctx, g.Wait(), bucketOpIgnoredErrs, writeQuorum)
-	return toObjectErr(err, bucket)
+	return types.ToObjectErr(err, bucket)
 }
 
-func undoDeleteBucket(storageDisks []StorageAPI, bucket string) {
+func undoDeleteBucket(storageDisks []types.StorageAPI, bucket string) {
 	g := errgroup.WithNErrs(len(storageDisks))
 	// Undo previous make bucket entry on all underlying storage disks.
 	for index := range storageDisks {
@@ -84,23 +85,23 @@ func undoDeleteBucket(storageDisks []StorageAPI, bucket string) {
 }
 
 // getBucketInfo - returns the BucketInfo from one of the load balanced disks.
-func (er erasureObjects) getBucketInfo(ctx context.Context, bucketName string) (bucketInfo BucketInfo, err error) {
+func (er erasureObjects) getBucketInfo(ctx context.Context, bucketName string) (bucketInfo types.BucketInfo, err error) {
 	storageDisks := er.getDisks()
 
 	g := errgroup.WithNErrs(len(storageDisks))
-	var bucketsInfo = make([]BucketInfo, len(storageDisks))
+	var bucketsInfo = make([]types.BucketInfo, len(storageDisks))
 	// Undo previous make bucket entry on all underlying storage disks.
 	for index := range storageDisks {
 		index := index
 		g.Go(func() error {
 			if storageDisks[index] == nil {
-				return errDiskNotFound
+				return types.ErrDiskNotFound
 			}
 			volInfo, err := storageDisks[index].StatVol(ctx, bucketName)
 			if err != nil {
 				return err
 			}
-			bucketsInfo[index] = BucketInfo(volInfo)
+			bucketsInfo[index] = types.BucketInfo(volInfo)
 			return nil
 		}, index)
 	}
@@ -118,14 +119,14 @@ func (er erasureObjects) getBucketInfo(ctx context.Context, bucketName string) (
 	// `nil` is deliberately passed for ignoredErrs
 	// because these errors were already ignored.
 	readQuorum := getReadQuorum(len(storageDisks))
-	return BucketInfo{}, reduceReadQuorumErrs(ctx, errs, nil, readQuorum)
+	return types.BucketInfo{}, reduceReadQuorumErrs(ctx, errs, nil, readQuorum)
 }
 
 // GetBucketInfo - returns BucketInfo for a bucket.
-func (er erasureObjects) GetBucketInfo(ctx context.Context, bucket string) (bi BucketInfo, e error) {
+func (er erasureObjects) GetBucketInfo(ctx context.Context, bucket string) (bi types.BucketInfo, e error) {
 	bucketInfo, err := er.getBucketInfo(ctx, bucket)
 	if err != nil {
-		return bi, toObjectErr(err, bucket)
+		return bi, types.ToObjectErr(err, bucket)
 	}
 	return bucketInfo, nil
 }
@@ -138,17 +139,17 @@ func (er erasureObjects) GetBucketInfo(ctx context.Context, bucket string) (bi B
 // the dangling objects. All of this happens under a lock and there
 // is no way a user can create buckets and sneak in objects into namespace,
 // so it is safer to do.
-func deleteDanglingBucket(ctx context.Context, storageDisks []StorageAPI, dErrs []error, bucket string) {
+func deleteDanglingBucket(ctx context.Context, storageDisks []types.StorageAPI, dErrs []error, bucket string) {
 	for index, err := range dErrs {
-		if err == errVolumeNotEmpty {
+		if err == types.ErrVolumeNotEmpty {
 			// Attempt to delete bucket again.
-			if derr := storageDisks[index].DeleteVol(ctx, bucket, false); derr == errVolumeNotEmpty {
+			if derr := storageDisks[index].DeleteVol(ctx, bucket, false); derr == types.ErrVolumeNotEmpty {
 				_ = storageDisks[index].Delete(ctx, bucket, "", true)
 
 				_ = storageDisks[index].DeleteVol(ctx, bucket, false)
 
 				// Cleanup all the previously incomplete multiparts.
-				_ = storageDisks[index].Delete(ctx, openstorMetaMultipartBucket, bucket, true)
+				_ = storageDisks[index].Delete(ctx, types.OpenStorMetaMultipartBucket, bucket, true)
 			}
 		}
 	}
@@ -169,12 +170,12 @@ func (er erasureObjects) DeleteBucket(ctx context.Context, bucket string, forceD
 				if err := storageDisks[index].DeleteVol(ctx, bucket, forceDelete); err != nil {
 					return err
 				}
-				if err := storageDisks[index].Delete(ctx, openstorMetaMultipartBucket, bucket, true); err != errFileNotFound {
+				if err := storageDisks[index].Delete(ctx, types.OpenStorMetaMultipartBucket, bucket, true); err != types.ErrFileNotFound {
 					return err
 				}
 				return nil
 			}
-			return errDiskNotFound
+			return types.ErrDiskNotFound
 		}, index)
 	}
 
@@ -185,7 +186,7 @@ func (er erasureObjects) DeleteBucket(ctx context.Context, bucket string, forceD
 		for _, err := range dErrs {
 			if err != nil {
 				undoDeleteBucket(storageDisks, bucket)
-				return toObjectErr(err, bucket)
+				return types.ToObjectErr(err, bucket)
 			}
 		}
 
@@ -194,11 +195,11 @@ func (er erasureObjects) DeleteBucket(ctx context.Context, bucket string, forceD
 
 	writeQuorum := getWriteQuorum(len(storageDisks))
 	err := reduceWriteQuorumErrs(ctx, dErrs, bucketOpIgnoredErrs, writeQuorum)
-	if err == errErasureWriteQuorum {
+	if err == types.ErrErasureWriteQuorum {
 		undoDeleteBucket(storageDisks, bucket)
 	}
 	if err != nil {
-		return toObjectErr(err, bucket)
+		return types.ToObjectErr(err, bucket)
 	}
 
 	// If we reduce quorum to nil, means we have deleted buckets properly

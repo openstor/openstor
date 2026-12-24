@@ -20,6 +20,7 @@ import (
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
@@ -140,48 +141,48 @@ func TestConditionalMatchCapabilities(t *testing.T) {
 
 func TestConditionalMatchLockedCheck(t *testing.T) {
 	ctx := context.Background()
-	current := ObjectInfo{ETag: "current", UserTags: "environment=prod"}
+	current := types.ObjectInfo{ETag: "current", UserTags: "environment=prod"}
 	readErr := error(nil)
 	reads, authorized := 0, 0
-	get := func(_ context.Context, _, _ string, opts ObjectOptions) (ObjectInfo, error) {
+	get := func(_ context.Context, _, _ string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 		reads++
 		if !opts.NoLock || opts.VersionID != "" || !opts.Versioned {
 			t.Fatalf("must inspect the locked current version: %+v", opts)
 		}
 		return current, readErr
 	}
-	opts := ObjectOptions{Versioned: true, IfMatch: &ObjectIfMatchCondition{ETag: "current", Authorize: func(actual ObjectInfo) error {
+	opts := types.ObjectOptions{Versioned: true, IfMatch: &types.ObjectIfMatchCondition{ETag: "current", Authorize: func(actual types.ObjectInfo) error {
 		authorized++
 		if actual.UserTags != "environment=prod" {
 			t.Fatalf("authorization did not receive stored tags: %+v", actual)
 		}
 		return nil
 	}}}
-	if err := checkObjectWritePreconditions(ctx, "bucket", "key", ObjectOptions{}, get); err != nil || reads != 0 {
+	if err := checkObjectWritePreconditions(ctx, "bucket", "key", types.ObjectOptions{}, get); err != nil || reads != 0 {
 		t.Fatalf("unconditional write performed extra metadata IO: %v/%d", err, reads)
 	}
 	if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); err != nil || authorized != 1 {
 		t.Fatalf("authorized match failed: %v", err)
 	}
 	opts.IfMatch.ETag = "stale"
-	if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); !isErrPreconditionFailed(err) {
+	if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); !types.IsErrPreconditionFailed(err) {
 		t.Fatalf("mismatch=%v", err)
 	}
-	opts.IfMatch.Authorize = func(ObjectInfo) error { return errAuthentication }
+	opts.IfMatch.Authorize = func(types.ObjectInfo) error { return errAuthentication }
 	if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); err != errAuthentication {
 		t.Fatalf("condition revealed before authorization: %v", err)
 	}
-	readErr = ObjectNotFound{Bucket: "bucket", Object: "key"}
+	readErr = types.ObjectNotFound{Bucket: "bucket", Object: "key"}
 	if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); err != errAuthentication {
 		t.Fatalf("missing object revealed before authorization: %v", err)
 	}
-	opts.IfMatch.Authorize = func(actual ObjectInfo) error {
+	opts.IfMatch.Authorize = func(actual types.ObjectInfo) error {
 		if actual.UserTags != "" {
 			t.Fatal("missing object inherited stale tags")
 		}
 		return nil
 	}
-	if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); !isErrObjectNotFound(err) {
+	if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); !types.IsErrObjectNotFound(err) {
 		t.Fatalf("missing match=%v", err)
 	}
 	readErr = errors.New("metadata unavailable")
@@ -190,13 +191,13 @@ func TestConditionalMatchLockedCheck(t *testing.T) {
 	}
 	readErr = nil
 	opts.IfMatch.Authorize = nil
-	current.UserDefined = map[string]string{ReservedMetadataPrefix + "compression": compressionAlgorithmV2}
+	current.UserDefined = map[string]string{types.ReservedMetadataPrefix + "compression": types.CompressionAlgorithmV2}
 	if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); toAPIErrorCode(ctx, err) != ErrNotImplemented {
 		t.Fatalf("compressed validator must be rejected explicitly: %v", err)
 	}
 	current.UserDefined = nil
 	opts.IfMatch.Any = true
-	for _, invalid := range []ObjectInfo{{ETag: defaultEtag}, {}, {ETag: "directory", IsDir: true}} {
+	for _, invalid := range []types.ObjectInfo{{ETag: defaultEtag}, {}, {ETag: "directory", IsDir: true}} {
 		current = invalid
 		if err := checkObjectWritePreconditions(ctx, "bucket", "key", opts, get); toAPIErrorCode(ctx, err) != ErrNotImplemented {
 			t.Fatalf("non-authoritative wildcard accepted: %+v/%v", invalid, err)
@@ -226,13 +227,13 @@ func TestConditionalMatchEncryptedETag(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stored := ObjectInfo{Bucket: bucket, Name: object, ETag: hex.EncodeToString(key.SealETag(digest[:])), UserDefined: metadata}
+			stored := types.ObjectInfo{Bucket: bucket, Name: object, ETag: hex.EncodeToString(key.SealETag(digest[:])), UserDefined: metadata}
 			want := plain
 			if mode == "SSEC" {
 				want = stored.ETag[len(stored.ETag)-32:]
 			}
 			visible, err := objectIfMatchETag(bucket, object, stored)
-			if err != nil || visible != want || visible != getDecryptedETag(http.Header{}, stored, false) {
+			if err != nil || visible != want || visible != crypto.GetDecryptedETag(http.Header{}, stored, false, GlobalKMS) {
 				t.Fatalf("validator=%q want %q error=%v", visible, want, err)
 			}
 		})
@@ -274,9 +275,9 @@ func conditionalMatchRequest(t *testing.T, signature, method, target, data strin
 	return request
 }
 
-func conditionalMatchStored(t *testing.T, obj ObjectLayer, bucket, key, want string) {
+func conditionalMatchStored(t *testing.T, obj types.ObjectLayer, bucket, key, want string) {
 	t.Helper()
-	r, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, readLock, ObjectOptions{})
+	r, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,11 +290,11 @@ func conditionalMatchStored(t *testing.T, obj ObjectLayer, bucket, key, want str
 
 func TestConditionalMatchHTTPStorage(t *testing.T) {
 	defer DetectTestLeak(t)()
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		ctx := context.Background()
-		put := func(key, body, tags string) ObjectInfo {
+		put := func(key, body, tags string) types.ObjectInfo {
 			t.Helper()
-			info, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: tags}})
+			info, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: tags}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -324,7 +325,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 				if missing.Code != http.StatusNotFound {
 					t.Fatalf("missing=%d: %s", missing.Code, missing.Body.String())
 				}
-				if _, err := obj.GetObjectInfo(ctx, bucket, key+"-missing", ObjectOptions{}); !isErrObjectNotFound(err) {
+				if _, err := obj.GetObjectInfo(ctx, bucket, key+"-missing", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 					t.Fatalf("missing match created object: %v", err)
 				}
 			})
@@ -425,11 +426,11 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 		t.Run(backend+"/multipart", func(t *testing.T) {
 			const key = "multipart-match"
 			old := put(key, "current destination", "")
-			upload, err := obj.NewMultipartUpload(ctx, bucket, key, ObjectOptions{})
+			upload, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			part, err := obj.PutObjectPart(ctx, bucket, key, upload, 1, mustGetPutObjReader(t, strings.NewReader("multipart new"), 13, "", ""), ObjectOptions{})
+			part, err := obj.PutObjectPart(ctx, bucket, key, upload, 1, mustGetPutObjReader(t, strings.NewReader("multipart new"), 13, "", ""), types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}

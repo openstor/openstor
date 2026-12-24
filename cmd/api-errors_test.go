@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
@@ -33,25 +34,25 @@ var toAPIErrorTests = []struct {
 }{
 	{err: hash.BadDigest{}, errCode: ErrBadDigest},
 	{err: hash.SHA256Mismatch{}, errCode: ErrContentSHA256Mismatch},
-	{err: IncompleteBody{}, errCode: ErrIncompleteBody},
-	{err: ObjectExistsAsDirectory{}, errCode: ErrObjectExistsAsDirectory},
-	{err: BucketNameInvalid{}, errCode: ErrInvalidBucketName},
-	{err: BucketExists{}, errCode: ErrBucketAlreadyOwnedByYou},
-	{err: ObjectNotFound{}, errCode: ErrNoSuchKey},
-	{err: ObjectNameInvalid{}, errCode: ErrInvalidObjectName},
-	{err: InvalidUploadID{}, errCode: ErrNoSuchUpload},
-	{err: InvalidPart{}, errCode: ErrInvalidPart},
-	{err: InsufficientReadQuorum{}, errCode: ErrSlowDown},
-	{err: InsufficientWriteQuorum{}, errCode: ErrSlowDown},
-	{err: InvalidMarkerPrefixCombination{}, errCode: ErrNotImplemented},
-	{err: InvalidUploadIDKeyCombination{}, errCode: ErrNotImplemented},
-	{err: MalformedUploadID{}, errCode: ErrNoSuchUpload},
-	{err: PartTooSmall{}, errCode: ErrEntityTooSmall},
-	{err: BucketNotEmpty{}, errCode: ErrBucketNotEmpty},
-	{err: BucketNotFound{}, errCode: ErrNoSuchBucket},
-	{err: StorageFull{}, errCode: ErrStorageFull},
-	{err: NotImplemented{}, errCode: ErrNotImplemented},
-	{err: errSignatureMismatch, errCode: ErrSignatureDoesNotMatch},
+	{err: types.IncompleteBody{}, errCode: ErrIncompleteBody},
+	{err: types.ObjectExistsAsDirectory{}, errCode: ErrObjectExistsAsDirectory},
+	{err: types.BucketNameInvalid{}, errCode: ErrInvalidBucketName},
+	{err: types.BucketExists{}, errCode: ErrBucketAlreadyOwnedByYou},
+	{err: types.ObjectNotFound{}, errCode: ErrNoSuchKey},
+	{err: types.ObjectNameInvalid{}, errCode: ErrInvalidObjectName},
+	{err: types.InvalidUploadID{}, errCode: ErrNoSuchUpload},
+	{err: types.InvalidPart{}, errCode: ErrInvalidPart},
+	{err: types.InsufficientReadQuorum{}, errCode: ErrSlowDown},
+	{err: types.InsufficientWriteQuorum{}, errCode: ErrSlowDown},
+	{err: types.InvalidMarkerPrefixCombination{}, errCode: ErrNotImplemented},
+	{err: types.InvalidUploadIDKeyCombination{}, errCode: ErrNotImplemented},
+	{err: types.MalformedUploadID{}, errCode: ErrNoSuchUpload},
+	{err: types.PartTooSmall{}, errCode: ErrEntityTooSmall},
+	{err: types.BucketNotEmpty{}, errCode: ErrBucketNotEmpty},
+	{err: types.BucketNotFound{}, errCode: ErrNoSuchBucket},
+	{err: types.StorageFull{}, errCode: ErrStorageFull},
+	{err: types.NotImplemented{}, errCode: ErrNotImplemented},
+	{err: types.ErrSignatureMismatch, errCode: ErrSignatureDoesNotMatch},
 
 	// SSE-C errors
 	{err: crypto.ErrInvalidCustomerAlgorithm, errCode: ErrInvalidSSECustomerAlgorithm},
@@ -59,7 +60,7 @@ var toAPIErrorTests = []struct {
 	{err: crypto.ErrInvalidCustomerKey, errCode: ErrAccessDenied},
 	{err: crypto.ErrMissingCustomerKeyMD5, errCode: ErrMissingSSECustomerKeyMD5},
 	{err: crypto.ErrCustomerKeyMD5Mismatch, errCode: ErrSSECustomerKeyMD5Mismatch},
-	{err: errObjectTampered, errCode: ErrObjectTampered},
+	{err: crypto.ErrObjectTampered, errCode: ErrObjectTampered},
 
 	{err: nil, errCode: ErrNone},
 	{err: errors.New("Custom error"), errCode: ErrInternalError}, // Case where err type is unknown.

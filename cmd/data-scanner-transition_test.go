@@ -8,27 +8,30 @@ import (
 	"testing"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 func TestScannerLifecyclePendingAndRestoreWithoutRules(t *testing.T) {
-	base := ObjectInfo{Bucket: "bucket", Name: "logs/item", ModTime: time.Now().Add(-30 * 24 * time.Hour), VersionID: "old", SuccessorModTime: time.Now().Add(-10 * 24 * time.Hour)}
+	base := types.ObjectInfo{Bucket: "bucket", Name: "logs/item", ModTime: time.Now().Add(-30 * 24 * time.Hour), VersionID: "old", SuccessorModTime: time.Now().Add(-10 * 24 * time.Hour)}
 	for _, tc := range []struct {
 		name   string
-		change func(*ObjectInfo)
+		change func(*types.ObjectInfo)
 		want   lifecycle.Action
 	}{
-		{"pending-noncurrent", func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending }, lifecycle.TransitionVersionAction},
-		{"pending-current", func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending; o.IsLatest = true }, lifecycle.TransitionAction},
-		{"pending-unversioned", func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending; o.VersionID = "" }, lifecycle.TransitionAction},
-		{"pending-marker", func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending; o.DeleteMarker = true }, lifecycle.NoneAction},
-		{"complete", func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionComplete }, lifecycle.NoneAction},
-		{"restore-ongoing-without-config", func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionComplete; o.RestoreOngoing = true }, lifecycle.TransitionVersionAction},
-		{"restored-noncurrent", func(o *ObjectInfo) {
+		{"pending-noncurrent", func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending }, lifecycle.TransitionVersionAction},
+		{"pending-current", func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending; o.IsLatest = true }, lifecycle.TransitionAction},
+		{"pending-unversioned", func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending; o.VersionID = "" }, lifecycle.TransitionAction},
+		{"pending-marker", func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending; o.DeleteMarker = true }, lifecycle.NoneAction},
+		{"complete", func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionComplete }, lifecycle.NoneAction},
+		{"restore-ongoing-without-config", func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionComplete; o.RestoreOngoing = true }, lifecycle.TransitionVersionAction},
+		{"restored-noncurrent", func(o *types.ObjectInfo) {
 			o.TransitionStatus = lifecycle.TransitionComplete
 			o.RestoreExpires = time.Now().Add(-time.Hour)
 		}, lifecycle.DeleteRestoredVersionAction},
-		{"restored-unversioned", func(o *ObjectInfo) {
+		{"restored-unversioned", func(o *types.ObjectInfo) {
 			o.TransitionStatus = lifecycle.TransitionComplete
 			o.RestoreExpires = time.Now().Add(-time.Hour)
 			o.VersionID = ""
@@ -59,52 +62,53 @@ func TestScannerLifecyclePendingAndRestoreWithoutRules(t *testing.T) {
 }
 
 type scannerLifecycleFreshObjectLayer struct {
-	ObjectLayer
-	fresh       ObjectInfo
+	types.ObjectLayer
+
+	fresh       types.ObjectInfo
 	err         error
 	reads       int
 	deletes     int
 	bucket, key string
 	versionID   string
-	locks       *nsLockMap
+	locks       *storagelock.NSLockMap
 }
 
-func (o *scannerLifecycleFreshObjectLayer) NewNSLock(bucket string, objects ...string) RWLocker {
+func (o *scannerLifecycleFreshObjectLayer) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
 	return o.locks.NewNSLock(nil, bucket, objects...)
 }
 
-func (o *scannerLifecycleFreshObjectLayer) GetObjectInfo(_ context.Context, bucket, key string, opts ObjectOptions) (ObjectInfo, error) {
+func (o *scannerLifecycleFreshObjectLayer) GetObjectInfo(_ context.Context, bucket, key string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	o.reads++
 	o.bucket, o.key, o.versionID = bucket, key, opts.VersionID
 	return o.fresh, o.err
 }
 
-func (o *scannerLifecycleFreshObjectLayer) DeleteObject(context.Context, string, string, ObjectOptions) (ObjectInfo, error) {
+func (o *scannerLifecycleFreshObjectLayer) DeleteObject(context.Context, string, string, types.ObjectOptions) (types.ObjectInfo, error) {
 	o.deletes++
-	return ObjectInfo{}, errors.New("stale scan must not mutate metadata")
+	return types.ObjectInfo{}, errors.New("stale scan must not mutate metadata")
 }
 
 func TestScannerLifecycleRechecksFreshObjectState(t *testing.T) {
-	base := ObjectInfo{Bucket: "bucket", Name: "logs/item", ModTime: time.Now().Add(-30 * 24 * time.Hour), VersionID: "old", SuccessorModTime: time.Now().Add(-10 * 24 * time.Hour), Size: 23}
+	base := types.ObjectInfo{Bucket: "bucket", Name: "logs/item", ModTime: time.Now().Add(-30 * 24 * time.Hour), VersionID: "old", SuccessorModTime: time.Now().Add(-10 * 24 * time.Hour), Size: 23}
 	tagged := lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Filter: lifecycle.Filter{Tag: lifecycle.Tag{Key: "environment", Value: "prod"}}, NoncurrentVersionTransition: lifecycle.NoncurrentVersionTransition{NoncurrentDays: 1, StorageClass: "archive"}}}}
 	for _, tc := range []struct {
 		name    string
 		lc      *lifecycle.Lifecycle
-		scanned func(*ObjectInfo)
-		fresh   func(*ObjectInfo)
+		scanned func(*types.ObjectInfo)
+		fresh   func(*types.ObjectInfo)
 		err     error
 		size    int64
 	}{
-		{"tag-changed", &tagged, func(o *ObjectInfo) { o.UserTags = "environment=prod" }, func(o *ObjectInfo) { o.UserTags = "environment=dev" }, nil, base.Size},
-		{"pending-completed-without-config", nil, func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending }, func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionComplete }, nil, base.Size},
-		{"restore-renewed-without-config", nil, func(o *ObjectInfo) {
+		{"tag-changed", &tagged, func(o *types.ObjectInfo) { o.UserTags = "environment=prod" }, func(o *types.ObjectInfo) { o.UserTags = "environment=dev" }, nil, base.Size},
+		{"pending-completed-without-config", nil, func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending }, func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionComplete }, nil, base.Size},
+		{"restore-renewed-without-config", nil, func(o *types.ObjectInfo) {
 			o.TransitionStatus = lifecycle.TransitionComplete
 			o.RestoreExpires = time.Now().Add(-time.Hour)
-		}, func(o *ObjectInfo) {
+		}, func(o *types.ObjectInfo) {
 			o.TransitionStatus = lifecycle.TransitionComplete
 			o.RestoreExpires = time.Now().Add(time.Hour)
 		}, nil, base.Size},
-		{"pending-object-removed", nil, func(o *ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending }, func(*ObjectInfo) {}, ObjectNotFound{Bucket: base.Bucket, Object: base.Name}, 0},
+		{"pending-object-removed", nil, func(o *types.ObjectInfo) { o.TransitionStatus = lifecycle.TransitionPending }, func(*types.ObjectInfo) {}, types.ObjectNotFound{Bucket: base.Bucket, Object: base.Name}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			scanned, fresh := base, base
@@ -125,7 +129,7 @@ func TestScannerLifecycleRechecksFreshObjectState(t *testing.T) {
 func TestScannerLifecycleNoActionSkipsFreshLookup(t *testing.T) {
 	obj := &scannerLifecycleFreshObjectLayer{}
 	item := scannerItem{bucket: "bucket", objectName: "item"}
-	oi := ObjectInfo{Name: "item", ModTime: time.Now(), Size: 23}
+	oi := types.ObjectInfo{Name: "item", ModTime: time.Now(), Size: 23}
 	if applied, size := item.applyLifecycle(context.Background(), obj, actionMeta{oi: oi}); applied || size != oi.Size || obj.reads != 0 {
 		t.Fatalf("inactive scan performed work: applied=%v size=%d reads=%d", applied, size, obj.reads)
 	}
@@ -134,12 +138,12 @@ func TestScannerLifecycleNoActionSkipsFreshLookup(t *testing.T) {
 func TestScannerLifecycleQueuesPersistedWorkWithoutRules(t *testing.T) {
 	savedState := globalTransitionState
 	t.Cleanup(func() { globalTransitionState = savedState })
-	globalTransitionState = &transitionState{transitionCh: make(chan ObjectInfo, 2)}
+	globalTransitionState = &transitionState{transitionCh: make(chan types.ObjectInfo, 2)}
 	for _, status := range []string{lifecycle.TransitionPending, lifecycle.TransitionComplete} {
-		oi := ObjectInfo{Bucket: "bucket", Name: "logs/item", ModTime: time.Now().Add(-30 * 24 * time.Hour), VersionID: "old", Size: 23,
+		oi := types.ObjectInfo{Bucket: "bucket", Name: "logs/item", ModTime: time.Now().Add(-30 * 24 * time.Hour), VersionID: "old", Size: 23,
 			TransitionStatus: status, RestoreOngoing: status == lifecycle.TransitionComplete,
-			TransitionedObject: &TransitionedObject{ARN: "arn:openstor:ilm::persisted-tier:archive", Key: "persisted-key", VersionID: "remote-version"}}
-		obj := &scannerLifecycleFreshObjectLayer{fresh: oi, locks: newNSLock(false)}
+			TransitionedObject: &types.TransitionedObject{ARN: "arn:openstor:ilm::persisted-tier:archive", Key: "persisted-key", VersionID: "remote-version"}}
+		obj := &scannerLifecycleFreshObjectLayer{fresh: oi, locks: storagelock.NewNSLockMap(false)}
 		item := scannerItem{bucket: oi.Bucket, prefix: "logs", objectName: "item"}
 		scanned := oi
 		if status == lifecycle.TransitionComplete {
@@ -172,7 +176,7 @@ func TestScannerLifecycleQueuesPersistedWorkWithoutRules(t *testing.T) {
 func TestScannerLifecycleQueuesPendingDeletionDespitePolicyChanges(t *testing.T) {
 	savedExpiry, savedTransition := globalExpiryState, globalTransitionState
 	t.Cleanup(func() { globalExpiryState, globalTransitionState = savedExpiry, savedTransition })
-	for _, version := range []string{"old", nullVersionID, ""} {
+	for _, version := range []string{"old", types.NullVersionID, ""} {
 		for _, policy := range []struct {
 			name string
 			lc   *lifecycle.Lifecycle
@@ -184,7 +188,7 @@ func TestScannerLifecycleQueuesPendingDeletionDespitePolicyChanges(t *testing.T)
 		} {
 			t.Run(version+"-"+policy.name, func(t *testing.T) {
 				globalExpiryState = &expiryState{expiryCh: make(chan expiryTask, 1)}
-				globalTransitionState = &transitionState{transitionCh: make(chan ObjectInfo, 1)}
+				globalTransitionState = &transitionState{transitionCh: make(chan types.ObjectInfo, 1)}
 				oi := expiryTestObject()
 				oi.VersionID = version
 				oi = expiryTestDeletionIntent(t, oi)
@@ -198,14 +202,14 @@ func TestScannerLifecycleQueuesPendingDeletionDespitePolicyChanges(t *testing.T)
 				}
 				wantVersion := version
 				if wantVersion == "" {
-					wantVersion = nullVersionID
+					wantVersion = types.NullVersionID
 				}
 				if obj.reads != 1 || obj.versionID != wantVersion || len(globalTransitionState.transitionCh) != 0 {
 					t.Fatalf("pending deletion selected a transition/latest-version instead of exact source: reads=%d version=%q", obj.reads, obj.versionID)
 				}
 				select {
 				case queued := <-globalExpiryState.expiryCh:
-					if !queued.versionExpiry || queued.objInfo.VersionID != oi.VersionID || queued.objInfo.UserDefined[transitionDeleteIntentKey] != oi.UserDefined[transitionDeleteIntentKey] {
+					if !queued.versionExpiry || queued.objInfo.VersionID != oi.VersionID || queued.objInfo.UserDefined[types.TransitionDeleteIntentKey] != oi.UserDefined[types.TransitionDeleteIntentKey] {
 						t.Fatalf("pending deletion lost permanent/exact identity in its queue: %+v", queued)
 					}
 				default:
@@ -222,17 +226,17 @@ func TestScannerLifecycleRetainsInvalidDeletionIntent(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		changeScanned bool
-		change        func(*ObjectInfo)
+		change        func(*types.ObjectInfo)
 	}{
-		{"corrupt-scanned", true, func(oi *ObjectInfo) { oi.UserDefined[transitionDeleteIntentKey] = "{" }},
-		{"corrupt-fresh", false, func(oi *ObjectInfo) { oi.UserDefined[transitionDeleteIntentKey] = "{" }},
-		{"mismatched-fresh", false, func(oi *ObjectInfo) {
+		{"corrupt-scanned", true, func(oi *types.ObjectInfo) { oi.UserDefined[types.TransitionDeleteIntentKey] = "{" }},
+		{"corrupt-fresh", false, func(oi *types.ObjectInfo) { oi.UserDefined[types.TransitionDeleteIntentKey] = "{" }},
+		{"mismatched-fresh", false, func(oi *types.ObjectInfo) {
 			ref := *oi.TransitionedObject
 			ref.Key += "changed"
 			oi.TransitionedObject = &ref
 		}},
-		{"missing-fresh-locator", false, func(oi *ObjectInfo) { oi.TransitionedObject = nil }},
-		{"intent-cleared-after-scan", false, func(oi *ObjectInfo) { delete(oi.UserDefined, transitionDeleteIntentKey) }},
+		{"missing-fresh-locator", false, func(oi *types.ObjectInfo) { oi.TransitionedObject = nil }},
+		{"intent-cleared-after-scan", false, func(oi *types.ObjectInfo) { delete(oi.UserDefined, types.TransitionDeleteIntentKey) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			globalExpiryState = &expiryState{expiryCh: make(chan expiryTask, 1)}

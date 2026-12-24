@@ -57,6 +57,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/rest"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy"
@@ -182,12 +183,12 @@ func calculateSignedChunkLength(chunkDataSize int64) int64 {
 		2 // CRLF
 }
 
-func mustGetPutObjReader(t TestErrHandler, data io.Reader, size int64, md5hex, sha256hex string) *PutObjReader {
+func mustGetPutObjReader(t TestErrHandler, data io.Reader, size int64, md5hex, sha256hex string) *types.PutObjReader {
 	hr, err := hash.NewReader(data, size, md5hex, sha256hex, size)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewPutObjReader(hr)
+	return types.NewPutObjReader(hr)
 }
 
 // calculateSignedChunkLength - calculates the length of the overall stream (data + metadata)
@@ -213,10 +214,10 @@ func calculateStreamContentLength(dataLen, chunkSize int64) int64 {
 // test run and eventually trip the -race -timeout 20m budget.
 var (
 	trackedTestObjectLayersMu sync.Mutex
-	trackedTestObjectLayers   []ObjectLayer
+	trackedTestObjectLayers   []types.ObjectLayer
 )
 
-func trackTestObjectLayer(obj ObjectLayer) {
+func trackTestObjectLayer(obj types.ObjectLayer) {
 	if obj == nil {
 		return
 	}
@@ -241,7 +242,7 @@ func shutdownTrackedTestObjectLayers() {
 // registers a tb.Cleanup to Shutdown the layer when the test (or its parent)
 // finishes, so that goroutines spawned in NewFSObjectLayer (cleanupStaleUploads,
 // etc.) do not leak across the rest of the test run.
-func prepareFS(tb testing.TB) (ObjectLayer, string, error) {
+func prepareFS(tb testing.TB) (types.ObjectLayer, string, error) {
 	nDisks := 1
 	fsDirs, err := getRandomDisks(nDisks)
 	if err != nil {
@@ -279,11 +280,11 @@ func skipIfWindowsErasureExec(t testing.TB) {
 	}
 }
 
-func prepareErasureSets32(ctx context.Context) (ObjectLayer, []string, error) {
+func prepareErasureSets32(ctx context.Context) (types.ObjectLayer, []string, error) {
 	return prepareErasure(ctx, 32)
 }
 
-func prepareErasure(ctx context.Context, nDisks int) (ObjectLayer, []string, error) {
+func prepareErasure(ctx context.Context, nDisks int) (types.ObjectLayer, []string, error) {
 	fsDirs, err := getRandomDisks(nDisks)
 	if err != nil {
 		return nil, nil, err
@@ -296,12 +297,12 @@ func prepareErasure(ctx context.Context, nDisks int) (ObjectLayer, []string, err
 	return obj, fsDirs, nil
 }
 
-func prepareErasure16(ctx context.Context) (ObjectLayer, []string, error) {
+func prepareErasure16(ctx context.Context) (types.ObjectLayer, []string, error) {
 	return prepareErasure(ctx, 16)
 }
 
 // Initialize FS objects.
-func initFSObjects(disk string, t *testing.T) (obj ObjectLayer) {
+func initFSObjects(disk string, t *testing.T) (obj types.ObjectLayer) {
 	var err error
 	obj, err = NewFSObjectLayer(GlobalContext, disk)
 	if err != nil {
@@ -383,11 +384,11 @@ func isSameType(obj1, obj2 interface{}) bool {
 //	defer s.Stop()
 type TestServer struct {
 	Root      string
-	Disks     EndpointServerPools
+	Disks     types.EndpointServerPools
 	AccessKey string
 	SecretKey string
 	Server    *httptest.Server
-	Obj       ObjectLayer
+	Obj       types.ObjectLayer
 	cancel    context.CancelFunc
 }
 
@@ -503,7 +504,7 @@ func resetGlobalConfig() {
 }
 
 func resetGlobalEndpoints() {
-	globalEndpoints = EndpointServerPools{}
+	globalEndpoints = types.EndpointServerPools{}
 }
 
 func resetGlobalIsErasure() {
@@ -568,7 +569,7 @@ func setTestConfigRegion(c config.Config, name string) {
 }
 
 // Configure the server for the test run.
-func newTestConfig(bucketLocation string, obj ObjectLayer) (err error) {
+func newTestConfig(bucketLocation string, obj types.ObjectLayer) (err error) {
 	// Initialize server config.
 	if err = newSrvConfig(obj); err != nil {
 		return err
@@ -748,7 +749,7 @@ func signStreamingRequest(req *http.Request, accessKey, secretKey string, currTi
 		globalOpenStorDefaultRegion,
 		string(serviceS3),
 		"aws4_request",
-	}, SlashSeparator)
+	}, types.SlashSeparator)
 
 	stringToSign := "AWS4-HMAC-SHA256" + "\n" + currTime.Format(iso8601Format) + "\n"
 	stringToSign = stringToSign + scope + "\n"
@@ -763,7 +764,7 @@ func signStreamingRequest(req *http.Request, accessKey, secretKey string, currTi
 
 	// final Authorization header
 	parts := []string{
-		"AWS4-HMAC-SHA256" + " Credential=" + accessKey + SlashSeparator + scope,
+		"AWS4-HMAC-SHA256" + " Credential=" + accessKey + types.SlashSeparator + scope,
 		"SignedHeaders=" + signedHeaders,
 		"Signature=" + signature,
 	}
@@ -828,7 +829,7 @@ func assembleStreamingChunks(req *http.Request, body io.ReadSeeker, chunkSize in
 			regionStr,
 			string(serviceS3),
 			"aws4_request",
-		}, SlashSeparator)
+		}, types.SlashSeparator)
 
 		stringToSign := "AWS4-HMAC-SHA256-PAYLOAD" + "\n"
 		stringToSign = stringToSign + currTime.Format(iso8601Format) + "\n"
@@ -1044,7 +1045,7 @@ func signRequestV4(req *http.Request, accessKey, secretKey string) error {
 		region,
 		string(serviceS3),
 		"aws4_request",
-	}, SlashSeparator)
+	}, types.SlashSeparator)
 
 	stringToSign := "AWS4-HMAC-SHA256" + "\n" + currTime.Format(iso8601Format) + "\n"
 	stringToSign = stringToSign + scope + "\n"
@@ -1059,7 +1060,7 @@ func signRequestV4(req *http.Request, accessKey, secretKey string) error {
 
 	// final Authorization header
 	parts := []string{
-		"AWS4-HMAC-SHA256" + " Credential=" + accessKey + SlashSeparator + scope,
+		"AWS4-HMAC-SHA256" + " Credential=" + accessKey + types.SlashSeparator + scope,
 		"SignedHeaders=" + signedHeaders,
 		"Signature=" + signature,
 	}
@@ -1071,7 +1072,7 @@ func signRequestV4(req *http.Request, accessKey, secretKey string) error {
 
 // getCredentialString generate a credential string.
 func getCredentialString(accessKeyID, location string, t time.Time) string {
-	return accessKeyID + SlashSeparator + getScope(t, location)
+	return accessKeyID + types.SlashSeparator + getScope(t, location)
 }
 
 // getMD5HashBase64 returns MD5 hash in base64 encoding of given data.
@@ -1237,9 +1238,9 @@ func (t *EOFWriter) Write(p []byte) (n int, err error) {
 
 // construct URL for http requests for bucket operations.
 func makeTestTargetURL(endPoint, bucketName, objectName string, queryValues url.Values) string {
-	urlStr := endPoint + SlashSeparator
+	urlStr := endPoint + types.SlashSeparator
 	if bucketName != "" {
-		urlStr = urlStr + bucketName + SlashSeparator
+		urlStr = urlStr + bucketName + types.SlashSeparator
 	}
 	if objectName != "" {
 		urlStr = urlStr + s3utils.EncodePath(objectName)
@@ -1485,7 +1486,7 @@ func getRandomDisks(N int) ([]string, error) {
 }
 
 // Initialize object layer with the supplied disks, objectLayer is nil upon any error.
-func newTestObjectLayer(ctx context.Context, endpointServerPools EndpointServerPools) (newObject ObjectLayer, err error) {
+func newTestObjectLayer(ctx context.Context, endpointServerPools types.EndpointServerPools) (newObject types.ObjectLayer, err error) {
 	// For FS only, directly use the disk.
 	if endpointServerPools.NEndpoints() == 1 {
 		// Initialize new FS object layer.
@@ -1505,13 +1506,13 @@ func newTestObjectLayer(ctx context.Context, endpointServerPools EndpointServerP
 }
 
 // initObjectLayer - Instantiates object layer and returns it.
-func initObjectLayer(ctx context.Context, endpointServerPools EndpointServerPools) (ObjectLayer, []StorageAPI, error) {
+func initObjectLayer(ctx context.Context, endpointServerPools types.EndpointServerPools) (types.ObjectLayer, []types.StorageAPI, error) {
 	objLayer, err := newTestObjectLayer(ctx, endpointServerPools)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	var formattedDisks []StorageAPI
+	var formattedDisks []types.StorageAPI
 	// Should use the object layer tests for validating cache.
 	if z, ok := objLayer.(*erasureServerPools); ok {
 		formattedDisks = z.serverPools[0].GetDisks(0)()
@@ -1542,7 +1543,7 @@ func removeDiskN(disks []string, n int) {
 // initializes the specified API endpoints for the tests.
 // initialize the root and returns its path.
 // return credentials.
-func initAPIHandlerTest(obj ObjectLayer, endpoints []string) (string, http.Handler, error) {
+func initAPIHandlerTest(obj types.ObjectLayer, endpoints []string) (string, http.Handler, error) {
 	newAllSubsystems()
 
 	initAllSubsystems(context.Background(), obj)
@@ -1551,7 +1552,7 @@ func initAPIHandlerTest(obj ObjectLayer, endpoints []string) (string, http.Handl
 	bucketName := getRandomBucketName()
 
 	// Create bucket.
-	err := obj.MakeBucketWithLocation(context.Background(), bucketName, BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucketName, types.BucketOptions{})
 	if err != nil {
 		// failed to create newbucket, return err.
 		return "", nil, err
@@ -1565,7 +1566,7 @@ func initAPIHandlerTest(obj ObjectLayer, endpoints []string) (string, http.Handl
 // prepare test backend.
 // create FS/Erasure/ErasureSet backend.
 // return object layer, backend disks.
-func prepareTestBackend(ctx context.Context, instanceType string) (ObjectLayer, []string, error) {
+func prepareTestBackend(ctx context.Context, instanceType string) (types.ObjectLayer, []string, error) {
 	switch instanceType {
 	// Total number of disks for Erasure sets backend is set to 32.
 	case ErasureSetsTestStr:
@@ -1595,7 +1596,7 @@ func prepareTestBackend(ctx context.Context, instanceType string) (ObjectLayer, 
 // The test works in 2 steps, here is the description of the steps.
 //
 //	STEP 1: Call the handler with the unsigned HTTP request (anonReq), assert for the `ErrAccessDenied` error response.
-func ExecObjectLayerAPIAnonTest(t *testing.T, _ ObjectLayer, testName, bucketName, objectName, instanceType string, apiRouter http.Handler,
+func ExecObjectLayerAPIAnonTest(t *testing.T, _ types.ObjectLayer, testName, bucketName, objectName, instanceType string, apiRouter http.Handler,
 	anonReq *http.Request, _ *policy.Policy) {
 
 	anonTestStr := "Anonymous HTTP request test"
@@ -1800,17 +1801,17 @@ func ExecExtendedObjectLayerAPITest(t *testing.T, objAPITest objAPITestType, end
 }
 
 // function to be passed to ExecObjectLayerAPITest, for executing object layr API handler tests.
-type objAPITestType func(obj ObjectLayer, instanceType string, bucketName string,
+type objAPITestType func(obj types.ObjectLayer, instanceType string, bucketName string,
 	apiRouter http.Handler, credentials auth.Credentials, t *testing.T)
 
 // Regular object test type.
-type objTestType func(obj ObjectLayer, instanceType string, t TestErrHandler)
+type objTestType func(obj types.ObjectLayer, instanceType string, t TestErrHandler)
 
 // Special test type for test with directories
-type objTestTypeWithDirs func(obj ObjectLayer, instanceType string, dirs []string, t TestErrHandler)
+type objTestTypeWithDirs func(obj types.ObjectLayer, instanceType string, dirs []string, t TestErrHandler)
 
 // Special object test type for disk not found situations.
-type objTestDiskNotFoundType func(obj ObjectLayer, instanceType string, dirs []string, t *testing.T)
+type objTestDiskNotFoundType func(obj types.ObjectLayer, instanceType string, dirs []string, t *testing.T)
 
 // ExecObjectLayerTest - executes object layer tests.
 // Creates single node and Erasure ObjectLayer instance and runs test for both the layers.
@@ -1930,7 +1931,7 @@ func ExecObjectLayerDiskAlteredTest(t *testing.T, objTest objTestDiskNotFoundTyp
 }
 
 // Special object test type for stale files situations.
-type objTestStaleFilesType func(obj ObjectLayer, instanceType string, dirs []string, t *testing.T)
+type objTestStaleFilesType func(obj types.ObjectLayer, instanceType string, dirs []string, t *testing.T)
 
 // ExecObjectLayerStaleFilesTest - executes object layer tests those leaves stale
 // files/directories under .openstor/tmp.  Creates Erasure ObjectLayer instance and runs test for Erasure layer.
@@ -2051,7 +2052,7 @@ func generateTLSCertKey(host string) ([]byte, []byte, error) {
 	return certOut.Bytes(), keyOut.Bytes(), nil
 }
 
-func mustGetPoolEndpoints(args ...string) EndpointServerPools {
+func mustGetPoolEndpoints(args ...string) types.EndpointServerPools {
 	endpoints := mustGetNewEndpoints(args...)
 	drivesPerSet := len(args)
 	setCount := 1
@@ -2059,23 +2060,23 @@ func mustGetPoolEndpoints(args ...string) EndpointServerPools {
 		drivesPerSet = 16
 		setCount = len(args) / 16
 	}
-	return []PoolEndpoints{{
+	return []types.PoolEndpoints{{
 		SetCount:     setCount,
 		DrivesPerSet: drivesPerSet,
 		Endpoints:    endpoints,
 	}}
 }
 
-func mustGetNewEndpoints(args ...string) (endpoints Endpoints) {
+func mustGetNewEndpoints(args ...string) (endpoints types.Endpoints) {
 	endpoints, err := NewEndpoints(args...)
 	globalLogger.FatalIf(err, "unable to create new endpoint list")
 	return endpoints
 }
 
-func getEndpointsLocalAddr(endpointServerPools EndpointServerPools) string {
+func getEndpointsLocalAddr(endpointServerPools types.EndpointServerPools) string {
 	for _, endpoints := range endpointServerPools {
 		for _, endpoint := range endpoints.Endpoints {
-			if endpoint.IsLocal && endpoint.Type() == URLEndpointType {
+			if endpoint.IsLocal && endpoint.Type() == types.URLEndpointType {
 				return endpoint.Host
 			}
 		}
@@ -2110,8 +2111,8 @@ func randomizeBytes(s []byte, seed int64) []byte {
 }
 
 func TestToErrIsNil(t *testing.T) {
-	if toObjectErr(nil) != nil {
-		t.Errorf("Test expected to return nil, failed instead got a non-nil value %s", toObjectErr(nil))
+	if types.ToObjectErr(nil) != nil {
+		t.Errorf("Test expected to return nil, failed instead got a non-nil value %s", types.ToObjectErr(nil))
 	}
 	if toStorageErr(nil) != nil {
 		t.Errorf("Test expected to return nil, failed instead got a non-nil value %s", toStorageErr(nil))
@@ -2180,7 +2181,7 @@ func uploadTestObject(t *testing.T, apiRouter http.Handler, creds auth.Credentia
 		upID := multipartResponse.UploadID
 
 		// Upload each part
-		var cp []CompletePart
+		var cp []types.CompletePart
 		cumulativeSum := int64(0)
 		for i, partLen := range partSizes {
 			partID := i + 1
@@ -2201,14 +2202,14 @@ func uploadTestObject(t *testing.T, apiRouter http.Handler, creds auth.Credentia
 				if etag == "" {
 					t.Fatalf("Unexpected empty etag")
 				}
-				cp = append(cp, CompletePart{partID, etag[1 : len(etag)-1]})
+				cp = append(cp, types.CompletePart{PartNumber: partID, ETag: etag[1 : len(etag)-1]})
 			} else {
 				t.Fatalf("Missing etag header")
 			}
 		}
 
 		// Call CompleteMultipart API
-		compMpBody, err := xml.Marshal(CompleteMultipartUpload{Parts: cp})
+		compMpBody, err := xml.Marshal(types.CompleteMultipartUpload{Parts: cp})
 		if err != nil {
 			t.Fatalf("Unexpected err: %#v", err)
 		}

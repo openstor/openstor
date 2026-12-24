@@ -22,6 +22,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -86,7 +88,7 @@ func bootModtimes(diskCount int) []time.Time {
 
 // Extracts list of times from FileInfo slice and returns, skips
 // slice elements which have errors.
-func listObjectModtimes(partsMetadata []FileInfo, errs []error) (modTimes []time.Time) {
+func listObjectModtimes(partsMetadata []types.FileInfo, errs []error) (modTimes []time.Time) {
 	modTimes = bootModtimes(len(partsMetadata))
 	for index, metadata := range partsMetadata {
 		if errs[index] != nil {
@@ -122,8 +124,8 @@ func listObjectModtimes(partsMetadata []FileInfo, errs []error) (modTimes []time
 // - a slice of disks where disk having 'older' xl.meta (or nothing)
 // are set to nil.
 // - latest (in time) of the maximally occurring modTime(s).
-func listOnlineDisks(disks []StorageAPI, partsMetadata []FileInfo, errs []error) (onlineDisks []StorageAPI, modTime time.Time, dataDir string) {
-	onlineDisks = make([]StorageAPI, len(disks))
+func listOnlineDisks(disks []types.StorageAPI, partsMetadata []types.FileInfo, errs []error) (onlineDisks []types.StorageAPI, modTime time.Time, dataDir string) {
+	onlineDisks = make([]types.StorageAPI, len(disks))
 
 	// List all the file commit ids from parts metadata.
 	modTimes := listObjectModtimes(partsMetadata, errs)
@@ -152,10 +154,10 @@ func listOnlineDisks(disks []StorageAPI, partsMetadata []FileInfo, errs []error)
 }
 
 // Returns the latest updated FileInfo files and error in case of failure.
-func getLatestFileInfo(ctx context.Context, partsMetadata []FileInfo, errs []error) (FileInfo, error) {
+func getLatestFileInfo(ctx context.Context, partsMetadata []types.FileInfo, errs []error) (types.FileInfo, error) {
 	// There should be atleast half correct entries, if not return failure
 	if reducedErr := reduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, len(partsMetadata)/2); reducedErr != nil {
-		return FileInfo{}, reducedErr
+		return types.FileInfo{}, reducedErr
 	}
 
 	// List all the file commit ids from parts metadata.
@@ -171,7 +173,7 @@ func getLatestFileInfo(ctx context.Context, partsMetadata []FileInfo, errs []err
 
 	// Count all latest updated FileInfo values
 	var count int
-	var latestFileInfo FileInfo
+	var latestFileInfo types.FileInfo
 
 	// Reduce list of UUIDs to a single common value - i.e. the last updated Time
 	modTime, dataDir := commonTime(modTimes, dataDirs)
@@ -184,7 +186,7 @@ func getLatestFileInfo(ctx context.Context, partsMetadata []FileInfo, errs []err
 		}
 	}
 	if count < len(partsMetadata)/2 {
-		return FileInfo{}, errErasureReadQuorum
+		return types.FileInfo{}, types.ErrErasureReadQuorum
 	}
 
 	return latestFileInfo, nil
@@ -197,9 +199,9 @@ func getLatestFileInfo(ctx context.Context, partsMetadata []FileInfo, errs []err
 //
 //   - slice of errors about the state of data files on disk - can have
 //     a not-found error or a hash-mismatch error.
-func disksWithAllParts(ctx context.Context, onlineDisks []StorageAPI, partsMetadata []FileInfo, errs []error, bucket,
-	object string, scanMode madmin.HealScanMode) ([]StorageAPI, []error) {
-	availableDisks := make([]StorageAPI, len(onlineDisks))
+func disksWithAllParts(ctx context.Context, onlineDisks []types.StorageAPI, partsMetadata []types.FileInfo, errs []error, bucket,
+	object string, scanMode madmin.HealScanMode) ([]types.StorageAPI, []error) {
+	availableDisks := make([]types.StorageAPI, len(onlineDisks))
 	dataErrs := make([]error, len(onlineDisks))
 
 	inconsistent := 0
@@ -234,7 +236,7 @@ func disksWithAllParts(ctx context.Context, onlineDisks []StorageAPI, partsMetad
 			continue
 		}
 		if onlineDisk == nil {
-			dataErrs[i] = errDiskNotFound
+			dataErrs[i] = types.ErrDiskNotFound
 			continue
 		}
 		meta := partsMetadata[i]
@@ -247,20 +249,20 @@ func disksWithAllParts(ctx context.Context, onlineDisks []StorageAPI, partsMetad
 				// Erasure distribution is not the same as onlineDisks
 				// attempt a fix if possible, assuming other entries
 				// might have the right erasure distribution.
-				partsMetadata[i] = FileInfo{}
-				dataErrs[i] = errFileCorrupt
+				partsMetadata[i] = types.FileInfo{}
+				dataErrs[i] = types.ErrFileCorrupt
 				continue
 			}
 
 			// Since erasure.Distribution is trustable we can fix the mismatching erasure.Index
 			if meta.Erasure.Distribution[i] != meta.Erasure.Index {
-				partsMetadata[i] = FileInfo{}
-				dataErrs[i] = errFileCorrupt
+				partsMetadata[i] = types.FileInfo{}
+				dataErrs[i] = types.ErrFileCorrupt
 				continue
 			}
 		}
 
-		if meta.TransitionStatus == lifecycle.TransitionComplete && !transitionHasLocalData(meta) {
+		if meta.TransitionStatus == lifecycle.TransitionComplete && !xlmeta.TransitionHasLocalData(meta) {
 			// The local shards were deliberately removed after a durable tier
 			// commit. Their absence is not corruption or a dangling object.
 			availableDisks[i] = onlineDisk

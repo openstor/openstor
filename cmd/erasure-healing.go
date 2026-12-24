@@ -26,6 +26,8 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
@@ -54,7 +56,7 @@ func (er erasureObjects) HealBucket(ctx context.Context, bucket string, opts mad
 }
 
 // Heal bucket - create buckets on disks where it does not exist.
-func healBucket(ctx context.Context, storageDisks []StorageAPI, storageEndpoints []string, bucket string, writeQuorum int,
+func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEndpoints []string, bucket string, writeQuorum int,
 	opts madmin.HealOpts) (res madmin.HealResultItem, err error) {
 
 	// Initialize sync waitgroup.
@@ -71,15 +73,15 @@ func healBucket(ctx context.Context, storageDisks []StorageAPI, storageEndpoints
 			if storageDisks[index] == nil {
 				beforeState[index] = madmin.DriveStateOffline
 				afterState[index] = madmin.DriveStateOffline
-				return errDiskNotFound
+				return types.ErrDiskNotFound
 			}
 			if _, serr := storageDisks[index].StatVol(ctx, bucket); serr != nil {
-				if serr == errDiskNotFound {
+				if serr == types.ErrDiskNotFound {
 					beforeState[index] = madmin.DriveStateOffline
 					afterState[index] = madmin.DriveStateOffline
 					return serr
 				}
-				if serr != errVolumeNotFound {
+				if serr != types.ErrVolumeNotFound {
 					beforeState[index] = madmin.DriveStateCorrupt
 					afterState[index] = madmin.DriveStateCorrupt
 					return serr
@@ -121,7 +123,7 @@ func healBucket(ctx context.Context, storageDisks []StorageAPI, storageEndpoints
 	}
 
 	reducedErr := reduceWriteQuorumErrs(ctx, errs, bucketOpIgnoredErrs, writeQuorum-1)
-	if errors.Is(reducedErr, errVolumeNotFound) && !opts.Recreate {
+	if errors.Is(reducedErr, types.ErrVolumeNotFound) && !opts.Recreate {
 		for i := range beforeState {
 			res.After.Drives = append(res.After.Drives, madmin.HealDriveInfo{
 				UUID:     "",
@@ -169,7 +171,7 @@ func healBucket(ctx context.Context, storageDisks []StorageAPI, storageEndpoints
 
 // listAllBuckets lists all buckets from all disks. It also
 // returns the occurrence of each buckets in all disks
-func listAllBuckets(ctx context.Context, storageDisks []StorageAPI, healBuckets map[string]VolInfo) error {
+func listAllBuckets(ctx context.Context, storageDisks []types.StorageAPI, healBuckets map[string]types.VolInfo) error {
 	g := errgroup.WithNErrs(len(storageDisks))
 	var mu sync.Mutex
 	for index := range storageDisks {
@@ -204,20 +206,16 @@ func listAllBuckets(ctx context.Context, storageDisks []StorageAPI, healBuckets 
 
 // Only heal on disks where we are sure that healing is needed. We can expand
 // this list as and when we figure out more errors can be added to this list safely.
-func shouldHealObjectOnDisk(erErr, dataErr error, meta FileInfo, quorumModTime time.Time) bool {
+func shouldHealObjectOnDisk(erErr, dataErr error, meta types.FileInfo, quorumModTime time.Time) bool {
 	switch {
-	case errors.Is(erErr, errFileNotFound) || errors.Is(erErr, errFileVersionNotFound):
+	case errors.Is(erErr, types.ErrFileNotFound) || errors.Is(erErr, types.ErrFileVersionNotFound):
 		return true
-	case errors.Is(erErr, errCorruptedFormat):
+	case errors.Is(erErr, types.ErrCorruptedFormat):
 		return true
 	}
 	if erErr == nil {
 		// If xl.meta was read fine but there may be problem with the part.N files.
-		if IsErr(dataErr, []error{
-			errFileNotFound,
-			errFileVersionNotFound,
-			errFileCorrupt,
-		}...) {
+		if IsErr(dataErr, []error{types.ErrFileNotFound, types.ErrFileVersionNotFound, types.ErrFileCorrupt}...) {
 			return true
 		}
 		if !quorumModTime.Equal(meta.ModTime) {
@@ -265,7 +263,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 	// Loop to find number of disks with valid data, per-drive
 	// data state and a list of outdated disks on which data needs
 	// to be healed.
-	outDatedDisks := make([]StorageAPI, len(storageDisks))
+	outDatedDisks := make([]types.StorageAPI, len(storageDisks))
 	numAvailableDisks := 0
 	disksToHealCount := 0
 	for i, v := range availableDisks {
@@ -281,11 +279,11 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 				result.ParityBlocks = partsMetadata[i].Erasure.ParityBlocks
 				result.DataBlocks = partsMetadata[i].Erasure.DataBlocks
 			}
-		case errs[i] == errDiskNotFound, dataErrs[i] == errDiskNotFound:
+		case errs[i] == types.ErrDiskNotFound, dataErrs[i] == types.ErrDiskNotFound:
 			driveState = madmin.DriveStateOffline
-		case errs[i] == errFileNotFound, errs[i] == errFileVersionNotFound, errs[i] == errVolumeNotFound:
+		case errs[i] == types.ErrFileNotFound, errs[i] == types.ErrFileVersionNotFound, errs[i] == types.ErrVolumeNotFound:
 			fallthrough
-		case dataErrs[i] == errFileNotFound, dataErrs[i] == errFileVersionNotFound, dataErrs[i] == errVolumeNotFound:
+		case dataErrs[i] == types.ErrFileNotFound, dataErrs[i] == types.ErrFileVersionNotFound, dataErrs[i] == types.ErrVolumeNotFound:
 			driveState = madmin.DriveStateMissing
 		default:
 			// all remaining cases imply corrupt data/metadata
@@ -320,12 +318,12 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 	}
 
 	if isAllNotFound(errs) {
-		err = toObjectErr(errFileNotFound, bucket, object)
+		err = types.ToObjectErr(types.ErrFileNotFound, bucket, object)
 		if versionID != "" {
-			err = toObjectErr(errFileVersionNotFound, bucket, object, versionID)
+			err = types.ToObjectErr(types.ErrFileVersionNotFound, bucket, object, versionID)
 		}
 		// File is fully gone, fileInfo is empty.
-		return defaultHealResult(FileInfo{}, storageDisks, storageEndpoints, errs, bucket, object, versionID, er.defaultParityCount), err
+		return defaultHealResult(types.FileInfo{}, storageDisks, storageEndpoints, errs, bucket, object, versionID, er.defaultParityCount), err
 	}
 
 	// If less than read quorum number of disks have all the parts
@@ -349,15 +347,15 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 	// present, it is as good as object not found.
 	latestMeta, err := pickValidFileInfo(ctx, partsMetadata, modTime, dataDir, result.DataBlocks)
 	if err != nil {
-		return result, toObjectErr(err, bucket, object, versionID)
+		return result, types.ToObjectErr(err, bucket, object, versionID)
 	}
-	defer ObjectPathUpdated(pathJoin(bucket, object))
+	defer ObjectPathUpdated(types.PathJoin(bucket, object))
 
-	cleanFileInfo := func(fi FileInfo) FileInfo {
+	cleanFileInfo := func(fi types.FileInfo) types.FileInfo {
 		// Returns a copy of the 'fi' with checksums and parts nil'ed.
 		nfi := fi
 		nfi.Erasure.Index = 0
-		if fi.TransitionStatus == lifecycle.TransitionComplete && !transitionHasLocalData(fi) {
+		if fi.TransitionStatus == lifecycle.TransitionComplete && !xlmeta.TransitionHasLocalData(fi) {
 			// Original multipart boundaries are also remote read metadata.
 			return nfi
 		}
@@ -369,7 +367,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 	// We write at temporary location and then rename to final location.
 	tmpID := mustGetUUID()
 
-	copyPartsMetadata := make([]FileInfo, len(partsMetadata))
+	copyPartsMetadata := make([]types.FileInfo, len(partsMetadata))
 	for i := range outDatedDisks {
 		if outDatedDisks[i] == nil {
 			continue
@@ -386,7 +384,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 		inlineBuffers = make([]*bytes.Buffer, len(outDatedDisks))
 	}
 
-	if !latestMeta.Deleted && transitionHasLocalData(latestMeta) {
+	if !latestMeta.Deleted && xlmeta.TransitionHasLocalData(latestMeta) {
 		result.DataBlocks = latestMeta.Erasure.DataBlocks
 		result.ParityBlocks = latestMeta.Erasure.ParityBlocks
 
@@ -402,7 +400,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 		erasure, err := NewErasure(ctx, latestMeta.Erasure.DataBlocks,
 			latestMeta.Erasure.ParityBlocks, latestMeta.Erasure.BlockSize)
 		if err != nil {
-			return result, toObjectErr(err, bucket, object)
+			return result, types.ToObjectErr(err, bucket, object)
 		}
 
 		erasureInfo := latestMeta.Erasure
@@ -419,7 +417,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 					continue
 				}
 				checksumInfo := copyPartsMetadata[i].Erasure.GetChecksumInfo(partNumber)
-				partPath := pathJoin(object, srcDataDir, fmt.Sprintf("part.%d", partNumber))
+				partPath := types.PathJoin(object, srcDataDir, fmt.Sprintf("part.%d", partNumber))
 				readers[i] = newBitrotReader(disk, partsMetadata[i].Data, bucket, partPath, tillOffset, checksumAlgo, checksumInfo.Hash, erasure.ShardSize())
 			}
 			writers := make([]io.Writer, len(outDatedDisks))
@@ -427,20 +425,20 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 				if disk == OfflineDisk {
 					continue
 				}
-				partPath := pathJoin(tmpID, dstDataDir, fmt.Sprintf("part.%d", partNumber))
+				partPath := types.PathJoin(tmpID, dstDataDir, fmt.Sprintf("part.%d", partNumber))
 				if len(inlineBuffers) > 0 {
 					inlineBuffers[i] = bytes.NewBuffer(make([]byte, 0, erasure.ShardFileSize(latestMeta.Size)))
-					writers[i] = newStreamingBitrotWriterBuffer(inlineBuffers[i], DefaultBitrotAlgorithm, erasure.ShardSize())
+					writers[i] = newStreamingBitrotWriterBuffer(inlineBuffers[i], types.DefaultBitrotAlgorithm, erasure.ShardSize())
 				} else {
-					writers[i] = newBitrotWriter(disk, openstorMetaTmpBucket, partPath,
-						tillOffset, DefaultBitrotAlgorithm, erasure.ShardSize(), true)
+					writers[i] = newBitrotWriter(disk, types.OpenStorMetaTmpBucket, partPath,
+						tillOffset, types.DefaultBitrotAlgorithm, erasure.ShardSize(), true)
 				}
 			}
 			err = erasure.Heal(ctx, readers, writers, partSize)
 			closeBitrotReaders(readers)
 			closeBitrotWriters(writers)
 			if err != nil {
-				return result, toObjectErr(err, bucket, object)
+				return result, types.ToObjectErr(err, bucket, object)
 			}
 			// outDatedDisks that had write errors should not be
 			// written to for remaining parts, so we nil it out.
@@ -459,7 +457,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 
 				partsMetadata[i].DataDir = dstDataDir
 				partsMetadata[i].AddObjectPart(partNumber, "", partSize, partActualSize)
-				partsMetadata[i].Erasure.AddChecksumInfo(ChecksumInfo{
+				partsMetadata[i].Erasure.AddChecksumInfo(types.ChecksumInfo{
 					PartNumber: partNumber,
 					Algorithm:  checksumAlgo,
 					Hash:       bitrotWriterSum(writers[i]),
@@ -478,7 +476,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 		}
 	}
 
-	defer er.deleteObject(context.Background(), openstorMetaTmpBucket, tmpID, len(storageDisks)/2+1)
+	defer er.deleteObject(context.Background(), types.OpenStorMetaTmpBucket, tmpID, len(storageDisks)/2+1)
 
 	// Rename from tmp location to the actual location.
 	for i, disk := range outDatedDisks {
@@ -490,14 +488,14 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 		partsMetadata[i].Erasure.Index = i + 1
 
 		// Attempt a rename now from healed data to final location.
-		if latestMeta.TransitionStatus == lifecycle.TransitionComplete && !transitionHasLocalData(latestMeta) {
+		if latestMeta.TransitionStatus == lifecycle.TransitionComplete && !xlmeta.TransitionHasLocalData(latestMeta) {
 			err = disk.RepairMetadata(ctx, bucket, object, partsMetadata[i])
 		} else {
-			err = disk.RenameData(ctx, openstorMetaTmpBucket, tmpID, partsMetadata[i], bucket, object)
+			err = disk.RenameData(ctx, types.OpenStorMetaTmpBucket, tmpID, partsMetadata[i], bucket, object)
 		}
 		if err != nil {
 			globalLogger.LogIf(ctx, err)
-			return result, toObjectErr(err, bucket, object)
+			return result, types.ToObjectErr(err, bucket, object)
 		}
 
 		for i, v := range result.Before.Drives {
@@ -544,13 +542,13 @@ func (er erasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 					continue
 				}
 				wg.Add(1)
-				go func(_ int, disk StorageAPI) {
+				go func(_ int, disk types.StorageAPI) {
 					defer wg.Done()
 					_ = disk.Delete(ctx, bucket, object, false)
 				}(index, disk)
 			}
 			wg.Wait()
-			ObjectPathUpdated(pathJoin(bucket, object))
+			ObjectPathUpdated(types.PathJoin(bucket, object))
 		}
 	}
 
@@ -561,10 +559,10 @@ func (er erasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 		case nil:
 			hr.Before.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateOk}
 			hr.After.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateOk}
-		case errDiskNotFound:
+		case types.ErrDiskNotFound:
 			hr.Before.Drives[i] = madmin.HealDriveInfo{State: madmin.DriveStateOffline}
 			hr.After.Drives[i] = madmin.HealDriveInfo{State: madmin.DriveStateOffline}
-		case errVolumeNotFound, errFileNotFound:
+		case types.ErrVolumeNotFound, types.ErrFileNotFound:
 			// Bucket or prefix/directory not found
 			hr.Before.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateMissing}
 			hr.After.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateMissing}
@@ -575,16 +573,16 @@ func (er erasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 	}
 	if dryRun || danglingObject || isAllNotFound(errs) {
 		// Nothing to do, file is already gone.
-		return hr, toObjectErr(errFileNotFound, bucket, object)
+		return hr, types.ToObjectErr(types.ErrFileNotFound, bucket, object)
 	}
 	for i, err := range errs {
-		if err == errVolumeNotFound || err == errFileNotFound {
+		if err == types.ErrVolumeNotFound || err == types.ErrFileNotFound {
 			// Bucket or prefix/directory not found
-			merr := storageDisks[i].MakeVol(ctx, pathJoin(bucket, object))
+			merr := storageDisks[i].MakeVol(ctx, types.PathJoin(bucket, object))
 			switch merr {
-			case nil, errVolumeExists:
+			case nil, types.ErrVolumeExists:
 				hr.After.Drives[i].State = madmin.DriveStateOk
-			case errDiskNotFound:
+			case types.ErrDiskNotFound:
 				hr.After.Drives[i].State = madmin.DriveStateOffline
 			default:
 				globalLogger.LogIf(ctx, merr)
@@ -597,7 +595,7 @@ func (er erasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 
 // Populates default heal result item entries with possible values when we are returning prematurely.
 // This is to ensure that in any circumstance we are not returning empty arrays with wrong values.
-func defaultHealResult(lfi FileInfo, storageDisks []StorageAPI, storageEndpoints []string, errs []error, bucket, object, versionID string, defaultParityCount int) madmin.HealResultItem {
+func defaultHealResult(lfi types.FileInfo, storageDisks []types.StorageAPI, storageEndpoints []string, errs []error, bucket, object, versionID string, defaultParityCount int) madmin.HealResultItem {
 	// Initialize heal result object
 	result := madmin.HealResultItem{
 		Type:      madmin.HealItemObject,
@@ -626,7 +624,7 @@ func defaultHealResult(lfi FileInfo, storageDisks []StorageAPI, storageEndpoints
 		}
 		driveState := madmin.DriveStateCorrupt
 		switch errs[index] {
-		case errFileNotFound, errVolumeNotFound:
+		case types.ErrFileNotFound, types.ErrVolumeNotFound:
 			driveState = madmin.DriveStateMissing
 		}
 		result.Before.Drives = append(result.Before.Drives, madmin.HealDriveInfo{
@@ -654,7 +652,7 @@ func defaultHealResult(lfi FileInfo, storageDisks []StorageAPI, storageEndpoints
 }
 
 // Stat all directories.
-func statAllDirs(ctx context.Context, storageDisks []StorageAPI, bucket, prefix string) []error {
+func statAllDirs(ctx context.Context, storageDisks []types.StorageAPI, bucket, prefix string) []error {
 	g := errgroup.WithNErrs(len(storageDisks))
 	for index, disk := range storageDisks {
 		if disk == nil {
@@ -667,7 +665,7 @@ func statAllDirs(ctx context.Context, storageDisks []StorageAPI, bucket, prefix 
 				return err
 			}
 			if len(entries) > 0 {
-				return errVolumeNotEmpty
+				return types.ErrVolumeNotEmpty
 			}
 			return nil
 		}, index)
@@ -681,7 +679,7 @@ func statAllDirs(ctx context.Context, storageDisks []StorageAPI, bucket, prefix 
 // A 0 length slice will always return false.
 func isAllNotFound(errs []error) bool {
 	for _, err := range errs {
-		if errors.Is(err, errFileNotFound) || errors.Is(err, errVolumeNotFound) || errors.Is(err, errFileVersionNotFound) {
+		if errors.Is(err, types.ErrFileNotFound) || errors.Is(err, types.ErrVolumeNotFound) || errors.Is(err, types.ErrFileVersionNotFound) {
 			continue
 		}
 		return false
@@ -701,9 +699,9 @@ func isObjectDirDangling(errs []error) (ok bool) {
 	for _, readErr := range errs {
 		if readErr == nil {
 			found++
-		} else if readErr == errFileNotFound || readErr == errVolumeNotFound {
+		} else if readErr == types.ErrFileNotFound || readErr == types.ErrVolumeNotFound {
 			notFound++
-		} else if readErr == errVolumeNotEmpty {
+		} else if readErr == types.ErrVolumeNotEmpty {
 			foundNotEmpty++
 		} else {
 			otherFound++
@@ -714,7 +712,7 @@ func isObjectDirDangling(errs []error) (ok bool) {
 }
 
 func (er erasureObjects) purgeObjectDangling(ctx context.Context, bucket, object, versionID string,
-	metaArr []FileInfo, errs []error, dataErrs []error, opts madmin.HealOpts) (madmin.HealResultItem, error) {
+	metaArr []types.FileInfo, errs []error, dataErrs []error, opts madmin.HealOpts) (madmin.HealResultItem, error) {
 
 	storageDisks := er.getDisks()
 	storageEndpoints := er.getEndpoints()
@@ -733,7 +731,7 @@ func (er erasureObjects) purgeObjectDangling(ctx context.Context, bucket, object
 			if versionID == "" {
 				err = er.deleteObject(ctx, bucket, object, writeQuorum)
 			} else {
-				err = er.deleteObjectVersion(ctx, bucket, object, writeQuorum, FileInfo{VersionID: versionID}, false)
+				err = er.deleteObjectVersion(ctx, bucket, object, writeQuorum, types.FileInfo{VersionID: versionID}, false)
 			}
 
 			// If Delete was successful, make sure to return the appropriate error
@@ -753,33 +751,33 @@ func (er erasureObjects) purgeObjectDangling(ctx context.Context, bucket, object
 			}
 		}
 		if returnNotFound {
-			err = toObjectErr(errFileNotFound, bucket, object)
+			err = types.ToObjectErr(types.ErrFileNotFound, bucket, object)
 			if versionID != "" {
-				err = toObjectErr(errFileVersionNotFound, bucket, object, versionID)
+				err = types.ToObjectErr(types.ErrFileVersionNotFound, bucket, object, versionID)
 			}
 			return defaultHealResult(m, storageDisks, storageEndpoints, errs, bucket, object, versionID, er.defaultParityCount), err
 		}
-		return defaultHealResult(m, storageDisks, storageEndpoints, errs, bucket, object, versionID, er.defaultParityCount), toObjectErr(err, bucket, object, versionID)
+		return defaultHealResult(m, storageDisks, storageEndpoints, errs, bucket, object, versionID, er.defaultParityCount), types.ToObjectErr(err, bucket, object, versionID)
 	}
 
 	readQuorum := len(storageDisks) - er.defaultParityCount
 
-	err := toObjectErr(reduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum), bucket, object, versionID)
+	err := types.ToObjectErr(reduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum), bucket, object, versionID)
 	return defaultHealResult(m, storageDisks, storageEndpoints, errs, bucket, object, versionID, er.defaultParityCount), err
 }
 
 // Object is considered dangling/corrupted if any only
 // if total disks - a combination of corrupted and missing
 // files is lesser than number of data blocks.
-func isObjectDangling(metaArr []FileInfo, errs []error, dataErrs []error) (validMeta FileInfo, ok bool) {
+func isObjectDangling(metaArr []types.FileInfo, errs []error, dataErrs []error) (validMeta types.FileInfo, ok bool) {
 	// We can consider an object data not reliable
 	// when er.meta is not found in read quorum disks.
 	// or when er.meta is not readable in read quorum disks.
 	var notFoundErasureMeta, corruptedErasureMeta int
 	for _, readErr := range errs {
-		if errors.Is(readErr, errFileNotFound) || errors.Is(readErr, errFileVersionNotFound) {
+		if errors.Is(readErr, types.ErrFileNotFound) || errors.Is(readErr, types.ErrFileVersionNotFound) {
 			notFoundErasureMeta++
-		} else if errors.Is(readErr, errCorruptedFormat) {
+		} else if errors.Is(readErr, types.ErrCorruptedFormat) {
 			corruptedErasureMeta++
 		}
 	}
@@ -790,10 +788,7 @@ func isObjectDangling(metaArr []FileInfo, errs []error, dataErrs []error) (valid
 		// double counting when both parts and er.meta
 		// are not available.
 		if errs[i] != dataErrs[i] {
-			if IsErr(dataErrs[i], []error{
-				errFileNotFound,
-				errFileVersionNotFound,
-			}...) {
+			if IsErr(dataErrs[i], []error{types.ErrFileNotFound, types.ErrFileVersionNotFound}...) {
 				notFoundParts++
 			}
 		}
@@ -803,7 +798,7 @@ func isObjectDangling(metaArr []FileInfo, errs []error, dataErrs []error) (valid
 		if !m.IsValid() {
 			continue
 		}
-		if m.TransitionStatus != "" || m.Metadata[transitionReferenceKey] != "" {
+		if m.TransitionStatus != "" || m.Metadata[types.TransitionReferenceKey] != "" {
 			// An incomplete metadata quorum is not proof that the remote copy
 			// is disposable. Preserve the only recovery reference for a retry.
 			return m, false
@@ -843,7 +838,7 @@ func (er erasureObjects) HealObject(ctx context.Context, bucket, object, version
 	healCtx := logger.SetReqInfo(GlobalContext, newReqInfo)
 
 	// Healing directories handle it separately.
-	if HasSuffix(object, SlashSeparator) {
+	if types.HasSuffix(object, types.SlashSeparator) {
 		return er.healObjectDir(healCtx, bucket, object, opts.DryRun, opts.Remove)
 	}
 
@@ -854,18 +849,18 @@ func (er erasureObjects) HealObject(ctx context.Context, bucket, object, version
 
 	// When versionID is empty, we read directly from the `null` versionID for healing.
 	if versionID == "" {
-		versionID = nullVersionID
+		versionID = types.NullVersionID
 	}
 
 	partsMetadata, errs := readAllFileInfo(healCtx, storageDisks, bucket, object, versionID, false)
 
 	if isAllNotFound(errs) {
-		err = toObjectErr(errFileNotFound, bucket, object)
+		err = types.ToObjectErr(types.ErrFileNotFound, bucket, object)
 		if versionID != "" {
-			err = toObjectErr(errFileVersionNotFound, bucket, object, versionID)
+			err = types.ToObjectErr(types.ErrFileVersionNotFound, bucket, object, versionID)
 		}
 		// Nothing to do, file is already gone.
-		return defaultHealResult(FileInfo{}, storageDisks, storageEndpoints, errs, bucket, object, versionID, er.defaultParityCount), err
+		return defaultHealResult(types.FileInfo{}, storageDisks, storageEndpoints, errs, bucket, object, versionID, er.defaultParityCount), err
 	}
 
 	_, err = getLatestFileInfo(healCtx, partsMetadata, errs)

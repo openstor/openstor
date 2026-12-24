@@ -23,6 +23,7 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 const ActualSize = 1000
@@ -47,7 +48,7 @@ func TestAddObjectPart(t *testing.T) {
 	}
 
 	// Setup.
-	fi := newFileInfo("test-object", 8, 8)
+	fi := types.NewFileInfo("test-object", 8, 8)
 	fi.Erasure.Index = 1
 	if !fi.IsValid() {
 		t.Fatalf("unable to get xl meta")
@@ -81,7 +82,7 @@ func TestObjectPartIndex(t *testing.T) {
 	}
 
 	// Setup.
-	fi := newFileInfo("test-object", 8, 8)
+	fi := types.NewFileInfo("test-object", 8, 8)
 	fi.Erasure.Index = 1
 	if !fi.IsValid() {
 		t.Fatalf("unable to get xl meta")
@@ -110,7 +111,7 @@ func TestObjectPartIndex(t *testing.T) {
 // Test FileInfo.ObjectToPartOffset().
 func TestObjectToPartOffset(t *testing.T) {
 	// Setup.
-	fi := newFileInfo("test-object", 8, 8)
+	fi := types.NewFileInfo("test-object", 8, 8)
 	fi.Erasure.Index = 1
 	if !fi.IsValid() {
 		t.Fatalf("unable to get xl meta")
@@ -138,7 +139,7 @@ func TestObjectToPartOffset(t *testing.T) {
 		// Max fffset is always (size - 1).
 		{(1 + 2 + 4 + 5 + 7) + (5 * humanize.MiByte) - 1, 4, 1048582, nil},
 		// Error if offset is size.
-		{(1 + 2 + 4 + 5 + 7) + (5 * humanize.MiByte), 0, 0, InvalidRange{}},
+		{(1 + 2 + 4 + 5 + 7) + (5 * humanize.MiByte), 0, 0, types.InvalidRange{}},
 	}
 
 	// Test them.
@@ -157,12 +158,12 @@ func TestObjectToPartOffset(t *testing.T) {
 }
 
 func TestFindFileInfoInQuorum(t *testing.T) {
-	getNFInfo := func(n int, quorum int, t int64, dataDir string) []FileInfo {
-		fi := newFileInfo("test", 8, 8)
+	getNFInfo := func(n int, quorum int, t int64, dataDir string) []types.FileInfo {
+		fi := types.NewFileInfo("test", 8, 8)
 		fi.AddObjectPart(1, "etag", 100, 100)
 		fi.ModTime = time.Unix(t, 0)
 		fi.DataDir = dataDir
-		fis := make([]FileInfo, n)
+		fis := make([]types.FileInfo, n)
 		for i := range fis {
 			fis[i] = fi
 			fis[i].Erasure.Index = i + 1
@@ -175,7 +176,7 @@ func TestFindFileInfoInQuorum(t *testing.T) {
 	}
 
 	tests := []struct {
-		fis         []FileInfo
+		fis         []types.FileInfo
 		modTime     time.Time
 		dataDir     string
 		expectedErr error
@@ -190,7 +191,7 @@ func TestFindFileInfoInQuorum(t *testing.T) {
 			fis:         getNFInfo(16, 7, 1603863445, "36a21454-a2ca-11eb-bbaa-93a81c686f21"),
 			modTime:     time.Unix(1603863445, 0),
 			dataDir:     "36a21454-a2ca-11eb-bbaa-93a81c686f21",
-			expectedErr: errErasureReadQuorum,
+			expectedErr: types.ErrErasureReadQuorum,
 		},
 	}
 

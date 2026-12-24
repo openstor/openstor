@@ -22,6 +22,8 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Wrapper for calling DeleteObject tests for both Erasure multiple disks and single node setup.
@@ -30,7 +32,7 @@ func TestDeleteObject(t *testing.T) {
 }
 
 // Unit test for DeleteObject in general.
-func testDeleteObject(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testDeleteObject(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 
 	type objectUpload struct {
 		name    string
@@ -84,7 +86,7 @@ func testDeleteObject(obj ObjectLayer, instanceType string, t TestErrHandler) {
 	}
 
 	for i, testCase := range testCases {
-		err := obj.MakeBucketWithLocation(context.Background(), testCase.bucketName, BucketOptions{})
+		err := obj.MakeBucketWithLocation(context.Background(), testCase.bucketName, types.BucketOptions{})
 		if err != nil {
 			t.Fatalf("%s : %s", instanceType, err.Error())
 		}
@@ -92,14 +94,14 @@ func testDeleteObject(obj ObjectLayer, instanceType string, t TestErrHandler) {
 		for _, object := range testCase.objectToUploads {
 			md5Bytes := md5.Sum([]byte(object.content))
 			oi, err := obj.PutObject(context.Background(), testCase.bucketName, object.name, mustGetPutObjReader(t, strings.NewReader(object.content),
-				int64(len(object.content)), hex.EncodeToString(md5Bytes[:]), ""), ObjectOptions{})
+				int64(len(object.content)), hex.EncodeToString(md5Bytes[:]), ""), types.ObjectOptions{})
 			t.Log(oi)
 			if err != nil {
 				t.Fatalf("%s : %s", instanceType, err.Error())
 			}
 		}
 
-		oi, err := obj.DeleteObject(context.Background(), testCase.bucketName, testCase.pathToDelete, ObjectOptions{})
+		oi, err := obj.DeleteObject(context.Background(), testCase.bucketName, testCase.pathToDelete, types.ObjectOptions{})
 		t.Log(oi, err)
 
 		result, err := obj.ListObjects(context.Background(), testCase.bucketName, "", "", "", 1000)

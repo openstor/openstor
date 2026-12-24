@@ -22,12 +22,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Tests if we generate storage info.
 func TestStorageInfoMsg(t *testing.T) {
-	infoStorage := StorageInfo{}
+	infoStorage := types.StorageInfo{}
 	infoStorage.Disks = []madmin.Disk{
 		{Endpoint: "http://127.0.0.1:9000/data/1/", State: madmin.DriveStateOk},
 		{Endpoint: "http://127.0.0.1:9000/data/2/", State: madmin.DriveStateOk},

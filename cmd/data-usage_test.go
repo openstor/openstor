@@ -24,6 +24,8 @@ import (
 	"path"
 	"path/filepath"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 type usageTestFile struct {
@@ -50,20 +52,20 @@ func TestDataUsageUpdate(t *testing.T) {
 	}
 	createUsageTestFiles(t, base, bucket, files)
 
-	getSize := func(item scannerItem) (sizeS sizeSummary, err error) {
+	getSize := func(item scannerItem) (sizeS types.SizeSummary, err error) {
 		if item.Typ&os.ModeDir == 0 {
 			var s os.FileInfo
 			s, err = os.Stat(item.Path)
 			if err != nil {
 				return
 			}
-			sizeS.totalSize = s.Size()
+			sizeS.TotalSize = s.Size()
 			return sizeS, nil
 		}
 		return
 	}
 
-	got, err := scanDataFolder(context.Background(), base, dataUsageCache{Info: dataUsageCacheInfo{Name: bucket}}, getSize)
+	got, err := scanDataFolder(context.Background(), base, types.DataUsageCache{Info: types.DataUsageCacheInfo{Name: bucket}}, getSize)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,53 +76,53 @@ func TestDataUsageUpdate(t *testing.T) {
 		isNil      bool
 		size, objs int
 		flatten    bool
-		oSizes     sizeHistogram
+		oSizes     types.SizeHistogram
 	}{
 		{
 			path:    "/",
 			size:    1322310,
 			flatten: true,
 			objs:    8,
-			oSizes:  sizeHistogram{0: 2, 1: 6},
+			oSizes:  types.SizeHistogram{0: 2, 1: 6},
 		},
 		{
 			path:   "/",
 			size:   20000,
 			objs:   2,
-			oSizes: sizeHistogram{1: 2},
+			oSizes: types.SizeHistogram{1: 2},
 		},
 		{
 			path:   "/dir1",
 			size:   2000,
 			objs:   1,
-			oSizes: sizeHistogram{1: 1},
+			oSizes: types.SizeHistogram{1: 1},
 		},
 		{
 			path:    "/dir1/dira",
 			flatten: true,
 			size:    1300010,
 			objs:    4,
-			oSizes:  sizeHistogram{0: 1, 1: 3},
+			oSizes:  types.SizeHistogram{0: 1, 1: 3},
 		},
 		{
 			path:    "/dir1/dira/",
 			flatten: true,
 			size:    1300010,
 			objs:    4,
-			oSizes:  sizeHistogram{0: 1, 1: 3},
+			oSizes:  types.SizeHistogram{0: 1, 1: 3},
 		},
 		{
 			path:   "/dir1",
 			size:   2000,
 			objs:   1,
-			oSizes: sizeHistogram{0: 0, 1: 1},
+			oSizes: types.SizeHistogram{0: 0, 1: 1},
 		},
 		{
 			// Children are flattened
 			path:   "/dir1/dira/",
 			size:   1300010,
 			objs:   4,
-			oSizes: sizeHistogram{0: 1, 1: 3},
+			oSizes: types.SizeHistogram{0: 1, 1: 3},
 		},
 		{
 			path:  "/nonexistying",
@@ -131,7 +133,7 @@ func TestDataUsageUpdate(t *testing.T) {
 	for _, w := range want {
 		p := path.Join(bucket, w.path)
 		t.Run(p, func(t *testing.T) {
-			e := got.find(p)
+			e := got.Find(p)
 			if w.isNil {
 				if e != nil {
 					t.Error("want nil, got", e)
@@ -143,7 +145,7 @@ func TestDataUsageUpdate(t *testing.T) {
 			}
 			t.Log(e.Children)
 			if w.flatten {
-				*e = got.flatten(*e)
+				*e = got.Flatten(*e)
 			}
 			if e.Size != int64(w.size) {
 				t.Error("got size", e.Size, "want", w.size)
@@ -194,33 +196,33 @@ func TestDataUsageUpdate(t *testing.T) {
 		isNil      bool
 		size, objs int
 		flatten    bool
-		oSizes     sizeHistogram
+		oSizes     types.SizeHistogram
 	}{
 		{
 			path:    "/",
 			size:    1363315,
 			flatten: true,
 			objs:    14,
-			oSizes:  sizeHistogram{0: 6, 1: 8},
+			oSizes:  types.SizeHistogram{0: 6, 1: 8},
 		},
 		{
 			path:   "/",
 			size:   21000,
 			objs:   3,
-			oSizes: sizeHistogram{0: 1, 1: 2},
+			oSizes: types.SizeHistogram{0: 1, 1: 2},
 		},
 		{
 			path:   "/newfolder",
 			size:   5,
 			objs:   3,
-			oSizes: sizeHistogram{0: 3},
+			oSizes: types.SizeHistogram{0: 3},
 		},
 		{
 			path:    "/dir1/dira",
 			size:    1300010,
 			flatten: true,
 			objs:    4,
-			oSizes:  sizeHistogram{0: 1, 1: 3},
+			oSizes:  types.SizeHistogram{0: 1, 1: 3},
 		},
 		{
 			path:  "/nonexistying",
@@ -230,7 +232,7 @@ func TestDataUsageUpdate(t *testing.T) {
 
 	for _, w := range want {
 		t.Run(w.path, func(t *testing.T) {
-			e := got.find(path.Join(bucket, w.path))
+			e := got.Find(path.Join(bucket, w.path))
 			if w.isNil {
 				if e != nil {
 					t.Error("want nil, got", e)
@@ -241,7 +243,7 @@ func TestDataUsageUpdate(t *testing.T) {
 				t.Fatal("got nil result")
 			}
 			if w.flatten {
-				*e = got.flatten(*e)
+				*e = got.Flatten(*e)
 			}
 			if e.Size != int64(w.size) {
 				t.Error("got size", e.Size, "want", w.size)
@@ -280,28 +282,28 @@ func TestDataUsageUpdate(t *testing.T) {
 		isNil      bool
 		size, objs int
 		flatten    bool
-		oSizes     sizeHistogram
+		oSizes     types.SizeHistogram
 	}{
 		{
 			path:    "/",
 			size:    363515,
 			flatten: true,
 			objs:    14,
-			oSizes:  sizeHistogram{0: 7, 1: 7},
+			oSizes:  types.SizeHistogram{0: 7, 1: 7},
 		},
 		{
 			path:    "/dir1/dira",
 			size:    300210,
 			objs:    4,
 			flatten: true,
-			oSizes:  sizeHistogram{0: 2, 1: 2},
+			oSizes:  types.SizeHistogram{0: 2, 1: 2},
 		},
 	}
 
 	for _, w := range want {
 		p := path.Join(bucket, w.path)
 		t.Run(p, func(t *testing.T) {
-			e := got.find(p)
+			e := got.Find(p)
 			if w.isNil {
 				if e != nil {
 					t.Error("want nil, got", e)
@@ -312,7 +314,7 @@ func TestDataUsageUpdate(t *testing.T) {
 				t.Fatal("got nil result")
 			}
 			if w.flatten {
-				*e = got.flatten(*e)
+				*e = got.Flatten(*e)
 			}
 			if e.Size != int64(w.size) {
 				t.Error("got size", e.Size, "want", w.size)
@@ -346,23 +348,23 @@ func TestDataUsageUpdatePrefix(t *testing.T) {
 	}
 	createUsageTestFiles(t, base, "", files)
 
-	getSize := func(item scannerItem) (sizeS sizeSummary, err error) {
+	getSize := func(item scannerItem) (sizeS types.SizeSummary, err error) {
 		if item.Typ&os.ModeDir == 0 {
 			var s os.FileInfo
 			s, err = os.Stat(item.Path)
 			if err != nil {
 				return
 			}
-			sizeS.totalSize = s.Size()
+			sizeS.TotalSize = s.Size()
 			return
 		}
 		return
 	}
-	got, err := scanDataFolder(context.Background(), base, dataUsageCache{Info: dataUsageCacheInfo{Name: "bucket"}}, getSize)
+	got, err := scanDataFolder(context.Background(), base, types.DataUsageCache{Info: types.DataUsageCacheInfo{Name: "bucket"}}, getSize)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.root() == nil {
+	if got.Root() == nil {
 		t.Log("cached folders:")
 		for folder := range got.Cache {
 			t.Log("folder:", folder)
@@ -375,37 +377,37 @@ func TestDataUsageUpdatePrefix(t *testing.T) {
 		path       string
 		isNil      bool
 		size, objs int
-		oSizes     sizeHistogram
+		oSizes     types.SizeHistogram
 	}{
 		{
 			path:   "flat",
 			size:   1322310,
 			objs:   8,
-			oSizes: sizeHistogram{0: 2, 1: 6},
+			oSizes: types.SizeHistogram{0: 2, 1: 6},
 		},
 		{
 			path:   "bucket/",
 			size:   20000,
 			objs:   2,
-			oSizes: sizeHistogram{1: 2},
+			oSizes: types.SizeHistogram{1: 2},
 		},
 		{
 			path:   "bucket/dir1",
 			size:   2000,
 			objs:   1,
-			oSizes: sizeHistogram{1: 1},
+			oSizes: types.SizeHistogram{1: 1},
 		},
 		{
 			path:   "bucket/dir1/dira",
 			size:   1300010,
 			objs:   4,
-			oSizes: sizeHistogram{0: 1, 1: 3},
+			oSizes: types.SizeHistogram{0: 1, 1: 3},
 		},
 		{
 			path:   "bucket/dir1/dira/",
 			size:   1300010,
 			objs:   4,
-			oSizes: sizeHistogram{0: 1, 1: 3},
+			oSizes: types.SizeHistogram{0: 1, 1: 3},
 		},
 		{
 			path:  "bucket/nonexistying",
@@ -415,9 +417,9 @@ func TestDataUsageUpdatePrefix(t *testing.T) {
 
 	for _, w := range want {
 		t.Run(w.path, func(t *testing.T) {
-			e := got.find(w.path)
+			e := got.Find(w.path)
 			if w.path == "flat" {
-				f := got.flatten(*got.root())
+				f := got.Flatten(*got.Root())
 				e = &f
 			}
 			if w.isNil {
@@ -477,31 +479,31 @@ func TestDataUsageUpdatePrefix(t *testing.T) {
 		path       string
 		isNil      bool
 		size, objs int
-		oSizes     sizeHistogram
+		oSizes     types.SizeHistogram
 	}{
 		{
 			path:   "flat",
 			size:   1363315,
 			objs:   14,
-			oSizes: sizeHistogram{0: 6, 1: 8},
+			oSizes: types.SizeHistogram{0: 6, 1: 8},
 		},
 		{
 			path:   "bucket/",
 			size:   21000,
 			objs:   3,
-			oSizes: sizeHistogram{0: 1, 1: 2},
+			oSizes: types.SizeHistogram{0: 1, 1: 2},
 		},
 		{
 			path:   "bucket/newfolder",
 			size:   5,
 			objs:   3,
-			oSizes: sizeHistogram{0: 3},
+			oSizes: types.SizeHistogram{0: 3},
 		},
 		{
 			path:   "bucket/dir1/dira",
 			size:   1300010,
 			objs:   4,
-			oSizes: sizeHistogram{0: 1, 1: 3},
+			oSizes: types.SizeHistogram{0: 1, 1: 3},
 		},
 		{
 			path:  "bucket/nonexistying",
@@ -511,9 +513,9 @@ func TestDataUsageUpdatePrefix(t *testing.T) {
 
 	for _, w := range want {
 		t.Run(w.path, func(t *testing.T) {
-			e := got.find(w.path)
+			e := got.Find(w.path)
 			if w.path == "flat" {
-				f := got.flatten(*got.root())
+				f := got.Flatten(*got.Root())
 				e = &f
 			}
 			if w.isNil {
@@ -561,27 +563,27 @@ func TestDataUsageUpdatePrefix(t *testing.T) {
 		path       string
 		isNil      bool
 		size, objs int
-		oSizes     sizeHistogram
+		oSizes     types.SizeHistogram
 	}{
 		{
 			path:   "flat",
 			size:   363515,
 			objs:   14,
-			oSizes: sizeHistogram{0: 7, 1: 7},
+			oSizes: types.SizeHistogram{0: 7, 1: 7},
 		},
 		{
 			path:   "bucket/dir1/dira",
 			size:   300210,
 			objs:   4,
-			oSizes: sizeHistogram{0: 2, 1: 2},
+			oSizes: types.SizeHistogram{0: 2, 1: 2},
 		},
 	}
 
 	for _, w := range want {
 		t.Run(w.path, func(t *testing.T) {
-			e := got.find(w.path)
+			e := got.Find(w.path)
 			if w.path == "flat" {
-				f := got.flatten(*got.root())
+				f := got.Flatten(*got.Root())
 				e = &f
 			}
 			if w.isNil {
@@ -645,30 +647,30 @@ func TestDataUsageCacheSerialize(t *testing.T) {
 	}
 	createUsageTestFiles(t, base, bucket, files)
 
-	getSize := func(item scannerItem) (sizeS sizeSummary, err error) {
+	getSize := func(item scannerItem) (sizeS types.SizeSummary, err error) {
 		if item.Typ&os.ModeDir == 0 {
 			var s os.FileInfo
 			s, err = os.Stat(item.Path)
 			if err != nil {
 				return
 			}
-			sizeS.totalSize = s.Size()
+			sizeS.TotalSize = s.Size()
 			return
 		}
 		return
 	}
-	want, err := scanDataFolder(context.Background(), base, dataUsageCache{Info: dataUsageCacheInfo{Name: bucket}}, getSize)
+	want, err := scanDataFolder(context.Background(), base, types.DataUsageCache{Info: types.DataUsageCacheInfo{Name: bucket}}, getSize)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	err = want.serializeTo(&buf)
+	err = want.SerializeTo(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Log("serialized size:", buf.Len(), "bytes")
-	var got dataUsageCache
-	err = got.deserialize(&buf)
+	var got types.DataUsageCache
+	err = got.Deserialize(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}

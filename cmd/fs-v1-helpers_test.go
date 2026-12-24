@@ -23,6 +23,7 @@ import (
 	"path"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/lock"
 )
 
@@ -34,19 +35,19 @@ func TestFSRenameFile(t *testing.T) {
 	}
 	defer os.RemoveAll(path)
 
-	if err = fsMkdir(GlobalContext, pathJoin(path, "testvolume1")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "testvolume1")); err != nil {
 		t.Fatal(err)
 	}
-	if err = fsRenameFile(GlobalContext, pathJoin(path, "testvolume1"), pathJoin(path, "testvolume2")); err != nil {
+	if err = fsRenameFile(GlobalContext, types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != nil {
 		t.Fatal(err)
 	}
-	if err = fsRenameFile(GlobalContext, pathJoin(path, "testvolume1"), pathJoin(path, "testvolume2")); err != errFileNotFound {
+	if err = fsRenameFile(GlobalContext, types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNotFound {
 		t.Fatal(err)
 	}
-	if err = fsRenameFile(GlobalContext, pathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), pathJoin(path, "testvolume2")); err != errFileNameTooLong {
+	if err = fsRenameFile(GlobalContext, types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
-	if err = fsRenameFile(GlobalContext, pathJoin(path, "testvolume1"), pathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != errFileNameTooLong {
+	if err = fsRenameFile(GlobalContext, types.PathJoin(path, "testvolume1"), types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
 }
@@ -61,30 +62,30 @@ func TestFSStats(t *testing.T) {
 
 	// Setup test environment.
 
-	if err = fsMkdir(GlobalContext, ""); err != errInvalidArgument {
+	if err = fsMkdir(GlobalContext, ""); err != types.ErrInvalidArgument {
 		t.Fatal("Unexpected error", err)
 	}
 
-	if err = fsMkdir(GlobalContext, pathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != errFileNameTooLong {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
 
-	if err = fsMkdir(GlobalContext, pathJoin(path, "success-vol")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "success-vol")); err != nil {
 		t.Fatalf("Unable to create volume, %s", err)
 	}
 
 	var reader = bytes.NewReader([]byte("Hello, world"))
-	if _, err = fsCreateFile(GlobalContext, pathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
+	if _, err = fsCreateFile(GlobalContext, types.PathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
 		t.Fatalf("Unable to create file, %s", err)
 	}
 	// Seek back.
 	reader.Seek(0, 0)
 
-	if err = fsMkdir(GlobalContext, pathJoin(path, "success-vol", "success-file")); err != errVolumeExists {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "success-vol", "success-file")); err != types.ErrVolumeExists {
 		t.Fatal("Unexpected error", err)
 	}
 
-	if _, err = fsCreateFile(GlobalContext, pathJoin(path, "success-vol", "path/to/success-file"), reader, 0); err != nil {
+	if _, err = fsCreateFile(GlobalContext, types.PathJoin(path, "success-vol", "path/to/success-file"), reader, 0); err != nil {
 		t.Fatalf("Unable to create file, %s", err)
 	}
 	// Seek back.
@@ -118,7 +119,7 @@ func TestFSStats(t *testing.T) {
 			srcFSPath:   path,
 			srcVol:      "success-vol",
 			srcPath:     "nonexistent-file",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 		// Test case - 4.
 		// Test case with non-existent file path.
@@ -126,7 +127,7 @@ func TestFSStats(t *testing.T) {
 			srcFSPath:   path,
 			srcVol:      "success-vol",
 			srcPath:     "path/2/success-file",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 		// Test case - 5.
 		// Test case with path being a directory.
@@ -134,7 +135,7 @@ func TestFSStats(t *testing.T) {
 			srcFSPath:   path,
 			srcVol:      "success-vol",
 			srcPath:     "path",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 		// Test case - 6.
 		// Test case with src path segment > 255.
@@ -142,7 +143,7 @@ func TestFSStats(t *testing.T) {
 			srcFSPath:   path,
 			srcVol:      "success-vol",
 			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// Test case - 7.
 		// Test case validate only srcVol exists.
@@ -156,23 +157,23 @@ func TestFSStats(t *testing.T) {
 		{
 			srcFSPath:   path,
 			srcVol:      "success-vol-non-existent",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// Test case - 9.
 		// Test case validate invalid argument.
 		{
-			expectedErr: errInvalidArgument,
+			expectedErr: types.ErrInvalidArgument,
 		},
 	}
 
 	for i, testCase := range testCases {
 		if testCase.srcPath != "" {
-			if _, err := fsStatFile(GlobalContext, pathJoin(testCase.srcFSPath, testCase.srcVol,
+			if _, err := fsStatFile(GlobalContext, types.PathJoin(testCase.srcFSPath, testCase.srcVol,
 				testCase.srcPath)); err != testCase.expectedErr {
 				t.Fatalf("TestErasureStorage case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
 			}
 		} else {
-			if _, err := fsStatVolume(GlobalContext, pathJoin(testCase.srcFSPath, testCase.srcVol)); err != testCase.expectedErr {
+			if _, err := fsStatVolume(GlobalContext, types.PathJoin(testCase.srcFSPath, testCase.srcVol)); err != testCase.expectedErr {
 				t.Fatalf("TestFS case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
 			}
 		}
@@ -187,20 +188,20 @@ func TestFSCreateAndOpen(t *testing.T) {
 	}
 	defer os.RemoveAll(path)
 
-	if err = fsMkdir(GlobalContext, pathJoin(path, "success-vol")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "success-vol")); err != nil {
 		t.Fatalf("Unable to create directory, %s", err)
 	}
 
-	if _, err = fsCreateFile(GlobalContext, "", nil, 0); err != errInvalidArgument {
+	if _, err = fsCreateFile(GlobalContext, "", nil, 0); err != types.ErrInvalidArgument {
 		t.Fatal("Unexpected error", err)
 	}
 
-	if _, _, err = fsOpenFile(GlobalContext, "", -1); err != errInvalidArgument {
+	if _, _, err = fsOpenFile(GlobalContext, "", -1); err != types.ErrInvalidArgument {
 		t.Fatal("Unexpected error", err)
 	}
 
 	var reader = bytes.NewReader([]byte("Hello, world"))
-	if _, err = fsCreateFile(GlobalContext, pathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
+	if _, err = fsCreateFile(GlobalContext, types.PathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
 		t.Fatalf("Unable to create file, %s", err)
 	}
 	// Seek back.
@@ -216,30 +217,30 @@ func TestFSCreateAndOpen(t *testing.T) {
 		{
 			srcVol:      "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
 			srcPath:     "success-file",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// Test case - 2.
 		// Test case with src path segment > 255.
 		{
 			srcVol:      "success-vol",
 			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 	}
 
 	for i, testCase := range testCases {
-		_, err = fsCreateFile(GlobalContext, pathJoin(path, testCase.srcVol, testCase.srcPath), reader, 0)
+		_, err = fsCreateFile(GlobalContext, types.PathJoin(path, testCase.srcVol, testCase.srcPath), reader, 0)
 		if err != testCase.expectedErr {
 			t.Errorf("Test case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
 		}
-		_, _, err = fsOpenFile(GlobalContext, pathJoin(path, testCase.srcVol, testCase.srcPath), 0)
+		_, _, err = fsOpenFile(GlobalContext, types.PathJoin(path, testCase.srcVol, testCase.srcPath), 0)
 		if err != testCase.expectedErr {
 			t.Errorf("Test case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
 		}
 	}
 
 	// Attempt to open a directory.
-	if _, _, err = fsOpenFile(GlobalContext, pathJoin(path), 0); err != errIsNotRegular {
+	if _, _, err = fsOpenFile(GlobalContext, types.PathJoin(path), 0); err != types.ErrIsNotRegular {
 		t.Fatal("Unexpected error", err)
 	}
 }
@@ -253,32 +254,32 @@ func TestFSDeletes(t *testing.T) {
 	defer os.RemoveAll(path)
 
 	// Setup test environment.
-	if err = fsMkdir(GlobalContext, pathJoin(path, "success-vol")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "success-vol")); err != nil {
 		t.Fatalf("Unable to create directory, %s", err)
 	}
 
 	var reader = bytes.NewReader([]byte("Hello, world"))
-	if _, err = fsCreateFile(GlobalContext, pathJoin(path, "success-vol", "success-file"), reader, reader.Size()); err != nil {
+	if _, err = fsCreateFile(GlobalContext, types.PathJoin(path, "success-vol", "success-file"), reader, reader.Size()); err != nil {
 		t.Fatalf("Unable to create file, %s", err)
 	}
 	// Seek back.
 	reader.Seek(0, io.SeekStart)
 
 	// folder is not empty
-	err = fsMkdir(GlobalContext, pathJoin(path, "success-vol", "not-empty"))
+	err = fsMkdir(GlobalContext, types.PathJoin(path, "success-vol", "not-empty"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = os.WriteFile(pathJoin(path, "success-vol", "not-empty", "file"), []byte("data"), 0777)
+	err = os.WriteFile(types.PathJoin(path, "success-vol", "not-empty", "file"), []byte("data"), 0777)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// recursive
-	if err = fsMkdir(GlobalContext, pathJoin(path, "success-vol", "parent")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "success-vol", "parent")); err != nil {
 		t.Fatal(err)
 	}
-	if err = fsMkdir(GlobalContext, pathJoin(path, "success-vol", "parent", "dir")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "success-vol", "parent", "dir")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -300,28 +301,28 @@ func TestFSDeletes(t *testing.T) {
 			basePath:    path,
 			srcVol:      "success-vol",
 			srcPath:     "success-file",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 		// Test case with segment of the volume name > 255.
 		{
 			basePath:    path,
 			srcVol:      "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
 			srcPath:     "success-file",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// Test case with src path segment > 255.
 		{
 			basePath:    path,
 			srcVol:      "success-vol",
 			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// Base path is way too long.
 		{
 			basePath:    "path03333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333",
 			srcVol:      "success-vol",
 			srcPath:     "object",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// Directory is not empty. Should give nil, but won't delete.
 		{
@@ -334,13 +335,13 @@ func TestFSDeletes(t *testing.T) {
 		{
 			basePath:    path,
 			srcVol:      "success-vol",
-			srcPath:     pathJoin("parent", "dir"),
+			srcPath:     types.PathJoin("parent", "dir"),
 			expectedErr: nil,
 		},
 	}
 
 	for i, testCase := range testCases {
-		if err = fsDeleteFile(GlobalContext, testCase.basePath, pathJoin(testCase.basePath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
+		if err = fsDeleteFile(GlobalContext, testCase.basePath, types.PathJoin(testCase.basePath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
 			t.Errorf("Test case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
 		}
 	}
@@ -355,12 +356,12 @@ func BenchmarkFSDeleteFile(b *testing.B) {
 	defer os.RemoveAll(path)
 
 	// Setup test environment.
-	if err = fsMkdir(GlobalContext, pathJoin(path, "benchmark")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "benchmark")); err != nil {
 		b.Fatalf("Unable to create directory, %s", err)
 	}
 
-	benchDir := pathJoin(path, "benchmark")
-	filename := pathJoin(benchDir, "file.txt")
+	benchDir := types.PathJoin(path, "benchmark")
+	filename := types.PathJoin(benchDir, "file.txt")
 
 	b.ResetTimer()
 	// We need to create and delete the file sequentially inside the benchmark.
@@ -389,18 +390,18 @@ func TestFSRemoves(t *testing.T) {
 	defer os.RemoveAll(path)
 
 	// Setup test environment.
-	if err = fsMkdir(GlobalContext, pathJoin(path, "success-vol")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(path, "success-vol")); err != nil {
 		t.Fatalf("Unable to create directory, %s", err)
 	}
 
 	var reader = bytes.NewReader([]byte("Hello, world"))
-	if _, err = fsCreateFile(GlobalContext, pathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
+	if _, err = fsCreateFile(GlobalContext, types.PathJoin(path, "success-vol", "success-file"), reader, 0); err != nil {
 		t.Fatalf("Unable to create file, %s", err)
 	}
 	// Seek back.
 	reader.Seek(0, 0)
 
-	if _, err = fsCreateFile(GlobalContext, pathJoin(path, "success-vol", "success-file-new"), reader, 0); err != nil {
+	if _, err = fsCreateFile(GlobalContext, types.PathJoin(path, "success-vol", "success-file-new"), reader, 0); err != nil {
 		t.Fatalf("Unable to create file, %s", err)
 	}
 	// Seek back.
@@ -426,7 +427,7 @@ func TestFSRemoves(t *testing.T) {
 			srcFSPath:   path,
 			srcVol:      "success-vol",
 			srcPath:     "success-file",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 		// Test case - 3.
 		// Test case with segment of the volume name > 255.
@@ -434,7 +435,7 @@ func TestFSRemoves(t *testing.T) {
 			srcFSPath:   path,
 			srcVol:      "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
 			srcPath:     "success-file",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// Test case - 4.
 		// Test case with src path segment > 255.
@@ -442,57 +443,57 @@ func TestFSRemoves(t *testing.T) {
 			srcFSPath:   path,
 			srcVol:      "success-vol",
 			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// Test case - 5.
 		// Test case with src path empty.
 		{
 			srcFSPath:   path,
 			srcVol:      "success-vol",
-			expectedErr: errVolumeNotEmpty,
+			expectedErr: types.ErrVolumeNotEmpty,
 		},
 		// Test case - 6.
 		// Test case with src path empty.
 		{
 			srcFSPath:   path,
 			srcVol:      "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// Test case - 7.
 		// Test case with src path empty.
 		{
 			srcFSPath:   path,
 			srcVol:      "non-existent",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// Test case - 8.
 		// Test case with src and volume path empty.
 		{
-			expectedErr: errInvalidArgument,
+			expectedErr: types.ErrInvalidArgument,
 		},
 	}
 
 	for i, testCase := range testCases {
 		if testCase.srcPath != "" {
-			if err = fsRemoveFile(GlobalContext, pathJoin(testCase.srcFSPath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
+			if err = fsRemoveFile(GlobalContext, types.PathJoin(testCase.srcFSPath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
 				t.Errorf("Test case %d: Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
 			}
 		} else {
-			if err = fsRemoveDir(GlobalContext, pathJoin(testCase.srcFSPath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
+			if err = fsRemoveDir(GlobalContext, types.PathJoin(testCase.srcFSPath, testCase.srcVol, testCase.srcPath)); err != testCase.expectedErr {
 				t.Error(err)
 			}
 		}
 	}
 
-	if err = fsRemoveAll(GlobalContext, pathJoin(path, "success-vol")); err != nil {
+	if err = fsRemoveAll(GlobalContext, types.PathJoin(path, "success-vol")); err != nil {
 		t.Fatal(err)
 	}
 
-	if err = fsRemoveAll(GlobalContext, ""); err != errInvalidArgument {
+	if err = fsRemoveAll(GlobalContext, ""); err != types.ErrInvalidArgument {
 		t.Fatal(err)
 	}
 
-	if err = fsRemoveAll(GlobalContext, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"); err != errFileNameTooLong {
+	if err = fsRemoveAll(GlobalContext, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"); err != types.ErrFileNameTooLong {
 		t.Fatal(err)
 	}
 }
@@ -506,11 +507,11 @@ func TestFSRemoveMeta(t *testing.T) {
 	defer os.RemoveAll(fsPath)
 
 	// Setup test environment.
-	if err = fsMkdir(GlobalContext, pathJoin(fsPath, "success-vol")); err != nil {
+	if err = fsMkdir(GlobalContext, types.PathJoin(fsPath, "success-vol")); err != nil {
 		t.Fatalf("Unable to create directory, %s", err)
 	}
 
-	filePath := pathJoin(fsPath, "success-vol", "success-file")
+	filePath := types.PathJoin(fsPath, "success-vol", "success-file")
 
 	var reader = bytes.NewReader([]byte("Hello, world"))
 	if _, err = fsCreateFile(GlobalContext, filePath, reader, 0); err != nil {
@@ -552,7 +553,7 @@ func TestFSIsFile(t *testing.T) {
 	}
 	defer os.RemoveAll(dirPath)
 
-	filePath := pathJoin(dirPath, "tmpfile")
+	filePath := types.PathJoin(dirPath, "tmpfile")
 
 	if err = os.WriteFile(filePath, nil, 0777); err != nil {
 		t.Fatalf("Unable to create file %s", filePath)

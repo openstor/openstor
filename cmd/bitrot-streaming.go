@@ -24,6 +24,7 @@ import (
 	"hash"
 	"io"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/ioutil"
 )
 
@@ -76,12 +77,12 @@ func (b *streamingBitrotWriter) Close() error {
 }
 
 // Returns streaming bitrot writer implementation.
-func newStreamingBitrotWriterBuffer(w io.Writer, algo BitrotAlgorithm, shardSize int64) io.WriteCloser {
+func newStreamingBitrotWriterBuffer(w io.Writer, algo types.BitrotAlgorithm, shardSize int64) io.WriteCloser {
 	return &streamingBitrotWriter{iow: ioutil.NopCloser(w), h: algo.New(), shardSize: shardSize, canClose: nil}
 }
 
 // Returns streaming bitrot writer implementation.
-func newStreamingBitrotWriter(disk StorageAPI, volume, filePath string, length int64, algo BitrotAlgorithm, shardSize int64, _ bool) io.Writer {
+func newStreamingBitrotWriter(disk types.StorageAPI, volume, filePath string, length int64, algo types.BitrotAlgorithm, shardSize int64, _ bool) io.Writer {
 	r, w := io.Pipe()
 	h := algo.New()
 
@@ -101,7 +102,7 @@ func newStreamingBitrotWriter(disk StorageAPI, volume, filePath string, length i
 
 // ReadAt() implementation which verifies the bitrot hash available as part of the stream.
 type streamingBitrotReader struct {
-	disk       StorageAPI
+	disk       types.StorageAPI
 	data       []byte
 	rc         io.Reader
 	volume     string
@@ -128,7 +129,7 @@ func (b *streamingBitrotReader) ReadAt(buf []byte, offset int64) (int, error) {
 	if offset%b.shardSize != 0 {
 		// Offset should always be aligned to b.shardSize
 		// Can never happen unless there are programmer bugs
-		return 0, errUnexpected
+		return 0, types.ErrUnexpected
 	}
 	if b.rc == nil {
 		// For the first ReadAt() call we need to open the stream for reading.
@@ -146,7 +147,7 @@ func (b *streamingBitrotReader) ReadAt(buf []byte, offset int64) (int, error) {
 
 	if offset != b.currOffset {
 		// Can never happen unless there are programmer bugs
-		return 0, errUnexpected
+		return 0, types.ErrUnexpected
 	}
 	b.h.Reset()
 	_, err = io.ReadFull(b.rc, b.hashBytes)
@@ -162,14 +163,14 @@ func (b *streamingBitrotReader) ReadAt(buf []byte, offset int64) (int, error) {
 	if !bytes.Equal(b.h.Sum(nil), b.hashBytes) {
 		globalLogger.LogIf(GlobalContext, fmt.Errorf("Disk: %s  -> %s/%s - content hash does not match - expected %s, got %s",
 			b.disk, b.volume, b.filePath, hex.EncodeToString(b.hashBytes), hex.EncodeToString(b.h.Sum(nil))))
-		return 0, errFileCorrupt
+		return 0, types.ErrFileCorrupt
 	}
 	b.currOffset += int64(len(buf))
 	return len(buf), nil
 }
 
 // Returns streaming bitrot reader implementation.
-func newStreamingBitrotReader(disk StorageAPI, data []byte, volume, filePath string, tillOffset int64, algo BitrotAlgorithm, shardSize int64) *streamingBitrotReader {
+func newStreamingBitrotReader(disk types.StorageAPI, data []byte, volume, filePath string, tillOffset int64, algo types.BitrotAlgorithm, shardSize int64) *streamingBitrotReader {
 	h := algo.New()
 	return &streamingBitrotReader{
 		disk:       disk,

@@ -27,6 +27,7 @@ import (
 
 	"github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Return pointer to testOneByteReadEOF{}
@@ -76,8 +77,8 @@ func TestMakeBucket(t *testing.T) {
 }
 
 // Tests validate bucket creation.
-func testMakeBucket(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket-unknown", BucketOptions{})
+func testMakeBucket(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket-unknown", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -89,9 +90,9 @@ func TestMultipartObjectCreation(t *testing.T) {
 }
 
 // Tests validate creation of part files during Multipart operation.
-func testMultipartObjectCreation(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	var opts ObjectOptions
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+func testMultipartObjectCreation(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	var opts types.ObjectOptions
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -101,11 +102,11 @@ func testMultipartObjectCreation(obj ObjectLayer, instanceType string, t TestErr
 	}
 	// Create a byte array of 5MiB.
 	data := bytes.Repeat([]byte("0123456789abcdef"), 5*humanize.MiByte/16)
-	completedParts := CompleteMultipartUpload{}
+	completedParts := types.CompleteMultipartUpload{}
 	for i := 1; i <= 10; i++ {
 		expectedETaghex := getMD5Hash(data)
 
-		var calcPartInfo PartInfo
+		var calcPartInfo types.PartInfo
 		calcPartInfo, err = obj.PutObjectPart(context.Background(), "bucket", "key", uploadID, i, mustGetPutObjReader(t, bytes.NewBuffer(data), int64(len(data)), expectedETaghex, ""), opts)
 		if err != nil {
 			t.Errorf("%s: <ERROR> %s", instanceType, err)
@@ -113,12 +114,12 @@ func testMultipartObjectCreation(obj ObjectLayer, instanceType string, t TestErr
 		if calcPartInfo.ETag != expectedETaghex {
 			t.Errorf("MD5 Mismatch")
 		}
-		completedParts.Parts = append(completedParts.Parts, CompletePart{
+		completedParts.Parts = append(completedParts.Parts, types.CompletePart{
 			PartNumber: i,
 			ETag:       calcPartInfo.ETag,
 		})
 	}
-	objInfo, err := obj.CompleteMultipartUpload(context.Background(), "bucket", "key", uploadID, completedParts.Parts, ObjectOptions{})
+	objInfo, err := obj.CompleteMultipartUpload(context.Background(), "bucket", "key", uploadID, completedParts.Parts, types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -133,9 +134,9 @@ func TestMultipartObjectAbort(t *testing.T) {
 }
 
 // Tests validate abortion of Multipart operation.
-func testMultipartObjectAbort(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	var opts ObjectOptions
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+func testMultipartObjectAbort(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	var opts types.ObjectOptions
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -156,7 +157,7 @@ func testMultipartObjectAbort(obj ObjectLayer, instanceType string, t TestErrHan
 		expectedETaghex := getMD5Hash([]byte(randomString))
 
 		metadata["md5"] = expectedETaghex
-		var calcPartInfo PartInfo
+		var calcPartInfo types.PartInfo
 		calcPartInfo, err = obj.PutObjectPart(context.Background(), "bucket", "key", uploadID, i, mustGetPutObjReader(t, bytes.NewBufferString(randomString), int64(len(randomString)), expectedETaghex, ""), opts)
 		if err != nil {
 			t.Fatalf("%s: <ERROR> %s", instanceType, err)
@@ -166,7 +167,7 @@ func testMultipartObjectAbort(obj ObjectLayer, instanceType string, t TestErrHan
 		}
 		parts[i] = expectedETaghex
 	}
-	err = obj.AbortMultipartUpload(context.Background(), "bucket", "key", uploadID, ObjectOptions{})
+	err = obj.AbortMultipartUpload(context.Background(), "bucket", "key", uploadID, types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -178,10 +179,10 @@ func TestMultipleObjectCreation(t *testing.T) {
 }
 
 // Tests validate object creation.
-func testMultipleObjectCreation(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testMultipleObjectCreation(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	objects := make(map[string][]byte)
-	var opts ObjectOptions
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+	var opts types.ObjectOptions
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -198,8 +199,8 @@ func testMultipleObjectCreation(obj ObjectLayer, instanceType string, t TestErrH
 		objects[key] = []byte(randomString)
 		metadata := make(map[string]string)
 		metadata["etag"] = expectedETaghex
-		var objInfo ObjectInfo
-		objInfo, err = obj.PutObject(context.Background(), "bucket", key, mustGetPutObjReader(t, bytes.NewBufferString(randomString), int64(len(randomString)), metadata["etag"], ""), ObjectOptions{UserDefined: metadata})
+		var objInfo types.ObjectInfo
+		objInfo, err = obj.PutObject(context.Background(), "bucket", key, mustGetPutObjReader(t, bytes.NewBufferString(randomString), int64(len(randomString)), metadata["etag"], ""), types.ObjectOptions{UserDefined: metadata})
 		if err != nil {
 			t.Fatalf("%s: <ERROR> %s", instanceType, err)
 		}
@@ -210,7 +211,7 @@ func testMultipleObjectCreation(obj ObjectLayer, instanceType string, t TestErrH
 
 	for key, value := range objects {
 		var byteBuffer bytes.Buffer
-		err = GetObject(context.Background(), obj, "bucket", key, 0, int64(len(value)), &byteBuffer, "", opts)
+		err = types.GetObject(context.Background(), obj, "bucket", key, 0, int64(len(value)), &byteBuffer, "", opts)
 		if err != nil {
 			t.Fatalf("%s: <ERROR> %s", instanceType, err)
 		}
@@ -235,8 +236,8 @@ func TestPaging(t *testing.T) {
 }
 
 // Tests validate creation of objects and the order of listing using various filters for ListObjects operation.
-func testPaging(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+func testPaging(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	result, err := obj.ListObjects(context.Background(), "bucket", "", "", "", 0)
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
@@ -249,7 +250,7 @@ func testPaging(obj ObjectLayer, instanceType string, t TestErrHandler) {
 	}
 
 	uploadContent := "The specified multipart upload does not exist. The upload ID might be invalid, or the multipart upload might have been aborted or completed."
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	// check before paging occurs.
 	for i := 0; i < 5; i++ {
 		key := "obj" + strconv.Itoa(i)
@@ -340,7 +341,7 @@ func testPaging(obj ObjectLayer, instanceType string, t TestErrHandler) {
 		if err != nil {
 			t.Fatalf("%s: <ERROR> %s", instanceType, err)
 		}
-		result, err = obj.ListObjects(context.Background(), "bucket", "this/is/", "", SlashSeparator, 10)
+		result, err = obj.ListObjects(context.Background(), "bucket", "this/is/", "", types.SlashSeparator, 10)
 		if err != nil {
 			t.Fatalf("%s: <ERROR> %s", instanceType, err)
 		}
@@ -354,7 +355,7 @@ func testPaging(obj ObjectLayer, instanceType string, t TestErrHandler) {
 
 	// check delimited results with delimiter without prefix.
 	{
-		result, err = obj.ListObjects(context.Background(), "bucket", "", "", SlashSeparator, 1000)
+		result, err = obj.ListObjects(context.Background(), "bucket", "", "", types.SlashSeparator, 1000)
 		if err != nil {
 			t.Fatalf("%s: <ERROR> %s", instanceType, err)
 		}
@@ -439,13 +440,13 @@ func TestObjectOverwriteWorks(t *testing.T) {
 }
 
 // Tests validate overwriting of an existing object.
-func testObjectOverwriteWorks(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+func testObjectOverwriteWorks(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
 
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	uploadContent := "The list of parts was not in ascending order. The parts list must be specified in order by part number."
 	length := int64(len(uploadContent))
 	_, err = obj.PutObject(context.Background(), "bucket", "object", mustGetPutObjReader(t, bytes.NewBufferString(uploadContent), length, "", ""), opts)
@@ -461,7 +462,7 @@ func testObjectOverwriteWorks(obj ObjectLayer, instanceType string, t TestErrHan
 	}
 
 	var bytesBuffer bytes.Buffer
-	err = GetObject(context.Background(), obj, "bucket", "object", 0, length, &bytesBuffer, "", opts)
+	err = types.GetObject(context.Background(), obj, "bucket", "object", 0, length, &bytesBuffer, "", opts)
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -476,8 +477,8 @@ func TestNonExistentBucketOperations(t *testing.T) {
 }
 
 // Tests validate that bucket operation on non-existent bucket fails.
-func testNonExistentBucketOperations(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	var opts ObjectOptions
+func testNonExistentBucketOperations(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	var opts types.ObjectOptions
 	_, err := obj.PutObject(context.Background(), "bucket1", "object", mustGetPutObjReader(t, bytes.NewBufferString("one"), int64(len("one")), "", ""), opts)
 	if err == nil {
 		t.Fatal("Expected error but found nil")
@@ -493,12 +494,12 @@ func TestBucketRecreateFails(t *testing.T) {
 }
 
 // Tests validate that recreation of the bucket fails.
-func testBucketRecreateFails(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	err := obj.MakeBucketWithLocation(context.Background(), "string", BucketOptions{})
+func testBucketRecreateFails(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	err := obj.MakeBucketWithLocation(context.Background(), "string", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
-	err = obj.MakeBucketWithLocation(context.Background(), "string", BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), "string", types.BucketOptions{})
 	if err == nil {
 		t.Fatalf("%s: Expected error but found nil.", instanceType)
 	}
@@ -595,23 +596,23 @@ func TestPutObject(t *testing.T) {
 }
 
 // Tests validate PutObject without prefix.
-func testPutObject(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testPutObject(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	content := []byte("testcontent")
 	length := int64(len(content))
 	readerEOF := newTestReaderEOF(content)
 	readerNoEOF := newTestReaderNoEOF(content)
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
 
 	var bytesBuffer1 bytes.Buffer
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	_, err = obj.PutObject(context.Background(), "bucket", "object", mustGetPutObjReader(t, readerEOF, length, "", ""), opts)
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
-	err = GetObject(context.Background(), obj, "bucket", "object", 0, length, &bytesBuffer1, "", opts)
+	err = types.GetObject(context.Background(), obj, "bucket", "object", 0, length, &bytesBuffer1, "", opts)
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -624,7 +625,7 @@ func testPutObject(obj ObjectLayer, instanceType string, t TestErrHandler) {
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
-	err = GetObject(context.Background(), obj, "bucket", "object", 0, length, &bytesBuffer2, "", opts)
+	err = types.GetObject(context.Background(), obj, "bucket", "object", 0, length, &bytesBuffer2, "", opts)
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -639,13 +640,13 @@ func TestPutObjectInSubdir(t *testing.T) {
 }
 
 // Tests validate PutObject with subdirectory prefix.
-func testPutObjectInSubdir(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+func testPutObjectInSubdir(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
 
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	uploadContent := `The specified multipart upload does not exist. The upload ID might be invalid, or the multipart
  upload might have been aborted or completed.`
 	length := int64(len(uploadContent))
@@ -655,7 +656,7 @@ func testPutObjectInSubdir(obj ObjectLayer, instanceType string, t TestErrHandle
 	}
 
 	var bytesBuffer bytes.Buffer
-	err = GetObject(context.Background(), obj, "bucket", "dir1/dir2/object", 0, length, &bytesBuffer, "", opts)
+	err = types.GetObject(context.Background(), obj, "bucket", "dir1/dir2/object", 0, length, &bytesBuffer, "", opts)
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -671,7 +672,7 @@ func TestListBuckets(t *testing.T) {
 }
 
 // Tests validate ListBuckets.
-func testListBuckets(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testListBuckets(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	// test empty list.
 	buckets, err := obj.ListBuckets(context.Background())
 	if err != nil {
@@ -682,7 +683,7 @@ func testListBuckets(obj ObjectLayer, instanceType string, t TestErrHandler) {
 	}
 
 	// add one and test exists.
-	err = obj.MakeBucketWithLocation(context.Background(), "bucket1", BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), "bucket1", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -696,7 +697,7 @@ func testListBuckets(obj ObjectLayer, instanceType string, t TestErrHandler) {
 	}
 
 	// add two and test exists.
-	err = obj.MakeBucketWithLocation(context.Background(), "bucket2", BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), "bucket2", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -710,7 +711,7 @@ func testListBuckets(obj ObjectLayer, instanceType string, t TestErrHandler) {
 	}
 
 	// add three and test exists + prefix.
-	err = obj.MakeBucketWithLocation(context.Background(), "bucket22", BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), "bucket22", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -730,15 +731,15 @@ func TestListBucketsOrder(t *testing.T) {
 }
 
 // Tests validate the order of result of ListBuckets.
-func testListBucketsOrder(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testListBucketsOrder(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	// if implementation contains a map, order of map keys will vary.
 	// this ensures they return in the same order each time.
 	// add one and test exists.
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket1", BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket1", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
-	err = obj.MakeBucketWithLocation(context.Background(), "bucket2", BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), "bucket2", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -764,7 +765,7 @@ func TestListObjectsTestsForNonExistentBucket(t *testing.T) {
 }
 
 // Tests validate that ListObjects operation on a non-existent bucket fails as expected.
-func testListObjectsTestsForNonExistentBucket(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testListObjectsTestsForNonExistentBucket(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	result, err := obj.ListObjects(context.Background(), "bucket", "", "", "", 1000)
 	if err == nil {
 		t.Fatalf("%s: Expected error but found nil.", instanceType)
@@ -786,17 +787,17 @@ func TestNonExistentObjectInBucket(t *testing.T) {
 }
 
 // Tests validate that GetObject fails on a non-existent bucket as expected.
-func testNonExistentObjectInBucket(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+func testNonExistentObjectInBucket(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
 
-	_, err = obj.GetObjectInfo(context.Background(), "bucket", "dir1", ObjectOptions{})
+	_, err = obj.GetObjectInfo(context.Background(), "bucket", "dir1", types.ObjectOptions{})
 	if err == nil {
 		t.Fatalf("%s: Expected error but found nil", instanceType)
 	}
-	if isErrObjectNotFound(err) {
+	if types.IsErrObjectNotFound(err) {
 		if err.Error() != "Object not found: bucket/dir1" {
 			t.Errorf("%s: Expected the Error message to be `%s`, but instead found `%s`", instanceType, "Object not found: bucket/dir1", err.Error())
 		}
@@ -813,15 +814,15 @@ func TestGetDirectoryReturnsObjectNotFound(t *testing.T) {
 }
 
 // Tests validate that GetObject on an existing directory fails as expected.
-func testGetDirectoryReturnsObjectNotFound(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testGetDirectoryReturnsObjectNotFound(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	bucketName := "bucket"
-	err := obj.MakeBucketWithLocation(context.Background(), bucketName, BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucketName, types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
 	content := "One or more of the specified parts could not be found. The part might not have been uploaded, or the specified entity tag might not have matched the part's entity tag."
 	length := int64(len(content))
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	_, err = obj.PutObject(context.Background(), bucketName, "dir1/dir3/object", mustGetPutObjReader(t, bytes.NewBufferString(content), length, "", ""), opts)
 
 	if err != nil {
@@ -834,11 +835,11 @@ func testGetDirectoryReturnsObjectNotFound(obj ObjectLayer, instanceType string,
 	}{
 		{
 			dir: "dir1/",
-			err: ObjectNotFound{Bucket: bucketName, Object: "dir1/"},
+			err: types.ObjectNotFound{Bucket: bucketName, Object: "dir1/"},
 		},
 		{
 			dir: "dir1/dir3/",
-			err: ObjectNotFound{Bucket: bucketName, Object: "dir1/dir3/"},
+			err: types.ObjectNotFound{Bucket: bucketName, Object: "dir1/dir3/"},
 		},
 	}
 
@@ -856,12 +857,12 @@ func TestContentType(t *testing.T) {
 }
 
 // Test content-type.
-func testContentType(obj ObjectLayer, instanceType string, t TestErrHandler) {
-	err := obj.MakeBucketWithLocation(context.Background(), "bucket", BucketOptions{})
+func testContentType(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
+	err := obj.MakeBucketWithLocation(context.Background(), "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	uploadContent := "The specified multipart upload does not exist. The upload ID might be invalid, or the multipart upload might have been aborted or completed."
 	// Test empty.
 	_, err = obj.PutObject(context.Background(), "bucket", "openstor.png", mustGetPutObjReader(t, bytes.NewBufferString(uploadContent), int64(len(uploadContent)), "", ""), opts)

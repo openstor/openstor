@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -27,14 +30,15 @@ type p3PeerRoundTripper func(*http.Request) (*http.Response, error)
 func (f p3PeerRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 type p3LegacyDeleteFailure struct {
-	ObjectLayer
+	types.ObjectLayer
+
 	key     string
 	failure error
 }
 
-func (o p3LegacyDeleteFailure) DeleteObject(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error) {
-	if bucket == openstorMetaBucket && object == o.key {
-		return ObjectInfo{}, o.failure
+func (o p3LegacyDeleteFailure) DeleteObject(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+	if bucket == types.OpenStorMetaBucket && object == o.key {
+		return types.ObjectInfo{}, o.failure
 	}
 	return o.ObjectLayer.DeleteObject(ctx, bucket, object, opts)
 }
@@ -43,7 +47,7 @@ func TestBucketConfigTransactions(t *testing.T) {
 	ExecObjectLayerTest(t, testBucketConfigTransactions)
 }
 
-func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHandler) {
+func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t TestErrHandler) {
 	savedObject, savedMetadata, savedNotify := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys
 	savedIAM := globalIAMSys
 	savedTargets := globalBucketTargetSys
@@ -61,7 +65,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 	close(globalIAMSys.configLoaded)
 	ctx := context.Background()
 	const bucket = "config-transactions"
-	if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	policyData := func(id string) []byte {
@@ -87,7 +91,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 	for _, err := range errs {
 		if err == nil {
 			success++
-		} else if !isErrPreconditionFailed(err) {
+		} else if !types.IsErrPreconditionFailed(err) {
 			t.Fatal(err)
 		}
 	}
@@ -135,7 +139,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 		}
 	}
 
-	api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return obj }}
+	api := objectAPIHandlers{ObjectAPI: func() types.ObjectLayer { return obj }}
 	// Deliberately stale memory does not influence the document or revision.
 	meta := newBucketMetadata(bucket)
 	meta.PolicyConfigJSON = policyData("stale")
@@ -426,14 +430,14 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 	// for the same transaction and must not later overwrite a newer CAS cache.
 	for _, loader := range []string{"cache-miss", "background", "peer-load"} {
 		legacy := policyData("legacy-" + loader)
-		if err := saveConfig(ctx, obj, pathJoin(bucketConfigPrefix, bucket, bucketPolicyConfig), legacy); err != nil {
+		if err := saveConfig(ctx, obj, types.PathJoin(bucketConfigPrefix, bucket, bucketPolicyConfig), legacy); err != nil {
 			t.Fatal(err)
 		}
 		globalBucketMetadataSys.Lock()
 		delete(globalBucketMetadataSys.metadataMap, bucket)
 		globalBucketMetadataSys.Unlock()
-		transaction := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
-		if _, err := transaction.GetLock(ctx, newDynamicTimeout(time.Second, time.Second)); err != nil {
+		transaction := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+		if _, err := transaction.GetLock(ctx, storagelock.NewDynamicTimeout(time.Second, time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		loaded := make(chan error, 1)
@@ -443,7 +447,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 				_, err := globalBucketMetadataSys.GetConfig(bucket)
 				loaded <- err
 			case "background":
-				globalBucketMetadataSys.concurrentLoad(ctx, []BucketInfo{{Name: bucket}}, obj)
+				globalBucketMetadataSys.concurrentLoad(ctx, []types.BucketInfo{{Name: bucket}}, obj)
 				loaded <- nil
 			default:
 				_, err := globalBucketMetadataSys.loadConfig(ctx, obj, bucket)
@@ -480,7 +484,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 	// A leftover legacy file remains authoritative during the next load.
 	// Failed cleanup must therefore prevent later RMW commits rather than
 	// acknowledging an edit that a future migration can overwrite.
-	legacyKey := pathJoin(bucketConfigPrefix, bucket, bucketPolicyConfig)
+	legacyKey := types.PathJoin(bucketConfigPrefix, bucket, bucketPolicyConfig)
 	legacy := policyData("cleanup-pending")
 	if err := saveConfig(ctx, obj, legacyKey, legacy); err != nil {
 		t.Fatal(err)
@@ -516,8 +520,8 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 	}
 	peerReloaded := make(chan struct{}, 1)
 	peerTransport := p3PeerRoundTripper(func(r *http.Request) (*http.Response, error) {
-		lock := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
-		if _, err := lock.GetLock(r.Context(), newDynamicTimeout(100*time.Millisecond, time.Millisecond)); err != nil {
+		lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+		if _, err := lock.GetLock(r.Context(), storagelock.NewDynamicTimeout(100*time.Millisecond, time.Millisecond)); err != nil {
 			return nil, err
 		}
 		lock.Unlock()
@@ -542,8 +546,8 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 		t.Fatal("peer could not acquire shared transaction during reload")
 	}
 	// Cancellation interrupts waiting for the transaction lock without saving.
-	lock := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
-	if _, err := lock.GetLock(ctx, newDynamicTimeout(time.Second, time.Second)); err != nil {
+	lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+	if _, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(time.Second, time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	deadline, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
@@ -551,7 +555,7 @@ func testBucketConfigTransactions(obj ObjectLayer, instance string, t TestErrHan
 	err = globalBucketMetadataSys.UpdateWithContext(deadline, bucket, bucketPolicyConfig, policyData("must-not-save"), "")
 	cancel()
 	lock.Unlock()
-	if err == nil || time.Since(start) > time.Second || (!errors.Is(err, context.DeadlineExceeded) && !func() bool { var timeout OperationTimedOut; return errors.As(err, &timeout) }()) {
+	if err == nil || time.Since(start) > time.Second || (!errors.Is(err, context.DeadlineExceeded) && !func() bool { var timeout storagelock.OperationTimedOut; return errors.As(err, &timeout) }()) {
 		t.Fatalf("bounded transaction wait=%v duration=%v", err, time.Since(start))
 	}
 }

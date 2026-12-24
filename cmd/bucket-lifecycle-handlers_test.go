@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 )
 
@@ -32,7 +33,7 @@ func TestBucketLifecycleWrongCredentials(t *testing.T) {
 }
 
 // Test for authentication
-func testBucketLifecycleHandlersWrongCredentials(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testBucketLifecycleHandlersWrongCredentials(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	_ auth.Credentials, t *testing.T) {
 	// test cases with sample input and expected output.
 	testCases := []struct {
@@ -56,7 +57,7 @@ func testBucketLifecycleHandlersWrongCredentials(obj ObjectLayer, instanceType, 
 			expectedRespStatus: http.StatusForbidden,
 			lifecycleResponse:  []byte(""),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "AccessDenied",
 				Message:  "Access Denied.",
 			},
@@ -70,7 +71,7 @@ func testBucketLifecycleHandlersWrongCredentials(obj ObjectLayer, instanceType, 
 			expectedRespStatus: http.StatusForbidden,
 			lifecycleResponse:  []byte(""),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "InvalidAccessKeyId",
 				Message:  "The Access Key Id you provided does not exist in our records.",
 			},
@@ -85,7 +86,7 @@ func testBucketLifecycleHandlersWrongCredentials(obj ObjectLayer, instanceType, 
 			expectedRespStatus: http.StatusForbidden,
 			lifecycleResponse:  []byte(""),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "AccessDenied",
 				Message:  "Access Denied.",
 			},
@@ -100,7 +101,7 @@ func testBucketLifecycleHandlersWrongCredentials(obj ObjectLayer, instanceType, 
 			expectedRespStatus: http.StatusForbidden,
 			lifecycleResponse:  []byte(""),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "InvalidAccessKeyId",
 				Message:  "The Access Key Id you provided does not exist in our records.",
 			},
@@ -115,7 +116,7 @@ func testBucketLifecycleHandlersWrongCredentials(obj ObjectLayer, instanceType, 
 			expectedRespStatus: http.StatusForbidden,
 			lifecycleResponse:  []byte(""),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "AccessDenied",
 				Message:  "Access Denied.",
 			},
@@ -130,7 +131,7 @@ func testBucketLifecycleHandlersWrongCredentials(obj ObjectLayer, instanceType, 
 			expectedRespStatus: http.StatusForbidden,
 			lifecycleResponse:  []byte(""),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "InvalidAccessKeyId",
 				Message:  "The Access Key Id you provided does not exist in our records.",
 			},
@@ -148,7 +149,7 @@ func TestBucketLifecycle(t *testing.T) {
 
 // Simple tests of bucket lifecycle: PUT, GET, DELETE.
 // Tests are related and the order is important.
-func testBucketLifecycleHandlers(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testBucketLifecycleHandlers(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	creds auth.Credentials, t *testing.T) {
 
 	// test cases with sample input and expected output.
@@ -176,7 +177,7 @@ func testBucketLifecycleHandlers(obj ObjectLayer, instanceType, bucketName strin
 			expectedRespStatus: http.StatusBadRequest,
 			lifecycleResponse:  []byte(``),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "InvalidRequest",
 				Message:  "Filter must have exactly one of Prefix, Tag, or And specified",
 			},
@@ -193,7 +194,7 @@ func testBucketLifecycleHandlers(obj ObjectLayer, instanceType, bucketName strin
 			expectedRespStatus: http.StatusBadRequest,
 			lifecycleResponse:  []byte(``),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "InvalidRequest",
 				Message:  "Date must be provided in ISO 8601 format",
 			},
@@ -242,7 +243,7 @@ func testBucketLifecycleHandlers(obj ObjectLayer, instanceType, bucketName strin
 			expectedRespStatus: http.StatusNotFound,
 			lifecycleResponse:  []byte(``),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "NoSuchLifecycleConfiguration",
 				Message:  "The lifecycle configuration does not exist",
 			},
@@ -254,7 +255,7 @@ func testBucketLifecycleHandlers(obj ObjectLayer, instanceType, bucketName strin
 }
 
 // testBucketLifecycle is a generic testing of lifecycle requests
-func testBucketLifecycle(_ ObjectLayer, instanceType, _ string, apiRouter http.Handler,
+func testBucketLifecycle(_ types.ObjectLayer, instanceType, _ string, apiRouter http.Handler,
 	t *testing.T, testCases []struct {
 		method             string
 		bucketName         string

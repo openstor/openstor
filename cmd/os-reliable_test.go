@@ -19,6 +19,8 @@ package cmd
 import (
 	"os"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Tests - mkdirAll()
@@ -30,15 +32,15 @@ func TestOSMkdirAll(t *testing.T) {
 	}
 	defer os.RemoveAll(path)
 
-	if err = mkdirAll("", 0777); err != errInvalidArgument {
+	if err = mkdirAll("", 0777); err != types.ErrInvalidArgument {
 		t.Fatal("Unexpected error", err)
 	}
 
-	if err = mkdirAll(pathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), 0777); err != errFileNameTooLong {
+	if err = mkdirAll(types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), 0777); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
 
-	if err = mkdirAll(pathJoin(path, "success-vol", "success-object"), 0777); err != nil {
+	if err = mkdirAll(types.PathJoin(path, "success-vol", "success-object"), 0777); err != nil {
 		t.Fatal("Unexpected error", err)
 	}
 }
@@ -52,25 +54,25 @@ func TestOSRenameAll(t *testing.T) {
 	}
 	defer os.RemoveAll(path)
 
-	if err = mkdirAll(pathJoin(path, "testvolume1"), 0777); err != nil {
+	if err = mkdirAll(types.PathJoin(path, "testvolume1"), 0777); err != nil {
 		t.Fatal(err)
 	}
-	if err = renameAll("", "foo"); err != errInvalidArgument {
+	if err = renameAll("", "foo"); err != types.ErrInvalidArgument {
 		t.Fatal(err)
 	}
-	if err = renameAll("foo", ""); err != errInvalidArgument {
+	if err = renameAll("foo", ""); err != types.ErrInvalidArgument {
 		t.Fatal(err)
 	}
-	if err = renameAll(pathJoin(path, "testvolume1"), pathJoin(path, "testvolume2")); err != nil {
+	if err = renameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != nil {
 		t.Fatal(err)
 	}
-	if err = renameAll(pathJoin(path, "testvolume1"), pathJoin(path, "testvolume2")); err != errFileNotFound {
+	if err = renameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNotFound {
 		t.Fatal(err)
 	}
-	if err = renameAll(pathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), pathJoin(path, "testvolume2")); err != errFileNameTooLong {
+	if err = renameAll(types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), types.PathJoin(path, "testvolume2")); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
-	if err = renameAll(pathJoin(path, "testvolume1"), pathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != errFileNameTooLong {
+	if err = renameAll(types.PathJoin(path, "testvolume1"), types.PathJoin(path, "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001")); err != types.ErrFileNameTooLong {
 		t.Fatal("Unexpected error", err)
 	}
 }

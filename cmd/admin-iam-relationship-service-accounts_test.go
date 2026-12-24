@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -135,7 +136,7 @@ func TestConsoleIAMRelationshipServicePolicyRestriction(t *testing.T) {
 	token := sys.iamUsersMap["managed-service"].SessionToken
 	relation = serviceRelation(t, sys)
 	widened := strings.ReplaceAll(allowed, "allowed/*", "forbidden/*")
-	if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), iamRelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: widened}, relation.Revision, relation.ExpiresAt, guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), iamRelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: widened}, relation.Revision, relation.ExpiresAt, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("parent escalation accepted")
 	}
 	if sys.iamUsersMap["managed-service"].SessionToken != token {
@@ -213,13 +214,13 @@ func TestConsoleIAMRelationshipServiceNativeManagerDeny(t *testing.T) {
 	sys.AddUsersToGroup("service-manager-deny-group", []string{"service-manager"})
 	sys.PolicyDBSet("service-manager-deny-group", "service-manager-deny", true)
 	relation = serviceRelation(t, sys)
-	if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), args, relation.Revision, relation.ExpiresAt, manager); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), args, relation.Revision, relation.ExpiresAt, manager); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("inherited native deny ignored")
 	}
 	child := guard
 	child.credential = sys.iamUsersMap["sibling-service"]
 	child.args.AccountName = child.credential.AccessKey
-	if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), args, relation.Revision, relation.ExpiresAt, child); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), args, relation.Revision, relation.ExpiresAt, child); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("service actor gained management")
 	}
 }
@@ -254,7 +255,7 @@ func TestConsoleIAMRelationshipServicePolicyDelegationRequiresParent(t *testing.
 		manager := iamMutationGuard{credential: sys.iamUsersMap["delegation-manager"], args: iampolicy.Args{AccountName: "delegation-manager", ConditionValues: map[string][]string{"SecureTransport": {"true"}}}}
 		relation := serviceRelation(t, sys)
 		before := sys.iamUsersMap["managed-service"].SessionToken
-		if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), iamRelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: candidate}, relation.Revision, relation.ExpiresAt, manager); !errors.Is(err, errIAMActionNotAllowed) {
+		if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), iamRelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: candidate}, relation.Revision, relation.ExpiresAt, manager); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatal("nonparent manager delegated wildcard/condition scope")
 		}
 		if sys.iamUsersMap["managed-service"].SessionToken != before {
@@ -267,7 +268,7 @@ func TestConsoleIAMRelationshipServicePolicyDelegationRequiresParent(t *testing.
 	disabled.Status = auth.AccountOff
 	sys.iamUsersMap["group-parent"] = disabled
 	sys.store.unlock()
-	if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), iamRelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: candidate}, relation.Revision, relation.ExpiresAt, parent); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.mutateNativeRelationshipServiceAccount(context.Background(), iamRelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: candidate}, relation.Revision, relation.ExpiresAt, parent); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("disabled parent modified restriction")
 	}
 }
@@ -355,7 +356,7 @@ func TestNativeServiceCreationRejectsDeletedServiceProof(t *testing.T) {
 			}
 			args := iampolicy.Args{AccountName: actor.AccessKey, Action: iampolicy.CreateServiceAccountAdminAction, DenyOnly: true}
 			_, err = sys.createNativeServiceAccount(context.Background(), proof, nil, newServiceAccountOpts{accessKey: "managed-service", secretKey: "replacement-secret"}, iamMutationGuard{credential: actor, args: args}, args)
-			if !errors.Is(err, errIAMActionNotAllowed) {
+			if !errors.Is(err, types.ErrIAMActionNotAllowed) {
 				t.Fatalf("deleted key resurrected: %v", err)
 			}
 			if _, ok := sys.iamUsersMap["managed-service"]; ok {

@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	s3signer "github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -35,10 +36,10 @@ func TestAPISignedHeaderCopyIsolation(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPISignedHeaderCopyIsolation, nil)
 }
 
-func testAPISignedHeaderCopyIsolation(obj ObjectLayer, instanceType, bucket string, router http.Handler, cred auth.Credentials, t *testing.T) {
+func testAPISignedHeaderCopyIsolation(obj types.ObjectLayer, instanceType, bucket string, router http.Handler, cred auth.Credentials, t *testing.T) {
 	ctx := context.Background()
 	sourceBucket := getRandomBucketName()
-	if err := obj.MakeBucketWithLocation(ctx, sourceBucket, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(ctx, sourceBucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	const secret = "PRIVATE-SOURCE-CONTENT"
@@ -110,7 +111,7 @@ func testAPISignedHeaderCopyIsolation(obj ObjectLayer, instanceType, bucket stri
 			readPublic(t, secret)
 
 			// An UploadPart URL must not acquire UploadPartCopy semantics.
-			uploadID, err := obj.NewMultipartUpload(ctx, bucket, "multipart", ObjectOptions{})
+			uploadID, err := obj.NewMultipartUpload(ctx, bucket, "multipart", types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,10 +131,10 @@ func testAPISignedHeaderCopyIsolation(obj ObjectLayer, instanceType, bucket stri
 			injected = request(t, mode, http.MethodPut, partPath, "", nil, cred)
 			injected.Header.Set(xhttp.AmzCopySource, copyHeaders.Get(xhttp.AmzCopySource))
 			send(t, injected, http.StatusForbidden, "AccessDenied")
-			if _, err := obj.CompleteMultipartUpload(ctx, bucket, "multipart", uploadID, []CompletePart{{PartNumber: 1, ETag: etag}}, ObjectOptions{}); err != nil {
+			if _, err := obj.CompleteMultipartUpload(ctx, bucket, "multipart", uploadID, []types.CompletePart{{PartNumber: 1, ETag: etag}}, types.ObjectOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			reader, err := obj.GetObjectNInfo(ctx, bucket, "multipart", nil, nil, readLock, ObjectOptions{})
+			reader, err := obj.GetObjectNInfo(ctx, bucket, "multipart", nil, nil, types.ReadLock, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}

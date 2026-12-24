@@ -20,8 +20,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/crc32"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
@@ -70,18 +70,18 @@ func reduceQuorumErrs(_ context.Context, errs []error, ignoredErrs []error, quor
 // reduceReadQuorumErrs behaves like reduceErrs but only for returning
 // values of maximally occurring errors validated against readQuorum.
 func reduceReadQuorumErrs(ctx context.Context, errs []error, ignoredErrs []error, readQuorum int) (maxErr error) {
-	return reduceQuorumErrs(ctx, errs, ignoredErrs, readQuorum, errErasureReadQuorum)
+	return reduceQuorumErrs(ctx, errs, ignoredErrs, readQuorum, types.ErrErasureReadQuorum)
 }
 
 // reduceWriteQuorumErrs behaves like reduceErrs but only for returning
 // values of maximally occurring errors validated against writeQuorum.
 func reduceWriteQuorumErrs(ctx context.Context, errs []error, ignoredErrs []error, writeQuorum int) (maxErr error) {
-	return reduceQuorumErrs(ctx, errs, ignoredErrs, writeQuorum, errErasureWriteQuorum)
+	return reduceQuorumErrs(ctx, errs, ignoredErrs, writeQuorum, types.ErrErasureWriteQuorum)
 }
 
 // Similar to 'len(slice)' but returns the actual elements count
 // skipping the unallocated elements.
-func diskCount(disks []StorageAPI) int {
+func diskCount(disks []types.StorageAPI) int {
 	diskCount := 0
 	for _, disk := range disks {
 		if disk == nil {
@@ -97,26 +97,13 @@ func diskCount(disks []StorageAPI) int {
 // with an input key. This results in consistent order.
 // NOTE: collisions are fine, we are not looking for uniqueness
 // in the slices returned.
-func hashOrder(key string, cardinality int) []int {
-	if cardinality <= 0 {
-		// Returns an empty int slice for cardinality < 0.
-		return nil
-	}
 
-	nums := make([]int, cardinality)
-	keyCrc := crc32.Checksum([]byte(key), crc32.IEEETable)
-
-	start := int(keyCrc % uint32(cardinality))
-	for i := 1; i <= cardinality; i++ {
-		nums[i-1] = 1 + ((start + i) % cardinality)
-	}
-	return nums
-}
+// Returns an empty int slice for cardinality < 0.
 
 // Reads all `xl.meta` metadata as a FileInfo slice.
 // Returns error slice indicating the failed metadata reads.
-func readAllFileInfo(ctx context.Context, disks []StorageAPI, bucket, object, versionID string, readData bool) ([]FileInfo, []error) {
-	metadataArray := make([]FileInfo, len(disks))
+func readAllFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, object, versionID string, readData bool) ([]types.FileInfo, []error) {
+	metadataArray := make([]types.FileInfo, len(disks))
 
 	g := errgroup.WithNErrs(len(disks))
 	// Read `xl.meta` in parallel across disks.
@@ -124,16 +111,11 @@ func readAllFileInfo(ctx context.Context, disks []StorageAPI, bucket, object, ve
 		index := index
 		g.Go(func() (err error) {
 			if disks[index] == nil {
-				return errDiskNotFound
+				return types.ErrDiskNotFound
 			}
 			metadataArray[index], err = disks[index].ReadVersion(ctx, bucket, object, versionID, readData)
 			if err != nil {
-				if !IsErr(err, []error{
-					errFileNotFound,
-					errVolumeNotFound,
-					errFileVersionNotFound,
-					errDiskNotFound,
-				}...) {
+				if !IsErr(err, []error{types.ErrFileNotFound, types.ErrVolumeNotFound, types.ErrFileVersionNotFound, types.ErrDiskNotFound}...) {
 					globalLogger.LogOnceIf(ctx, fmt.Errorf("Drive %s, path (%s/%s) returned an error (%w)",
 						disks[index], bucket, object, err),
 						disks[index].String())
@@ -150,9 +132,9 @@ func readAllFileInfo(ctx context.Context, disks []StorageAPI, bucket, object, ve
 // shuffleDisksAndPartsMetadataByIndex this function should be always used by GetObjectNInfo()
 // and CompleteMultipartUpload code path, it is not meant to be used with PutObject,
 // NewMultipartUpload metadata shuffling.
-func shuffleDisksAndPartsMetadataByIndex(disks []StorageAPI, metaArr []FileInfo, fi FileInfo) (shuffledDisks []StorageAPI, shuffledPartsMetadata []FileInfo) {
-	shuffledDisks = make([]StorageAPI, len(disks))
-	shuffledPartsMetadata = make([]FileInfo, len(disks))
+func shuffleDisksAndPartsMetadataByIndex(disks []types.StorageAPI, metaArr []types.FileInfo, fi types.FileInfo) (shuffledDisks []types.StorageAPI, shuffledPartsMetadata []types.FileInfo) {
+	shuffledDisks = make([]types.StorageAPI, len(disks))
+	shuffledPartsMetadata = make([]types.FileInfo, len(disks))
 	distribution := fi.Erasure.Distribution
 
 	var inconsistent int
@@ -198,9 +180,9 @@ func shuffleDisksAndPartsMetadataByIndex(disks []StorageAPI, metaArr []FileInfo,
 // additional validation is attempted and invalid metadata is
 // automatically skipped only when fi.ModTime is non-zero
 // indicating that this is called during read-phase
-func shuffleDisksAndPartsMetadata(disks []StorageAPI, partsMetadata []FileInfo, fi FileInfo) (shuffledDisks []StorageAPI, shuffledPartsMetadata []FileInfo) {
-	shuffledDisks = make([]StorageAPI, len(disks))
-	shuffledPartsMetadata = make([]FileInfo, len(partsMetadata))
+func shuffleDisksAndPartsMetadata(disks []types.StorageAPI, partsMetadata []types.FileInfo, fi types.FileInfo) (shuffledDisks []types.StorageAPI, shuffledPartsMetadata []types.FileInfo) {
+	shuffledDisks = make([]types.StorageAPI, len(disks))
+	shuffledPartsMetadata = make([]types.FileInfo, len(partsMetadata))
 	distribution := fi.Erasure.Distribution
 
 	init := fi.ModTime.IsZero()
@@ -229,11 +211,11 @@ func shuffleDisksAndPartsMetadata(disks []StorageAPI, partsMetadata []FileInfo, 
 }
 
 // Return shuffled partsMetadata depending on distribution.
-func shufflePartsMetadata(partsMetadata []FileInfo, distribution []int) (shuffledPartsMetadata []FileInfo) {
+func shufflePartsMetadata(partsMetadata []types.FileInfo, distribution []int) (shuffledPartsMetadata []types.FileInfo) {
 	if distribution == nil {
 		return partsMetadata
 	}
-	shuffledPartsMetadata = make([]FileInfo, len(partsMetadata))
+	shuffledPartsMetadata = make([]types.FileInfo, len(partsMetadata))
 	// Shuffle slice xl metadata for expected distribution.
 	for index := range partsMetadata {
 		blockIndex := distribution[index]
@@ -245,11 +227,11 @@ func shufflePartsMetadata(partsMetadata []FileInfo, distribution []int) (shuffle
 // shuffleDisks - shuffle input disks slice depending on the
 // erasure distribution. Return shuffled slice of disks with
 // their expected distribution.
-func shuffleDisks(disks []StorageAPI, distribution []int) (shuffledDisks []StorageAPI) {
+func shuffleDisks(disks []types.StorageAPI, distribution []int) (shuffledDisks []types.StorageAPI) {
 	if distribution == nil {
 		return disks
 	}
-	shuffledDisks = make([]StorageAPI, len(disks))
+	shuffledDisks = make([]types.StorageAPI, len(disks))
 	// Shuffle disks for expected distribution.
 	for index := range disks {
 		blockIndex := distribution[index]
@@ -260,12 +242,12 @@ func shuffleDisks(disks []StorageAPI, distribution []int) (shuffledDisks []Stora
 
 // evalDisks - returns a new slice of disks where nil is set if
 // the corresponding error in errs slice is not nil
-func evalDisks(disks []StorageAPI, errs []error) []StorageAPI {
+func evalDisks(disks []types.StorageAPI, errs []error) []types.StorageAPI {
 	if len(errs) != len(disks) {
 		globalLogger.LogIf(GlobalContext, errors.New("unexpected disks/errors slice length"))
 		return nil
 	}
-	newDisks := make([]StorageAPI, len(disks))
+	newDisks := make([]types.StorageAPI, len(disks))
 	for index := range errs {
 		if errs[index] == nil {
 			newDisks[index] = disks[index]
@@ -286,8 +268,8 @@ var (
 // returns error if totalSize is -1, partSize is 0, partIndex is 0.
 func calculatePartSizeFromIdx(ctx context.Context, totalSize int64, partSize int64, partIndex int) (currPartSize int64, err error) {
 	if totalSize < -1 {
-		globalLogger.LogIf(ctx, errInvalidArgument)
-		return 0, errInvalidArgument
+		globalLogger.LogIf(ctx, types.ErrInvalidArgument)
+		return 0, types.ErrInvalidArgument
 	}
 	if partSize == 0 {
 		globalLogger.LogIf(ctx, errPartSizeZero)

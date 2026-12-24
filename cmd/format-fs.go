@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/lock"
 )
 
@@ -107,11 +108,11 @@ func formatFSMigrateV1ToV2(ctx context.Context, wlk *lock.LockedFile, fsPath str
 		return fmt.Errorf(`format.json version expected %s, found %s`, formatFSVersionV1, version)
 	}
 
-	if err = fsRemoveAll(ctx, path.Join(fsPath, openstorMetaMultipartBucket)); err != nil {
+	if err = fsRemoveAll(ctx, path.Join(fsPath, types.OpenStorMetaMultipartBucket)); err != nil {
 		return err
 	}
 
-	if err = os.MkdirAll(path.Join(fsPath, openstorMetaMultipartBucket), 0755); err != nil {
+	if err = os.MkdirAll(path.Join(fsPath, types.OpenStorMetaMultipartBucket), 0755); err != nil {
 		return err
 	}
 
@@ -187,7 +188,7 @@ func createFormatFS(fsFormatPath string) error {
 // of the process so that another openstor process does not try to
 // migrate the backend when we are actively working on the backend.
 func initFormatFS(ctx context.Context, fsPath string) (rlk *lock.RLockedFile, err error) {
-	fsFormatPath := pathJoin(fsPath, openstorMetaBucket, formatConfigFile)
+	fsFormatPath := types.PathJoin(fsPath, types.OpenStorMetaBucket, formatConfigFile)
 
 	// Add a deployment ID, if it does not exist.
 	if err := formatFSFixDeploymentID(ctx, fsFormatPath); err != nil {

@@ -28,6 +28,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/logger/message/log"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 type testLoggerI interface {
@@ -147,7 +148,7 @@ func TestDataUpdateTracker(t *testing.T) {
 			dut.mu.Lock()
 			defer dut.mu.Unlock()
 			if len(tt.check) == 0 {
-				got := dut.Current.bf.containsDir(tt.in)
+				got := dut.Current.bf.ContainsDir(tt.in)
 				if got != tt.exist {
 					// For unlimited tests this could lead to false positives,
 					// but it should be deterministic.
@@ -156,7 +157,7 @@ func TestDataUpdateTracker(t *testing.T) {
 				return
 			}
 			for _, check := range tt.check {
-				got := dut.Current.bf.containsDir(check)
+				got := dut.Current.bf.ContainsDir(check)
 				if got != tt.exist {
 					// For unlimited tests this could lead to false positives,
 					// but it should be deterministic.
@@ -167,7 +168,7 @@ func TestDataUpdateTracker(t *testing.T) {
 		})
 	}
 	// Cycle to history
-	req := bloomFilterRequest{
+	req := types.BloomFilterRequest{
 		Oldest:  1,
 		Current: 2,
 	}
@@ -203,7 +204,7 @@ func TestDataUpdateTracker(t *testing.T) {
 	if dut.current() != 2 {
 		t.Fatal("current idx after load not preserved. want 2, got:", dut.current())
 	}
-	req = bloomFilterRequest{
+	req = types.BloomFilterRequest{
 		Oldest:  1,
 		Current: 3,
 	}
@@ -230,7 +231,7 @@ func TestDataUpdateTracker(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.in+"-reloaded", func(t *testing.T) {
 			if len(tt.check) == 0 {
-				got := bf.containsDir(tt.in)
+				got := bf.ContainsDir(tt.in)
 				if got != tt.exist {
 					// For unlimited tests this could lead to false positives,
 					// but it should be deterministic.
@@ -239,7 +240,7 @@ func TestDataUpdateTracker(t *testing.T) {
 				return
 			}
 			for _, check := range tt.check {
-				got := bf.containsDir(check)
+				got := bf.ContainsDir(check)
 				if got != tt.exist {
 					// For unlimited tests this could lead to false positives,
 					// but it should be deterministic.

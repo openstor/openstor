@@ -23,22 +23,24 @@ import (
 	"math/rand"
 	"reflect"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Tests caclculating disk count.
 func TestDiskCount(t *testing.T) {
 	testCases := []struct {
-		disks     []StorageAPI
+		disks     []types.StorageAPI
 		diskCount int
 	}{
 		// Test case - 1
 		{
-			disks:     []StorageAPI{&xlStorage{}, &xlStorage{}, &xlStorage{}, &xlStorage{}},
+			disks:     []types.StorageAPI{&xlStorage{}, &xlStorage{}, &xlStorage{}, &xlStorage{}},
 			diskCount: 4,
 		},
 		// Test case - 2
 		{
-			disks:     []StorageAPI{nil, &xlStorage{}, &xlStorage{}, &xlStorage{}},
+			disks:     []types.StorageAPI{nil, &xlStorage{}, &xlStorage{}, &xlStorage{}},
 			diskCount: 3,
 		},
 	}
@@ -60,30 +62,13 @@ func TestReduceErrs(t *testing.T) {
 		err         error
 	}{
 		// Validate if have reduced properly.
-		{[]error{
-			errDiskNotFound,
-			errDiskNotFound,
-			errDiskFull,
-		}, []error{}, errErasureReadQuorum},
+		{[]error{types.ErrDiskNotFound, types.ErrDiskNotFound, types.ErrDiskFull}, []error{}, types.ErrErasureReadQuorum},
 		// Validate if have no consensus.
-		{[]error{
-			errDiskFull,
-			errDiskNotFound,
-			nil, nil,
-		}, []error{}, errErasureReadQuorum},
+		{[]error{types.ErrDiskFull, types.ErrDiskNotFound, nil, nil}, []error{}, types.ErrErasureReadQuorum},
 		// Validate if have consensus and errors ignored.
-		{[]error{
-			errVolumeNotFound,
-			errVolumeNotFound,
-			errVolumeNotFound,
-			errVolumeNotFound,
-			errVolumeNotFound,
-			errDiskNotFound,
-			errDiskNotFound,
-		}, []error{errDiskNotFound}, errVolumeNotFound},
-		{[]error{}, []error{}, errErasureReadQuorum},
-		{[]error{errFileNotFound, errFileNotFound, errFileNotFound,
-			errFileNotFound, errFileNotFound, nil, nil, nil, nil, nil},
+		{[]error{types.ErrVolumeNotFound, types.ErrVolumeNotFound, types.ErrVolumeNotFound, types.ErrVolumeNotFound, types.ErrVolumeNotFound, types.ErrDiskNotFound, types.ErrDiskNotFound}, []error{types.ErrDiskNotFound}, types.ErrVolumeNotFound},
+		{[]error{}, []error{}, types.ErrErasureReadQuorum},
+		{[]error{types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, nil, nil, nil, nil, nil},
 			nil, nil},
 	}
 	// Validates list of all the testcases for returning valid errors.
@@ -93,8 +78,8 @@ func TestReduceErrs(t *testing.T) {
 			t.Errorf("Test %d : expected %s, got %s", i+1, testCase.err, gotErr)
 		}
 		gotNewErr := reduceWriteQuorumErrs(context.Background(), testCase.errs, testCase.ignoredErrs, 6)
-		if gotNewErr != errErasureWriteQuorum {
-			t.Errorf("Test %d : expected %s, got %s", i+1, errErasureWriteQuorum, gotErr)
+		if gotNewErr != types.ErrErasureWriteQuorum {
+			t.Errorf("Test %d : expected %s, got %s", i+1, types.ErrErasureWriteQuorum, gotErr)
 		}
 	}
 }
@@ -120,18 +105,18 @@ func TestHashOrder(t *testing.T) {
 
 	// Tests hashing order to be consistent.
 	for i, testCase := range testCases {
-		hashedOrder := hashOrder(testCase.objectName, 16)
+		hashedOrder := types.HashOrder(testCase.objectName, 16)
 		if !reflect.DeepEqual(testCase.hashedOrder, hashedOrder) {
 			t.Errorf("Test case %d: Expected \"%v\" but failed \"%v\"", i+1, testCase.hashedOrder, hashedOrder)
 		}
 	}
 
 	// Tests hashing order to fail for when order is '-1'.
-	if hashedOrder := hashOrder("This will fail", -1); hashedOrder != nil {
+	if hashedOrder := types.HashOrder("This will fail", -1); hashedOrder != nil {
 		t.Errorf("Test: Expect \"nil\" but failed \"%#v\"", hashedOrder)
 	}
 
-	if hashedOrder := hashOrder("This will fail", 0); hashedOrder != nil {
+	if hashedOrder := types.HashOrder("This will fail", 0); hashedOrder != nil {
 		t.Errorf("Test: Expect \"nil\" but failed \"%#v\"", hashedOrder)
 	}
 }
@@ -216,7 +201,7 @@ func Test_hashOrder(t *testing.T) {
 			for i := 0; i < 10000; i++ {
 				rng.Read(tmp[:])
 
-				y := hashOrder(fmt.Sprintf("%s/%x", prefix, hex.EncodeToString(tmp[:3])), x)
+				y := types.HashOrder(fmt.Sprintf("%s/%x", prefix, hex.EncodeToString(tmp[:3])), x)
 				first[y[0]]++
 			}
 			t.Log("first:", first[:x])

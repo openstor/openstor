@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -23,16 +24,17 @@ import (
 // Change stored tags after the handler's metadata read but before its mutation.
 // The real backend must authorize the new metadata under its own write lock.
 type consoleVersionTagMutationObjectLayer struct {
-	ObjectLayer
+	types.ObjectLayer
+
 	bucket, object string
 	changed        bool
 }
 
-func (o *consoleVersionTagMutationObjectLayer) GetObjectInfo(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error) {
+func (o *consoleVersionTagMutationObjectLayer) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	info, err := o.ObjectLayer.GetObjectInfo(ctx, bucket, object, opts)
 	if err == nil && bucket == o.bucket && object == o.object && !o.changed {
 		o.changed = true
-		_, err = o.ObjectLayer.PutObjectTags(ctx, bucket, object, "environment=dev", ObjectOptions{VersionID: opts.VersionID})
+		_, err = o.ObjectLayer.PutObjectTags(ctx, bucket, object, "environment=dev", types.ObjectOptions{VersionID: opts.VersionID})
 	}
 	return info, err
 }
@@ -42,7 +44,7 @@ func TestConsoleVersionAuthorizationTaggingHTTPStorage(t *testing.T) {
 	ExecObjectLayerAPITest(t, testConsoleVersionAuthorizationTaggingHTTPStorage, nil)
 }
 
-func testConsoleVersionAuthorizationTaggingHTTPStorage(obj ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+func testConsoleVersionAuthorizationTaggingHTTPStorage(obj types.ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 	ctx := context.Background()
 	globalIAMSys.InitStore(obj)
 	user := auth.Credentials{AccessKey: "version-tag-user", SecretKey: "version-tag-secret"}
@@ -72,7 +74,7 @@ func testConsoleVersionAuthorizationTaggingHTTPStorage(obj ObjectLayer, instance
 					if state == "changed-before-write" {
 						actual = "prod"
 					}
-					if _, err := obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, strings.NewReader("tag data"), 8, "", ""), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=" + actual}}); err != nil {
+					if _, err := obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, strings.NewReader("tag data"), 8, "", ""), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=" + actual}}); err != nil {
 						t.Fatal(err)
 					}
 					var mutation *consoleVersionTagMutationObjectLayer
@@ -133,7 +135,7 @@ func testConsoleVersionAuthorizationTaggingHTTPStorage(obj ObjectLayer, instance
 					if mutation != nil && !mutation.changed {
 						t.Fatal("fixture did not change tags between metadata read and mutation")
 					}
-					stored, err := obj.GetObjectTags(ctx, bucket, object, ObjectOptions{})
+					stored, err := obj.GetObjectTags(ctx, bucket, object, types.ObjectOptions{})
 					if err != nil || stored.String() != want {
 						t.Fatalf("stored tags %v err=%v want=%s", stored, err, want)
 					}
@@ -150,7 +152,7 @@ func TestConsoleVersionAuthorizationRequestTaggingHTTPStorage(t *testing.T) {
 
 // PutObjectTagging writes XML tags. Its request-tag conditions must describe
 // that exact set, independently of signed headers and the old stored tags.
-func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj types.ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 	ctx := context.Background()
 	globalIAMSys.InitStore(obj)
 	user := auth.Credentials{AccessKey: "xml-tag-user", SecretKey: "xml-tag-secret"}
@@ -183,7 +185,7 @@ func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj ObjectLayer, i
 		} {
 			t.Run(instanceType+"/"+signature+"/"+test.name, func(t *testing.T) {
 				object := "xml-tag-" + signature + "-" + test.name
-				if _, err := obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, strings.NewReader("tag data"), 8, "", ""), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=stage"}}); err != nil {
+				if _, err := obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, strings.NewReader("tag data"), 8, "", ""), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=stage"}}); err != nil {
 					t.Fatal(err)
 				}
 				var mutation *consoleVersionTagMutationObjectLayer
@@ -243,7 +245,7 @@ func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj ObjectLayer, i
 				if mutation != nil && !mutation.changed {
 					t.Fatal("fixture did not change tags between metadata read and mutation")
 				}
-				stored, err := obj.GetObjectTags(ctx, bucket, object, ObjectOptions{})
+				stored, err := obj.GetObjectTags(ctx, bucket, object, types.ObjectOptions{})
 				if err != nil || stored.String() != want {
 					t.Fatalf("stored tags %v err=%v want=%s", stored, err, want)
 				}

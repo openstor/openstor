@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -149,7 +150,7 @@ func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	const bucket = "signed-sts-native"
-	if err = bed.objLayer.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err = bed.objLayer.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	request := func(want int) {

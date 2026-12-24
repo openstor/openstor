@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 )
 
@@ -158,7 +159,7 @@ func (r *ReplicationStats) Get(bucket string) BucketReplicationStats {
 }
 
 // NewReplicationStats initialize in-memory replication statistics
-func NewReplicationStats(ctx context.Context, objectAPI ObjectLayer) *ReplicationStats {
+func NewReplicationStats(ctx context.Context, objectAPI types.ObjectLayer) *ReplicationStats {
 	st := &ReplicationStats{
 		Cache:      make(map[string]*BucketReplicationStats),
 		UsageCache: make(map[string]*BucketReplicationStats),

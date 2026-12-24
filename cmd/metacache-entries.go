@@ -23,6 +23,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/openstor/openstor/internal/storage/xlmeta"
+
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/osxl"
 )
 
@@ -35,7 +38,7 @@ type metaCacheEntry struct {
 	metadata []byte
 
 	// cached contains the metadata if decoded.
-	cached *FileInfo
+	cached *types.FileInfo
 }
 
 // isDir returns if the entry is representing a prefix directory.
@@ -111,11 +114,11 @@ func (e *metaCacheEntry) isLatestDeletemarker() bool {
 	if !osxl.IsFormat(e.metadata) {
 		return false
 	}
-	var xlMeta xlMetaV2
-	if err := xlMeta.loadTrimmed(e.metadata); err != nil {
+	var xlMeta xlmeta.XLMetaV2
+	if err := xlMeta.LoadTrimmed(e.metadata); err != nil {
 		return true
 	}
-	typ, ok := xlMeta.latestVersionType()
+	typ, ok := xlMeta.LatestVersionType()
 	if !ok {
 		return true
 	}
@@ -125,16 +128,16 @@ func (e *metaCacheEntry) isLatestDeletemarker() bool {
 // fileInfo returns the decoded metadata.
 // If entry is a directory it is returned as that.
 // If versioned the latest version will be returned.
-func (e *metaCacheEntry) fileInfo(bucket string) (*FileInfo, error) {
+func (e *metaCacheEntry) fileInfo(bucket string) (*types.FileInfo, error) {
 	if e.isDir() {
-		return &FileInfo{
+		return &types.FileInfo{
 			Volume: bucket,
 			Name:   e.name,
 			Mode:   uint32(os.ModeDir),
 		}, nil
 	}
 	if e.cached == nil {
-		fi, err := getFileInfoFromCache(e.metadata, bucket, e.name, "", false)
+		fi, err := xlmeta.GetFileInfoFromCache(e.metadata, bucket, e.name, "", false)
 		if err != nil {
 			return nil, err
 		}
@@ -145,12 +148,12 @@ func (e *metaCacheEntry) fileInfo(bucket string) (*FileInfo, error) {
 
 // fileInfoVersions returns the metadata as FileInfoVersions.
 // If entry is a directory it is returned as that.
-func (e *metaCacheEntry) fileInfoVersions(bucket string) (FileInfoVersions, error) {
+func (e *metaCacheEntry) fileInfoVersions(bucket string) (types.FileInfoVersions, error) {
 	if e.isDir() {
-		return FileInfoVersions{
+		return types.FileInfoVersions{
 			Volume: bucket,
 			Name:   e.name,
-			Versions: []FileInfo{
+			Versions: []types.FileInfo{
 				{
 					Volume: bucket,
 					Name:   e.name,
@@ -159,7 +162,7 @@ func (e *metaCacheEntry) fileInfoVersions(bucket string) (FileInfoVersions, erro
 			},
 		}, nil
 	}
-	return getFileInfoVersionsFromCache(e.metadata, bucket, e.name)
+	return xlmeta.GetFileInfoVersionsFromCache(e.metadata, bucket, e.name)
 }
 
 // metaCacheEntries is a slice of metacache entries.
@@ -208,7 +211,7 @@ func (m metaCacheEntries) resolve(r *metadataResolutionParams) (selected *metaCa
 
 	dirExists := 0
 	objExists := 0
-	var selFIV *FileInfo
+	var selFIV *types.FileInfo
 	for i := range m {
 		entry := &m[i]
 		if entry.name == "" {
@@ -317,8 +320,8 @@ func (m *metaCacheEntriesSorted) iterate(fn func(entry metaCacheEntry) (cont boo
 
 // fileInfoVersions converts the metadata to FileInfoVersions where possible.
 // Metadata that cannot be decoded is skipped.
-func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, afterV string) (versions []ObjectInfo) {
-	versions = make([]ObjectInfo, 0, m.len())
+func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, afterV string) (versions []types.ObjectInfo) {
+	versions = make([]types.ObjectInfo, 0, m.len())
 	prevPrefix := ""
 	for _, entry := range m.o {
 		if entry.isObject() {
@@ -331,7 +334,7 @@ func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, aft
 						continue
 					}
 					prevPrefix = currPrefix
-					versions = append(versions, ObjectInfo{
+					versions = append(versions, types.ObjectInfo{
 						IsDir:  true,
 						Bucket: bucket,
 						Name:   currPrefix,
@@ -347,7 +350,7 @@ func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, aft
 
 			fiVersions := fiv.Versions
 			if afterV != "" {
-				vidMarkerIdx := fiv.findVersionIndex(afterV)
+				vidMarkerIdx := fiv.FindVersionIndex(afterV)
 				if vidMarkerIdx >= 0 {
 					fiVersions = fiVersions[vidMarkerIdx+1:]
 				}
@@ -355,7 +358,7 @@ func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, aft
 			}
 
 			for _, version := range fiVersions {
-				versions = append(versions, version.ToObjectInfo(bucket, entry.name))
+				versions = append(versions, fileInfoToObjectInfo(version, bucket, entry.name))
 			}
 
 			continue
@@ -375,7 +378,7 @@ func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, aft
 				continue
 			}
 			prevPrefix = currPrefix
-			versions = append(versions, ObjectInfo{
+			versions = append(versions, types.ObjectInfo{
 				IsDir:  true,
 				Bucket: bucket,
 				Name:   currPrefix,
@@ -388,8 +391,8 @@ func (m *metaCacheEntriesSorted) fileInfoVersions(bucket, prefix, delimiter, aft
 
 // fileInfoVersions converts the metadata to FileInfoVersions where possible.
 // Metadata that cannot be decoded is skipped.
-func (m *metaCacheEntriesSorted) fileInfos(bucket, prefix, delimiter string) (objects []ObjectInfo) {
-	objects = make([]ObjectInfo, 0, m.len())
+func (m *metaCacheEntriesSorted) fileInfos(bucket, prefix, delimiter string) (objects []types.ObjectInfo) {
+	objects = make([]types.ObjectInfo, 0, m.len())
 	prevPrefix := ""
 	for _, entry := range m.o {
 		if entry.isObject() {
@@ -402,7 +405,7 @@ func (m *metaCacheEntriesSorted) fileInfos(bucket, prefix, delimiter string) (ob
 						continue
 					}
 					prevPrefix = currPrefix
-					objects = append(objects, ObjectInfo{
+					objects = append(objects, types.ObjectInfo{
 						IsDir:  true,
 						Bucket: bucket,
 						Name:   currPrefix,
@@ -413,7 +416,7 @@ func (m *metaCacheEntriesSorted) fileInfos(bucket, prefix, delimiter string) (ob
 
 			fi, err := entry.fileInfo(bucket)
 			if err == nil {
-				objects = append(objects, fi.ToObjectInfo(bucket, entry.name))
+				objects = append(objects, fileInfoToObjectInfo(*fi, bucket, entry.name))
 			}
 			continue
 		}
@@ -431,7 +434,7 @@ func (m *metaCacheEntriesSorted) fileInfos(bucket, prefix, delimiter string) (ob
 				continue
 			}
 			prevPrefix = currPrefix
-			objects = append(objects, ObjectInfo{
+			objects = append(objects, types.ObjectInfo{
 				IsDir:  true,
 				Bucket: bucket,
 				Name:   currPrefix,

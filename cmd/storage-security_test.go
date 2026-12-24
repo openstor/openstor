@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/osxl"
 )
 
@@ -30,20 +32,20 @@ func securityStorage(t *testing.T) *xlStorage {
 	return &xlStorage{diskPath: root}
 }
 
-func securityFileInfo() FileInfo {
-	return FileInfo{
+func securityFileInfo() types.FileInfo {
+	return types.FileInfo{
 		Volume: "bucket", Name: "object", DataDir: "c99b6572-9e2e-4b06-9d38-3c3c64c56402", ModTime: UTCNow(), Size: 8,
-		Parts:   []ObjectPartInfo{{Number: 1, Size: 8}},
-		Erasure: ErasureInfo{Algorithm: erasureAlgorithm, DataBlocks: 2, ParityBlocks: 2, BlockSize: 4, Index: 1, Distribution: []int{1, 2, 3, 4}, Checksums: []ChecksumInfo{{PartNumber: 1, Algorithm: HighwayHash256S}}},
+		Parts:   []types.ObjectPartInfo{{Number: 1, Size: 8}},
+		Erasure: types.ErasureInfo{Algorithm: types.ErasureAlgorithm, DataBlocks: 2, ParityBlocks: 2, BlockSize: 4, Index: 1, Distribution: []int{1, 2, 3, 4}, Checksums: []types.ChecksumInfo{{PartNumber: 1, Algorithm: types.HighwayHash256S}}},
 	}
 }
 
 func TestStorageSecurityPaths(t *testing.T) {
 	s := securityStorage(t)
-	for _, name := range []string{"bucket", "bucket/nested", openstorMetaBucket, openstorMetaTmpBucket, openstorMetaMultipartBucket, "bucket/目录/", "bucket/a..b"} {
+	for _, name := range []string{"bucket", "bucket/nested", types.OpenStorMetaBucket, types.OpenStorMetaTmpBucket, types.OpenStorMetaMultipartBucket, "bucket/目录/", "bucket/a..b"} {
 		t.Run("valid/"+name, func(t *testing.T) {
 			got, err := s.getVolDir(name)
-			if err != nil || !storagePathWithin(s.diskPath, got) {
+			if err != nil || !types.StoragePathWithin(s.diskPath, got) {
 				t.Fatalf("valid volume %q rejected: %q, %v", name, got, err)
 			}
 		})
@@ -56,7 +58,7 @@ func TestStorageSecurityPaths(t *testing.T) {
 		})
 	}
 	// Root listing/empty Delete are explicitly distinct from root aliases.
-	if !validStoragePath("") {
+	if !types.ValidStoragePath("") {
 		t.Fatal("empty object path must preserve root operations")
 	}
 	if _, err := s.ListDir(context.Background(), "bucket", "", -1); err != nil {
@@ -102,9 +104,9 @@ func TestStorageSecurityBoundaryOperations(t *testing.T) {
 				},
 				"delete":             func() error { return s.Delete(ctx, "bucket", name, true) },
 				"metadata":           func() error { return s.WriteMetadata(ctx, "bucket", name, fi) },
-				"update":             func() error { return s.UpdateMetadata(ctx, "bucket", name, FileInfo{}) },
+				"update":             func() error { return s.UpdateMetadata(ctx, "bucket", name, types.FileInfo{}) },
 				"read-version":       func() error { _, err := s.ReadVersion(ctx, "bucket", name, "", false); return err },
-				"delete-version":     func() error { return s.DeleteVersion(ctx, "bucket", name, FileInfo{}, false) },
+				"delete-version":     func() error { return s.DeleteVersion(ctx, "bucket", name, types.FileInfo{}, false) },
 				"check":              func() error { return s.CheckParts(ctx, "bucket", name, fi) },
 				"verify":             func() error { return s.VerifyFile(ctx, "bucket", name, fi) },
 				"rename-source":      func() error { return s.RenameFile(ctx, "bucket", name, "bucket", "target") },
@@ -123,7 +125,7 @@ func TestStorageSecurityBoundaryOperations(t *testing.T) {
 		t.Fatalf("outside sentinel changed: %q %v", b, err)
 	}
 	var output bytes.Buffer
-	if err := s.WalkDir(ctx, WalkDirOptions{Bucket: "bucket", BaseDir: "../bucket-other"}, &output); err == nil || output.Len() != 0 {
+	if err := s.WalkDir(ctx, types.WalkDirOptions{Bucket: "bucket", BaseDir: "../bucket-other"}, &output); err == nil || output.Len() != 0 {
 		t.Fatal("invalid walk emitted a stream")
 	}
 }
@@ -141,14 +143,14 @@ func TestStorageSecurityBatchPreflight(t *testing.T) {
 	if err := os.MkdirAll(good, 0755); err != nil {
 		t.Fatal(err)
 	}
-	errs := s.DeleteVersions(ctx, "bucket", []FileInfo{{Name: "good/"}, {Name: "../outside/"}})
+	errs := s.DeleteVersions(ctx, "bucket", []types.FileInfo{{Name: "good/"}, {Name: "../outside/"}})
 	if len(errs) != 2 || errs[0] == nil || errs[1] == nil {
 		t.Fatalf("bad batch errors: %v", errs)
 	}
 	if _, err := os.Stat(good); err != nil {
 		t.Fatal("first entry deleted before late validation", err)
 	}
-	if _, err := s.NSScanner(ctx, dataUsageCache{Info: dataUsageCacheInfo{Name: "bucket"}, Cache: map[string]dataUsageEntry{"../outside": {}}}); err == nil {
+	if _, err := s.NSScanner(ctx, types.DataUsageCache{Info: types.DataUsageCacheInfo{Name: "bucket"}, Cache: map[string]types.DataUsageEntry{"../outside": {}}}); err == nil {
 		t.Fatal("scanner accepted body traversal")
 	}
 }
@@ -167,17 +169,17 @@ func TestStorageSecurityMetadata(t *testing.T) {
 	if err := s.CheckParts(ctx, "bucket", "object", valid); err != nil {
 		t.Fatal("valid shard rejected", err)
 	}
-	for name, mutate := range map[string]func(*FileInfo){
-		"zero-block":        func(fi *FileInfo) { fi.Erasure.BlockSize = 0 },
-		"negative-block":    func(fi *FileInfo) { fi.Erasure.BlockSize = -1 },
-		"huge-block":        func(fi *FileInfo) { fi.Erasure.BlockSize = blockSizeV1 + 1 },
-		"zero-data":         func(fi *FileInfo) { fi.Erasure.DataBlocks = 0 },
-		"negative-parity":   func(fi *FileInfo) { fi.Erasure.ParityBlocks = -1 },
-		"overflow-data":     func(fi *FileInfo) { fi.Erasure.DataBlocks = int(^uint(0) >> 1) },
-		"negative-part":     func(fi *FileInfo) { fi.Parts[0].Size = -1 },
-		"negative-total":    func(fi *FileInfo) { fi.Size = -1 },
-		"datadir-traversal": func(fi *FileInfo) { fi.DataDir = "../../outside" },
-		"name-traversal":    func(fi *FileInfo) { fi.Name = "../outside" },
+	for name, mutate := range map[string]func(*types.FileInfo){
+		"zero-block":        func(fi *types.FileInfo) { fi.Erasure.BlockSize = 0 },
+		"negative-block":    func(fi *types.FileInfo) { fi.Erasure.BlockSize = -1 },
+		"huge-block":        func(fi *types.FileInfo) { fi.Erasure.BlockSize = types.BlockSizeV1 + 1 },
+		"zero-data":         func(fi *types.FileInfo) { fi.Erasure.DataBlocks = 0 },
+		"negative-parity":   func(fi *types.FileInfo) { fi.Erasure.ParityBlocks = -1 },
+		"overflow-data":     func(fi *types.FileInfo) { fi.Erasure.DataBlocks = int(^uint(0) >> 1) },
+		"negative-part":     func(fi *types.FileInfo) { fi.Parts[0].Size = -1 },
+		"negative-total":    func(fi *types.FileInfo) { fi.Size = -1 },
+		"datadir-traversal": func(fi *types.FileInfo) { fi.DataDir = "../../outside" },
+		"name-traversal":    func(fi *types.FileInfo) { fi.Name = "../outside" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			fi := securityFileInfo()
@@ -188,11 +190,11 @@ func TestStorageSecurityMetadata(t *testing.T) {
 			if err := s.VerifyFile(ctx, "bucket", "object", fi); err == nil {
 				t.Fatal("VerifyFile accepted invalid metadata")
 			}
-			var meta xlMetaV2
+			var meta xlmeta.XLMetaV2
 			if err := meta.AddVersion(fi); err == nil {
 				t.Fatal("AddVersion persisted invalid metadata")
 			}
-			if len(meta.meta.Entries) != 0 {
+			if len(meta.Entries()) != 0 {
 				t.Fatal("invalid write mutated metadata")
 			}
 		})
@@ -200,14 +202,14 @@ func TestStorageSecurityMetadata(t *testing.T) {
 	if err := os.Truncate(partPath, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CheckParts(ctx, "bucket", "object", valid); err != errFileCorrupt {
+	if err := s.CheckParts(ctx, "bucket", "object", valid); err != types.ErrFileCorrupt {
 		t.Fatalf("truncated shard reported healthy: %v", err)
 	}
-	var meta xlMetaV2
+	var meta xlmeta.XLMetaV2
 	if err := meta.AddVersion(valid); err != nil {
 		t.Fatal(err)
 	}
-	version, err := osxl.DecodeEntry(meta.meta.Entries[0])
+	version, err := osxl.DecodeEntry(meta.Entries()[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,36 +231,36 @@ func TestStorageSecurityMetadata(t *testing.T) {
 }
 
 func TestStorageSecurityArithmetic(t *testing.T) {
-	for _, e := range []ErasureInfo{{}, {BlockSize: 0, DataBlocks: 2}, {BlockSize: 4, DataBlocks: 0}, {BlockSize: -1, DataBlocks: 2}} {
+	for _, e := range []types.ErasureInfo{{}, {BlockSize: 0, DataBlocks: 2}, {BlockSize: 4, DataBlocks: 0}, {BlockSize: -1, DataBlocks: 2}} {
 		if e.ShardFileSize(1) != -1 || e.ShardSize() != -1 {
 			t.Fatal("invalid arithmetic must return -1", e)
 		}
 	}
-	e := ErasureInfo{BlockSize: 4, DataBlocks: 2}
+	e := types.ErasureInfo{BlockSize: 4, DataBlocks: 2}
 	for size, want := range map[int64]int64{0: 0, 1: 1, 4: 2, 5: 3, 8: 4, -1: -1, -2: -1} {
 		if got := e.ShardFileSize(size); got != want {
 			t.Errorf("%d -> %d, want %d", size, got, want)
 		}
 	}
 	maxInt64 := int64(^uint64(0) >> 1)
-	if got := (ErasureInfo{BlockSize: maxInt64, DataBlocks: 2}).ShardFileSize(maxInt64); got != maxInt64/2+1 {
+	if got := (types.ErasureInfo{BlockSize: maxInt64, DataBlocks: 2}).ShardFileSize(maxInt64); got != maxInt64/2+1 {
 		t.Fatal("overflow rounding", got)
 	}
-	if bitrotShardFileSize(maxInt64, 1, HighwayHash256S) != -1 {
+	if bitrotShardFileSize(maxInt64, 1, types.HighwayHash256S) != -1 {
 		t.Fatal("bitrot overflow accepted")
 	}
 	for _, test := range []struct {
-		algo BitrotAlgorithm
+		algo types.BitrotAlgorithm
 		size int64
-	}{{0, 4}, {HighwayHash256S, 0}, {HighwayHash256S, -1}, {HighwayHash256S, blockSizeV1 + 1}} {
+	}{{0, 4}, {types.HighwayHash256S, 0}, {types.HighwayHash256S, -1}, {types.HighwayHash256S, types.BlockSizeV1 + 1}} {
 		if err := bitrotVerify(strings.NewReader(""), 0, 0, test.algo, nil, test.size); err == nil {
 			t.Fatal("invalid bitrot parameters accepted")
 		}
 	}
 	// Whole-file verification intentionally does not require a streaming shard size.
-	h := SHA256.New()
+	h := types.SHA256.New()
 	h.Write([]byte("ok"))
-	if err := bitrotVerify(strings.NewReader("ok"), 2, 2, SHA256, h.Sum(nil), 0); err != nil {
+	if err := bitrotVerify(strings.NewReader("ok"), 2, 2, types.SHA256, h.Sum(nil), 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewErasure(context.Background(), 2, 2, 0); err == nil {

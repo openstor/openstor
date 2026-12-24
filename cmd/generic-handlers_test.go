@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
@@ -109,7 +110,7 @@ var containsReservedMetadataTests = []struct {
 		shouldFail: true,
 	},
 	{
-		header:     http.Header{ReservedMetadataPrefix + "Key": []string{"value"}},
+		header:     http.Header{types.ReservedMetadataPrefix + "Key": []string{"value"}},
 		shouldFail: true,
 	},
 	// GHSA-3rh2-v3gr-35p9: an authenticated client must not be allowed to

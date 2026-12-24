@@ -28,6 +28,7 @@ import (
 
 	jsoniter "github.com/json-iterator/go"
 	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -43,7 +44,7 @@ const (
 	openstorConfigFile = "config.json"
 )
 
-func listServerConfigHistory(ctx context.Context, objAPI ObjectLayer, withData bool, count int) (
+func listServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, withData bool, count int) (
 	[]madmin.ConfigHistoryEntry, error) {
 
 	var configHistory []madmin.ConfigHistoryEntry
@@ -51,7 +52,7 @@ func listServerConfigHistory(ctx context.Context, objAPI ObjectLayer, withData b
 	// List all kvs
 	marker := ""
 	for {
-		res, err := objAPI.ListObjects(ctx, openstorMetaBucket, openstorConfigHistoryPrefix, marker, "", maxObjectList)
+		res, err := objAPI.ListObjects(ctx, types.OpenStorMetaBucket, openstorConfigHistoryPrefix, marker, "", maxObjectList)
 		if err != nil {
 			return nil, err
 		}
@@ -91,14 +92,14 @@ func listServerConfigHistory(ctx context.Context, objAPI ObjectLayer, withData b
 	return configHistory, nil
 }
 
-func delServerConfigHistory(ctx context.Context, objAPI ObjectLayer, uuidKV string) error {
-	historyFile := pathJoin(openstorConfigHistoryPrefix, uuidKV+kvPrefix)
-	_, err := objAPI.DeleteObject(ctx, openstorMetaBucket, historyFile, ObjectOptions{})
+func delServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, uuidKV string) error {
+	historyFile := types.PathJoin(openstorConfigHistoryPrefix, uuidKV+kvPrefix)
+	_, err := objAPI.DeleteObject(ctx, types.OpenStorMetaBucket, historyFile, types.ObjectOptions{})
 	return err
 }
 
-func readServerConfigHistory(ctx context.Context, objAPI ObjectLayer, uuidKV string) ([]byte, error) {
-	historyFile := pathJoin(openstorConfigHistoryPrefix, uuidKV+kvPrefix)
+func readServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, uuidKV string) ([]byte, error) {
+	historyFile := types.PathJoin(openstorConfigHistoryPrefix, uuidKV+kvPrefix)
 	data, err := readConfig(ctx, objAPI, historyFile)
 	if err != nil {
 		return nil, err
@@ -111,9 +112,9 @@ func readServerConfigHistory(ctx context.Context, objAPI ObjectLayer, uuidKV str
 	return data, err
 }
 
-func saveServerConfigHistory(ctx context.Context, objAPI ObjectLayer, kv []byte) error {
+func saveServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, kv []byte) error {
 	uuidKV := mustGetUUID() + kvPrefix
-	historyFile := pathJoin(openstorConfigHistoryPrefix, uuidKV)
+	historyFile := types.PathJoin(openstorConfigHistoryPrefix, uuidKV)
 
 	var err error
 	if globalConfigEncrypted {
@@ -127,7 +128,7 @@ func saveServerConfigHistory(ctx context.Context, objAPI ObjectLayer, kv []byte)
 	return saveConfig(ctx, objAPI, historyFile, kv)
 }
 
-func saveServerConfig(ctx context.Context, objAPI ObjectLayer, config interface{}) error {
+func saveServerConfig(ctx context.Context, objAPI types.ObjectLayer, config interface{}) error {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return err
@@ -145,7 +146,7 @@ func saveServerConfig(ctx context.Context, objAPI ObjectLayer, config interface{
 	return saveConfig(ctx, objAPI, configFile, data)
 }
 
-func readServerConfig(ctx context.Context, objAPI ObjectLayer) (config.Config, error) {
+func readServerConfig(ctx context.Context, objAPI types.ObjectLayer) (config.Config, error) {
 	configFile := path.Join(openstorConfigPrefix, openstorConfigFile)
 	configData, err := readConfig(ctx, objAPI, configFile)
 	if err != nil {
@@ -181,14 +182,14 @@ func readServerConfig(ctx context.Context, objAPI ObjectLayer) (config.Config, e
 type ConfigSys struct{}
 
 // Load - load config.json.
-func (sys *ConfigSys) Load(objAPI ObjectLayer) error {
+func (sys *ConfigSys) Load(objAPI types.ObjectLayer) error {
 	return sys.Init(objAPI)
 }
 
 // Init - initializes config system from config.json.
-func (sys *ConfigSys) Init(objAPI ObjectLayer) error {
+func (sys *ConfigSys) Init(objAPI types.ObjectLayer) error {
 	if objAPI == nil {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	return initConfig(objAPI)
@@ -200,9 +201,9 @@ func NewConfigSys() *ConfigSys {
 }
 
 // Initialize and load config from the local config directory.
-func initConfig(objAPI ObjectLayer) error {
+func initConfig(objAPI types.ObjectLayer) error {
 	if objAPI == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 	err := loadConfig(objAPI)
 	if errors.Is(err, errConfigNotFound) {

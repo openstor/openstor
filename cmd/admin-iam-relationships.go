@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
@@ -46,7 +47,7 @@ type iamRelationshipsSnapshot struct {
 // over missing an indirect permission/identity change. Caller holds store lock.
 func (sys *IAMSys) nativeRelationshipsRevisionLocked() (string, error) {
 	if len(sys.iamUsersMap)+len(sys.iamGroupsMap)+len(sys.iamUserPolicyMap)+len(sys.iamGroupPolicyMap)+len(sys.iamPolicyDocsMap)+len(sys.iamUserGroupMemberships) > 4096 {
-		return "", errIAMActionNotAllowed
+		return "", types.ErrIAMActionNotAllowed
 	}
 	data, err := json.Marshal(struct {
 		NativeIdentityEpoch uint64
@@ -58,11 +59,11 @@ func (sys *IAMSys) nativeRelationshipsRevisionLocked() (string, error) {
 		Memberships         map[string]set.StringSet
 	}{sys.nativeIdentityEpoch, sys.iamUsersMap, sys.iamGroupsMap, sys.iamUserPolicyMap, sys.iamGroupPolicyMap, sys.iamPolicyDocsMap, sys.iamUserGroupMemberships})
 	if err != nil || len(data) > 4<<20 {
-		return "", errIAMActionNotAllowed
+		return "", types.ErrIAMActionNotAllowed
 	}
 	data, err = canonicalIAMGraphJSON(data)
 	if err != nil {
-		return "", errIAMActionNotAllowed
+		return "", types.ErrIAMActionNotAllowed
 	}
 	digest := hmac.New(sha256.New, iamBindingRevisionKey[:])
 	digest.Write([]byte("native-relationships:v1\x00"))
@@ -75,31 +76,31 @@ func (sys *IAMSys) nativeRelationshipsRevisionLocked() (string, error) {
 func (sys *IAMSys) nativeRelationshipsLocked(kind, target string, now time.Time) (iamRelationshipsSnapshot, error) {
 	result := iamRelationshipsSnapshot{Kind: kind, Target: target, State: "known", CoupledServiceCreation: true, CoupledUsers: true, CoupledBindings: true, CoupledGroups: true, CoupledServiceAccounts: true, CoupledUserSecret: true, ExpiresAt: now.Add(30 * time.Second), AffectedAccessKeys: []string{}}
 	if !validIAMBindingName(target) {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	if len(sys.iamUsersMap)+len(sys.iamGroupsMap)+len(sys.iamPolicyDocsMap)+len(sys.iamUserGroupMemberships) > 4096 {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	parents := map[string]bool{}
 	switch kind {
 	case "user":
 		credential, ok := sys.iamUsersMap[target]
 		if !ok {
-			return result, errNoSuchUser
+			return result, types.ErrNoSuchUser
 		}
 		if credential.IsTemp() || credential.IsServiceAccount() || target == globalActiveCred.AccessKey {
-			return result, errIAMActionNotAllowed
+			return result, types.ErrIAMActionNotAllowed
 		}
 		parents[target] = true
 	case "group":
 		group, ok := sys.iamGroupsMap[target]
 		if !ok {
-			return result, errNoSuchGroup
+			return result, types.ErrNoSuchGroup
 		}
 		for _, member := range group.Members {
 			credential, ok := sys.iamUsersMap[member]
 			if !ok || credential.IsTemp() || credential.IsServiceAccount() {
-				return result, errIAMActionNotAllowed
+				return result, types.ErrIAMActionNotAllowed
 			}
 			parents[member] = true
 		}
@@ -109,7 +110,7 @@ func (sys *IAMSys) nativeRelationshipsLocked(kind, target string, now time.Time)
 			if memberships.Contains(target) {
 				credential, ok := sys.iamUsersMap[user]
 				if !ok || credential.IsTemp() || credential.IsServiceAccount() {
-					return result, errIAMActionNotAllowed
+					return result, types.ErrIAMActionNotAllowed
 				}
 				parents[user] = true
 			}
@@ -117,19 +118,19 @@ func (sys *IAMSys) nativeRelationshipsLocked(kind, target string, now time.Time)
 	case "service-account":
 		credential, ok := sys.iamUsersMap[target]
 		if !ok {
-			return result, errNoSuchUser
+			return result, types.ErrNoSuchUser
 		}
 		if !credential.IsServiceAccount() || credential.ParentUser == "" {
-			return result, errIAMActionNotAllowed
+			return result, types.ErrIAMActionNotAllowed
 		}
 		parent, ok := sys.iamUsersMap[credential.ParentUser]
 		if !ok || parent.IsTemp() || parent.IsServiceAccount() {
-			return result, errIAMActionNotAllowed
+			return result, types.ErrIAMActionNotAllowed
 		}
 		result.NativeParent = credential.ParentUser
 		result.AffectedAccessKeys = append(result.AffectedAccessKeys, target)
 	default:
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	for key, credential := range sys.iamUsersMap {
 		if parents[key] || (credential.ParentUser != "" && parents[credential.ParentUser]) {

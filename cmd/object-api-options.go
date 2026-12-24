@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
@@ -140,11 +141,11 @@ func enforceSourceHeaderIAM(ctx context.Context, r *http.Request, bucket, object
 }
 
 // set encryption options for pass through to the backend with UserDefined metadata
-func getDefaultOpts(header http.Header, copySource bool, metadata map[string]string) (opts ObjectOptions, err error) {
+func getDefaultOpts(header http.Header, copySource bool, metadata map[string]string) (opts types.ObjectOptions, err error) {
 	var clientKey [32]byte
 	var sse encrypt.ServerSide
 
-	opts = ObjectOptions{UserDefined: metadata}
+	opts = types.ObjectOptions{UserDefined: metadata}
 	if copySource {
 		if crypto.SSECopy.IsRequested(header) {
 			clientKey, err = crypto.SSECopy.ParseHTTP(header)
@@ -200,8 +201,8 @@ func getCopySource(r *http.Request) (sourcePath, versionID string) {
 	return sourcePath, versionID
 }
 
-func getOpts(ctx context.Context, r *http.Request, bucket, object string) (ObjectOptions, error) {
-	var opts ObjectOptions
+func getOpts(ctx context.Context, r *http.Request, bucket, object string) (types.ObjectOptions, error) {
+	var opts types.ObjectOptions
 
 	if err := enforceSourceHeaderIAM(ctx, r, bucket, object); err != nil {
 		return opts, err
@@ -215,16 +216,16 @@ func getOpts(ctx context.Context, r *http.Request, bucket, object string) (Objec
 			return opts, err
 		}
 		if partNumber <= 0 {
-			return opts, errInvalidArgument
+			return opts, types.ErrInvalidArgument
 		}
 	}
 
 	vid := getObjectVersionID(r)
-	if vid != "" && vid != nullVersionID {
+	if vid != "" && vid != types.NullVersionID {
 		_, err := uuid.Parse(vid)
 		if err != nil {
 			globalLogger.LogIf(ctx, err)
-			return opts, InvalidVersionID{
+			return opts, types.InvalidVersionID{
 				Bucket:    bucket,
 				Object:    object,
 				VersionID: vid,
@@ -248,7 +249,7 @@ func getOpts(ctx context.Context, r *http.Request, bucket, object string) (Objec
 		default:
 			err = fmt.Errorf("Unable to parse %s, failed with %w", xhttp.OpenStorSourceDeleteMarker, fmt.Errorf("DeleteMarker should be true or false"))
 			globalLogger.LogIf(ctx, err)
-			return opts, InvalidArgument{
+			return opts, types.InvalidArgument{
 				Bucket: bucket,
 				Object: object,
 				Err:    err,
@@ -259,7 +260,7 @@ func getOpts(ctx context.Context, r *http.Request, bucket, object string) (Objec
 	return opts, nil
 }
 
-func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts ObjectOptions, err error) {
+func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts types.ObjectOptions, err error) {
 	// Belt-and-suspenders: getOpts (called below) also runs this check, but
 	// keeping a direct gate at the top of delOpts makes the trust boundary
 	// obvious to readers and decouples delOpts' guarantees from getOpts'
@@ -284,7 +285,7 @@ func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts 
 		default:
 			err = fmt.Errorf("Unable to parse %s, failed with %w", xhttp.OpenStorSourceDeleteMarker, fmt.Errorf("DeleteMarker should be true or false"))
 			globalLogger.LogIf(ctx, err)
-			return opts, InvalidArgument{
+			return opts, types.InvalidArgument{
 				Bucket: bucket,
 				Object: object,
 				Err:    err,
@@ -296,12 +297,12 @@ func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts 
 	if purgeVersion != "" {
 		switch purgeVersion {
 		case "true":
-			opts.VersionPurgeStatus = Complete
+			opts.VersionPurgeStatus = types.Complete
 		case "false":
 		default:
 			err = fmt.Errorf("Unable to parse %s, failed with %w", xhttp.OpenStorSourceDeleteMarkerDelete, fmt.Errorf("DeleteMarkerPurge should be true or false"))
 			globalLogger.LogIf(ctx, err)
-			return opts, InvalidArgument{
+			return opts, types.InvalidArgument{
 				Bucket: bucket,
 				Object: object,
 				Err:    err,
@@ -313,7 +314,7 @@ func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts 
 	if mtime != "" {
 		opts.MTime, err = time.Parse(time.RFC3339Nano, mtime)
 		if err != nil {
-			return opts, InvalidArgument{
+			return opts, types.InvalidArgument{
 				Bucket: bucket,
 				Object: object,
 				Err:    fmt.Errorf("Unable to parse %s, failed with %w", xhttp.OpenStorSourceMTime, err),
@@ -326,24 +327,24 @@ func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts 
 }
 
 // get ObjectOptions for PUT calls from encryption headers and metadata
-func putOpts(ctx context.Context, r *http.Request, bucket, object string, metadata map[string]string) (opts ObjectOptions, err error) {
+func putOpts(ctx context.Context, r *http.Request, bucket, object string, metadata map[string]string) (opts types.ObjectOptions, err error) {
 	if err = enforceSourceHeaderIAM(ctx, r, bucket, object); err != nil {
 		return opts, err
 	}
 	versioned := globalBucketVersioningSys.Enabled(bucket)
 	vid := strings.TrimSpace(r.URL.Query().Get(xhttp.VersionID))
-	if vid != "" && vid != nullVersionID {
+	if vid != "" && vid != types.NullVersionID {
 		_, err := uuid.Parse(vid)
 		if err != nil {
 			globalLogger.LogIf(ctx, err)
-			return opts, InvalidVersionID{
+			return opts, types.InvalidVersionID{
 				Bucket:    bucket,
 				Object:    object,
 				VersionID: vid,
 			}
 		}
 		if !versioned {
-			return opts, InvalidArgument{
+			return opts, types.InvalidArgument{
 				Bucket: bucket,
 				Object: object,
 				Err:    fmt.Errorf("VersionID specified %s, but versioning not enabled on  %s", opts.VersionID, bucket),
@@ -355,7 +356,7 @@ func putOpts(ctx context.Context, r *http.Request, bucket, object string, metada
 	if mtimeStr != "" {
 		mtime, err = time.Parse(time.RFC3339, mtimeStr)
 		if err != nil {
-			return opts, InvalidArgument{
+			return opts, types.InvalidArgument{
 				Bucket: bucket,
 				Object: object,
 				Err:    fmt.Errorf("Unable to parse %s, failed with %w", xhttp.OpenStorSourceMTime, err),
@@ -384,13 +385,13 @@ func putOpts(ctx context.Context, r *http.Request, bucket, object string, metada
 }
 
 // get ObjectOptions for Copy calls with encryption headers provided on the target side and source side metadata
-func copyDstOpts(ctx context.Context, r *http.Request, bucket, object string, metadata map[string]string) (opts ObjectOptions, err error) {
+func copyDstOpts(ctx context.Context, r *http.Request, bucket, object string, metadata map[string]string) (opts types.ObjectOptions, err error) {
 	return putOpts(ctx, r, bucket, object, metadata)
 }
 
 // get ObjectOptions for Copy calls with encryption headers provided on the source side
-func copySrcOpts(_ context.Context, r *http.Request, bucket, object string) (ObjectOptions, error) {
-	var opts ObjectOptions
+func copySrcOpts(_ context.Context, r *http.Request, bucket, object string) (types.ObjectOptions, error) {
+	var opts types.ObjectOptions
 
 	// default case of passing encryption headers to backend
 	opts, err := getDefaultOpts(r.Header, false, nil)

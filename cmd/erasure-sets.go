@@ -28,6 +28,9 @@ import (
 	"sync"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/dchest/siphash"
 	"github.com/dustin/go-humanize"
 	"github.com/google/uuid"
@@ -60,7 +63,7 @@ type erasureSets struct {
 	erasureDisksMu sync.RWMutex
 
 	// Re-ordered list of disks per set.
-	erasureDisks [][]StorageAPI
+	erasureDisks [][]types.StorageAPI
 
 	// Distributed locker clients.
 	erasureLockers setsDsyncLockers
@@ -69,7 +72,7 @@ type erasureSets struct {
 	erasureLockOwner string
 
 	// List of endpoints provided on the command line.
-	endpoints Endpoints
+	endpoints types.Endpoints
 
 	// String version of all the endpoints, an optimization
 	// to avoid url.String() conversion taking CPU on
@@ -101,7 +104,7 @@ type erasureSets struct {
 	wg        sync.WaitGroup
 }
 
-func isEndpointConnected(diskMap map[string]StorageAPI, endpoint string) bool {
+func isEndpointConnected(diskMap map[string]types.StorageAPI, endpoint string) bool {
 	disk := diskMap[endpoint]
 	if disk == nil {
 		return false
@@ -109,8 +112,8 @@ func isEndpointConnected(diskMap map[string]StorageAPI, endpoint string) bool {
 	return disk.IsOnline()
 }
 
-func (s *erasureSets) getDiskMap() map[string]StorageAPI {
-	diskMap := make(map[string]StorageAPI)
+func (s *erasureSets) getDiskMap() map[string]types.StorageAPI {
+	diskMap := make(map[string]types.StorageAPI)
 
 	s.erasureDisksMu.RLock()
 	defer s.erasureDisksMu.RUnlock()
@@ -132,7 +135,7 @@ func (s *erasureSets) getDiskMap() map[string]StorageAPI {
 
 // Initializes a new StorageAPI from the endpoint argument, returns
 // StorageAPI and also `format` which exists on the disk.
-func connectEndpoint(endpoint Endpoint) (StorageAPI, *formatErasureV3, error) {
+func connectEndpoint(endpoint types.Endpoint) (types.StorageAPI, *formatErasureV3, error) {
 	disk, err := newStorageAPIWithoutHealthCheck(endpoint)
 	if err != nil {
 		return nil, nil, err
@@ -140,7 +143,7 @@ func connectEndpoint(endpoint Endpoint) (StorageAPI, *formatErasureV3, error) {
 
 	format, err := loadFormatErasure(disk)
 	if err != nil {
-		if errors.Is(err, errUnformattedDisk) {
+		if errors.Is(err, types.ErrUnformattedDisk) {
 			info, derr := disk.DiskInfo(context.TODO())
 			if derr != nil && info.RootDisk {
 				return nil, nil, fmt.Errorf("Disk: %s returned %w", disk, derr) // make sure to '%w' to wrap the error
@@ -210,11 +213,11 @@ func (s *erasureSets) connectDisks() {
 			continue
 		}
 		wg.Add(1)
-		go func(endpoint Endpoint) {
+		go func(endpoint types.Endpoint) {
 			defer wg.Done()
 			disk, format, err := connectEndpoint(endpoint)
 			if err != nil {
-				if endpoint.IsLocal && errors.Is(err, errUnformattedDisk) {
+				if endpoint.IsLocal && errors.Is(err, types.ErrUnformattedDisk) {
 					globalBackgroundHealState.pushHealLocalDisks(endpoint)
 					globalLogger.Info(fmt.Sprintf("Found unformatted drive %s, attempting to heal...", endpoint))
 				} else {
@@ -343,11 +346,11 @@ func (s *erasureSets) GetEndpoints(setIndex int) func() []string {
 }
 
 // GetDisks returns a closure for a given set, which provides list of disks per set.
-func (s *erasureSets) GetDisks(setIndex int) func() []StorageAPI {
-	return func() []StorageAPI {
+func (s *erasureSets) GetDisks(setIndex int) func() []types.StorageAPI {
+	return func() []types.StorageAPI {
 		s.erasureDisksMu.RLock()
 		defer s.erasureDisksMu.RUnlock()
-		disks := make([]StorageAPI, s.setDriveCount)
+		disks := make([]types.StorageAPI, s.setDriveCount)
 		copy(disks, s.erasureDisks[setIndex])
 		return disks
 	}
@@ -358,7 +361,7 @@ func (s *erasureSets) GetDisks(setIndex int) func() []StorageAPI {
 const defaultMonitorConnectEndpointInterval = defaultMonitorNewDiskInterval + time.Second*5
 
 // Initialize new set of erasure coded sets.
-func newErasureSets(ctx context.Context, endpoints Endpoints, storageDisks []StorageAPI, format *formatErasureV3, defaultParityCount, poolIdx int) (*erasureSets, error) {
+func newErasureSets(ctx context.Context, endpoints types.Endpoints, storageDisks []types.StorageAPI, format *formatErasureV3, defaultParityCount, poolIdx int) (*erasureSets, error) {
 	setCount := len(format.Erasure.Sets)
 	setDriveCount := len(format.Erasure.Sets[0])
 
@@ -367,7 +370,7 @@ func newErasureSets(ctx context.Context, endpoints Endpoints, storageDisks []Sto
 	// Initialize the erasure sets instance.
 	s := &erasureSets{
 		sets:               make([]*erasureObjects, setCount),
-		erasureDisks:       make([][]StorageAPI, setCount),
+		erasureDisks:       make([][]types.StorageAPI, setCount),
 		erasureLockers:     make([][]dsync.NetLocker, setCount),
 		erasureLockOwner:   globalLocalNodeName,
 		endpoints:          endpoints,
@@ -386,17 +389,17 @@ func newErasureSets(ctx context.Context, endpoints Endpoints, storageDisks []Sto
 	// Bind a cancellable context that owns all background goroutines spawned below.
 	s.cancelCtx, s.cancelFn = context.WithCancel(ctx)
 
-	mutex := newNSLock(globalIsDistErasure)
+	mutex := storagelock.NewNSLockMap(globalIsDistErasure)
 
 	// Number of buffers, max 2GB
-	n := (2 * humanize.GiByte) / (blockSizeV2 * 2)
+	n := (2 * humanize.GiByte) / (types.BlockSizeV2 * 2)
 
 	// Initialize byte pool once for all sets, bpool size is set to
 	// setCount * setDriveCount with each memory upto blockSizeV2.
-	bp := bpool.NewBytePoolCap(n, blockSizeV2, blockSizeV2*2)
+	bp := bpool.NewBytePoolCap(n, types.BlockSizeV2, types.BlockSizeV2*2)
 
 	for i := 0; i < setCount; i++ {
-		s.erasureDisks[i] = make([]StorageAPI, setDriveCount)
+		s.erasureDisks[i] = make([]types.StorageAPI, setDriveCount)
 	}
 
 	var erasureLockers = map[string]dsync.NetLocker{}
@@ -541,7 +544,7 @@ func auditObjectErasureSet(ctx context.Context, object string, set *erasureObjec
 		return
 	}
 
-	object = decodeDirObject(object)
+	object = types.DecodeDirObject(object)
 
 	op := auditObjectOp{
 		Pool:  set.poolIndex + 1,
@@ -566,8 +569,8 @@ func auditObjectErasureSet(ctx context.Context, object string, set *erasureObjec
 	reqInfo.SetTags(objectErasureMapKey, objectErasureSetTag)
 }
 
-// NewNSLock - initialize a new namespace RWLocker instance.
-func (s *erasureSets) NewNSLock(bucket string, objects ...string) RWLocker {
+// NewNSLock - initialize a new namespace storagelock.RWLocker instance.
+func (s *erasureSets) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
 	if len(objects) == 1 {
 		return s.getHashedSet(objects[0]).NewNSLock(bucket, objects...)
 	}
@@ -589,10 +592,10 @@ func (s *erasureSets) ParityCount() int {
 // This only returns disk usage info for ServerPools to perform placement decision, this call
 // is not implemented in Object interface and is not meant to be used by other object
 // layer implementations.
-func (s *erasureSets) StorageUsageInfo(ctx context.Context) StorageInfo {
-	storageUsageInfo := func() StorageInfo {
-		var storageInfo StorageInfo
-		storageInfos := make([]StorageInfo, len(s.sets))
+func (s *erasureSets) StorageUsageInfo(ctx context.Context) types.StorageInfo {
+	storageUsageInfo := func() types.StorageInfo {
+		var storageInfo types.StorageInfo
+		storageInfos := make([]types.StorageInfo, len(s.sets))
 		storageInfo.Backend.Type = madmin.Erasure
 
 		g := errgroup.WithNErrs(len(s.sets))
@@ -623,11 +626,11 @@ func (s *erasureSets) StorageUsageInfo(ctx context.Context) StorageInfo {
 	})
 
 	v, _ := s.disksStorageInfoCache.Get()
-	return v.(StorageInfo)
+	return v.(types.StorageInfo)
 }
 
 // StorageInfo - combines output of StorageInfo across all erasure coded object sets.
-func (s *erasureSets) StorageInfo(ctx context.Context) (StorageInfo, []error) {
+func (s *erasureSets) StorageInfo(ctx context.Context) (types.StorageInfo, []error) {
 	var storageInfo madmin.StorageInfo
 
 	storageInfos := make([]madmin.StorageInfo, len(s.sets))
@@ -658,10 +661,10 @@ func (s *erasureSets) StorageInfo(ctx context.Context) (StorageInfo, []error) {
 }
 
 // StorageInfo - combines output of StorageInfo across all erasure coded object sets.
-func (s *erasureSets) LocalStorageInfo(ctx context.Context) (StorageInfo, []error) {
-	var storageInfo StorageInfo
+func (s *erasureSets) LocalStorageInfo(ctx context.Context) (types.StorageInfo, []error) {
+	var storageInfo types.StorageInfo
 
-	storageInfos := make([]StorageInfo, len(s.sets))
+	storageInfos := make([]types.StorageInfo, len(s.sets))
 	storageInfoErrs := make([][]error, len(s.sets))
 
 	g := errgroup.WithNErrs(len(s.sets))
@@ -739,7 +742,7 @@ func (s *erasureSets) Shutdown(ctx context.Context) error {
 
 // MakeBucketLocation - creates a new bucket across all sets simultaneously,
 // then return the first encountered error
-func (s *erasureSets) MakeBucketWithLocation(ctx context.Context, bucket string, opts BucketOptions) error {
+func (s *erasureSets) MakeBucketWithLocation(ctx context.Context, bucket string, opts types.BucketOptions) error {
 	g := errgroup.WithNErrs(len(s.sets))
 
 	// Create buckets in parallel across all sets.
@@ -810,7 +813,7 @@ func (s *erasureSets) getHashedSet(input string) (set *erasureObjects) {
 }
 
 // GetBucketInfo - returns bucket info from one of the erasure coded set.
-func (s *erasureSets) GetBucketInfo(ctx context.Context, bucket string) (bucketInfo BucketInfo, err error) {
+func (s *erasureSets) GetBucketInfo(ctx context.Context, bucket string) (bucketInfo types.BucketInfo, err error) {
 	return s.getHashedSet("").GetBucketInfo(ctx, bucket)
 }
 
@@ -878,7 +881,7 @@ func undoDeleteBucketSets(ctx context.Context, bucket string, sets []*erasureObj
 		index := index
 		g.Go(func() error {
 			if errs[index] == nil {
-				return sets[index].MakeBucketWithLocation(ctx, bucket, BucketOptions{})
+				return sets[index].MakeBucketWithLocation(ctx, bucket, types.BucketOptions{})
 			}
 			return nil
 		}, index)
@@ -890,9 +893,9 @@ func undoDeleteBucketSets(ctx context.Context, bucket string, sets []*erasureObj
 // List all buckets from one of the set, we are not doing merge
 // sort here just for simplification. As per design it is assumed
 // that all buckets are present on all sets.
-func (s *erasureSets) ListBuckets(ctx context.Context) (buckets []BucketInfo, err error) {
-	var listBuckets []BucketInfo
-	var healBuckets = map[string]VolInfo{}
+func (s *erasureSets) ListBuckets(ctx context.Context) (buckets []types.BucketInfo, err error) {
+	var listBuckets []types.BucketInfo
+	var healBuckets = map[string]types.VolInfo{}
 	for _, set := range s.sets {
 		// lists all unique buckets across drives.
 		if err := listAllBuckets(ctx, set.getDisks(), healBuckets); err != nil {
@@ -901,7 +904,7 @@ func (s *erasureSets) ListBuckets(ctx context.Context) (buckets []BucketInfo, er
 	}
 
 	for _, v := range healBuckets {
-		listBuckets = append(listBuckets, BucketInfo(v))
+		listBuckets = append(listBuckets, types.BucketInfo(v))
 	}
 
 	sort.Slice(listBuckets, func(i, j int) bool {
@@ -914,7 +917,7 @@ func (s *erasureSets) ListBuckets(ctx context.Context) (buckets []BucketInfo, er
 // --- Object Operations ---
 
 // GetObjectNInfo - returns object info and locked object ReadCloser
-func (s *erasureSets) GetObjectNInfo(ctx context.Context, bucket, object string, rs *HTTPRangeSpec, h http.Header, lockType LockType, opts ObjectOptions) (gr *GetObjectReader, err error) {
+func (s *erasureSets) GetObjectNInfo(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, lockType types.LockType, opts types.ObjectOptions) (gr *types.GetObjectReader, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.GetObjectNInfo(ctx, bucket, object, rs, h, lockType, opts)
@@ -928,7 +931,7 @@ func (s *erasureSets) parentDirIsObject(ctx context.Context, bucket, parent stri
 }
 
 // PutObject - writes an object to hashedSet based on the object name.
-func (s *erasureSets) PutObject(ctx context.Context, bucket string, object string, data *PutObjReader, opts ObjectOptions) (objInfo ObjectInfo, err error) {
+func (s *erasureSets) PutObject(ctx context.Context, bucket string, object string, data *types.PutObjReader, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	opts.ParentIsObject = s.parentDirIsObject
@@ -936,14 +939,14 @@ func (s *erasureSets) PutObject(ctx context.Context, bucket string, object strin
 }
 
 // GetObjectInfo - reads object metadata from the hashedSet based on the object name.
-func (s *erasureSets) GetObjectInfo(ctx context.Context, bucket, object string, opts ObjectOptions) (objInfo ObjectInfo, err error) {
+func (s *erasureSets) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.GetObjectInfo(ctx, bucket, object, opts)
 }
 
 // DeleteObject - deletes an object from the hashedSet based on the object name.
-func (s *erasureSets) DeleteObject(ctx context.Context, bucket string, object string, opts ObjectOptions) (objInfo ObjectInfo, err error) {
+func (s *erasureSets) DeleteObject(ctx context.Context, bucket string, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.DeleteObject(ctx, bucket, object, opts)
@@ -953,7 +956,7 @@ func (s *erasureSets) DeleteObject(ctx context.Context, bucket string, object st
 // Bulk delete is only possible within one set. For that purpose
 // objects are group by set first, and then bulk delete is invoked
 // for each set, the error response of each delete will be returned
-func (s *erasureSets) DeleteObjects(ctx context.Context, bucket string, objects []ObjectToDelete, opts ObjectOptions) ([]DeletedObject, []error) {
+func (s *erasureSets) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
 	type delObj struct {
 		// Set index associated to this object
 		setIndex int
@@ -961,12 +964,12 @@ func (s *erasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 		// where this object is passed
 		origIndex int
 		// object to delete
-		object ObjectToDelete
+		object types.ObjectToDelete
 	}
 
 	// Transform []delObj to the list of object names
-	toNames := func(delObjs []delObj) []ObjectToDelete {
-		objs := make([]ObjectToDelete, len(delObjs))
+	toNames := func(delObjs []delObj) []types.ObjectToDelete {
+		objs := make([]types.ObjectToDelete, len(delObjs))
 		for i, obj := range delObjs {
 			objs[i] = obj.object
 		}
@@ -977,7 +980,7 @@ func (s *erasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 	var delErrs = make([]error, len(objects))
 
 	// The result of delete objects
-	var delObjects = make([]DeletedObject, len(objects))
+	var delObjects = make([]types.DeletedObject, len(objects))
 
 	// A map between a set and its associated objects
 	var objSetMap = make(map[int][]delObj)
@@ -1006,7 +1009,7 @@ func (s *erasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 }
 
 // CopyObject - copies objects from one hashedSet to another hashedSet, on server side.
-func (s *erasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo ObjectInfo, srcOpts, dstOpts ObjectOptions) (objInfo ObjectInfo, err error) {
+func (s *erasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo types.ObjectInfo, srcOpts, dstOpts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	if err = checkConditionalCopyOptions(dstOpts); err != nil {
 		return objInfo, err
 	}
@@ -1023,7 +1026,7 @@ func (s *erasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstB
 
 	cpSrcDstSame := srcSet == dstSet
 	// Check if this request is only metadata update.
-	if cpSrcDstSame && srcInfo.metadataOnly {
+	if cpSrcDstSame && srcInfo.MetadataOnly {
 		// Version ID is set for the destination and source == destination version ID.
 		// perform an in-place update.
 		if dstOpts.VersionID != "" && srcOpts.VersionID == dstOpts.VersionID {
@@ -1039,12 +1042,12 @@ func (s *erasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstB
 		// objects to be self referenced in this manner so make sure
 		// that we actually create a new dataDir for legacy objects.
 		if dstOpts.Versioned && srcOpts.VersionID != dstOpts.VersionID && srcInfo.TransitionStatus == "" {
-			srcInfo.versionOnly = true
+			srcInfo.VersionOnly = true
 			return srcSet.CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
 		}
 	}
 
-	putOpts := ObjectOptions{
+	putOpts := types.ObjectOptions{
 		ServerSideEncryption:   dstOpts.ServerSideEncryption,
 		UserDefined:            srcInfo.UserDefined,
 		Versioned:              dstOpts.Versioned,
@@ -1064,7 +1067,7 @@ func (s *erasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstB
 	return dstSet.putObject(ctx, dstBucket, dstObject, srcInfo.PutObjReader, putOpts)
 }
 
-func (s *erasureSets) ListMultipartUploads(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, maxUploads int) (result ListMultipartsInfo, err error) {
+func (s *erasureSets) ListMultipartUploads(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, maxUploads int) (result types.ListMultipartsInfo, err error) {
 	// In list multipart uploads we are going to treat input prefix as the object,
 	// this means that we are not supporting directory navigation.
 	set := s.getHashedSet(prefix)
@@ -1073,7 +1076,7 @@ func (s *erasureSets) ListMultipartUploads(ctx context.Context, bucket, prefix, 
 }
 
 // Initiate a new multipart upload on a hashedSet based on object name.
-func (s *erasureSets) NewMultipartUpload(ctx context.Context, bucket, object string, opts ObjectOptions) (uploadID string, err error) {
+func (s *erasureSets) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (uploadID string, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.NewMultipartUpload(ctx, bucket, object, opts)
@@ -1081,42 +1084,42 @@ func (s *erasureSets) NewMultipartUpload(ctx context.Context, bucket, object str
 
 // Copies a part of an object from source hashedSet to destination hashedSet.
 func (s *erasureSets) CopyObjectPart(ctx context.Context, _, _, destBucket, destObject string, uploadID string, partID int,
-	_ int64, _ int64, srcInfo ObjectInfo, _, dstOpts ObjectOptions) (partInfo PartInfo, err error) {
+	_ int64, _ int64, srcInfo types.ObjectInfo, _, dstOpts types.ObjectOptions) (partInfo types.PartInfo, err error) {
 	destSet := s.getHashedSet(destObject)
 	auditObjectErasureSet(ctx, destObject, destSet)
-	return destSet.PutObjectPart(ctx, destBucket, destObject, uploadID, partID, NewPutObjReader(srcInfo.Reader), dstOpts)
+	return destSet.PutObjectPart(ctx, destBucket, destObject, uploadID, partID, types.NewPutObjReader(srcInfo.Reader), dstOpts)
 }
 
 // PutObjectPart - writes part of an object to hashedSet based on the object name.
-func (s *erasureSets) PutObjectPart(ctx context.Context, bucket, object, uploadID string, partID int, data *PutObjReader, opts ObjectOptions) (info PartInfo, err error) {
+func (s *erasureSets) PutObjectPart(ctx context.Context, bucket, object, uploadID string, partID int, data *types.PutObjReader, opts types.ObjectOptions) (info types.PartInfo, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.PutObjectPart(ctx, bucket, object, uploadID, partID, data, opts)
 }
 
 // GetMultipartInfo - return multipart metadata info uploaded at hashedSet.
-func (s *erasureSets) GetMultipartInfo(ctx context.Context, bucket, object, uploadID string, opts ObjectOptions) (result MultipartInfo, err error) {
+func (s *erasureSets) GetMultipartInfo(ctx context.Context, bucket, object, uploadID string, opts types.ObjectOptions) (result types.MultipartInfo, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.GetMultipartInfo(ctx, bucket, object, uploadID, opts)
 }
 
 // ListObjectParts - lists all uploaded parts to an object in hashedSet.
-func (s *erasureSets) ListObjectParts(ctx context.Context, bucket, object, uploadID string, partNumberMarker int, maxParts int, opts ObjectOptions) (result ListPartsInfo, err error) {
+func (s *erasureSets) ListObjectParts(ctx context.Context, bucket, object, uploadID string, partNumberMarker int, maxParts int, opts types.ObjectOptions) (result types.ListPartsInfo, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.ListObjectParts(ctx, bucket, object, uploadID, partNumberMarker, maxParts, opts)
 }
 
 // Aborts an in-progress multipart operation on hashedSet based on the object name.
-func (s *erasureSets) AbortMultipartUpload(ctx context.Context, bucket, object, uploadID string, opts ObjectOptions) error {
+func (s *erasureSets) AbortMultipartUpload(ctx context.Context, bucket, object, uploadID string, opts types.ObjectOptions) error {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.AbortMultipartUpload(ctx, bucket, object, uploadID, opts)
 }
 
 // CompleteMultipartUpload - completes a pending multipart transaction, on hashedSet based on object name.
-func (s *erasureSets) CompleteMultipartUpload(ctx context.Context, bucket, object, uploadID string, uploadedParts []CompletePart, opts ObjectOptions) (objInfo ObjectInfo, err error) {
+func (s *erasureSets) CompleteMultipartUpload(ctx context.Context, bucket, object, uploadID string, uploadedParts []types.CompletePart, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	set := s.getHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	opts.ParentIsObject = s.parentDirIsObject
@@ -1176,7 +1179,7 @@ else
 fi
 */
 
-func formatsToDrivesInfo(endpoints Endpoints, formats []*formatErasureV3, sErrs []error) (beforeDrives []madmin.HealDriveInfo) {
+func formatsToDrivesInfo(endpoints types.Endpoints, formats []*formatErasureV3, sErrs []error) (beforeDrives []madmin.HealDriveInfo) {
 	beforeDrives = make([]madmin.HealDriveInfo, len(endpoints))
 	// Existing formats are available (i.e. ok), so save it in
 	// result, also populate disks to be healed.
@@ -1186,9 +1189,9 @@ func formatsToDrivesInfo(endpoints Endpoints, formats []*formatErasureV3, sErrs 
 		switch {
 		case format != nil:
 			state = madmin.DriveStateOk
-		case sErrs[i] == errUnformattedDisk:
+		case sErrs[i] == types.ErrUnformattedDisk:
 			state = madmin.DriveStateMissing
-		case sErrs[i] == errDiskNotFound:
+		case sErrs[i] == types.ErrDiskNotFound:
 			state = madmin.DriveStateOffline
 		}
 		beforeDrives[i] = madmin.HealDriveInfo{
@@ -1208,10 +1211,10 @@ func formatsToDrivesInfo(endpoints Endpoints, formats []*formatErasureV3, sErrs 
 
 // If it is a single node Erasure and all disks are root disks, it is most likely a test setup, else it is a production setup.
 // On a test setup we allow creation of format.json on root disks to help with dev/testing.
-func isTestSetup(infos []DiskInfo, errs []error) bool {
+func isTestSetup(infos []types.DiskInfo, errs []error) bool {
 	rootDiskCount := 0
 	for i := range errs {
-		if errs[i] == nil || errs[i] == errUnformattedDisk {
+		if errs[i] == nil || errs[i] == types.ErrUnformattedDisk {
 			if infos[i].RootDisk {
 				rootDiskCount++
 			}
@@ -1221,17 +1224,17 @@ func isTestSetup(infos []DiskInfo, errs []error) bool {
 	return rootDiskCount >= len(infos)/2+1
 }
 
-func getHealDiskInfos(storageDisks []StorageAPI, errs []error) ([]DiskInfo, []error) {
-	infos := make([]DiskInfo, len(storageDisks))
+func getHealDiskInfos(storageDisks []types.StorageAPI, errs []error) ([]types.DiskInfo, []error) {
+	infos := make([]types.DiskInfo, len(storageDisks))
 	g := errgroup.WithNErrs(len(storageDisks))
 	for index := range storageDisks {
 		index := index
 		g.Go(func() error {
-			if errs[index] != nil && errs[index] != errUnformattedDisk {
+			if errs[index] != nil && errs[index] != types.ErrUnformattedDisk {
 				return errs[index]
 			}
 			if storageDisks[index] == nil {
-				return errDiskNotFound
+				return types.ErrDiskNotFound
 			}
 			var err error
 			infos[index], err = storageDisks[index].DiskInfo(context.TODO())
@@ -1242,8 +1245,8 @@ func getHealDiskInfos(storageDisks []StorageAPI, errs []error) ([]DiskInfo, []er
 }
 
 // Mark root disks as down so as not to heal them.
-func markRootDisksAsDown(storageDisks []StorageAPI, errs []error) {
-	var infos []DiskInfo
+func markRootDisksAsDown(storageDisks []types.StorageAPI, errs []error) {
+	var infos []types.DiskInfo
 	infos, errs = getHealDiskInfos(storageDisks, errs)
 	if !isTestSetup(infos, errs) {
 		for i := range storageDisks {
@@ -1263,12 +1266,12 @@ func markRootDisksAsDown(storageDisks []StorageAPI, errs []error) {
 func (s *erasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.HealResultItem, err error) {
 	storageDisks, errs := initStorageDisksWithErrorsWithoutHealthCheck(s.endpoints)
 	for i, derr := range errs {
-		if derr != nil && derr != errDiskNotFound {
+		if derr != nil && derr != types.ErrDiskNotFound {
 			return madmin.HealResultItem{}, fmt.Errorf("Disk %s: %w", s.endpoints[i], derr)
 		}
 	}
 
-	defer func(storageDisks []StorageAPI) {
+	defer func(storageDisks []types.StorageAPI) {
 		if err != nil {
 			closeStorageDisks(storageDisks)
 		}
@@ -1306,8 +1309,8 @@ func (s *erasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 		res.After.Drives[k] = v
 	}
 
-	if countErrs(sErrs, errUnformattedDisk) == 0 {
-		return res, errNoHealRequired
+	if countErrs(sErrs, types.ErrUnformattedDisk) == 0 {
+		return res, types.ErrNoHealRequired
 	}
 
 	// Initialize a new set of set formats which will be written to disk.
@@ -1374,7 +1377,7 @@ func (s *erasureSets) HealBucket(ctx context.Context, bucket string, opts madmin
 		var healResult madmin.HealResultItem
 		healResult, err = set.HealBucket(ctx, bucket, opts)
 		if err != nil {
-			return result, toObjectErr(err, bucket)
+			return result, types.ToObjectErr(err, bucket)
 		}
 		result.Before.Drives = append(result.Before.Drives, healResult.Before.Drives...)
 		result.After.Drives = append(result.After.Drives, healResult.After.Drives...)
@@ -1383,7 +1386,7 @@ func (s *erasureSets) HealBucket(ctx context.Context, bucket string, opts madmin
 	// Check if we had quorum to write, if not return an appropriate error.
 	_, afterDriveOnline := result.GetOnlineCounts()
 	if afterDriveOnline < ((s.setCount*s.setDriveCount)/2)+1 {
-		return result, toObjectErr(errErasureWriteQuorum, bucket)
+		return result, types.ToObjectErr(types.ErrErasureWriteQuorum, bucket)
 	}
 
 	return result, nil
@@ -1395,25 +1398,25 @@ func (s *erasureSets) HealObject(ctx context.Context, bucket, object, versionID 
 }
 
 // PutObjectMetadata - replace or add metadata to an existing object/version
-func (s *erasureSets) PutObjectMetadata(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error) {
+func (s *erasureSets) PutObjectMetadata(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	er := s.getHashedSet(object)
 	return er.PutObjectMetadata(ctx, bucket, object, opts)
 }
 
 // PutObjectTags - replace or add tags to an existing object
-func (s *erasureSets) PutObjectTags(ctx context.Context, bucket, object string, tags string, opts ObjectOptions) (ObjectInfo, error) {
+func (s *erasureSets) PutObjectTags(ctx context.Context, bucket, object string, tags string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	er := s.getHashedSet(object)
 	return er.PutObjectTags(ctx, bucket, object, tags, opts)
 }
 
 // DeleteObjectTags - delete object tags from an existing object
-func (s *erasureSets) DeleteObjectTags(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error) {
+func (s *erasureSets) DeleteObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	er := s.getHashedSet(object)
 	return er.DeleteObjectTags(ctx, bucket, object, opts)
 }
 
 // GetObjectTags - get object tags from an existing object
-func (s *erasureSets) GetObjectTags(ctx context.Context, bucket, object string, opts ObjectOptions) (*tags.Tags, error) {
+func (s *erasureSets) GetObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (*tags.Tags, error) {
 	er := s.getHashedSet(object)
 	return er.GetObjectTags(ctx, bucket, object, opts)
 }

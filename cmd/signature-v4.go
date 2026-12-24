@@ -39,6 +39,7 @@ import (
 
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
@@ -123,7 +124,7 @@ func getScope(t time.Time, region string) string {
 		region,
 		string(serviceS3),
 		"aws4_request",
-	}, SlashSeparator)
+	}, types.SlashSeparator)
 	return scope
 }
 
@@ -258,7 +259,7 @@ func doesPresignedSignatureMatch(hashedPayload string, r *http.Request, region s
 	query.Set(xhttp.AmzDate, t.Format(iso8601Format))
 	query.Set(xhttp.AmzExpires, strconv.Itoa(expireSeconds))
 	query.Set(xhttp.AmzSignedHeaders, getSignedHeaders(extractedSignedHeaders))
-	query.Set(xhttp.AmzCredential, cred.AccessKey+SlashSeparator+pSignValues.Credential.getScope())
+	query.Set(xhttp.AmzCredential, cred.AccessKey+types.SlashSeparator+pSignValues.Credential.getScope())
 
 	defaultSigParams := set.CreateStringSet(
 		xhttp.AmzContentSha256,

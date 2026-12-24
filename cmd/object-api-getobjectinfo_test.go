@@ -20,6 +20,8 @@ import (
 	"bytes"
 	"context"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Wrapper for calling GetObjectInfo tests for both Erasure multiple disks and single node setup.
@@ -28,13 +30,13 @@ func TestGetObjectInfo(t *testing.T) {
 }
 
 // Testing GetObjectInfo().
-func testGetObjectInfo(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testGetObjectInfo(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	// This bucket is used for testing getObjectInfo operations.
-	err := obj.MakeBucketWithLocation(context.Background(), "test-getobjectinfo", BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), "test-getobjectinfo", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	_, err = obj.PutObject(context.Background(), "test-getobjectinfo", "Asia/asiapics.jpg", mustGetPutObjReader(t, bytes.NewBufferString("asiapics"), int64(len("asiapics")), "", ""), opts)
 	if err != nil {
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -46,7 +48,7 @@ func testGetObjectInfo(obj ObjectLayer, instanceType string, t TestErrHandler) {
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 
-	resultCases := []ObjectInfo{
+	resultCases := []types.ObjectInfo{
 		// ObjectInfo -1.
 		// ObjectName set to a existing object in the test case (Test case 14).
 		{Bucket: "test-getobjectinfo", Name: "Asia/asiapics.jpg", ContentType: "image/jpeg", IsDir: false},
@@ -57,25 +59,25 @@ func testGetObjectInfo(obj ObjectLayer, instanceType string, t TestErrHandler) {
 		objectName string
 
 		// Expected output of GetObjectInfo.
-		result ObjectInfo
+		result types.ObjectInfo
 		err    error
 		// Flag indicating whether the test is expected to pass or not.
 		shouldPass bool
 	}{
 		// Test cases with invalid bucket names ( Test number 1-4 ).
-		{".test", "", ObjectInfo{}, BucketNameInvalid{Bucket: ".test"}, false},
-		{"---", "", ObjectInfo{}, BucketNameInvalid{Bucket: "---"}, false},
-		{"ad", "", ObjectInfo{}, BucketNameInvalid{Bucket: "ad"}, false},
+		{".test", "", types.ObjectInfo{}, types.BucketNameInvalid{Bucket: ".test"}, false},
+		{"---", "", types.ObjectInfo{}, types.BucketNameInvalid{Bucket: "---"}, false},
+		{"ad", "", types.ObjectInfo{}, types.BucketNameInvalid{Bucket: "ad"}, false},
 		// Test cases with valid but non-existing bucket names (Test number 5-6).
-		{"abcdefgh", "abc", ObjectInfo{}, BucketNotFound{Bucket: "abcdefgh"}, false},
-		{"ijklmnop", "efg", ObjectInfo{}, BucketNotFound{Bucket: "ijklmnop"}, false},
+		{"abcdefgh", "abc", types.ObjectInfo{}, types.BucketNotFound{Bucket: "abcdefgh"}, false},
+		{"ijklmnop", "efg", types.ObjectInfo{}, types.BucketNotFound{Bucket: "ijklmnop"}, false},
 		// Test cases with valid but non-existing bucket names and invalid object name (Test number 7-8).
-		{"test-getobjectinfo", "", ObjectInfo{}, ObjectNameInvalid{Bucket: "test-getobjectinfo", Object: ""}, false},
-		{"test-getobjectinfo", "", ObjectInfo{}, ObjectNameInvalid{Bucket: "test-getobjectinfo", Object: ""}, false},
+		{"test-getobjectinfo", "", types.ObjectInfo{}, types.ObjectNameInvalid{Bucket: "test-getobjectinfo", Object: ""}, false},
+		{"test-getobjectinfo", "", types.ObjectInfo{}, types.ObjectNameInvalid{Bucket: "test-getobjectinfo", Object: ""}, false},
 		// Test cases with non-existing object name with existing bucket (Test number 9-11).
-		{"test-getobjectinfo", "Africa", ObjectInfo{}, ObjectNotFound{Bucket: "test-getobjectinfo", Object: "Africa"}, false},
-		{"test-getobjectinfo", "Antartica", ObjectInfo{}, ObjectNotFound{Bucket: "test-getobjectinfo", Object: "Antartica"}, false},
-		{"test-getobjectinfo", "Asia/myfile", ObjectInfo{}, ObjectNotFound{Bucket: "test-getobjectinfo", Object: "Asia/myfile"}, false},
+		{"test-getobjectinfo", "Africa", types.ObjectInfo{}, types.ObjectNotFound{Bucket: "test-getobjectinfo", Object: "Africa"}, false},
+		{"test-getobjectinfo", "Antartica", types.ObjectInfo{}, types.ObjectNotFound{Bucket: "test-getobjectinfo", Object: "Antartica"}, false},
+		{"test-getobjectinfo", "Asia/myfile", types.ObjectInfo{}, types.ObjectNotFound{Bucket: "test-getobjectinfo", Object: "Asia/myfile"}, false},
 		// Valid case with existing object (Test number 12).
 		{"test-getobjectinfo", "Asia/asiapics.jpg", resultCases[0], nil, true},
 		{"test-getobjectinfo", "Asia/empty-dir/", resultCases[1], nil, true},

@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -72,13 +73,13 @@ func validIAMBindingName(value string) bool {
 
 func canonicalIAMBindings(policies []string) ([]string, error) {
 	if len(policies) > 100 {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	result := append([]string{}, policies...)
 	sort.Strings(result)
 	for i, name := range result {
 		if !validIAMBindingName(name) || (i > 0 && name == result[i-1]) {
-			return nil, errInvalidArgument
+			return nil, types.ErrInvalidArgument
 		}
 	}
 	return result, nil
@@ -100,15 +101,15 @@ func (sys *IAMSys) nativeBindingsLocked(kind, target string) (iamBindingSnapshot
 	result := iamBindingSnapshot{Kind: kind, Target: target, Policies: []string{}, Conditional: true}
 	var identity any
 	if !validIAMBindingName(target) {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	if kind == "user" {
 		credential, ok := sys.iamUsersMap[target]
 		if !ok {
-			return result, errNoSuchUser
+			return result, types.ErrNoSuchUser
 		}
 		if target == globalActiveCred.AccessKey || credential.IsTemp() || credential.IsServiceAccount() {
-			return result, errIAMActionNotAllowed
+			return result, types.ErrIAMActionNotAllowed
 		}
 		result.Policies = sys.iamUserPolicyMap[target].toSlice()
 		memberships := sys.iamUserGroupMemberships[target].ToSlice()
@@ -134,7 +135,7 @@ func (sys *IAMSys) nativeBindingsLocked(kind, target string) (iamBindingSnapshot
 		}{credential, memberships, groupSnapshots}
 	} else if kind == "group" {
 		if _, ok := sys.iamGroupsMap[target]; !ok {
-			return result, errNoSuchGroup
+			return result, types.ErrNoSuchGroup
 		}
 		result.Policies = sys.iamGroupPolicyMap[target].toSlice()
 		group := sys.iamGroupsMap[target]
@@ -142,7 +143,7 @@ func (sys *IAMSys) nativeBindingsLocked(kind, target string) (iamBindingSnapshot
 		sort.Strings(group.Members)
 		identity = group
 	} else {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	result.Policies = append([]string{}, result.Policies...)
 	sort.Strings(result.Policies)
@@ -152,7 +153,7 @@ func (sys *IAMSys) nativeBindingsLocked(kind, target string) (iamBindingSnapshot
 
 func (sys *IAMSys) nativeBindings(kind, target string) (iamBindingSnapshot, error) {
 	if !sys.Initialized() {
-		return iamBindingSnapshot{}, errServerNotInitialized
+		return iamBindingSnapshot{}, types.ErrServerNotInitialized
 	}
 	sys.store.rlock()
 	defer sys.store.runlock()
@@ -165,7 +166,7 @@ func (sys *IAMSys) replaceNativeBindings(kind, target, revision string, policies
 		return iamBindingSnapshot{}, err
 	}
 	if !sys.Initialized() {
-		return iamBindingSnapshot{}, errServerNotInitialized
+		return iamBindingSnapshot{}, types.ErrServerNotInitialized
 	}
 	sys.store.lock()
 	defer sys.store.unlock()
@@ -267,10 +268,10 @@ type iamCreateRequest struct {
 // Legacy AddUser/UpdateGroupMembers are upserts and cannot express this intent.
 func (sys *IAMSys) createNativeIAM(kind, target string, args iamCreateRequest, guards ...iamMutationGuard) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 	if !validIAMBindingName(target) {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 	sys.store.lock()
 	defer sys.store.unlock()
@@ -279,7 +280,7 @@ func (sys *IAMSys) createNativeIAM(kind, target string, args iamCreateRequest, g
 	}
 	if kind == "user" {
 		if target == globalActiveCred.AccessKey || !auth.IsAccessKeyValid(target) || !auth.IsSecretKeyValid(args.SecretKey) || len(args.SecretKey) > 128 || len(args.Members) != 0 {
-			return errInvalidArgument
+			return types.ErrInvalidArgument
 		}
 		if _, exists := sys.iamUsersMap[target]; exists {
 			return errIAMCreateExists
@@ -293,7 +294,7 @@ func (sys *IAMSys) createNativeIAM(kind, target string, args iamCreateRequest, g
 		return nil
 	}
 	if kind != "group" || args.SecretKey != "" || len(args.Members) > 100 {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 	if _, exists := sys.iamGroupsMap[target]; exists {
 		return errIAMCreateExists
@@ -305,10 +306,10 @@ func (sys *IAMSys) createNativeIAM(kind, target string, args iamCreateRequest, g
 	for _, member := range members {
 		credential, exists := sys.iamUsersMap[member]
 		if !exists {
-			return errNoSuchUser
+			return types.ErrNoSuchUser
 		}
 		if credential.IsTemp() || credential.IsServiceAccount() {
-			return errIAMActionNotAllowed
+			return types.ErrIAMActionNotAllowed
 		}
 	}
 	group := newGroupInfo(members)
@@ -398,10 +399,10 @@ func (a adminAPIHandlers) IAMCreate(w http.ResponseWriter, r *http.Request) {
 
 func (sys *IAMSys) rotateNativeIAMSecret(target, secret string, guards ...iamMutationGuard) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 	if !validIAMBindingName(target) || !auth.IsSecretKeyValid(secret) || len(secret) > 128 || !utf8.ValidString(secret) || strings.ContainsAny(secret, "\x00\r\n") {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 	sys.store.lock()
 	defer sys.store.unlock()
@@ -410,10 +411,10 @@ func (sys *IAMSys) rotateNativeIAMSecret(target, secret string, guards ...iamMut
 	}
 	credential, exists := sys.iamUsersMap[target]
 	if !exists {
-		return errNoSuchUser
+		return types.ErrNoSuchUser
 	}
 	if target == globalActiveCred.AccessKey || credential.IsTemp() || credential.IsServiceAccount() {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 	// Copy the authoritative current credential under the lock; preserve its
 	// status, memberships and type even after a concurrent administrator edit.
@@ -499,11 +500,11 @@ func newIAMMutationGuard(r *http.Request, credential auth.Credentials, action ia
 }
 func (sys *IAMSys) checkIAMMutationGuardsLocked(guards []iamMutationGuard) error {
 	if len(guards) > 1 {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 	for _, guard := range guards {
 		if guard.credential.IsTemp() || guard.credential.IsServiceAccount() {
-			return errIAMActionNotAllowed
+			return types.ErrIAMActionNotAllowed
 		}
 		current := globalActiveCred
 		owner := guard.credential.AccessKey == current.AccessKey
@@ -511,18 +512,18 @@ func (sys *IAMSys) checkIAMMutationGuardsLocked(guards []iamMutationGuard) error
 			var ok bool
 			current, ok = sys.iamUsersMap[guard.credential.AccessKey]
 			if !ok {
-				return errIAMActionNotAllowed
+				return types.ErrIAMActionNotAllowed
 			}
 		}
 		if !current.IsValid() || current.Status == auth.AccountOff || current.IsTemp() || current.IsServiceAccount() || subtle.ConstantTimeCompare([]byte(current.SecretKey), []byte(guard.credential.SecretKey)) != 1 {
-			return errIAMActionNotAllowed
+			return types.ErrIAMActionNotAllowed
 		}
 		if owner {
 			continue
 		}
 		policies, err := sys.policyDBGet(current.AccessKey, false)
 		if err != nil {
-			return errIAMActionNotAllowed
+			return types.ErrIAMActionNotAllowed
 		}
 		combined := iampolicy.Policy{Version: iampolicy.DefaultVersion}
 		for _, name := range policies {
@@ -531,7 +532,7 @@ func (sys *IAMSys) checkIAMMutationGuardsLocked(guards []iamMutationGuard) error
 			}
 		}
 		if !combined.IsAllowed(guard.args) {
-			return errIAMActionNotAllowed
+			return types.ErrIAMActionNotAllowed
 		}
 	}
 	return nil

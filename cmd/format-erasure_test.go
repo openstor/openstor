@@ -22,6 +22,8 @@ import (
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // tests fixFormatErasureV3 - fix format.json on all disks.
@@ -37,7 +39,7 @@ func TestFixFormatV3(t *testing.T) {
 
 	storageDisks, errs := initStorageDisksWithErrors(endpoints)
 	for _, err := range errs {
-		if err != nil && err != errDiskNotFound {
+		if err != nil && err != types.ErrDiskNotFound {
 			t.Fatal(err)
 		}
 	}
@@ -65,7 +67,7 @@ func TestFixFormatV3(t *testing.T) {
 
 	newFormats, errs := loadFormatErasureAll(storageDisks, false)
 	for _, err := range errs {
-		if err != nil && err != errUnformattedDisk {
+		if err != nil && err != types.ErrUnformattedDisk {
 			t.Fatal(err)
 		}
 	}
@@ -122,11 +124,11 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = os.MkdirAll(pathJoin(rootPath, openstorMetaBucket), os.FileMode(0755)); err != nil {
+	if err = os.MkdirAll(types.PathJoin(rootPath, types.OpenStorMetaBucket), os.FileMode(0755)); err != nil {
 		t.Fatal(err)
 	}
 
-	if err = os.WriteFile(pathJoin(rootPath, openstorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
+	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,7 +136,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	migratedVersion, err := formatGetBackendErasureVersion(pathJoin(rootPath, openstorMetaBucket, formatConfigFile))
+	migratedVersion, err := formatGetBackendErasureVersion(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +145,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatalf("expected version: %s, got: %s", formatErasureVersionV3, migratedVersion)
 	}
 
-	b, err = os.ReadFile(pathJoin(rootPath, openstorMetaBucket, formatConfigFile))
+	b, err = os.ReadFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +175,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = os.WriteFile(pathJoin(rootPath, openstorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
+	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -193,7 +195,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = os.WriteFile(pathJoin(rootPath, openstorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
+	if err = os.WriteFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, formatConfigFile), b, os.FileMode(0644)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -390,7 +392,7 @@ func TestGetErasureID(t *testing.T) {
 	}
 
 	formats[2].ID = "bad-id"
-	if _, err = formatErasureGetDeploymentID(quorumFormat, formats); !errors.Is(err, errCorruptedFormat) {
+	if _, err = formatErasureGetDeploymentID(quorumFormat, formats); !errors.Is(err, types.ErrCorruptedFormat) {
 		t.Fatalf("Unexpected error %s", err)
 	}
 }
@@ -419,7 +421,7 @@ func TestNewFormatSets(t *testing.T) {
 	}
 
 	// 16th disk is unformatted.
-	errs[15] = errUnformattedDisk
+	errs[15] = types.ErrUnformattedDisk
 
 	newFormats := newHealFormatSets(quorumFormat, setCount, setDriveCount, formats, errs)
 	if newFormats == nil {

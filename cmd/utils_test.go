@@ -28,6 +28,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Tests maximum object size.
@@ -89,13 +91,13 @@ func TestMaxPartID(t *testing.T) {
 	}{
 		// Test - 1 part number within max part number.
 		{
-			false,
-			globalMaxPartID - 1,
+			false, types.MaxPartID -
+				1,
 		},
 		// Test - 2 part number bigger than max part number.
 		{
-			true,
-			globalMaxPartID + 1,
+			true, types.MaxPartID +
+				1,
 		},
 	}
 
@@ -121,7 +123,7 @@ func TestPath2BucketObjectName(t *testing.T) {
 		},
 		// Test case 2 where url only has separator.
 		{
-			path:   SlashSeparator,
+			path:   types.SlashSeparator,
 			bucket: "",
 			object: "",
 		},
@@ -398,7 +400,7 @@ func TestCeilFrac(t *testing.T) {
 // Test if isErrIgnored works correctly.
 func TestIsErrIgnored(t *testing.T) {
 	var errIgnored = fmt.Errorf("ignored error")
-	ignoredErrs := append(baseIgnoredErrs, errIgnored)
+	ignoredErrs := append(types.BaseIgnoredErrs, errIgnored)
 	var testCases = []struct {
 		err     error
 		ignored bool
@@ -412,7 +414,7 @@ func TestIsErrIgnored(t *testing.T) {
 			ignored: true,
 		},
 		{
-			err:     errFaultyDisk,
+			err:     types.ErrFaultyDisk,
 			ignored: true,
 		},
 	}

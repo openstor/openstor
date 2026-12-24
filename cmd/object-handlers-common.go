@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
@@ -40,7 +42,7 @@ var (
 //	x-amz-copy-source-if-unmodified-since
 //	x-amz-copy-source-if-match
 //	x-amz-copy-source-if-none-match
-func checkCopyObjectPartPreconditions(ctx context.Context, w http.ResponseWriter, r *http.Request, objInfo ObjectInfo) bool {
+func checkCopyObjectPartPreconditions(ctx context.Context, w http.ResponseWriter, r *http.Request, objInfo types.ObjectInfo) bool {
 	return checkCopyObjectPreconditions(ctx, w, r, objInfo)
 }
 
@@ -51,7 +53,7 @@ func checkCopyObjectPartPreconditions(ctx context.Context, w http.ResponseWriter
 //	x-amz-copy-source-if-unmodified-since
 //	x-amz-copy-source-if-match
 //	x-amz-copy-source-if-none-match
-func checkCopyObjectPreconditions(ctx context.Context, w http.ResponseWriter, r *http.Request, objInfo ObjectInfo) bool {
+func checkCopyObjectPreconditions(ctx context.Context, w http.ResponseWriter, r *http.Request, objInfo types.ObjectInfo) bool {
 	// Return false for methods other than GET and HEAD.
 	if r.Method != http.MethodPut {
 		return false
@@ -137,7 +139,7 @@ func checkCopyObjectPreconditions(ctx context.Context, w http.ResponseWriter, r 
 //	If-Unmodified-Since
 //	If-Match
 //	If-None-Match
-func checkPreconditions(ctx context.Context, w http.ResponseWriter, r *http.Request, objInfo ObjectInfo, opts ObjectOptions) bool {
+func checkPreconditions(ctx context.Context, w http.ResponseWriter, r *http.Request, objInfo types.ObjectInfo, opts types.ObjectOptions) bool {
 	// Return false for methods other than GET and HEAD.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
@@ -246,7 +248,7 @@ func isETagEqual(left, right string) bool {
 // setPutObjHeaders sets all the necessary headers returned back
 // upon a success Put/Copy/CompleteMultipart/Delete requests
 // to activate delete only headers set delete as true
-func setPutObjHeaders(w http.ResponseWriter, objInfo ObjectInfo, isDelete bool) {
+func setPutObjHeaders(w http.ResponseWriter, objInfo types.ObjectInfo, isDelete bool) {
 	// We must not use the http.Header().Set method here because some (broken)
 	// clients expect the ETag header key to be literally "ETag" - not "Etag" (case-sensitive).
 	// Therefore, we have to set the ETag directly as map entry.
@@ -274,9 +276,9 @@ func setPutObjHeaders(w http.ResponseWriter, objInfo ObjectInfo, isDelete bool) 
 					return
 				}
 				ctx, cancel := context.WithTimeout(GlobalContext, 5*time.Second)
-				fresh, err := objAPI.GetObjectInfo(ctx, objInfo.Bucket, objInfo.Name, ObjectOptions{VersionID: objInfo.VersionID})
+				fresh, err := objAPI.GetObjectInfo(ctx, objInfo.Bucket, objInfo.Name, types.ObjectOptions{VersionID: objInfo.VersionID})
 				cancel()
-				if err != nil || !sameTransitionSource(fresh, &objInfo) {
+				if err != nil || !xlmeta.SameTransitionSource(fresh, &objInfo) {
 					return
 				}
 				objInfo.IsLatest, objInfo.NumVersions, objInfo.SuccessorModTime = fresh.IsLatest, fresh.NumVersions, fresh.SuccessorModTime

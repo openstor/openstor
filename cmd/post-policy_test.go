@@ -30,6 +30,7 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 const (
@@ -102,7 +103,7 @@ func TestPostPolicyBucketHandler(t *testing.T) {
 }
 
 // testPostPolicyBucketHandler - Tests validate post policy handler uploading objects.
-func testPostPolicyBucketHandler(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testPostPolicyBucketHandler(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	if err := newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatalf("Initializing config.json failed")
 	}
@@ -110,7 +111,7 @@ func testPostPolicyBucketHandler(obj ObjectLayer, instanceType string, t TestErr
 	// get random bucket name.
 	bucketName := getRandomBucketName()
 
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	// Register the API end points with Erasure/FS object layer.
 	apiRouter := initTestAPIEndPoints(obj, []string{"PostPolicy"})
 
@@ -123,7 +124,7 @@ func testPostPolicyBucketHandler(obj ObjectLayer, instanceType string, t TestErr
 	// objectNames[0].
 	// uploadIds [0].
 	// Create bucket before initiating NewMultipartUpload.
-	err := obj.MakeBucketWithLocation(context.Background(), bucketName, BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucketName, types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -377,7 +378,7 @@ func TestPostPolicyBucketHandlerRedirect(t *testing.T) {
 }
 
 // testPostPolicyBucketHandlerRedirect tests POST Object when success_action_redirect is specified
-func testPostPolicyBucketHandlerRedirect(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testPostPolicyBucketHandlerRedirect(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	if err := newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
 		t.Fatalf("Initializing config.json failed")
 	}
@@ -388,7 +389,7 @@ func testPostPolicyBucketHandlerRedirect(obj ObjectLayer, instanceType string, t
 	// Key specified in Form data
 	keyName := "test/object"
 
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 
 	// The final name of the upload object
 	targetObj := keyName + "/upload.txt"
@@ -407,7 +408,7 @@ func testPostPolicyBucketHandlerRedirect(obj ObjectLayer, instanceType string, t
 	curTime := UTCNow()
 	curTimePlus5Min := curTime.Add(time.Minute * 5)
 
-	err = obj.MakeBucketWithLocation(context.Background(), bucketName, BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), bucketName, types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())

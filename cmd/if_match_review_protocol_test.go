@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
@@ -18,7 +19,7 @@ import (
 // early PUT authorization without that metadata must not reject a request that
 // the commit-lock authorization would allow.
 func TestIfMatchReviewAuthorizesStoredTagsForBothActions(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 		ctx := context.Background()
 		user := consoleReviewUser(t, obj, "if-match-review-tags", `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":["arn:aws:s3:::`+bucket+`/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`)
 		for _, operation := range []string{"put", "complete"} {
@@ -29,18 +30,18 @@ func TestIfMatchReviewAuthorizesStoredTagsForBothActions(t *testing.T) {
 				t.Run(backend+"/"+operation+"/"+signature, func(t *testing.T) {
 					key := operation + "-" + signature
 					original := "original content"
-					info, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader(original), int64(len(original)), "", ""), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
+					info, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader(original), int64(len(original)), "", ""), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
 					if err != nil {
 						t.Fatal(err)
 					}
 					method, body := http.MethodPut, "replacement content"
 					target := "http://openstor.test/" + bucket + "/" + key
 					if operation == "complete" {
-						id, err := obj.NewMultipartUpload(ctx, bucket, key, ObjectOptions{})
+						id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
 						if err != nil {
 							t.Fatal(err)
 						}
-						part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), ObjectOptions{})
+						part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), types.ObjectOptions{})
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -61,11 +62,12 @@ func TestIfMatchReviewAuthorizesStoredTagsForBothActions(t *testing.T) {
 }
 
 type ifMatchReviewLookupLayer struct {
-	ObjectLayer
+	types.ObjectLayer
+
 	lookups int
 }
 
-func (o *ifMatchReviewLookupLayer) GetObjectInfo(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error) {
+func (o *ifMatchReviewLookupLayer) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	o.lookups++
 	return o.ObjectLayer.GetObjectInfo(ctx, bucket, object, opts)
 }
@@ -73,7 +75,7 @@ func (o *ifMatchReviewLookupLayer) GetObjectInfo(ctx context.Context, bucket, ob
 // Deferring tag-dependent policy evaluation must not also defer signature,
 // credential, session-token or signed-condition validation until after a read.
 func TestIfMatchReviewAuthenticatesBeforeMetadataLookup(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, _ http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, _ http.Handler, credentials auth.Credentials, t *testing.T) {
 		for _, operation := range []string{"put", "complete"} {
 			for _, mode := range []string{"signature", "unknown-user", "invalid-token", "unsigned-condition", "anonymous", "unsupported-backend"} {
 				t.Run(backend+"/"+operation+"/"+mode, func(t *testing.T) {
@@ -86,7 +88,7 @@ func TestIfMatchReviewAuthenticatesBeforeMetadataLookup(t *testing.T) {
 					}
 					layer := &ifMatchReviewLookupLayer{ObjectLayer: obj}
 					api := objectAPIHandlers{
-						ObjectAPI: func() ObjectLayer { return layer },
+						ObjectAPI: func() types.ObjectLayer { return layer },
 					}
 					method, body, signature := http.MethodPut, "replacement", "v4"
 					target := "http://openstor.test/" + bucket + "/object"

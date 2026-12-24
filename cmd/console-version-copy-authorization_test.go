@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -35,7 +36,7 @@ func TestConsoleVersionAuthorizationCopySourceHTTPStorage(t *testing.T) {
 	ExecObjectLayerAPITest(t, testConsoleVersionAuthorizationCopySourceHTTPStorage, nil)
 }
 
-func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, instanceType, destination string, router http.Handler, _ auth.Credentials, t *testing.T) {
+func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer, instanceType, destination string, router http.Handler, _ auth.Credentials, t *testing.T) {
 	if instanceType == FSTestStr {
 		return // FS cannot enable bucket versioning.
 	}
@@ -43,12 +44,12 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 	source := getRandomBucketName()
 	const key = "source"
 	const nullData, oldData, currentData, prodData = "null source bytes", "old source bytes", "current source bytes", "prod source bytes"
-	if err := obj.MakeBucketWithLocation(ctx, source, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(ctx, source, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	put := func(object, body, tagging string, versioned bool) ObjectInfo {
+	put := func(object, body, tagging string, versioned bool) types.ObjectInfo {
 		t.Helper()
-		info, err := obj.PutObject(ctx, source, object, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), ObjectOptions{Versioned: versioned, UserDefined: map[string]string{xhttp.AmzObjectTagging: tagging}})
+		info, err := obj.PutObject(ctx, source, object, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), types.ObjectOptions{Versioned: versioned, UserDefined: map[string]string{xhttp.AmzObjectTagging: tagging}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +84,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 		"deny-history":   {actions: `"s3:GetObject","s3:GetObjectVersion"`, deny: "s3:GetObjectVersion"},
 		"deny-current":   {actions: `"s3:GetObject","s3:GetObjectVersion"`, deny: "s3:GetObject"},
 		"condition":      {actions: `"s3:GetObject","s3:GetObjectVersion"`, condition: old.VersionID},
-		"condition-null": {actions: `"s3:GetObjectVersion"`, condition: nullVersionID},
+		"condition-null": {actions: `"s3:GetObjectVersion"`, condition: types.NullVersionID},
 		"tag-current":    {actions: `"s3:GetObject"`, tag: "prod"},
 		"tag-history":    {actions: `"s3:GetObjectVersion"`, tag: "prod"},
 		"tag-both":       {actions: `"s3:GetObject","s3:GetObjectVersion"`, tag: "prod"},
@@ -125,23 +126,23 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 	}{
 		{"current-current", "current", "", "", currentData, nil},
 		{"current-old-denied", "current", old.VersionID, "", "", nil},
-		{"current-null-denied", "current", nullVersionID, "", "", nil},
+		{"current-null-denied", "current", types.NullVersionID, "", "", nil},
 		{"current-blank", "current", " \t\u2003", "", currentData, nil},
 		{"current-target-version", "current", "", old.VersionID, currentData, nil},
 		{"history-current-denied", "history", "", "", "", nil},
 		{"history-old", "history", old.VersionID, "", oldData, nil},
-		{"history-null", "history", nullVersionID, "", nullData, nil},
+		{"history-null", "history", types.NullVersionID, "", nullData, nil},
 		{"history-blank-denied", "history", " \t\u2003", "", "", nil},
 		{"history-padded-old", "history", " \t" + old.VersionID + "\u2003", "", oldData, nil},
 		{"history-padded-null", "history", " null\t", "", nullData, nil},
 		{"history-old-target-current", "history", old.VersionID, current.VersionID, oldData, nil},
 		{"both-current", "both", "", "", currentData, nil},
 		{"both-old", "both", old.VersionID, "", oldData, nil},
-		{"both-null", "both", nullVersionID, "", nullData, nil},
+		{"both-null", "both", types.NullVersionID, "", nullData, nil},
 		{"deny-history-current", "deny-history", "", "", currentData, nil},
 		{"deny-history-old", "deny-history", old.VersionID, "", "", nil},
-		{"deny-history-null", "deny-history", nullVersionID, "", "", nil},
-		{"deny-history-old-target-null", "deny-history", old.VersionID, nullVersionID, "", nil},
+		{"deny-history-null", "deny-history", types.NullVersionID, "", "", nil},
+		{"deny-history-old-target-null", "deny-history", old.VersionID, types.NullVersionID, "", nil},
 		{"deny-current-current", "deny-current", "", "", "", nil},
 		{"deny-current-old", "deny-current", old.VersionID, "", oldData, nil},
 		{"condition-old", "condition", old.VersionID, "", oldData, nil},
@@ -150,15 +151,15 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 		{"condition-other-target-allowed-denied", "condition", current.VersionID, old.VersionID, "", nil},
 		{"condition-current-target-allowed-denied", "condition", "", old.VersionID, "", nil},
 		{"condition-blank-target-allowed-denied", "condition", " \t\u2003", old.VersionID, "", nil},
-		{"condition-null-target-allowed-denied", "condition", nullVersionID, old.VersionID, "", nil},
-		{"condition-null", "condition-null", nullVersionID, "", nullData, nil},
+		{"condition-null-target-allowed-denied", "condition", types.NullVersionID, old.VersionID, "", nil},
+		{"condition-null", "condition-null", types.NullVersionID, "", nullData, nil},
 		{"condition-padded-null", "condition-null", " null\t", old.VersionID, nullData, nil},
-		{"condition-old-target-null-denied", "condition-null", old.VersionID, nullVersionID, "", nil},
+		{"condition-old-target-null-denied", "condition-null", old.VersionID, types.NullVersionID, "", nil},
 		{"tag-history-prod-no-header", "tag-history", prod.VersionID, "", prodData, nil},
 		{"tag-history-dev-no-header", "tag-history", old.VersionID, "", "", nil},
 		{"tag-history-dev-forged-prod", "tag-history", old.VersionID, "", "", &consoleVersionCopyOptions{headers: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}}},
 		{"tag-history-prod-request-dev", "tag-history", prod.VersionID, "", prodData, &consoleVersionCopyOptions{headers: map[string]string{xhttp.AmzObjectTagging: "environment=dev"}}},
-		{"tag-history-null-forged-prod", "tag-history", nullVersionID, "", "", &consoleVersionCopyOptions{headers: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}}},
+		{"tag-history-null-forged-prod", "tag-history", types.NullVersionID, "", "", &consoleVersionCopyOptions{headers: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}}},
 		{"tag-history-padded-prod", "tag-history", " \t" + prod.VersionID + "\u2003", "", prodData, nil},
 		{"tag-current-prod-no-header", "tag-current", "", "", prodData, &consoleVersionCopyOptions{sourceKey: "prod-current"}},
 		{"tag-current-prod-request-dev", "tag-current", "", "", prodData, &consoleVersionCopyOptions{sourceKey: "prod-current", headers: map[string]string{xhttp.AmzObjectTagging: "environment=dev"}}},
@@ -174,7 +175,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 		{"tag-version-dev-target-prod-forged-prod", "tag-version", old.VersionID, prod.VersionID, "", &consoleVersionCopyOptions{headers: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}}},
 		{"tag-precondition-dev-forged-prod", "tag-history", old.VersionID, "", "", &consoleVersionCopyOptions{headers: map[string]string{xhttp.AmzObjectTagging: "environment=prod", xhttp.AmzCopySourceIfMatch: `"wrong-etag"`}}},
 		{"tag-precondition-current-dev-forged-prod", "tag-current", "", "", "", &consoleVersionCopyOptions{headers: map[string]string{xhttp.AmzObjectTagging: "environment=prod", xhttp.AmzCopySourceIfMatch: `"wrong-etag"`}}},
-		{"tag-history-null-query-injection", "tag-history", nullVersionID, "", "", &consoleVersionCopyOptions{query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}}},
+		{"tag-history-null-query-injection", "tag-history", types.NullVersionID, "", "", &consoleVersionCopyOptions{query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}}},
 		{"tag-history-dev-query-injection", "tag-history", old.VersionID, "", "", &consoleVersionCopyOptions{query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}}},
 		{"tag-current-untagged-query-injection", "tag-current", "", "", "", &consoleVersionCopyOptions{sourceKey: "untagged", query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}}},
 		{"tag-current-dev-query-injection", "tag-current", "", "", "", &consoleVersionCopyOptions{query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}}},
@@ -185,7 +186,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 	}
 	read := func(object, want string) {
 		t.Helper()
-		reader, err := obj.GetObjectNInfo(ctx, destination, object, nil, nil, readLock, ObjectOptions{})
+		reader, err := obj.GetObjectNInfo(ctx, destination, object, nil, nil, types.ReadLock, types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -216,7 +217,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 					var uploadID string
 					if operation == "UploadPartCopy" {
 						var err error
-						uploadID, err = obj.NewMultipartUpload(ctx, destination, object, ObjectOptions{Versioned: true, VersionID: test.destinationVersion})
+						uploadID, err = obj.NewMultipartUpload(ctx, destination, object, types.ObjectOptions{Versioned: true, VersionID: test.destinationVersion})
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -269,11 +270,11 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 							t.Fatalf("want AccessDenied, got %d %s", recorder.Code, recorder.Body.String())
 						}
 						if operation == "UploadPartCopy" {
-							parts, err := obj.ListObjectParts(ctx, destination, object, uploadID, 0, 100, ObjectOptions{})
+							parts, err := obj.ListObjectParts(ctx, destination, object, uploadID, 0, 100, types.ObjectOptions{})
 							if err != nil || len(parts.Parts) != 0 {
 								t.Fatalf("rejected copy persisted parts: %+v, %v", parts.Parts, err)
 							}
-						} else if _, err := obj.GetObjectInfo(ctx, destination, object, ObjectOptions{}); !isErrObjectNotFound(err) {
+						} else if _, err := obj.GetObjectInfo(ctx, destination, object, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 							t.Fatalf("rejected copy persisted a destination: %v", err)
 						}
 					} else {
@@ -285,14 +286,14 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 							if err := xml.Unmarshal(recorder.Body.Bytes(), &response); err != nil || response.ETag == "" {
 								t.Fatalf("invalid successful copy part result: %s, %v", recorder.Body.String(), err)
 							}
-							if _, err := obj.CompleteMultipartUpload(ctx, destination, object, uploadID, []CompletePart{{PartNumber: 1, ETag: canonicalizeETag(response.ETag)}}, ObjectOptions{Versioned: true, VersionID: test.destinationVersion}); err != nil {
+							if _, err := obj.CompleteMultipartUpload(ctx, destination, object, uploadID, []types.CompletePart{{PartNumber: 1, ETag: canonicalizeETag(response.ETag)}}, types.ObjectOptions{Versioned: true, VersionID: test.destinationVersion}); err != nil {
 								t.Fatal(err)
 							}
 						}
 						read(object, want)
 					}
 					if operation == "UploadPartCopy" && want == "" {
-						if err := obj.AbortMultipartUpload(ctx, destination, object, uploadID, ObjectOptions{}); err != nil {
+						if err := obj.AbortMultipartUpload(ctx, destination, object, uploadID, types.ObjectOptions{}); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -315,8 +316,8 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj ObjectLayer, insta
 		{name: "prod-history-request-dev", policy: "tag-history", object: key, version: prod.VersionID, requestTags: "environment=dev", status: 200, want: prodData},
 		{name: "dev-history", policy: "tag-history", object: key, version: old.VersionID, status: 403},
 		{name: "dev-history-forged-prod", policy: "tag-history", object: key, version: old.VersionID, requestTags: "environment=prod", status: 403},
-		{name: "null-forged-prod", policy: "tag-history", object: key, version: nullVersionID, requestTags: "environment=prod", status: 403},
-		{name: "null-query-injection", policy: "tag-history", object: key, version: nullVersionID, query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}, status: 403},
+		{name: "null-forged-prod", policy: "tag-history", object: key, version: types.NullVersionID, requestTags: "environment=prod", status: 403},
+		{name: "null-query-injection", policy: "tag-history", object: key, version: types.NullVersionID, query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}, status: 403},
 		{name: "dev-query-injection", policy: "tag-current", object: key, query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}, status: 403},
 		{name: "untagged-query-injection", policy: "tag-current", object: "untagged", query: url.Values{"ExistingObjectTag/environment": {"prod"}, "Existingobjecttag/environment": {"prod"}}, status: 403},
 		{name: "prod-not-modified", policy: "tag-history", object: key, version: prod.VersionID, conditionHeader: "If-None-Match", conditionValue: prod.ETag, status: 304},

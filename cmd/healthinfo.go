@@ -25,6 +25,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/disk"
 	"github.com/openstor/openstor/pkg/madmin"
 	cpuhw "github.com/shirou/gopsutil/v3/cpu"
@@ -62,7 +63,7 @@ func getLocalCPUInfo(ctx context.Context, r *http.Request) madmin.ServerCPUInfo 
 
 }
 
-func getLocalDrives(ctx context.Context, parallel bool, endpointServerPools EndpointServerPools, r *http.Request) madmin.ServerDrivesInfo {
+func getLocalDrives(ctx context.Context, parallel bool, endpointServerPools types.EndpointServerPools, r *http.Request) madmin.ServerDrivesInfo {
 	var drivesPerfInfo []madmin.DrivePerfInfo
 	var wg sync.WaitGroup
 	for _, ep := range endpointServerPools {
@@ -77,13 +78,13 @@ func getLocalDrives(ctx context.Context, parallel bool, endpointServerPools Endp
 					})
 					continue
 				}
-				measurePath := pathJoin(openstorMetaTmpBucket, mustGetUUID())
+				measurePath := types.PathJoin(types.OpenStorMetaTmpBucket, mustGetUUID())
 				measure := func(path string) {
 					defer wg.Done()
 					driveInfo := madmin.DrivePerfInfo{
 						Path: path,
 					}
-					latency, throughput, err := disk.GetHealthInfo(ctx, path, pathJoin(path, measurePath))
+					latency, throughput, err := disk.GetHealthInfo(ctx, path, types.PathJoin(path, measurePath))
 					if err != nil {
 						driveInfo.Error = fmt.Sprintf("health-info: %v", err)
 					} else {

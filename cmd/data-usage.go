@@ -23,21 +23,19 @@ import (
 	"net/http"
 
 	jsoniter "github.com/json-iterator/go"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
-	dataUsageRoot   = SlashSeparator
-	dataUsageBucket = openstorMetaBucket + SlashSeparator + bucketMetaPrefix
-
 	dataUsageObjName   = ".usage.json"
 	dataUsageCacheName = ".usage-cache.bin"
 	dataUsageBloomName = ".bloomcycle.bin"
 )
 
 // storeDataUsageInBackend will store all objects sent on the gui channel until closed.
-func storeDataUsageInBackend(ctx context.Context, objAPI ObjectLayer, dui <-chan madmin.DataUsageInfo) {
+func storeDataUsageInBackend(ctx context.Context, objAPI types.ObjectLayer, dui <-chan madmin.DataUsageInfo) {
 	for dataUsageInfo := range dui {
 		dataUsageJSON, err := json.Marshal(dataUsageInfo)
 		if err != nil {
@@ -50,20 +48,20 @@ func storeDataUsageInBackend(ctx context.Context, objAPI ObjectLayer, dui <-chan
 			globalLogger.LogIf(ctx, err)
 			continue
 		}
-		_, err = objAPI.PutObject(ctx, dataUsageBucket, dataUsageObjName, NewPutObjReader(r), ObjectOptions{})
-		if !isErrBucketNotFound(err) {
+		_, err = objAPI.PutObject(ctx, types.DataUsageBucket, dataUsageObjName, types.NewPutObjReader(r), types.ObjectOptions{})
+		if !types.IsErrBucketNotFound(err) {
 			globalLogger.LogIf(ctx, err)
 		}
 	}
 }
 
-func loadDataUsageFromBackend(ctx context.Context, objAPI ObjectLayer) (madmin.DataUsageInfo, error) {
-	r, err := objAPI.GetObjectNInfo(ctx, dataUsageBucket, dataUsageObjName, nil, http.Header{}, readLock, ObjectOptions{})
+func loadDataUsageFromBackend(ctx context.Context, objAPI types.ObjectLayer) (madmin.DataUsageInfo, error) {
+	r, err := objAPI.GetObjectNInfo(ctx, types.DataUsageBucket, dataUsageObjName, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
-		if isErrObjectNotFound(err) || isErrBucketNotFound(err) {
+		if types.IsErrObjectNotFound(err) || types.IsErrBucketNotFound(err) {
 			return madmin.DataUsageInfo{}, nil
 		}
-		return madmin.DataUsageInfo{}, toObjectErr(err, dataUsageBucket, dataUsageObjName)
+		return madmin.DataUsageInfo{}, types.ToObjectErr(err, types.DataUsageBucket, dataUsageObjName)
 	}
 	defer r.Close()
 

@@ -31,7 +31,8 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/rest"
-	"github.com/openstor/openstor/internal/xhttp"
+	"github.com/openstor/openstor/internal/storage/types"
+	http "github.com/openstor/openstor/internal/xhttp"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	xnet "github.com/openstor/openstor/pkg/net"
 	xbufio "github.com/philhofer/fwd"
@@ -57,65 +58,65 @@ func toStorageErr(err error) error {
 	}
 
 	if isNetworkError(err) {
-		return errDiskNotFound
+		return types.ErrDiskNotFound
 	}
 
 	switch err.Error() {
-	case errFaultyDisk.Error():
-		return errFaultyDisk
-	case errFileCorrupt.Error():
-		return errFileCorrupt
-	case errUnexpected.Error():
-		return errUnexpected
-	case errDiskFull.Error():
-		return errDiskFull
-	case errVolumeNotFound.Error():
-		return errVolumeNotFound
-	case errVolumeExists.Error():
-		return errVolumeExists
-	case errFileNotFound.Error():
-		return errFileNotFound
-	case errFileVersionNotFound.Error():
-		return errFileVersionNotFound
-	case errFileNameTooLong.Error():
-		return errFileNameTooLong
-	case errFileAccessDenied.Error():
-		return errFileAccessDenied
-	case errPathNotFound.Error():
-		return errPathNotFound
-	case errIsNotRegular.Error():
-		return errIsNotRegular
-	case errVolumeNotEmpty.Error():
-		return errVolumeNotEmpty
-	case errVolumeAccessDenied.Error():
-		return errVolumeAccessDenied
-	case errCorruptedFormat.Error():
-		return errCorruptedFormat
-	case errUnformattedDisk.Error():
-		return errUnformattedDisk
+	case types.ErrFaultyDisk.Error():
+		return types.ErrFaultyDisk
+	case types.ErrFileCorrupt.Error():
+		return types.ErrFileCorrupt
+	case types.ErrUnexpected.Error():
+		return types.ErrUnexpected
+	case types.ErrDiskFull.Error():
+		return types.ErrDiskFull
+	case types.ErrVolumeNotFound.Error():
+		return types.ErrVolumeNotFound
+	case types.ErrVolumeExists.Error():
+		return types.ErrVolumeExists
+	case types.ErrFileNotFound.Error():
+		return types.ErrFileNotFound
+	case types.ErrFileVersionNotFound.Error():
+		return types.ErrFileVersionNotFound
+	case types.ErrFileNameTooLong.Error():
+		return types.ErrFileNameTooLong
+	case types.ErrFileAccessDenied.Error():
+		return types.ErrFileAccessDenied
+	case types.ErrPathNotFound.Error():
+		return types.ErrPathNotFound
+	case types.ErrIsNotRegular.Error():
+		return types.ErrIsNotRegular
+	case types.ErrVolumeNotEmpty.Error():
+		return types.ErrVolumeNotEmpty
+	case types.ErrVolumeAccessDenied.Error():
+		return types.ErrVolumeAccessDenied
+	case types.ErrCorruptedFormat.Error():
+		return types.ErrCorruptedFormat
+	case types.ErrUnformattedDisk.Error():
+		return types.ErrUnformattedDisk
 	case errInvalidAccessKeyID.Error():
 		return errInvalidAccessKeyID
 	case errAuthentication.Error():
 		return errAuthentication
-	case errRPCAPIVersionUnsupported.Error():
-		return errRPCAPIVersionUnsupported
-	case errServerTimeMismatch.Error():
-		return errServerTimeMismatch
+	case types.ErrRPCAPIVersionUnsupported.Error():
+		return types.ErrRPCAPIVersionUnsupported
+	case types.ErrServerTimeMismatch.Error():
+		return types.ErrServerTimeMismatch
 	case io.EOF.Error():
 		return io.EOF
 	case io.ErrUnexpectedEOF.Error():
 		return io.ErrUnexpectedEOF
 	case errDiskStale.Error():
-		return errDiskNotFound
-	case errDiskNotFound.Error():
-		return errDiskNotFound
+		return types.ErrDiskNotFound
+	case types.ErrDiskNotFound.Error():
+		return types.ErrDiskNotFound
 	}
 	return err
 }
 
 // Abstracts a remote disk.
 type storageRESTClient struct {
-	endpoint   Endpoint
+	endpoint   types.Endpoint
 	restClient *rest.Client
 	diskID     string
 
@@ -173,36 +174,35 @@ func (client *storageRESTClient) Hostname() string {
 	return client.endpoint.Host
 }
 
-func (client *storageRESTClient) Endpoint() Endpoint {
+func (client *storageRESTClient) Endpoint() types.Endpoint {
 	return client.endpoint
 }
 
-func (client *storageRESTClient) Healing() *healingTracker {
+func (client *storageRESTClient) Healing() *types.HealingTracker {
 	client.diskHealCache.Once.Do(func() {
 		// Update at least every second.
 		client.diskHealCache.TTL = time.Second
 		client.diskHealCache.Update = func() (interface{}, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			b, err := client.ReadAll(ctx, openstorMetaBucket,
-				pathJoin(bucketMetaPrefix, healingTrackerFilename))
+			b, err := client.ReadAll(ctx, types.OpenStorMetaBucket, types.PathJoin(types.BucketMetaPrefix, types.HealingTrackerFilename))
 			if err != nil {
 				// If error, likely not healing.
-				return (*healingTracker)(nil), nil
+				return (*types.HealingTracker)(nil), nil
 			}
-			var h healingTracker
+			var h types.HealingTracker
 			_, err = h.UnmarshalMsg(b)
 			return &h, err
 		}
 	})
 	val, _ := client.diskHealCache.Get()
-	return val.(*healingTracker)
+	return val.(*types.HealingTracker)
 }
 
-func (client *storageRESTClient) NSScanner(ctx context.Context, cache dataUsageCache) (dataUsageCache, error) {
+func (client *storageRESTClient) NSScanner(ctx context.Context, cache types.DataUsageCache) (types.DataUsageCache, error) {
 	pr, pw := io.Pipe()
 	go func() {
-		pw.CloseWithError(cache.serializeTo(pw))
+		pw.CloseWithError(cache.SerializeTo(pw))
 	}()
 	respBody, err := client.call(ctx, storageRESTMethodNSScanner, url.Values{}, pr, -1)
 	defer http.DrainBody(respBody)
@@ -212,12 +212,12 @@ func (client *storageRESTClient) NSScanner(ctx context.Context, cache dataUsageC
 	}
 	pr.Close()
 
-	var newCache dataUsageCache
+	var newCache types.DataUsageCache
 	pr, pw = io.Pipe()
 	go func() {
 		pw.CloseWithError(waitForHTTPStream(respBody, pw))
 	}()
-	err = newCache.deserialize(pr)
+	err = newCache.Deserialize(pr)
 	pr.CloseWithError(err)
 	return newCache, err
 }
@@ -235,7 +235,7 @@ func (client *storageRESTClient) SetDiskID(id string) {
 }
 
 // DiskInfo - fetch disk information for a remote disk.
-func (client *storageRESTClient) DiskInfo(_ context.Context) (info DiskInfo, err error) {
+func (client *storageRESTClient) DiskInfo(_ context.Context) (info types.DiskInfo, err error) {
 	client.diskInfoCache.Once.Do(func() {
 		client.diskInfoCache.TTL = time.Second
 		client.diskInfoCache.Update = func() (interface{}, error) {
@@ -257,7 +257,7 @@ func (client *storageRESTClient) DiskInfo(_ context.Context) (info DiskInfo, err
 	})
 	val, err := client.diskInfoCache.Get()
 	if err == nil {
-		info = val.(DiskInfo)
+		info = val.(types.DiskInfo)
 	}
 
 	return info, err
@@ -282,19 +282,19 @@ func (client *storageRESTClient) MakeVol(ctx context.Context, volume string) (er
 }
 
 // ListVols - List all volumes on a remote disk.
-func (client *storageRESTClient) ListVols(ctx context.Context) (vols []VolInfo, err error) {
+func (client *storageRESTClient) ListVols(ctx context.Context) (vols []types.VolInfo, err error) {
 	respBody, err := client.call(ctx, storageRESTMethodListVols, nil, nil, -1)
 	if err != nil {
 		return
 	}
 	defer http.DrainBody(respBody)
-	vinfos := VolsInfo(vols)
+	vinfos := types.VolsInfo(vols)
 	err = msgp.Decode(respBody, &vinfos)
 	return vinfos, err
 }
 
 // StatVol - get volume info over the network.
-func (client *storageRESTClient) StatVol(ctx context.Context, volume string) (vol VolInfo, err error) {
+func (client *storageRESTClient) StatVol(ctx context.Context, volume string) (vol types.VolInfo, err error) {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	respBody, err := client.call(ctx, storageRESTMethodStatVol, values, nil, -1)
@@ -343,7 +343,7 @@ func (client *storageRESTClient) CreateFile(ctx context.Context, volume, path st
 	return err
 }
 
-func (client *storageRESTClient) WriteMetadata(ctx context.Context, volume, path string, fi FileInfo) error {
+func (client *storageRESTClient) WriteMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	values.Set(storageRESTFilePath, path)
@@ -358,7 +358,7 @@ func (client *storageRESTClient) WriteMetadata(ctx context.Context, volume, path
 	return err
 }
 
-func (client *storageRESTClient) RepairMetadata(ctx context.Context, volume, path string, fi FileInfo) error {
+func (client *storageRESTClient) RepairMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	values.Set(storageRESTFilePath, path)
@@ -373,7 +373,7 @@ func (client *storageRESTClient) RepairMetadata(ctx context.Context, volume, pat
 	return err
 }
 
-func (client *storageRESTClient) UpdateMetadata(ctx context.Context, volume, path string, fi FileInfo) error {
+func (client *storageRESTClient) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	values.Set(storageRESTFilePath, path)
@@ -388,7 +388,7 @@ func (client *storageRESTClient) UpdateMetadata(ctx context.Context, volume, pat
 	return err
 }
 
-func (client *storageRESTClient) DeleteVersion(ctx context.Context, volume, path string, fi FileInfo, forceDelMarker bool) error {
+func (client *storageRESTClient) DeleteVersion(ctx context.Context, volume, path string, fi types.FileInfo, forceDelMarker bool) error {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	values.Set(storageRESTFilePath, path)
@@ -425,7 +425,7 @@ func (client *storageRESTClient) CheckFile(ctx context.Context, volume string, p
 }
 
 // CheckParts - stat all file parts.
-func (client *storageRESTClient) CheckParts(ctx context.Context, volume string, path string, fi FileInfo) error {
+func (client *storageRESTClient) CheckParts(ctx context.Context, volume string, path string, fi types.FileInfo) error {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	values.Set(storageRESTFilePath, path)
@@ -442,7 +442,7 @@ func (client *storageRESTClient) CheckParts(ctx context.Context, volume string, 
 }
 
 // RenameData - rename source path to destination path atomically, metadata and data file.
-func (client *storageRESTClient) RenameData(ctx context.Context, srcVolume, srcPath string, fi FileInfo, dstVolume, dstPath string) (err error) {
+func (client *storageRESTClient) RenameData(ctx context.Context, srcVolume, srcPath string, fi types.FileInfo, dstVolume, dstPath string) (err error) {
 	values := make(url.Values)
 	values.Set(storageRESTSrcVolume, srcVolume)
 	values.Set(storageRESTSrcPath, srcPath)
@@ -475,7 +475,7 @@ func msgpNewReader(r io.Reader) *msgp.Reader {
 	return p
 }
 
-func (client *storageRESTClient) ReadVersion(ctx context.Context, volume, path, versionID string, readData bool) (fi FileInfo, err error) {
+func (client *storageRESTClient) ReadVersion(ctx context.Context, volume, path, versionID string, readData bool) (fi types.FileInfo, err error) {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	values.Set(storageRESTFilePath, path)
@@ -523,15 +523,15 @@ func (client *storageRESTClient) ReadFileStream(ctx context.Context, volume, pat
 }
 
 // ReadFile - reads section of a file.
-func (client *storageRESTClient) ReadFile(ctx context.Context, volume string, path string, offset int64, buf []byte, verifier *BitrotVerifier) (int64, error) {
+func (client *storageRESTClient) ReadFile(ctx context.Context, volume string, path string, offset int64, buf []byte, verifier *types.BitrotVerifier) (int64, error) {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	values.Set(storageRESTFilePath, path)
 	values.Set(storageRESTOffset, strconv.Itoa(int(offset)))
 	values.Set(storageRESTLength, strconv.Itoa(len(buf)))
 	if verifier != nil {
-		values.Set(storageRESTBitrotAlgo, verifier.algorithm.String())
-		values.Set(storageRESTBitrotHash, hex.EncodeToString(verifier.sum))
+		values.Set(storageRESTBitrotAlgo, verifier.Algorithm().String())
+		values.Set(storageRESTBitrotHash, hex.EncodeToString(verifier.Sum()))
 	} else {
 		values.Set(storageRESTBitrotAlgo, "")
 		values.Set(storageRESTBitrotHash, "")
@@ -573,7 +573,7 @@ func (client *storageRESTClient) Delete(ctx context.Context, volume string, path
 }
 
 // DeleteVersions - deletes list of specified versions if present
-func (client *storageRESTClient) DeleteVersions(ctx context.Context, volume string, versions []FileInfo) (errs []error) {
+func (client *storageRESTClient) DeleteVersions(ctx context.Context, volume string, versions []types.FileInfo) (errs []error) {
 	if len(versions) == 0 {
 		return errs
 	}
@@ -635,7 +635,7 @@ func (client *storageRESTClient) RenameFile(ctx context.Context, srcVolume, srcP
 	return err
 }
 
-func (client *storageRESTClient) VerifyFile(ctx context.Context, volume, path string, fi FileInfo) error {
+func (client *storageRESTClient) VerifyFile(ctx context.Context, volume, path string, fi types.FileInfo) error {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, volume)
 	values.Set(storageRESTFilePath, path)
@@ -671,7 +671,7 @@ func (client *storageRESTClient) Close() error {
 }
 
 // Returns a storage rest client.
-func newStorageRESTClient(endpoint Endpoint, healthcheck bool) *storageRESTClient {
+func newStorageRESTClient(endpoint types.Endpoint, healthcheck bool) *storageRESTClient {
 	serverURL := &url.URL{
 		Scheme: endpoint.Scheme,
 		Host:   endpoint.Host,
@@ -689,7 +689,7 @@ func newStorageRESTClient(endpoint Endpoint, healthcheck bool) *storageRESTClien
 			defer cancel()
 			respBody, err := healthClient.Call(ctx, storageRESTMethodHealth, nil, nil, -1)
 			xhttp.DrainBody(respBody)
-			return toStorageErr(err) != errDiskNotFound
+			return toStorageErr(err) != types.ErrDiskNotFound
 		}
 	}
 

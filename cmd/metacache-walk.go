@@ -27,37 +27,32 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 )
 
 // WalkDirOptions provides options for WalkDir operations.
-type WalkDirOptions struct {
-	// Bucket to scanner
-	Bucket string
 
-	// Directory inside the bucket.
-	BaseDir string
+// Bucket to scanner
 
-	// Do a full recursive scan.
-	Recursive bool
+// Directory inside the bucket.
 
-	// ReportNotFound will return errFileNotFound if all disks reports the BaseDir cannot be found.
-	ReportNotFound bool
+// Do a full recursive scan.
 
-	// FilterPrefix will only return results with given prefix within folder.
-	// Should never contain a slash.
-	FilterPrefix string
+// ReportNotFound will return errFileNotFound if all disks reports the BaseDir cannot be found.
 
-	// ForwardTo will forward to the given object path.
-	ForwardTo string
-}
+// FilterPrefix will only return results with given prefix within folder.
+// Should never contain a slash.
+
+// ForwardTo will forward to the given object path.
 
 // WalkDir will traverse a directory and return all entries found.
 // On success a sorted meta cache stream will be returned.
 // Metadata has data stripped, if any.
-func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writer) error {
-	if !validStoragePath(opts.BaseDir) {
-		return errFileAccessDenied
+func (s *xlStorage) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr io.Writer) error {
+	if !types.ValidStoragePath(opts.BaseDir) {
+		return types.ErrFileAccessDenied
 	}
 	// Verify if volume is valid and it exists.
 	volumeDir, err := s.getVolDir(opts.Bucket)
@@ -69,9 +64,9 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 	_, err = os.Lstat(volumeDir)
 	if err != nil {
 		if osIsNotExist(err) {
-			return errVolumeNotFound
+			return types.ErrVolumeNotFound
 		} else if isSysErrIO(err) {
-			return errFaultyDisk
+			return types.ErrFaultyDisk
 		}
 		return err
 	}
@@ -87,9 +82,9 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 
 	// Fast exit track to check if we are listing an object with
 	// a trailing slash, this will avoid to list the object content.
-	if HasSuffix(opts.BaseDir, SlashSeparator) {
-		metadata, err := xioutil.ReadFile(pathJoin(volumeDir,
-			opts.BaseDir[:len(opts.BaseDir)-1]+globalDirSuffix,
+	if types.HasSuffix(opts.BaseDir, types.SlashSeparator) {
+		metadata, err := xioutil.ReadFile(types.PathJoin(volumeDir,
+			opts.BaseDir[:len(opts.BaseDir)-1]+types.DirSuffix,
 			xlStorageFormatFile))
 		if err == nil {
 			// if baseDir is already a directory object, consider it
@@ -97,11 +92,11 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 			// behavior.
 			out <- metaCacheEntry{
 				name:     opts.BaseDir,
-				metadata: xlMetaV2TrimData(metadata),
+				metadata: xlmeta.TrimData(metadata),
 			}
 		} else {
-			if st, err := os.Lstat(pathJoin(volumeDir, opts.BaseDir, xlStorageFormatFile)); err == nil && st.Mode().IsRegular() {
-				return errFileNotFound
+			if st, err := os.Lstat(types.PathJoin(volumeDir, opts.BaseDir, xlStorageFormatFile)); err == nil && st.Mode().IsRegular() {
+				return types.ErrFileNotFound
 			}
 		}
 	}
@@ -116,11 +111,11 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 		entries, err := s.ListDir(ctx, opts.Bucket, current, -1)
 		if err != nil {
 			// Folder could have gone away in-between
-			if err != errVolumeNotFound && err != errFileNotFound {
+			if err != types.ErrVolumeNotFound && err != types.ErrFileNotFound {
 				globalLogger.LogIf(ctx, err)
 			}
-			if opts.ReportNotFound && err == errFileNotFound && current == opts.BaseDir {
-				return errFileNotFound
+			if opts.ReportNotFound && err == types.ErrFileNotFound && current == opts.BaseDir {
+				return types.ErrFileNotFound
 			}
 			// Forward some errors?
 			return nil
@@ -134,9 +129,9 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 				continue
 			}
 			if strings.HasSuffix(entry, slashSeparator) {
-				if strings.HasSuffix(entry, globalDirSuffixWithSlash) {
+				if strings.HasSuffix(entry, types.DirSuffixWithSlash) {
 					// Add without extension so it is sorted correctly.
-					entry = strings.TrimSuffix(entry, globalDirSuffixWithSlash) + slashSeparator
+					entry = strings.TrimSuffix(entry, types.DirSuffixWithSlash) + slashSeparator
 					dirObjects[entry] = struct{}{}
 					entries[i] = entry
 					continue
@@ -152,18 +147,18 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 				return ctx.Err()
 			}
 			// If root was an object return it as such.
-			if HasSuffix(entry, xlStorageFormatFile) {
+			if types.HasSuffix(entry, xlStorageFormatFile) {
 				var meta metaCacheEntry
-				meta.metadata, err = xioutil.ReadFile(pathJoin(volumeDir, current, entry))
+				meta.metadata, err = xioutil.ReadFile(types.PathJoin(volumeDir, current, entry))
 				if err != nil {
 					globalLogger.LogIf(ctx, err)
 					continue
 				}
-				meta.metadata = xlMetaV2TrimData(meta.metadata)
+				meta.metadata = xlmeta.TrimData(meta.metadata)
 				meta.name = strings.TrimSuffix(entry, xlStorageFormatFile)
-				meta.name = strings.TrimSuffix(meta.name, SlashSeparator)
-				meta.name = pathJoin(current, meta.name)
-				meta.name = decodeDirObject(meta.name)
+				meta.name = strings.TrimSuffix(meta.name, types.SlashSeparator)
+				meta.name = types.PathJoin(current, meta.name)
+				meta.name = types.DecodeDirObject(meta.name)
 				out <- meta
 				return nil
 			}
@@ -182,7 +177,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 			if contextCanceled(ctx) {
 				return ctx.Err()
 			}
-			meta := metaCacheEntry{name: pathJoin(current, entry)}
+			meta := metaCacheEntry{name: types.PathJoin(current, entry)}
 
 			// If directory entry on stack before this, pop it now.
 			for len(dirStack) > 0 && dirStack[len(dirStack)-1] < meta.name {
@@ -203,22 +198,22 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 			// Check it by attempting to read metadata.
 			_, isDirObj := dirObjects[entry]
 			if isDirObj {
-				meta.name = meta.name[:len(meta.name)-1] + globalDirSuffixWithSlash
+				meta.name = meta.name[:len(meta.name)-1] + types.DirSuffixWithSlash
 			}
 
-			meta.metadata, err = xioutil.ReadFile(pathJoin(volumeDir, meta.name, xlStorageFormatFile))
+			meta.metadata, err = xioutil.ReadFile(types.PathJoin(volumeDir, meta.name, xlStorageFormatFile))
 			switch {
 			case err == nil:
 				// It was an object
 				if isDirObj {
-					meta.name = strings.TrimSuffix(meta.name, globalDirSuffixWithSlash) + slashSeparator
+					meta.name = strings.TrimSuffix(meta.name, types.DirSuffixWithSlash) + slashSeparator
 				}
 				out <- meta
 			case osIsNotExist(err):
 				// NOT an object, append to stack (with slash)
 				// If dirObject, but no metadata (which is unexpected) we skip it.
 				if !isDirObj {
-					if !isDirEmpty(pathJoin(volumeDir, meta.name+slashSeparator)) {
+					if !isDirEmpty(types.PathJoin(volumeDir, meta.name+slashSeparator)) {
 						dirStack = append(dirStack, meta.name+slashSeparator)
 					}
 				}
@@ -249,7 +244,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 	return scanDir(opts.BaseDir)
 }
 
-func (p *xlStorageDiskIDCheck) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writer) error {
+func (p *xlStorageDiskIDCheck) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr io.Writer) error {
 	defer p.updateStorageMetrics(storageMetricWalkDir)()
 	if err := p.checkDiskStale(); err != nil {
 		return err
@@ -259,7 +254,7 @@ func (p *xlStorageDiskIDCheck) WalkDir(ctx context.Context, opts WalkDirOptions,
 
 // WalkDir will traverse a directory and return all entries found.
 // On success a meta cache stream will be returned, that should be closed when done.
-func (client *storageRESTClient) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writer) error {
+func (client *storageRESTClient) WalkDir(ctx context.Context, opts types.WalkDirOptions, wr io.Writer) error {
 	values := make(url.Values)
 	values.Set(storageRESTVolume, opts.Bucket)
 	values.Set(storageRESTDirPath, opts.BaseDir)
@@ -300,7 +295,7 @@ func (s *storageRESTServer) WalkDirHandler(w http.ResponseWriter, r *http.Reques
 	prefix := r.URL.Query().Get(storageRESTPrefixFilter)
 	forward := r.URL.Query().Get(storageRESTForwardFilter)
 	writer := streamHTTPResponse(w)
-	writer.CloseWithError(s.storage.WalkDir(r.Context(), WalkDirOptions{
+	writer.CloseWithError(s.storage.WalkDir(r.Context(), types.WalkDirOptions{
 		Bucket:         volume,
 		BaseDir:        dirPath,
 		Recursive:      recursive,

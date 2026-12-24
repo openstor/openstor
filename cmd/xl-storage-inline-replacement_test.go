@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
@@ -23,12 +25,12 @@ func TestXLStorageInlineReplacementRealErasure(t *testing.T) {
 	defer obj.Shutdown(ctx)
 	defer removeRoots(disks)
 	const bucket = "inline-replacement"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, named := range []bool{false, true} {
 		name := "null"
-		opts := ObjectOptions{}
+		opts := types.ObjectOptions{}
 		if named {
 			name = "named"
 			opts.Versioned, opts.VersionID = true, mustGetUUID()
@@ -44,7 +46,7 @@ func TestXLStorageInlineReplacementRealErasure(t *testing.T) {
 				if _, err = obj.PutObject(ctx, bucket, name, mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), opts); err != nil {
 					t.Fatal(err)
 				}
-				reader, readErr := obj.GetObjectNInfo(ctx, bucket, name, nil, http.Header{}, readLock, ObjectOptions{VersionID: opts.VersionID})
+				reader, readErr := obj.GetObjectNInfo(ctx, bucket, name, nil, http.Header{}, types.ReadLock, types.ObjectOptions{VersionID: opts.VersionID})
 				if readErr != nil {
 					t.Fatalf("step %d open after inline change: %v", step, readErr)
 				}
@@ -76,11 +78,11 @@ func TestXLStorageInlineMetadataPreservesData(t *testing.T) {
 	defer obj.Shutdown(ctx)
 	defer removeRoots(disks)
 	const bucket, key = "inline-metadata", "small"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	data := []byte("inline source stays readable during pending metadata writes")
-	if _, err = obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{}); err != nil {
+	if _, err = obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	ref := transitionStorageReference()
@@ -94,16 +96,16 @@ func TestXLStorageInlineMetadataPreservesData(t *testing.T) {
 			t.Fatalf("metadata-only fixture unexpectedly contains data: %v", readErr)
 		}
 		fi.TransitionStatus = lifecycle.TransitionPending
-		fi.Metadata[ReservedMetadataPrefixLower+"transition-status"] = lifecycle.TransitionPending
-		fi.Metadata[transitionDeleteIntentKey] = string(intent)
-		if err = setTransitionedObject(fi.Metadata, ref); err != nil {
+		fi.Metadata[types.ReservedMetadataPrefixLower+"transition-status"] = lifecycle.TransitionPending
+		fi.Metadata[types.TransitionDeleteIntentKey] = string(intent)
+		if err = xlmeta.SetTransitionedObject(fi.Metadata, ref); err != nil {
 			t.Fatal(err)
 		}
 		if err = disk.WriteMetadata(ctx, bucket, key, fi); err != nil {
 			t.Fatal(err)
 		}
 	}
-	reader, err := obj.GetObjectNInfo(ctx, bucket, key, nil, http.Header{}, readLock, ObjectOptions{TransitionStatus: lifecycle.TransitionPending})
+	reader, err := obj.GetObjectNInfo(ctx, bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{TransitionStatus: lifecycle.TransitionPending})
 	if err != nil {
 		t.Fatal(err)
 	}

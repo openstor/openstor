@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Wrapper for calling ListObjects tests for both Erasure multiple disks and single node setup.
@@ -34,7 +36,7 @@ func TestListObjects(t *testing.T) {
 }
 
 // Unit test for ListObjects in general.
-func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
+func testListObjects(obj types.ObjectLayer, instanceType string, t1 TestErrHandler) {
 	t, _ := t1.(*testing.T)
 	testBuckets := []string{
 		// This bucket is used for testing ListObject operations.
@@ -52,7 +54,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		"test-bucket-max-keys-prefixes",
 	}
 	for _, bucket := range testBuckets {
-		err := obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+		err := obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 		if err != nil {
 			t.Fatalf("%s : %s", instanceType, err.Error())
 		}
@@ -86,7 +88,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 	for _, object := range testObjects {
 		md5Bytes := md5.Sum([]byte(object.content))
 		_, err = obj.PutObject(context.Background(), object.parentBucket, object.name, mustGetPutObjReader(t, bytes.NewBufferString(object.content),
-			int64(len(object.content)), hex.EncodeToString(md5Bytes[:]), ""), ObjectOptions{UserDefined: object.meta})
+			int64(len(object.content)), hex.EncodeToString(md5Bytes[:]), ""), types.ObjectOptions{UserDefined: object.meta})
 		if err != nil {
 			t.Fatalf("%s : %s", instanceType, err.Error())
 		}
@@ -96,12 +98,12 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 	// Formulating the result data set to be expected from ListObjects call inside the tests,
 	// This will be used in testCases and used for asserting the correctness of ListObjects output in the tests.
 
-	resultCases := []ListObjectsInfo{
+	resultCases := []types.ListObjectsInfo{
 		// ListObjectsResult-0.
 		// Testing for listing all objects in the bucket, (testCase 20,21,22).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -117,7 +119,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Used for asserting the truncated case, (testCase 23).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -129,7 +131,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// (TestCase 24).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -140,7 +142,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// (TestCase 25).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -151,7 +153,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// (TestCase 26).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 			},
 		},
@@ -160,7 +162,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Used for test case with prefix "new", (testCase 27-29).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
@@ -171,7 +173,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Used for test case with prefix = "obj", (testCase 30).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj0"},
 				{Name: "obj1"},
 				{Name: "obj2"},
@@ -182,7 +184,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Used for test case with prefix = "new" and maxKeys = 1, (testCase 31).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 			},
 		},
@@ -191,7 +193,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Used for test case with prefix = "obj" and maxKeys = 2, (testCase 32).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj0"},
 				{Name: "obj1"},
 			},
@@ -201,7 +203,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		//marker is set to "newPrefix0" in the testCase, (testCase 33).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 				{Name: "obj0"},
@@ -213,7 +215,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		//marker is set to "newPrefix1" in the testCase, (testCase 34).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 				{Name: "obj0"},
 				{Name: "obj1"},
@@ -224,7 +226,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		//marker is set to "obj0" in the testCase, (testCase 35).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 				{Name: "obj2"},
 			},
@@ -233,7 +235,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker is set to "obj1" in the testCase, (testCase 36).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj2"},
 			},
 		},
@@ -241,7 +243,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker is set to "man" in the testCase, (testCase37).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
@@ -254,7 +256,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker is set to "Abc" in the testCase, (testCase 39).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -270,7 +272,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker is set to "Asia/India/India-summer-photos-1" in the testCase, (testCase 40).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
@@ -284,7 +286,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker is set to "Asia/India/Karnataka/Bangalore/Koramangala/pics" in the testCase, (testCase 41).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
@@ -299,7 +301,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Output truncated to 3 values.
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 				{Name: "obj0"},
@@ -310,7 +312,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Output truncated to 1 value.
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 			},
 		},
@@ -319,7 +321,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Output truncated to 1 value.
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 			},
 		},
@@ -327,7 +329,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker = "obj0" & prefix = "obj" in the testCase, (testCase 45).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 				{Name: "obj2"},
 			},
@@ -336,7 +338,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker = "obj1" & prefix = "obj" in the testCase, (testCase 46).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj2"},
 			},
 		},
@@ -344,7 +346,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker = "newPrefix0" & prefix = "new" in the testCase,, (testCase 47).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 			},
@@ -353,7 +355,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Prefix is set to "Asia/India/" in the testCase, and delimiter is not set (testCase 55).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
 			},
@@ -363,7 +365,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Prefix is set to "Asia" in the testCase, and delimiter is not set (testCase 56).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -374,7 +376,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Prefix is set to "Asia" in the testCase, and delimiter is set (testCase 57).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 			},
 			Prefixes: []string{"Asia/"},
@@ -383,7 +385,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// prefix = "new" and delimiter is set in the testCase.(testCase 58).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 			},
@@ -393,7 +395,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Prefix is set to "Asia/India/" in the testCase, and delimiter is set to forward slash '/' (testCase 59).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia/India/India-summer-photos-1"},
 			},
 			Prefixes: []string{"Asia/India/Karnataka/"},
@@ -402,7 +404,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker is set to "Asia/India/India-summer-photos-1" and delimiter set in the testCase, (testCase 60).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "obj0"},
@@ -415,7 +417,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Marker is set to "Asia/India/Karnataka/Bangalore/Koramangala/pics" in the testCase and delimiter set, (testCase 61).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "obj0"},
@@ -428,12 +430,12 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Prefix and Delimiter is set to '/', (testCase 62).
 		{
 			IsTruncated: false,
-			Objects:     []ObjectInfo{},
+			Objects:     []types.ObjectInfo{},
 		},
 		// ListObjectsResult-31 Empty directory, recursive listing
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 				{Name: "obj2"},
 				{Name: "temporary/0/"},
@@ -442,7 +444,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// ListObjectsResult-32 Empty directory, non recursive listing
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 				{Name: "obj2"},
 			},
@@ -451,7 +453,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// ListObjectsResult-33 Listing empty directory only
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "temporary/0/"},
 			},
 		},
@@ -460,12 +462,12 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		//    * Listing an object with a trailing slash and '/' delimiter
 		{
 			IsTruncated: false,
-			Objects:     []ObjectInfo{},
+			Objects:     []types.ObjectInfo{},
 		},
 		// ListObjectsResult-35 list with custom uncommon delimiter
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "file1/receipt.json"},
 			},
 			Prefixes: []string{"file1/guidSplunk"},
@@ -485,35 +487,35 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		delimiter  string
 		maxKeys    int32
 		// Expected output of ListObjects.
-		result ListObjectsInfo
+		result types.ListObjectsInfo
 		err    error
 		// Flag indicating whether the test is expected to pass or not.
 		shouldPass bool
 	}{
 		// Test cases with invalid bucket names ( Test number 1-4 ).
-		{".test", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: ".test"}, false},
-		{"Test", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "Test"}, false},
-		{"---", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "---"}, false},
-		{"ad", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "ad"}, false},
+		{".test", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: ".test"}, false},
+		{"Test", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "Test"}, false},
+		{"---", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "---"}, false},
+		{"ad", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "ad"}, false},
 		// Using an existing file for bucket name, but its not a directory (5).
-		{"simple-file.txt", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "simple-file.txt"}, false},
+		{"simple-file.txt", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "simple-file.txt"}, false},
 		// Valid bucket names, but they donot exist (6-8).
-		{"volatile-bucket-1", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "volatile-bucket-1"}, false},
-		{"volatile-bucket-2", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "volatile-bucket-2"}, false},
-		{"volatile-bucket-3", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "volatile-bucket-3"}, false},
+		{"volatile-bucket-1", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-1"}, false},
+		{"volatile-bucket-2", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-2"}, false},
+		{"volatile-bucket-3", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-3"}, false},
 		// Testing for failure cases with both prefix and marker (11).
 		// The prefix and marker combination to be valid it should satisfy strings.HasPrefix(marker, prefix).
-		{"test-bucket-list-object", "asia", "europe-object", "", 0, ListObjectsInfo{}, fmt.Errorf("Invalid combination of marker '%s' and prefix '%s'", "europe-object", "asia"), false},
+		{"test-bucket-list-object", "asia", "europe-object", "", 0, types.ListObjectsInfo{}, fmt.Errorf("Invalid combination of marker '%s' and prefix '%s'", "europe-object", "asia"), false},
 		// Setting a non-existing directory to be prefix (12-13).
-		{"empty-bucket", "europe/france/", "", "", 1, ListObjectsInfo{}, nil, true},
-		{"empty-bucket", "africa/tunisia/", "", "", 1, ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "europe/france/", "", "", 1, types.ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "africa/tunisia/", "", "", 1, types.ListObjectsInfo{}, nil, true},
 		// Testing on empty bucket, that is, bucket without any objects in it (14).
-		{"empty-bucket", "", "", "", 0, ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "", "", "", 0, types.ListObjectsInfo{}, nil, true},
 		// Setting maxKeys to negative value (15-16).
-		{"empty-bucket", "", "", "", -1, ListObjectsInfo{}, nil, true},
-		{"empty-bucket", "", "", "", 1, ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "", "", "", -1, types.ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "", "", "", 1, types.ListObjectsInfo{}, nil, true},
 		// Setting maxKeys to a very large value (17).
-		{"empty-bucket", "", "", "", 111100000, ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "", "", "", 111100000, types.ListObjectsInfo{}, nil, true},
 		// Testing for all 10 objects in the bucket (18).
 		{"test-bucket-list-object", "", "", "", 10, resultCases[0], nil, true},
 		//Testing for negative value of maxKey, this should set maxKeys to listObjectsLimit (19).
@@ -530,7 +532,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		{"test-bucket-list-object", "new", "", "", 4, resultCases[5], nil, true},
 		{"test-bucket-list-object", "new", "", "", 5, resultCases[5], nil, true},
 		{"test-bucket-list-object", "obj", "", "", 3, resultCases[6], nil, true},
-		{"test-bucket-list-object", "/obj", "", "", 0, ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "/obj", "", "", 0, types.ListObjectsInfo{}, nil, true},
 		// Testing with prefix and truncation (29-30).
 		{"test-bucket-list-object", "new", "", "", 1, resultCases[7], nil, true},
 		{"test-bucket-list-object", "obj", "", "", 2, resultCases[8], nil, true},
@@ -542,7 +544,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		{"test-bucket-list-object", "", "man", "", 11, resultCases[13], nil, true},
 		// Marker being set to a value which is greater than and all object names when sorted (36).
 		// Expected to send an empty response in this case.
-		{"test-bucket-list-object", "", "zen", "", 10, ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "", "zen", "", 10, types.ListObjectsInfo{}, nil, true},
 		// Marker being set to a value which is lesser than and all object names when sorted (37).
 		// Expected to send all the objects in the bucket in this case.
 		{"test-bucket-list-object", "", "Abc", "", 10, resultCases[14], nil, true},
@@ -560,13 +562,13 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		{"test-bucket-list-object", "new", "newPrefix0", "", 2, resultCases[22], nil, true},
 		// Testing with maxKeys set to 0 (46-52).
 		// The parameters have to valid.
-		{"test-bucket-list-object", "", "obj1", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "", "obj0", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "new", "", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "obj", "", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "obj", "obj0", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "obj", "obj1", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "new", "newPrefix0", "", 0, ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "", "obj1", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "", "obj0", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "new", "", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "obj", "", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "obj", "obj0", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "obj", "obj1", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "new", "newPrefix0", "", 0, types.ListObjectsInfo{}, nil, true},
 		// Tests on hierarchical key names as prefix.
 		// Without delimteter the code should recurse into the prefix Dir.
 		// Tests with prefix, but without delimiter (53-54).
@@ -574,20 +576,20 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		{"test-bucket-list-object", "Asia", "", "", 10, resultCases[24], nil, true},
 		// Tests with prefix and delimiter (55-57).
 		// With delimiter the code should not recurse into the sub-directories of prefix Dir.
-		{"test-bucket-list-object", "Asia", "", SlashSeparator, 10, resultCases[25], nil, true},
-		{"test-bucket-list-object", "new", "", SlashSeparator, 10, resultCases[26], nil, true},
-		{"test-bucket-list-object", "Asia/India/", "", SlashSeparator, 10, resultCases[27], nil, true},
+		{"test-bucket-list-object", "Asia", "", types.SlashSeparator, 10, resultCases[25], nil, true},
+		{"test-bucket-list-object", "new", "", types.SlashSeparator, 10, resultCases[26], nil, true},
+		{"test-bucket-list-object", "Asia/India/", "", types.SlashSeparator, 10, resultCases[27], nil, true},
 		// Test with marker set as hierarchical value and with delimiter. (58-59)
-		{"test-bucket-list-object", "", "Asia/India/India-summer-photos-1", SlashSeparator, 10, resultCases[28], nil, true},
-		{"test-bucket-list-object", "", "Asia/India/Karnataka/Bangalore/Koramangala/pics", SlashSeparator, 10, resultCases[29], nil, true},
+		{"test-bucket-list-object", "", "Asia/India/India-summer-photos-1", types.SlashSeparator, 10, resultCases[28], nil, true},
+		{"test-bucket-list-object", "", "Asia/India/Karnataka/Bangalore/Koramangala/pics", types.SlashSeparator, 10, resultCases[29], nil, true},
 		// Test with prefix and delimiter set to '/'. (60)
-		{"test-bucket-list-object", SlashSeparator, "", SlashSeparator, 10, resultCases[30], nil, true},
+		{"test-bucket-list-object", types.SlashSeparator, "", types.SlashSeparator, 10, resultCases[30], nil, true},
 		// Test with invalid prefix (61)
-		{"test-bucket-list-object", "\\", "", SlashSeparator, 10, ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "\\", "", types.SlashSeparator, 10, types.ListObjectsInfo{}, nil, true},
 		// Test listing an empty directory in recursive mode (62)
 		{"test-bucket-empty-dir", "", "", "", 10, resultCases[31], nil, true},
 		// Test listing an empty directory in a non recursive mode (63)
-		{"test-bucket-empty-dir", "", "", SlashSeparator, 10, resultCases[32], nil, true},
+		{"test-bucket-empty-dir", "", "", types.SlashSeparator, 10, resultCases[32], nil, true},
 		// Test listing a directory which contains an empty directory (64)
 		{"test-bucket-empty-dir", "", "temporary/", "", 10, resultCases[33], nil, true},
 		// Test listing with marker > last object such that response should be empty (65)
@@ -599,7 +601,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 		// Test listing an object with uncommon delimiter and matching prefix
 		{testBuckets[4], "file1/", "", "guidSplunk", 1000, resultCases[35], nil, true},
 		// Test listing at prefix with expected prefix markers
-		{testBuckets[5], "dir/", "", SlashSeparator, 1, resultCases[36], nil, true},
+		{testBuckets[5], "dir/", "", types.SlashSeparator, 1, resultCases[36], nil, true},
 	}
 
 	for i, testCase := range testCases {
@@ -643,7 +645,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 						t.Errorf("Test %d: %s: Expected object name to be \"%s\", but found \"%s\" instead", i+1, instanceType, testCase.result.Objects[j].Name, result.Objects[j].Name)
 					}
 					// FIXME: we should always check for ETag
-					if result.Objects[j].ETag == "" && !strings.HasSuffix(result.Objects[j].Name, SlashSeparator) {
+					if result.Objects[j].ETag == "" && !strings.HasSuffix(result.Objects[j].Name, types.SlashSeparator) {
 						t.Errorf("Test %d: %s: Expected ETag to be not empty, but found empty instead (%v)", i+1, instanceType, result.Objects[j].Name)
 					}
 
@@ -686,7 +688,7 @@ func testListObjects(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
 	}
 }
 
-func objInfoNames(o []ObjectInfo) []string {
+func objInfoNames(o []types.ObjectInfo) []string {
 	var res = make([]string, len(o))
 	for i := range o {
 		res[i] = o[i].Name
@@ -700,7 +702,7 @@ func TestListObjectVersions(t *testing.T) {
 }
 
 // Unit test for ListObjectVersions
-func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHandler) {
+func testListObjectVersions(obj types.ObjectLayer, instanceType string, t1 TestErrHandler) {
 	t, _ := t1.(*testing.T)
 	testBuckets := []string{
 		// This bucket is used for testing ListObject operations.
@@ -718,9 +720,9 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		"test-bucket-max-keys-prefixes",
 	}
 	for _, bucket := range testBuckets {
-		err := obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{VersioningEnabled: true})
+		err := obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{VersioningEnabled: true})
 		if err != nil {
-			if _, ok := err.(NotImplemented); ok {
+			if _, ok := err.(types.NotImplemented); ok {
 				// Skip test for FS mode.
 				continue
 			}
@@ -757,9 +759,9 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 	for _, object := range testObjects {
 		md5Bytes := md5.Sum([]byte(object.content))
 		_, err = obj.PutObject(context.Background(), object.parentBucket, object.name, mustGetPutObjReader(t, bytes.NewBufferString(object.content),
-			int64(len(object.content)), hex.EncodeToString(md5Bytes[:]), ""), ObjectOptions{UserDefined: object.meta})
+			int64(len(object.content)), hex.EncodeToString(md5Bytes[:]), ""), types.ObjectOptions{UserDefined: object.meta})
 		if err != nil {
-			if _, ok := err.(BucketNotFound); ok {
+			if _, ok := err.(types.BucketNotFound); ok {
 				// Skip test failure for FS mode.
 				continue
 			}
@@ -771,12 +773,12 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 	// Formulating the result data set to be expected from ListObjects call inside the tests,
 	// This will be used in testCases and used for asserting the correctness of ListObjects output in the tests.
 
-	resultCases := []ListObjectsInfo{
+	resultCases := []types.ListObjectsInfo{
 		// ListObjectsResult-0.
 		// Testing for listing all objects in the bucket, (testCase 20,21,22).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -792,7 +794,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Used for asserting the truncated case, (testCase 23).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -804,7 +806,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// (TestCase 24).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -815,7 +817,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// (TestCase 25).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -826,7 +828,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// (TestCase 26).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 			},
 		},
@@ -835,7 +837,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Used for test case with prefix "new", (testCase 27-29).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
@@ -846,7 +848,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Used for test case with prefix = "obj", (testCase 30).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj0"},
 				{Name: "obj1"},
 				{Name: "obj2"},
@@ -857,7 +859,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Used for test case with prefix = "new" and maxKeys = 1, (testCase 31).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 			},
 		},
@@ -866,7 +868,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Used for test case with prefix = "obj" and maxKeys = 2, (testCase 32).
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj0"},
 				{Name: "obj1"},
 			},
@@ -876,7 +878,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		//marker is set to "newPrefix0" in the testCase, (testCase 33).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 				{Name: "obj0"},
@@ -888,7 +890,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		//marker is set to "newPrefix1" in the testCase, (testCase 34).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 				{Name: "obj0"},
 				{Name: "obj1"},
@@ -899,7 +901,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		//marker is set to "obj0" in the testCase, (testCase 35).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 				{Name: "obj2"},
 			},
@@ -908,7 +910,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker is set to "obj1" in the testCase, (testCase 36).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj2"},
 			},
 		},
@@ -916,7 +918,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker is set to "man" in the testCase, (testCase37).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
@@ -929,7 +931,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker is set to "Abc" in the testCase, (testCase 39).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -945,7 +947,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker is set to "Asia/India/India-summer-photos-1" in the testCase, (testCase 40).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
@@ -959,7 +961,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker is set to "Asia/India/Karnataka/Bangalore/Koramangala/pics" in the testCase, (testCase 41).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
@@ -974,7 +976,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Output truncated to 3 values.
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 				{Name: "obj0"},
@@ -985,7 +987,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Output truncated to 1 value.
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 			},
 		},
@@ -994,7 +996,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Output truncated to 1 value.
 		{
 			IsTruncated: true,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 			},
 		},
@@ -1002,7 +1004,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker = "obj0" & prefix = "obj" in the testCase, (testCase 45).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 				{Name: "obj2"},
 			},
@@ -1011,7 +1013,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker = "obj1" & prefix = "obj" in the testCase, (testCase 46).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj2"},
 			},
 		},
@@ -1019,7 +1021,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker = "newPrefix0" & prefix = "new" in the testCase,, (testCase 47).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix1"},
 				{Name: "newzen/zen/recurse/again/again/again/pics"},
 			},
@@ -1028,7 +1030,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Prefix is set to "Asia/India/" in the testCase, and delimiter is not set (testCase 55).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
 			},
@@ -1038,7 +1040,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Prefix is set to "Asia" in the testCase, and delimiter is not set (testCase 56).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 				{Name: "Asia/India/India-summer-photos-1"},
 				{Name: "Asia/India/Karnataka/Bangalore/Koramangala/pics"},
@@ -1049,7 +1051,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Prefix is set to "Asia" in the testCase, and delimiter is set (testCase 57).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia-maps.png"},
 			},
 			Prefixes: []string{"Asia/"},
@@ -1058,7 +1060,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// prefix = "new" and delimiter is set in the testCase.(testCase 58).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 			},
@@ -1068,7 +1070,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Prefix is set to "Asia/India/" in the testCase, and delimiter is set to forward slash '/' (testCase 59).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "Asia/India/India-summer-photos-1"},
 			},
 			Prefixes: []string{"Asia/India/Karnataka/"},
@@ -1077,7 +1079,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker is set to "Asia/India/India-summer-photos-1" and delimiter set in the testCase, (testCase 60).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "obj0"},
@@ -1090,7 +1092,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Marker is set to "Asia/India/Karnataka/Bangalore/Koramangala/pics" in the testCase and delimiter set, (testCase 61).
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "newPrefix0"},
 				{Name: "newPrefix1"},
 				{Name: "obj0"},
@@ -1103,12 +1105,12 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Prefix and Delimiter is set to '/', (testCase 62).
 		{
 			IsTruncated: false,
-			Objects:     []ObjectInfo{},
+			Objects:     []types.ObjectInfo{},
 		},
 		// ListObjectsResult-31 Empty directory, recursive listing
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 				{Name: "obj2"},
 				{Name: "temporary/0/"},
@@ -1117,7 +1119,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// ListObjectsResult-32 Empty directory, non recursive listing
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "obj1"},
 				{Name: "obj2"},
 			},
@@ -1126,7 +1128,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// ListObjectsResult-33 Listing empty directory only
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "temporary/0/"},
 			},
 		},
@@ -1135,12 +1137,12 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		//    * Listing an object with a trailing slash and '/' delimiter
 		{
 			IsTruncated: false,
-			Objects:     []ObjectInfo{},
+			Objects:     []types.ObjectInfo{},
 		},
 		// ListObjectsResult-35 list with custom uncommon delimiter
 		{
 			IsTruncated: false,
-			Objects: []ObjectInfo{
+			Objects: []types.ObjectInfo{
 				{Name: "file1/receipt.json"},
 			},
 			Prefixes: []string{"file1/guidSplunk"},
@@ -1160,35 +1162,35 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		delimiter  string
 		maxKeys    int32
 		// Expected output of ListObjects.
-		result ListObjectsInfo
+		result types.ListObjectsInfo
 		err    error
 		// Flag indicating whether the test is expected to pass or not.
 		shouldPass bool
 	}{
 		// Test cases with invalid bucket names ( Test number 1-4).
-		{".test", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: ".test"}, false},
-		{"Test", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "Test"}, false},
-		{"---", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "---"}, false},
-		{"ad", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "ad"}, false},
+		{".test", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: ".test"}, false},
+		{"Test", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "Test"}, false},
+		{"---", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "---"}, false},
+		{"ad", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "ad"}, false},
 		// Using an existing file for bucket name, but its not a directory (5).
-		{"simple-file.txt", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "simple-file.txt"}, false},
+		{"simple-file.txt", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "simple-file.txt"}, false},
 		// Valid bucket names, but they donot exist (6-8).
-		{"volatile-bucket-1", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "volatile-bucket-1"}, false},
-		{"volatile-bucket-2", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "volatile-bucket-2"}, false},
-		{"volatile-bucket-3", "", "", "", 0, ListObjectsInfo{}, BucketNotFound{Bucket: "volatile-bucket-3"}, false},
+		{"volatile-bucket-1", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-1"}, false},
+		{"volatile-bucket-2", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-2"}, false},
+		{"volatile-bucket-3", "", "", "", 0, types.ListObjectsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-3"}, false},
 		// Testing for failure cases with both prefix and marker (9).
 		// The prefix and marker combination to be valid it should satisfy strings.HasPrefix(marker, prefix).
-		{"test-bucket-list-object", "asia", "europe-object", "", 0, ListObjectsInfo{}, fmt.Errorf("Invalid combination of marker '%s' and prefix '%s'", "europe-object", "asia"), false},
+		{"test-bucket-list-object", "asia", "europe-object", "", 0, types.ListObjectsInfo{}, fmt.Errorf("Invalid combination of marker '%s' and prefix '%s'", "europe-object", "asia"), false},
 		// Setting a non-existing directory to be prefix (10-11).
-		{"empty-bucket", "europe/france/", "", "", 1, ListObjectsInfo{}, nil, true},
-		{"empty-bucket", "africa/tunisia/", "", "", 1, ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "europe/france/", "", "", 1, types.ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "africa/tunisia/", "", "", 1, types.ListObjectsInfo{}, nil, true},
 		// Testing on empty bucket, that is, bucket without any objects in it (12).
-		{"empty-bucket", "", "", "", 0, ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "", "", "", 0, types.ListObjectsInfo{}, nil, true},
 		// Setting maxKeys to negative value (13-14).
-		{"empty-bucket", "", "", "", -1, ListObjectsInfo{}, nil, true},
-		{"empty-bucket", "", "", "", 1, ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "", "", "", -1, types.ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "", "", "", 1, types.ListObjectsInfo{}, nil, true},
 		// Setting maxKeys to a very large value (15).
-		{"empty-bucket", "", "", "", 111100000, ListObjectsInfo{}, nil, true},
+		{"empty-bucket", "", "", "", 111100000, types.ListObjectsInfo{}, nil, true},
 		// Testing for all 10 objects in the bucket (16).
 		{"test-bucket-list-object", "", "", "", 10, resultCases[0], nil, true},
 		//Testing for negative value of maxKey, this should set maxKeys to listObjectsLimit (17).
@@ -1216,7 +1218,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		{"test-bucket-list-object", "", "man", "", 11, resultCases[13], nil, true},
 		// Marker being set to a value which is greater than and all object names when sorted (34).
 		// Expected to send an empty response in this case.
-		{"test-bucket-list-object", "", "zen", "", 10, ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "", "zen", "", 10, types.ListObjectsInfo{}, nil, true},
 		// Marker being set to a value which is lesser than and all object names when sorted (35).
 		// Expected to send all the objects in the bucket in this case.
 		{"test-bucket-list-object", "", "Abc", "", 10, resultCases[14], nil, true},
@@ -1234,13 +1236,13 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		{"test-bucket-list-object", "new", "newPrefix0", "", 2, resultCases[22], nil, true},
 		// Testing with maxKeys set to 0 (44-50).
 		// The parameters have to valid.
-		{"test-bucket-list-object", "", "obj1", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "", "obj0", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "new", "", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "obj", "", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "obj", "obj0", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "obj", "obj1", "", 0, ListObjectsInfo{}, nil, true},
-		{"test-bucket-list-object", "new", "newPrefix0", "", 0, ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "", "obj1", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "", "obj0", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "new", "", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "obj", "", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "obj", "obj0", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "obj", "obj1", "", 0, types.ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "new", "newPrefix0", "", 0, types.ListObjectsInfo{}, nil, true},
 		// Tests on hierarchical key names as prefix.
 		// Without delimteter the code should recurse into the prefix Dir.
 		// Tests with prefix, but without delimiter (51-52).
@@ -1248,20 +1250,20 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		{"test-bucket-list-object", "Asia", "", "", 10, resultCases[24], nil, true},
 		// Tests with prefix and delimiter (53-55).
 		// With delimiter the code should not recurse into the sub-directories of prefix Dir.
-		{"test-bucket-list-object", "Asia", "", SlashSeparator, 10, resultCases[25], nil, true},
-		{"test-bucket-list-object", "new", "", SlashSeparator, 10, resultCases[26], nil, true},
-		{"test-bucket-list-object", "Asia/India/", "", SlashSeparator, 10, resultCases[27], nil, true},
+		{"test-bucket-list-object", "Asia", "", types.SlashSeparator, 10, resultCases[25], nil, true},
+		{"test-bucket-list-object", "new", "", types.SlashSeparator, 10, resultCases[26], nil, true},
+		{"test-bucket-list-object", "Asia/India/", "", types.SlashSeparator, 10, resultCases[27], nil, true},
 		// Test with marker set as hierarchical value and with delimiter. (56-57)
-		{"test-bucket-list-object", "", "Asia/India/India-summer-photos-1", SlashSeparator, 10, resultCases[28], nil, true},
-		{"test-bucket-list-object", "", "Asia/India/Karnataka/Bangalore/Koramangala/pics", SlashSeparator, 10, resultCases[29], nil, true},
+		{"test-bucket-list-object", "", "Asia/India/India-summer-photos-1", types.SlashSeparator, 10, resultCases[28], nil, true},
+		{"test-bucket-list-object", "", "Asia/India/Karnataka/Bangalore/Koramangala/pics", types.SlashSeparator, 10, resultCases[29], nil, true},
 		// Test with prefix and delimiter set to '/'. (58)
-		{"test-bucket-list-object", SlashSeparator, "", SlashSeparator, 10, resultCases[30], nil, true},
+		{"test-bucket-list-object", types.SlashSeparator, "", types.SlashSeparator, 10, resultCases[30], nil, true},
 		// Test with invalid prefix (59)
-		{"test-bucket-list-object", "\\", "", SlashSeparator, 10, ListObjectsInfo{}, nil, true},
+		{"test-bucket-list-object", "\\", "", types.SlashSeparator, 10, types.ListObjectsInfo{}, nil, true},
 		// Test listing an empty directory in recursive mode (60)
 		{"test-bucket-empty-dir", "", "", "", 10, resultCases[31], nil, true},
 		// Test listing an empty directory in a non recursive mode (61)
-		{"test-bucket-empty-dir", "", "", SlashSeparator, 10, resultCases[32], nil, true},
+		{"test-bucket-empty-dir", "", "", types.SlashSeparator, 10, resultCases[32], nil, true},
 		// Test listing a directory which contains an empty directory (62)
 		{"test-bucket-empty-dir", "", "temporary/", "", 10, resultCases[33], nil, true},
 		// Test listing with marker > last object such that response should be empty (63)
@@ -1273,7 +1275,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		// Test listing an object with uncommon delimiter and matching prefix
 		{testBuckets[4], "file1/", "", "guidSplunk", 1000, resultCases[35], nil, true},
 		// Test listing at prefix with expected prefix markers
-		{testBuckets[5], "dir/", "", SlashSeparator, 1, resultCases[36], nil, true},
+		{testBuckets[5], "dir/", "", types.SlashSeparator, 1, resultCases[36], nil, true},
 	}
 
 	for i, testCase := range testCases {
@@ -1281,7 +1283,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 		t.Run(fmt.Sprintf("%s-Test%d", instanceType, i+1), func(t *testing.T) {
 			result, err := obj.ListObjectVersions(context.Background(), testCase.bucketName,
 				testCase.prefix, testCase.marker, "", testCase.delimiter, int(testCase.maxKeys))
-			if _, ok := err.(NotImplemented); ok {
+			if _, ok := err.(types.NotImplemented); ok {
 				// Not implemented should be skipped
 				t.Skip()
 			}
@@ -1314,7 +1316,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 						t.Errorf("%s: Expected object name to be \"%s\", but found \"%s\" instead", instanceType, testCase.result.Objects[j].Name, result.Objects[j].Name)
 					}
 					// FIXME: we should always check for ETag
-					if result.Objects[j].ETag == "" && !strings.HasSuffix(result.Objects[j].Name, SlashSeparator) {
+					if result.Objects[j].ETag == "" && !strings.HasSuffix(result.Objects[j].Name, types.SlashSeparator) {
 						t.Errorf("%s: Expected ETag to be not empty, but found empty instead (%v)", instanceType, result.Objects[j].Name)
 					}
 
@@ -1352,7 +1354,7 @@ func testListObjectVersions(obj ObjectLayer, instanceType string, t1 TestErrHand
 }
 
 // Initialize FS backend for the benchmark.
-func initFSObjectsB(disk string, t *testing.B) (obj ObjectLayer) {
+func initFSObjectsB(disk string, t *testing.B) (obj types.ObjectLayer) {
 	var err error
 	obj, err = NewFSObjectLayer(GlobalContext, disk)
 	if err != nil {
@@ -1375,7 +1377,7 @@ func BenchmarkListObjects(b *testing.B) {
 
 	bucket := "ls-benchmark-bucket"
 	// Create a bucket.
-	err = obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -1383,7 +1385,7 @@ func BenchmarkListObjects(b *testing.B) {
 	// Insert objects to be listed and benchmarked later.
 	for i := 0; i < 20000; i++ {
 		key := "obj" + strconv.Itoa(i)
-		_, err = obj.PutObject(context.Background(), bucket, key, mustGetPutObjReader(b, bytes.NewBufferString(key), int64(len(key)), "", ""), ObjectOptions{})
+		_, err = obj.PutObject(context.Background(), bucket, key, mustGetPutObjReader(b, bytes.NewBufferString(key), int64(len(key)), "", ""), types.ObjectOptions{})
 		if err != nil {
 			b.Fatal(err)
 		}

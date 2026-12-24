@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"golang.org/x/sys/unix"
 )
 
@@ -101,7 +102,7 @@ func readDir(dirPath string) (entries []string, err error) {
 func readDirFn(dirPath string, fn func(name string, typ os.FileMode) error) error {
 	f, err := os.Open(dirPath)
 	if err != nil {
-		if osErrToFileErr(err) == errFileNotFound {
+		if osErrToFileErr(err) == types.ErrFileNotFound {
 			return nil
 		}
 		return osErrToFileErr(err)
@@ -121,7 +122,7 @@ func readDirFn(dirPath string, fn func(name string, typ os.FileMode) error) erro
 					return nil
 				}
 				err = osErrToFileErr(err)
-				if err == errFileNotFound {
+				if err == types.ErrFileNotFound {
 					return nil
 				}
 				return err
@@ -143,7 +144,7 @@ func readDirFn(dirPath string, fn func(name string, typ os.FileMode) error) erro
 		// support Dirent.Type and have DT_UNKNOWN (0) there
 		// instead.
 		if typ == unexpectedFileMode || typ&os.ModeSymlink == os.ModeSymlink {
-			fi, err := os.Stat(pathJoin(dirPath, string(name)))
+			fi, err := os.Stat(types.PathJoin(dirPath, string(name)))
 			if err != nil {
 				// It got deleted in the meantime, not found
 				// or returns too many symlinks ignore this
@@ -162,7 +163,7 @@ func readDirFn(dirPath string, fn func(name string, typ os.FileMode) error) erro
 
 			typ = fi.Mode() & os.ModeType
 		}
-		if err = fn(string(name), typ); err == errDoneForNow {
+		if err = fn(string(name), typ); err == types.ErrDoneForNow {
 			// fn() requested to return by caller.
 			return nil
 		}
@@ -196,7 +197,7 @@ func readDirN(dirPath string, count int) (entries []string, err error) {
 			nbuf, err = syscall.ReadDirent(int(f.Fd()), *bufp)
 			if err != nil {
 				if isSysErrNotDir(err) {
-					return nil, errFileNotFound
+					return nil, types.ErrFileNotFound
 				}
 				return nil, osErrToFileErr(err)
 			}
@@ -217,7 +218,7 @@ func readDirN(dirPath string, count int) (entries []string, err error) {
 		// support Dirent.Type and have DT_UNKNOWN (0) there
 		// instead.
 		if typ == unexpectedFileMode || typ&os.ModeSymlink == os.ModeSymlink {
-			fi, err := os.Stat(pathJoin(dirPath, string(name)))
+			fi, err := os.Stat(types.PathJoin(dirPath, string(name)))
 			if err != nil {
 				// It got deleted in the meantime, not found
 				// or returns too many symlinks ignore this

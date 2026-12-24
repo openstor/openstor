@@ -21,6 +21,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
@@ -73,13 +74,13 @@ func shutdownAllHTTPServers() error {
 	return errors.Join(errs...)
 }
 
-func newObjectLayerFn() ObjectLayer {
+func newObjectLayerFn() types.ObjectLayer {
 	globalObjLayerMutex.RLock()
 	defer globalObjLayerMutex.RUnlock()
 	return globalObjectAPI
 }
 
-func setObjectLayer(o ObjectLayer) {
+func setObjectLayer(o types.ObjectLayer) {
 	globalObjLayerMutex.Lock()
 	globalObjectAPI = o
 	globalObjLayerMutex.Unlock()
@@ -87,7 +88,7 @@ func setObjectLayer(o ObjectLayer) {
 
 // objectAPIHandler implements and provides http handlers for S3 API.
 type objectAPIHandlers struct {
-	ObjectAPI func() ObjectLayer
+	ObjectAPI func() types.ObjectLayer
 }
 
 // getHost tries its best to return the request host.

@@ -33,6 +33,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/handlers"
 	"github.com/valyala/fasthttp"
@@ -649,7 +650,7 @@ func guessIsMetricsReqFiber(c fiber.Ctx) bool {
 //nolint:unused
 func guessIsRPCReqFiber(c fiber.Ctx) bool {
 	return c.Method() == fiber.MethodPost &&
-		strings.HasPrefix(c.Path(), openstorReservedBucketPath+SlashSeparator)
+		strings.HasPrefix(c.Path(), openstorReservedBucketPath+types.SlashSeparator)
 }
 
 //nolint:unused

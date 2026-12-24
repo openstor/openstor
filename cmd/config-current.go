@@ -34,6 +34,7 @@ import (
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/logger/target/http"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -282,7 +283,7 @@ func lookupConfigs(s config.Config, setDriveCounts []int) {
 
 // applyDynamicConfig will apply dynamic config values.
 // Dynamic systems should be in config.SubSystemsDynamic as well.
-func applyDynamicConfig(ctx context.Context, objAPI ObjectLayer, s config.Config) error {
+func applyDynamicConfig(ctx context.Context, objAPI types.ObjectLayer, s config.Config) error {
 	if objAPI == nil {
 		return nil
 	}
@@ -426,7 +427,7 @@ func newServerConfig() config.Config {
 
 // newSrvConfig - initialize a new server config, saves env parameters if
 // found, otherwise use default parameters
-func newSrvConfig(objAPI ObjectLayer) error {
+func newSrvConfig(objAPI types.ObjectLayer) error {
 	// Initialize server config.
 	srvCfg := newServerConfig()
 
@@ -439,13 +440,13 @@ func newSrvConfig(objAPI ObjectLayer) error {
 	return saveServerConfig(GlobalContext, objAPI, globalServerConfig)
 }
 
-func getValidConfig(objAPI ObjectLayer) (config.Config, error) {
+func getValidConfig(objAPI types.ObjectLayer) (config.Config, error) {
 	return readServerConfig(GlobalContext, objAPI)
 }
 
 // loadConfig - loads a new config from disk, overrides params
 // from env if found and valid
-func loadConfig(objAPI ObjectLayer) error {
+func loadConfig(objAPI types.ObjectLayer) error {
 	srvCfg, err := getValidConfig(objAPI)
 	if err != nil {
 		return err

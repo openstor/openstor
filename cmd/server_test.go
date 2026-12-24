@@ -33,6 +33,7 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 )
@@ -57,7 +58,7 @@ type check struct {
 // Assert - checks if gotValue is same as expectedValue, if not fails the test.
 func (c *check) Assert(gotValue interface{}, expectedValue interface{}) {
 	if !reflect.DeepEqual(gotValue, expectedValue) {
-		c.Fatalf("Test %s:%s expected %v, got %v", getSource(2), c.testType, expectedValue, gotValue)
+		c.Fatalf("Test %s expected %v, got %v", c.testType, expectedValue, gotValue)
 	}
 }
 
@@ -558,7 +559,7 @@ func (s *TestSuiteCommon) TestDeleteMultipleObjects(c *check) {
 		// assert the status of http response.
 		c.Assert(response.StatusCode, http.StatusOK)
 		// Append all objects.
-		delObjReq.Objects = append(delObjReq.Objects, ObjectToDelete{
+		delObjReq.Objects = append(delObjReq.Objects, types.ObjectToDelete{
 			ObjectName: objName,
 		})
 	}
@@ -581,7 +582,7 @@ func (s *TestSuiteCommon) TestDeleteMultipleObjects(c *check) {
 	c.Assert(err, nil)
 	for i := 0; i < 10; i++ {
 		// All the objects should be under deleted list (including non-existent object)
-		c.Assert(deleteResp.DeletedObjects[i], DeletedObject{
+		c.Assert(deleteResp.DeletedObjects[i], types.DeletedObject{
 			ObjectName: delObjReq.Objects[i].ObjectName,
 			VersionID:  delObjReq.Objects[i].VersionID,
 		})
@@ -604,7 +605,7 @@ func (s *TestSuiteCommon) TestDeleteMultipleObjects(c *check) {
 	c.Assert(err, nil)
 	c.Assert(len(deleteResp.DeletedObjects), len(delObjReq.Objects))
 	for i := 0; i < 10; i++ {
-		c.Assert(deleteResp.DeletedObjects[i], DeletedObject{
+		c.Assert(deleteResp.DeletedObjects[i], types.DeletedObject{
 			ObjectName: delObjReq.Objects[i].ObjectName,
 			VersionID:  delObjReq.Objects[i].VersionID,
 		})
@@ -1013,7 +1014,7 @@ func (s *TestSuiteCommon) TestCopyObject(c *check) {
 	request, err = newTestRequest(http.MethodPut, getPutObjectURL(s.endPoint, bucketName, objectName2), 0, nil)
 	c.Assert(err, nil)
 	// setting the "X-Amz-Copy-Source" to allow copying the content of previously uploaded object.
-	request.Header.Set("X-Amz-Copy-Source", url.QueryEscape(SlashSeparator+bucketName+SlashSeparator+objectName))
+	request.Header.Set("X-Amz-Copy-Source", url.QueryEscape(types.SlashSeparator+bucketName+types.SlashSeparator+objectName))
 	err = signRequestV4(request, s.accessKey, s.secretKey)
 	c.Assert(err, nil)
 	// execute the HTTP request.
@@ -2539,8 +2540,8 @@ func (s *TestSuiteCommon) TestObjectMultipart(c *check) {
 	c.Assert(response2.StatusCode, http.StatusOK)
 
 	// Complete multipart upload
-	completeUploads := &CompleteMultipartUpload{
-		Parts: []CompletePart{
+	completeUploads := &types.CompleteMultipartUpload{
+		Parts: []types.CompletePart{
 			{
 				PartNumber: 1,
 				ETag:       response1.Header.Get("ETag"),
@@ -2563,7 +2564,7 @@ func (s *TestSuiteCommon) TestObjectMultipart(c *check) {
 	c.Assert(err, nil)
 	// verify whether complete multipart was successful.
 	c.Assert(response.StatusCode, http.StatusOK)
-	var parts []CompletePart
+	var parts []types.CompletePart
 	for _, part := range completeUploads.Parts {
 		part.ETag = canonicalizeETag(part.ETag)
 		parts = append(parts, part)

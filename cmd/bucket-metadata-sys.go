@@ -24,6 +24,9 @@ import (
 	"sync"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -57,7 +60,7 @@ func (sys *BucketMetadataSys) Remove(bucket string) {
 // Data is not persisted to disk.
 func (sys *BucketMetadataSys) Set(bucket string, meta BucketMetadata) {
 
-	if bucket != openstorMetaBucket {
+	if bucket != types.OpenStorMetaBucket {
 		sys.Lock()
 		sys.metadataMap[bucket] = meta
 		sys.Unlock()
@@ -81,21 +84,21 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 	defer cancel()
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	if expected != "" && !bucketConfigSupported(configFile) {
-		return NotImplemented{}
+		return types.NotImplemented{}
 	}
 
-	if bucket == openstorMetaBucket {
-		return errInvalidArgument
+	if bucket == types.OpenStorMetaBucket {
+		return types.ErrInvalidArgument
 	}
 
 	// Serialize the complete metadata read/modify/write, including updates to
 	// different settings. This key differs from the metadata object's own lock.
-	lock := objAPI.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
-	ctx, err := lock.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
+	lock := objAPI.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+	ctx, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		return err
 	}
@@ -115,7 +118,7 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 	}
 
 	if expected != "" && bucketConfigRevision(configFile, bucketConfigBytes(meta, configFile)) != expected {
-		return PreConditionFailed{}
+		return types.PreConditionFailed{}
 	}
 
 	switch configFile {
@@ -133,12 +136,12 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 		meta.QuotaConfigJSON = configData
 	case objectLockConfig:
 		if !globalIsErasure && !globalIsDistErasure && !bucketMetadataErasureBackend(objAPI) {
-			return NotImplemented{}
+			return types.NotImplemented{}
 		}
 		meta.ObjectLockConfigXML = configData
 	case bucketVersioningConfig:
 		if !globalIsErasure && !globalIsDistErasure && !bucketMetadataErasureBackend(objAPI) {
-			return NotImplemented{}
+			return types.NotImplemented{}
 		}
 		requested, err := versioning.ParseConfig(bytes.NewReader(configData))
 		if err != nil {
@@ -152,7 +155,7 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 		meta.VersioningConfigXML = configData
 	case bucketReplicationConfig:
 		if !globalIsErasure && !globalIsDistErasure && !bucketMetadataErasureBackend(objAPI) {
-			return NotImplemented{}
+			return types.NotImplemented{}
 		}
 		// Replication's handler checks versioning before reading the body and
 		// contacting its destination. A concurrent suspension may have won
@@ -201,7 +204,7 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 // For all other bucket specific metadata, use the relevant
 // calls implemented specifically for each of those features.
 func (sys *BucketMetadataSys) Get(bucket string) (BucketMetadata, error) {
-	if bucket == openstorMetaBucket {
+	if bucket == types.OpenStorMetaBucket {
 		return newBucketMetadata(bucket), errConfigNotFound
 	}
 
@@ -232,12 +235,12 @@ func (sys *BucketMetadataSys) GetTaggingConfig(bucket string) (*tags.Tags, error
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
 		if errors.Is(err, errConfigNotFound) {
-			return nil, BucketTaggingNotFound{Bucket: bucket}
+			return nil, types.BucketTaggingNotFound{Bucket: bucket}
 		}
 		return nil, err
 	}
 	if meta.taggingConfig == nil {
-		return nil, BucketTaggingNotFound{Bucket: bucket}
+		return nil, types.BucketTaggingNotFound{Bucket: bucket}
 	}
 	return meta.taggingConfig, nil
 }
@@ -248,12 +251,12 @@ func (sys *BucketMetadataSys) GetObjectLockConfig(bucket string) (*objectlock.Co
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
 		if errors.Is(err, errConfigNotFound) {
-			return nil, BucketObjectLockConfigNotFound{Bucket: bucket}
+			return nil, types.BucketObjectLockConfigNotFound{Bucket: bucket}
 		}
 		return nil, err
 	}
 	if meta.objectLockConfig == nil {
-		return nil, BucketObjectLockConfigNotFound{Bucket: bucket}
+		return nil, types.BucketObjectLockConfigNotFound{Bucket: bucket}
 	}
 	return meta.objectLockConfig, nil
 }
@@ -264,12 +267,12 @@ func (sys *BucketMetadataSys) GetLifecycleConfig(bucket string) (*lifecycle.Life
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
 		if errors.Is(err, errConfigNotFound) {
-			return nil, BucketLifecycleNotFound{Bucket: bucket}
+			return nil, types.BucketLifecycleNotFound{Bucket: bucket}
 		}
 		return nil, err
 	}
 	if meta.lifecycleConfig == nil {
-		return nil, BucketLifecycleNotFound{Bucket: bucket}
+		return nil, types.BucketLifecycleNotFound{Bucket: bucket}
 	}
 	return meta.lifecycleConfig, nil
 }
@@ -291,12 +294,12 @@ func (sys *BucketMetadataSys) GetSSEConfig(bucket string) (*bucketsse.BucketSSEC
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
 		if errors.Is(err, errConfigNotFound) {
-			return nil, BucketSSEConfigNotFound{Bucket: bucket}
+			return nil, types.BucketSSEConfigNotFound{Bucket: bucket}
 		}
 		return nil, err
 	}
 	if meta.sseConfig == nil {
-		return nil, BucketSSEConfigNotFound{Bucket: bucket}
+		return nil, types.BucketSSEConfigNotFound{Bucket: bucket}
 	}
 	return meta.sseConfig, nil
 }
@@ -308,12 +311,12 @@ func (sys *BucketMetadataSys) GetPolicyConfig(bucket string) (*policy.Policy, er
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
 		if errors.Is(err, errConfigNotFound) {
-			return nil, BucketPolicyNotFound{Bucket: bucket}
+			return nil, types.BucketPolicyNotFound{Bucket: bucket}
 		}
 		return nil, err
 	}
 	if meta.policyConfig == nil {
-		return nil, BucketPolicyNotFound{Bucket: bucket}
+		return nil, types.BucketPolicyNotFound{Bucket: bucket}
 	}
 	return meta.policyConfig, nil
 }
@@ -334,13 +337,13 @@ func (sys *BucketMetadataSys) GetReplicationConfig(_ context.Context, bucket str
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
 		if errors.Is(err, errConfigNotFound) {
-			return nil, BucketReplicationConfigNotFound{Bucket: bucket}
+			return nil, types.BucketReplicationConfigNotFound{Bucket: bucket}
 		}
 		return nil, err
 	}
 
 	if meta.replicationConfig == nil {
-		return nil, BucketReplicationConfigNotFound{Bucket: bucket}
+		return nil, types.BucketReplicationConfigNotFound{Bucket: bucket}
 	}
 	return meta.replicationConfig, nil
 }
@@ -353,7 +356,7 @@ func (sys *BucketMetadataSys) GetBucketTargetsConfig(bucket string) (*madmin.Buc
 		return nil, err
 	}
 	if meta.bucketTargetConfig == nil {
-		return nil, BucketRemoteTargetNotFound{Bucket: bucket}
+		return nil, types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
 	return meta.bucketTargetConfig, nil
 }
@@ -377,11 +380,11 @@ func (sys *BucketMetadataSys) GetBucketTarget(bucket string, arn string) (madmin
 func (sys *BucketMetadataSys) GetConfig(bucket string) (BucketMetadata, error) {
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		return newBucketMetadata(bucket), errServerNotInitialized
+		return newBucketMetadata(bucket), types.ErrServerNotInitialized
 	}
 
-	if bucket == openstorMetaBucket {
-		return newBucketMetadata(bucket), errInvalidArgument
+	if bucket == types.OpenStorMetaBucket {
+		return newBucketMetadata(bucket), types.ErrInvalidArgument
 	}
 
 	sys.RLock()
@@ -395,12 +398,12 @@ func (sys *BucketMetadataSys) GetConfig(bucket string) (BucketMetadata, error) {
 
 // Loading can write migrations. Publish the resulting cache before releasing
 // the transaction, so an older load cannot overwrite a newer committed cache.
-func (sys *BucketMetadataSys) loadConfig(ctx context.Context, obj ObjectLayer, bucket string) (BucketMetadata, error) {
+func (sys *BucketMetadataSys) loadConfig(ctx context.Context, obj types.ObjectLayer, bucket string) (BucketMetadata, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if bucketMetadataTransactionSupported(obj) {
-		lock := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
-		locked, err := lock.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
+		lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+		locked, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
 		if err != nil {
 			return newBucketMetadata(bucket), err
 		}
@@ -418,9 +421,9 @@ func (sys *BucketMetadataSys) loadConfig(ctx context.Context, obj ObjectLayer, b
 }
 
 // Init - initializes bucket metadata system for all buckets.
-func (sys *BucketMetadataSys) Init(ctx context.Context, buckets []BucketInfo, objAPI ObjectLayer) error {
+func (sys *BucketMetadataSys) Init(ctx context.Context, buckets []types.BucketInfo, objAPI types.ObjectLayer) error {
 	if objAPI == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	// Load bucket metadata sys in background
@@ -429,7 +432,7 @@ func (sys *BucketMetadataSys) Init(ctx context.Context, buckets []BucketInfo, ob
 }
 
 // concurrently load bucket metadata to speed up loading bucket metadata.
-func (sys *BucketMetadataSys) concurrentLoad(ctx context.Context, buckets []BucketInfo, objAPI ObjectLayer) {
+func (sys *BucketMetadataSys) concurrentLoad(ctx context.Context, buckets []types.BucketInfo, objAPI types.ObjectLayer) {
 	g := errgroup.WithNErrs(len(buckets))
 	for index := range buckets {
 		index := index
@@ -453,7 +456,7 @@ func (sys *BucketMetadataSys) concurrentLoad(ctx context.Context, buckets []Buck
 }
 
 // Loads bucket metadata for all buckets into BucketMetadataSys.
-func (sys *BucketMetadataSys) load(ctx context.Context, buckets []BucketInfo, objAPI ObjectLayer) {
+func (sys *BucketMetadataSys) load(ctx context.Context, buckets []types.BucketInfo, objAPI types.ObjectLayer) {
 	count := 100 // load 100 bucket metadata at a time.
 	for {
 		if len(buckets) < count {

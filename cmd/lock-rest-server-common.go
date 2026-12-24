@@ -18,11 +18,13 @@ package cmd
 
 import (
 	"errors"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 const (
 	lockRESTVersion       = "v6" // Add Refresh API
-	lockRESTVersionPrefix = SlashSeparator + lockRESTVersion
+	lockRESTVersionPrefix = types.SlashSeparator + lockRESTVersion
 	lockRESTPrefix        = openstorReservedBucketPath + "/lock"
 )
 

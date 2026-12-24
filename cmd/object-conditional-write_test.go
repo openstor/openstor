@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
@@ -44,21 +45,21 @@ func TestConditionalWriteCapabilitiesFailClosed(t *testing.T) {
 	}
 }
 
-func testConditionalCreateDestinationLock(obj ObjectLayer, instance string, t TestErrHandler) {
+func testConditionalCreateDestinationLock(obj types.ObjectLayer, instance string, t TestErrHandler) {
 	ctx := context.Background()
 	const bucket = "conditional-create"
-	if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	reader := func(data []byte) *PutObjReader {
+	reader := func(data []byte) *types.PutObjReader {
 		r, err := hash.NewReader(bytes.NewReader(data), int64(len(data)), "", "", int64(len(data)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return NewPutObjReader(r)
+		return types.NewPutObjReader(r)
 	}
 	checkContents := func(key string, want []byte) {
-		r, err := obj.GetObjectNInfo(ctx, bucket, key, nil, http.Header{}, readLock, ObjectOptions{})
+		r, err := obj.GetObjectNInfo(ctx, bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +77,7 @@ func testConditionalCreateDestinationLock(obj ObjectLayer, instance string, t Te
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = obj.PutObject(ctx, bucket, "race", reader([]byte("winner")), ObjectOptions{RequireNewObject: true})
+			_, errs[i] = obj.PutObject(ctx, bucket, "race", reader([]byte("winner")), types.ObjectOptions{RequireNewObject: true})
 		}(i)
 	}
 	wg.Wait()
@@ -84,7 +85,7 @@ func testConditionalCreateDestinationLock(obj ObjectLayer, instance string, t Te
 	for _, err := range errs {
 		if err == nil {
 			succeeded++
-		} else if !isErrPreconditionFailed(err) {
+		} else if !types.IsErrPreconditionFailed(err) {
 			t.Fatalf("%s: unexpected contender error: %v", instance, err)
 		}
 	}
@@ -93,35 +94,35 @@ func testConditionalCreateDestinationLock(obj ObjectLayer, instance string, t Te
 	}
 	checkContents("race", []byte("winner"))
 	// A zero-byte current object also counts as existing.
-	if _, err := obj.PutObject(ctx, bucket, "empty", reader(nil), ObjectOptions{RequireNewObject: true}); err != nil {
+	if _, err := obj.PutObject(ctx, bucket, "empty", reader(nil), types.ObjectOptions{RequireNewObject: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := obj.PutObject(ctx, bucket, "empty", reader([]byte("replacement")), ObjectOptions{RequireNewObject: true}); !isErrPreconditionFailed(err) {
+	if _, err := obj.PutObject(ctx, bucket, "empty", reader([]byte("replacement")), types.ObjectOptions{RequireNewObject: true}); !types.IsErrPreconditionFailed(err) {
 		t.Fatalf("%s: empty-object replacement: %v", instance, err)
 	}
 	checkContents("empty", nil)
 	// A key created after the parts were uploaded must survive completion.
 	for _, key := range []string{"multipart-conflict", "multipart-created"} {
-		id, err := obj.NewMultipartUpload(ctx, bucket, key, ObjectOptions{})
+		id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, reader([]byte("multipart")), ObjectOptions{})
+		part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, reader([]byte("multipart")), types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if key == "multipart-conflict" {
-			if _, err := obj.PutObject(ctx, bucket, key, reader([]byte("new-current")), ObjectOptions{}); err != nil {
+			if _, err := obj.PutObject(ctx, bucket, key, reader([]byte("new-current")), types.ObjectOptions{}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		_, err = obj.CompleteMultipartUpload(ctx, bucket, key, id, []CompletePart{{PartNumber: 1, ETag: part.ETag}}, ObjectOptions{RequireNewObject: true})
+		_, err = obj.CompleteMultipartUpload(ctx, bucket, key, id, []types.CompletePart{{PartNumber: 1, ETag: part.ETag}}, types.ObjectOptions{RequireNewObject: true})
 		if key == "multipart-conflict" {
-			if !isErrPreconditionFailed(err) {
+			if !types.IsErrPreconditionFailed(err) {
 				t.Fatalf("%s: multipart conflict: %v", instance, err)
 			}
 			checkContents(key, []byte("new-current"))
-			if err := obj.AbortMultipartUpload(ctx, bucket, key, id, ObjectOptions{}); err != nil {
+			if err := obj.AbortMultipartUpload(ctx, bucket, key, id, types.ObjectOptions{}); err != nil {
 				t.Fatal(err)
 			}
 		} else {
@@ -143,7 +144,7 @@ func testConditionalCreateDestinationLock(obj ObjectLayer, instance string, t Te
 	if _, code := conditionalWriteOptions(r); code != ErrNotImplemented {
 		t.Fatalf("%s: duplicate conditions not rejected", instance)
 	}
-	if toAPIErrorCode(ctx, PreConditionFailed{}) != ErrPreconditionFailed {
+	if toAPIErrorCode(ctx, types.PreConditionFailed{}) != ErrPreconditionFailed {
 		t.Fatal("precondition errors must map to HTTP 412")
 	}
 }

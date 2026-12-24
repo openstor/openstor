@@ -8,11 +8,12 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 )
 
 func TestBucketConfigReplicationVersioningTransaction(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, instance string, t TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, t TestErrHandler) {
 		if instance != ErasureTestStr {
 			return
 		}
@@ -25,7 +26,7 @@ func TestBucketConfigReplicationVersioningTransaction(t *testing.T) {
 		globalBucketMetadataSys, globalNotificationSys = NewBucketMetadataSys(), &NotificationSys{}
 		ctx := context.Background()
 		const bucket = "replication-transaction"
-		if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		enabled := []byte(`<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>`)

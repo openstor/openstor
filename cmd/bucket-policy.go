@@ -27,6 +27,7 @@ import (
 	jsoniter "github.com/json-iterator/go"
 	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
@@ -49,7 +50,7 @@ func (sys *PolicySys) IsAllowed(args policy.Args) bool {
 	}
 
 	// Log unhandled errors.
-	if _, ok := err.(BucketPolicyNotFound); !ok {
+	if _, ok := err.(types.BucketPolicyNotFound); !ok {
 		globalLogger.LogIf(GlobalContext, err)
 	}
 

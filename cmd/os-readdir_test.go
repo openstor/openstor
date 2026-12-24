@@ -24,13 +24,15 @@ import (
 	"runtime"
 	"sort"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Test to check for different input arguments.
 func TestReadDirFail(t *testing.T) {
 	// Check non existent directory.
-	if _, err := readDir("/tmp/non-existent-directory"); err != errFileNotFound {
-		t.Fatalf("expected = %s, got: %s", errFileNotFound, err)
+	if _, err := readDir("/tmp/non-existent-directory"); err != types.ErrFileNotFound {
+		t.Fatalf("expected = %s, got: %s", types.ErrFileNotFound, err)
 	}
 
 	file := path.Join(os.TempDir(), "issue")
@@ -40,8 +42,8 @@ func TestReadDirFail(t *testing.T) {
 	defer os.RemoveAll(file)
 
 	// Check if file is given.
-	if _, err := readDir(path.Join(file, "mydir")); err != errFileNotFound {
-		t.Fatalf("expected = %s, got: %s", errFileNotFound, err)
+	if _, err := readDir(path.Join(file, "mydir")); err != types.ErrFileNotFound {
+		t.Fatalf("expected = %s, got: %s", types.ErrFileNotFound, err)
 	}
 
 	// Only valid for linux.

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 )
 
@@ -62,10 +63,10 @@ func TestAPIUnsupportedObjectWriteConditions(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPIUnsupportedObjectWriteConditions, nil)
 }
 
-func testAPIUnsupportedObjectWriteConditions(obj ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+func testAPIUnsupportedObjectWriteConditions(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 	ctx := context.Background()
 	data := []byte("preserve this object")
-	info, err := obj.PutObject(ctx, bucket, "original", mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{})
+	info, err := obj.PutObject(ctx, bucket, "original", mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,11 +93,11 @@ func testAPIUnsupportedObjectWriteConditions(obj ObjectLayer, instance, bucket s
 			if response.Code != http.StatusNotImplemented {
 				t.Fatalf("%s %s %s: got %d, want 501: %s", instance, operation.name, header, response.Code, response.Body.String())
 			}
-			current, err := obj.GetObjectInfo(ctx, bucket, "original", ObjectOptions{})
+			current, err := obj.GetObjectInfo(ctx, bucket, "original", types.ObjectOptions{})
 			if err != nil || current.ETag != info.ETag {
 				t.Fatalf("rejected request changed original: %+v, %v", current, err)
 			}
-			if _, err := obj.GetObjectInfo(ctx, bucket, "copy-target", ObjectOptions{}); !isErrObjectNotFound(err) {
+			if _, err := obj.GetObjectInfo(ctx, bucket, "copy-target", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 				t.Fatalf("rejected copy created a destination: %v", err)
 			}
 		}

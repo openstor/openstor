@@ -22,6 +22,8 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Reads in parallel from readers.
@@ -161,9 +163,9 @@ func (p *parallelReader) Read(dst [][]byte) ([][]byte, error) {
 			p.buf[bufIdx] = p.buf[bufIdx][:p.shardSize]
 			n, err := rr.ReadAt(p.buf[bufIdx], p.offset)
 			if err != nil {
-				if errors.Is(err, errFileNotFound) {
+				if errors.Is(err, types.ErrFileNotFound) {
 					atomic.StoreInt32(&missingPartsHeal, 1)
-				} else if errors.Is(err, errFileCorrupt) {
+				} else if errors.Is(err, types.ErrFileCorrupt) {
 					atomic.StoreInt32(&bitrotHeal, 1)
 				}
 
@@ -188,9 +190,9 @@ func (p *parallelReader) Read(dst [][]byte) ([][]byte, error) {
 	if p.canDecode(newBuf) {
 		p.offset += p.shardSize
 		if atomic.LoadInt32(&missingPartsHeal) == 1 {
-			return newBuf, errFileNotFound
+			return newBuf, types.ErrFileNotFound
 		} else if atomic.LoadInt32(&bitrotHeal) == 1 {
-			return newBuf, errFileCorrupt
+			return newBuf, types.ErrFileCorrupt
 		}
 		return newBuf, nil
 	}
@@ -202,12 +204,12 @@ func (p *parallelReader) Read(dst [][]byte) ([][]byte, error) {
 // A set of preferred drives can be supplied. In that case they will be used and the data reconstructed.
 func (e Erasure) Decode(ctx context.Context, writer io.Writer, readers []io.ReaderAt, offset, length, totalLength int64, prefer []bool) (written int64, derr error) {
 	if offset < 0 || length < 0 {
-		globalLogger.LogIf(ctx, errInvalidArgument)
-		return -1, errInvalidArgument
+		globalLogger.LogIf(ctx, types.ErrInvalidArgument)
+		return -1, types.ErrInvalidArgument
 	}
 	if offset+length > totalLength {
-		globalLogger.LogIf(ctx, errInvalidArgument)
-		return -1, errInvalidArgument
+		globalLogger.LogIf(ctx, types.ErrInvalidArgument)
+		return -1, types.ErrInvalidArgument
 	}
 
 	if length == 0 {
@@ -249,7 +251,7 @@ func (e Erasure) Decode(ctx context.Context, writer io.Writer, readers []io.Read
 		if len(bufs) > 0 {
 			// Set only if there are be enough data for reconstruction.
 			// and only for expected errors, also set once.
-			if errors.Is(err, errFileNotFound) || errors.Is(err, errFileCorrupt) {
+			if errors.Is(err, types.ErrFileNotFound) || errors.Is(err, types.ErrFileCorrupt) {
 				if derr == nil {
 					derr = err
 				}
@@ -273,8 +275,8 @@ func (e Erasure) Decode(ctx context.Context, writer io.Writer, readers []io.Read
 	}
 
 	if bytesWritten != length {
-		globalLogger.LogIf(ctx, errLessData)
-		return bytesWritten, errLessData
+		globalLogger.LogIf(ctx, types.ErrLessData)
+		return bytesWritten, types.ErrLessData
 	}
 
 	return bytesWritten, derr

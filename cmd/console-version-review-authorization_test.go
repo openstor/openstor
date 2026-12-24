@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -39,7 +40,7 @@ func consoleReviewSignedRequest(t *testing.T, signature, method, target string, 
 	return request
 }
 
-func consoleReviewUser(t *testing.T, obj ObjectLayer, name, document string) auth.Credentials {
+func consoleReviewUser(t *testing.T, obj types.ObjectLayer, name, document string) auth.Credentials {
 	t.Helper()
 	globalIAMSys.InitStore(obj)
 	user := auth.Credentials{AccessKey: name, SecretKey: name + "-secret"}
@@ -61,7 +62,7 @@ func consoleReviewUser(t *testing.T, obj ObjectLayer, name, document string) aut
 
 func TestConsoleVersionAuthorizationCopyDestinationTagsHTTPStorage(t *testing.T) {
 	defer DetectTestLeak(t)()
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 		ctx := context.Background()
 		user := consoleReviewUser(t, obj, "review-copy-tags", `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObject"],"Resource":["arn:aws:s3:::`+bucket+`/dest-*"],"Condition":{"StringEquals":{"s3:RequestObjectTag/environment":"prod"}}},{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::`+bucket+`/source-*"]}]}`)
 		cases := []struct {
@@ -80,7 +81,7 @@ func TestConsoleVersionAuthorizationCopyDestinationTagsHTTPStorage(t *testing.T)
 			for index, test := range cases {
 				t.Run(backend+"/"+signature+"/"+test.name, func(t *testing.T) {
 					source, destination := fmt.Sprintf("source-%s-%d", signature, index), fmt.Sprintf("dest-%s-%d", signature, index)
-					if _, err := obj.PutObject(ctx, bucket, source, mustGetPutObjReader(t, strings.NewReader("tag data"), 8, "", ""), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=" + test.sourceTag}}); err != nil {
+					if _, err := obj.PutObject(ctx, bucket, source, mustGetPutObjReader(t, strings.NewReader("tag data"), 8, "", ""), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=" + test.sourceTag}}); err != nil {
 						t.Fatal(err)
 					}
 					headers := map[string]string{xhttp.AmzCopySource: "/" + bucket + "/" + source}
@@ -96,12 +97,12 @@ func TestConsoleVersionAuthorizationCopyDestinationTagsHTTPStorage(t *testing.T)
 						t.Fatalf("want %d got %d %s", test.want, response.Code, response.Body.String())
 					}
 					if test.want == 403 {
-						if _, err := obj.GetObjectInfo(ctx, bucket, destination, ObjectOptions{}); !isErrObjectNotFound(err) {
+						if _, err := obj.GetObjectInfo(ctx, bucket, destination, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 							t.Fatalf("denied copy created object: %v", err)
 						}
 						return
 					}
-					stored, err := obj.GetObjectTags(ctx, bucket, destination, ObjectOptions{})
+					stored, err := obj.GetObjectTags(ctx, bucket, destination, types.ObjectOptions{})
 					if err != nil || stored.String() != "environment=prod" {
 						t.Fatalf("authorized copy wrote tags=%v err=%v", stored, err)
 					}
@@ -113,11 +114,11 @@ func TestConsoleVersionAuthorizationCopyDestinationTagsHTTPStorage(t *testing.T)
 
 func TestConsoleVersionAuthorizationRangeHTTPStorage(t *testing.T) {
 	defer DetectTestLeak(t)()
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 		ctx := context.Background()
 		user := consoleReviewUser(t, obj, "review-range-tags", `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::`+bucket+`/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`)
 		for _, tag := range []string{"prod", "dev"} {
-			if _, err := obj.PutObject(ctx, bucket, tag, mustGetPutObjReader(t, strings.NewReader("tag data"), 8, "", ""), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=" + tag}}); err != nil {
+			if _, err := obj.PutObject(ctx, bucket, tag, mustGetPutObjReader(t, strings.NewReader("tag data"), 8, "", ""), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=" + tag}}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -145,4 +146,4 @@ func TestConsoleVersionAuthorizationRangeHTTPStorage(t *testing.T) {
 	}, nil)
 }
 
-type consoleReviewUnknownObjectLayer struct{ ObjectLayer }
+type consoleReviewUnknownObjectLayer struct{ types.ObjectLayer }

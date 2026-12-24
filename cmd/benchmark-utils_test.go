@@ -25,16 +25,17 @@ import (
 	"testing"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Benchmark utility functions for ObjectLayer.PutObject().
 // Creates Object layer setup ( MakeBucket ) and then runs the PutObject benchmark.
-func runPutObjectBenchmark(b *testing.B, obj ObjectLayer, objSize int) {
+func runPutObjectBenchmark(b *testing.B, obj types.ObjectLayer, objSize int) {
 	var err error
 	// obtains random bucket name.
 	bucket := getRandomBucketName()
 	// create bucket.
-	err = obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func runPutObjectBenchmark(b *testing.B, obj ObjectLayer, objSize int) {
 	for i := 0; i < b.N; i++ {
 		// insert the object.
 		objInfo, err := obj.PutObject(context.Background(), bucket, "object"+strconv.Itoa(i),
-			mustGetPutObjReader(b, bytes.NewReader(textData), int64(len(textData)), md5hex, sha256hex), ObjectOptions{})
+			mustGetPutObjReader(b, bytes.NewReader(textData), int64(len(textData)), md5hex, sha256hex), types.ObjectOptions{})
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -68,14 +69,14 @@ func runPutObjectBenchmark(b *testing.B, obj ObjectLayer, objSize int) {
 
 // Benchmark utility functions for ObjectLayer.PutObjectPart().
 // Creates Object layer setup ( MakeBucket ) and then runs the PutObjectPart benchmark.
-func runPutObjectPartBenchmark(b *testing.B, obj ObjectLayer, partSize int) {
+func runPutObjectPartBenchmark(b *testing.B, obj types.ObjectLayer, partSize int) {
 	var err error
 	// obtains random bucket name.
 	bucket := getRandomBucketName()
 	object := getRandomObjectName()
 
 	// create bucket.
-	err = obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func runPutObjectPartBenchmark(b *testing.B, obj ObjectLayer, partSize int) {
 	textData := generateBytesData(objSize)
 	// generate md5sum for the generated data.
 	// md5sum of the data to written is required as input for NewMultipartUpload.
-	uploadID, err = obj.NewMultipartUpload(context.Background(), bucket, object, ObjectOptions{})
+	uploadID, err = obj.NewMultipartUpload(context.Background(), bucket, object, types.ObjectOptions{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -111,9 +112,9 @@ func runPutObjectPartBenchmark(b *testing.B, obj ObjectLayer, partSize int) {
 				textPartData = textData[j*partSize:]
 			}
 			md5hex := getMD5Hash([]byte(textPartData))
-			var partInfo PartInfo
+			var partInfo types.PartInfo
 			partInfo, err = obj.PutObjectPart(context.Background(), bucket, object, uploadID, j,
-				mustGetPutObjReader(b, bytes.NewReader(textPartData), int64(len(textPartData)), md5hex, sha256hex), ObjectOptions{})
+				mustGetPutObjReader(b, bytes.NewReader(textPartData), int64(len(textPartData)), md5hex, sha256hex), types.ObjectOptions{})
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -191,11 +192,11 @@ func generateBytesData(size int) []byte {
 
 // Parallel benchmark utility functions for ObjectLayer.PutObject().
 // Creates Object layer setup ( MakeBucket ) and then runs the PutObject benchmark.
-func runPutObjectBenchmarkParallel(b *testing.B, obj ObjectLayer, objSize int) {
+func runPutObjectBenchmarkParallel(b *testing.B, obj types.ObjectLayer, objSize int) {
 	// obtains random bucket name.
 	bucket := getRandomBucketName()
 	// create bucket.
-	err := obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -218,7 +219,7 @@ func runPutObjectBenchmarkParallel(b *testing.B, obj ObjectLayer, objSize int) {
 		for pb.Next() {
 			// insert the object.
 			objInfo, err := obj.PutObject(context.Background(), bucket, "object"+strconv.Itoa(i),
-				mustGetPutObjReader(b, bytes.NewReader(textData), int64(len(textData)), md5hex, sha256hex), ObjectOptions{})
+				mustGetPutObjReader(b, bytes.NewReader(textData), int64(len(textData)), md5hex, sha256hex), types.ObjectOptions{})
 			if err != nil {
 				b.Fatal(err)
 			}

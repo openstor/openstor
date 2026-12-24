@@ -29,6 +29,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -37,7 +38,7 @@ import (
 // admin-handler unit tests.
 type adminErasureTestBed struct {
 	erasureDirs []string
-	objLayer    ObjectLayer
+	objLayer    types.ObjectLayer
 	router      http.Handler
 }
 
@@ -110,7 +111,7 @@ func (atb *adminErasureTestBed) TearDown() {
 
 // initTestObjLayer - Helper function to initialize an Erasure-based object
 // layer and set globalObjectAPI.
-func initTestErasureObjLayer(ctx context.Context) (ObjectLayer, []string, error) {
+func initTestErasureObjLayer(ctx context.Context) (types.ObjectLayer, []string, error) {
 	erasureDirs, err := getRandomDisks(16)
 	if err != nil {
 		return nil, nil, err
@@ -312,7 +313,7 @@ func TestToAdminAPIErrCode(t *testing.T) {
 	}{
 		// 1. Server not in quorum.
 		{
-			err:            errErasureWriteQuorum,
+			err:            types.ErrErasureWriteQuorum,
 			expectedAPIErr: ErrAdminConfigNoQuorum,
 		},
 		// 2. No error.
@@ -322,8 +323,8 @@ func TestToAdminAPIErrCode(t *testing.T) {
 		},
 		// 3. Non-admin API specific error.
 		{
-			err:            errDiskNotFound,
-			expectedAPIErr: toAPIErrorCode(GlobalContext, errDiskNotFound),
+			err:            types.ErrDiskNotFound,
+			expectedAPIErr: toAPIErrorCode(GlobalContext, types.ErrDiskNotFound),
 		},
 	}
 

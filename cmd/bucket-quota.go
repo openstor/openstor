@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -56,7 +57,7 @@ func parseBucketQuota(_ string, data []byte) (quotaCfg *madmin.BucketQuota, err 
 func (sys *BucketQuotaSys) check(_ context.Context, bucket string, size int64) error {
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.bucketStorageCache.Once.Do(func() {
@@ -89,7 +90,7 @@ func (sys *BucketQuotaSys) check(_ context.Context, bucket string, size int64) e
 		}
 
 		if (bui.Size + uint64(size)) >= q.Quota {
-			return BucketQuotaExceeded{Bucket: bucket}
+			return types.BucketQuotaExceeded{Bucket: bucket}
 		}
 	}
 
@@ -106,7 +107,7 @@ func enforceBucketQuota(ctx context.Context, bucket string, size int64) error {
 
 // enforceFIFOQuota deletes objects in FIFO order until sufficient objects
 // have been deleted so as to bring bucket usage within quota.
-func enforceFIFOQuotaBucket(ctx context.Context, objectAPI ObjectLayer, bucket string, bui madmin.BucketUsageInfo) {
+func enforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bucket string, bui madmin.BucketUsageInfo) {
 	// Check if the current bucket has quota restrictions, if not skip it
 	cfg, err := globalBucketQuotaSys.Get(bucket)
 	if err != nil {
@@ -127,12 +128,12 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI ObjectLayer, bucket s
 	}
 
 	// Allocate new results channel to receive ObjectInfo.
-	objInfoCh := make(chan ObjectInfo)
+	objInfoCh := make(chan types.ObjectInfo)
 
 	versioned := globalBucketVersioningSys.Enabled(bucket)
 
 	// Walk through all objects
-	if err := objectAPI.Walk(ctx, bucket, "", objInfoCh, ObjectOptions{WalkVersions: versioned}); err != nil {
+	if err := objectAPI.Walk(ctx, bucket, "", objInfoCh, types.ObjectOptions{WalkVersions: versioned}); err != nil {
 		globalLogger.LogIf(ctx, err)
 		return
 	}
@@ -176,10 +177,10 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI ObjectLayer, bucket s
 		}
 	}
 
-	var objects []ObjectToDelete
+	var objects []types.ObjectToDelete
 	numKeys := len(scorer.fileObjInfos())
 	for i, obj := range scorer.fileObjInfos() {
-		objects = append(objects, ObjectToDelete{
+		objects = append(objects, types.ObjectToDelete{
 			ObjectName: obj.Name,
 			VersionID:  obj.VersionID,
 		})
@@ -193,7 +194,7 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI ObjectLayer, bucket s
 		}
 
 		// Deletes a list of objects.
-		_, deleteErrs := objectAPI.DeleteObjects(ctx, bucket, objects, ObjectOptions{
+		_, deleteErrs := objectAPI.DeleteObjects(ctx, bucket, objects, types.ObjectOptions{
 			Versioned: versioned,
 		})
 		for i := range deleteErrs {

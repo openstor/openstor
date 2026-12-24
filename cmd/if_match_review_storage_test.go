@@ -13,22 +13,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
 func TestIfMatchReviewTagMutationHoldsCommitLock(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, instance string, _ TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {
 			ctx := context.Background()
 			const bucket = "if-match-review-tags"
-			if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			for _, operation := range []string{"put-tags", "delete-tags"} {
 				t.Run(operation, func(t *testing.T) {
-					old, err := obj.PutObject(ctx, bucket, operation, ifMatchBackendReader(t, "old body"), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
+					old, err := obj.PutObject(ctx, bucket, operation, ifMatchBackendReader(t, "old body"), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -39,9 +42,9 @@ func TestIfMatchReviewTagMutationHoldsCommitLock(t *testing.T) {
 					writerDone := make(chan error, 1)
 					reader := ifMatchBackendReader(t, "conditional body")
 					go func() {
-						_, err := obj.PutObject(ctx, bucket, operation, reader, ObjectOptions{IfMatch: &ObjectIfMatchCondition{
+						_, err := obj.PutObject(ctx, bucket, operation, reader, types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{
 							ETag: old.ETag,
-							Authorize: func(current ObjectInfo) error {
+							Authorize: func(current types.ObjectInfo) error {
 								if current.UserTags != "environment=prod" {
 									return errAuthentication
 								}
@@ -63,9 +66,9 @@ func TestIfMatchReviewTagMutationHoldsCommitLock(t *testing.T) {
 					go func() {
 						var err error
 						if operation == "put-tags" {
-							_, err = obj.PutObjectTags(ctx, bucket, operation, "environment=dev", ObjectOptions{})
+							_, err = obj.PutObjectTags(ctx, bucket, operation, "environment=dev", types.ObjectOptions{})
 						} else {
-							_, err = obj.DeleteObjectTags(ctx, bucket, operation, ObjectOptions{})
+							_, err = obj.DeleteObjectTags(ctx, bucket, operation, types.ObjectOptions{})
 						}
 						mutatorDone <- err
 					}()
@@ -94,7 +97,7 @@ func TestIfMatchReviewTagMutationHoldsCommitLock(t *testing.T) {
 			if instance == FSTestStr {
 				t.Run("caller-owned-lock", func(t *testing.T) {
 					const name = "caller-owned-lock"
-					if _, err := obj.PutObject(ctx, bucket, name, ifMatchBackendReader(t, "body"), ObjectOptions{}); err != nil {
+					if _, err := obj.PutObject(ctx, bucket, name, ifMatchBackendReader(t, "body"), types.ObjectOptions{}); err != nil {
 						t.Fatal(err)
 					}
 					lockCtx, cancel := context.WithTimeout(ctx, time.Second)
@@ -105,10 +108,10 @@ func TestIfMatchReviewTagMutationHoldsCommitLock(t *testing.T) {
 						t.Fatal(err)
 					}
 					defer lk.Unlock()
-					if _, err := obj.PutObjectTags(lockCtx, bucket, name, "environment=prod", ObjectOptions{NoLock: true}); err != nil {
+					if _, err := obj.PutObjectTags(lockCtx, bucket, name, "environment=prod", types.ObjectOptions{NoLock: true}); err != nil {
 						t.Fatalf("tag update reacquired its caller's lock: %v", err)
 					}
-					if _, err := obj.DeleteObjectTags(lockCtx, bucket, name, ObjectOptions{NoLock: true}); err != nil {
+					if _, err := obj.DeleteObjectTags(lockCtx, bucket, name, types.ObjectOptions{NoLock: true}); err != nil {
 						t.Fatalf("tag deletion reacquired its caller's lock: %v", err)
 					}
 				})
@@ -118,11 +121,11 @@ func TestIfMatchReviewTagMutationHoldsCommitLock(t *testing.T) {
 }
 
 func TestSelfCopyReviewRejectsChangedMetadataSnapshot(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, instance string, _ TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {
 			ctx := context.Background()
 			const bucket = "self-copy-review-metadata"
-			if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			for _, mutation := range []string{"tags", "metadata"} {
@@ -133,35 +136,35 @@ func TestSelfCopyReviewRejectsChangedMetadataSnapshot(t *testing.T) {
 					}
 					t.Run(name, func(t *testing.T) {
 						const body = "source bytes"
-						if _, err := obj.PutObject(ctx, bucket, name, ifMatchBackendReader(t, body), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod", "description": "original"}}); err != nil {
+						if _, err := obj.PutObject(ctx, bucket, name, ifMatchBackendReader(t, body), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod", "description": "original"}}); err != nil {
 							t.Fatal(err)
 						}
 						// The HTTP source authorization has observed environment=prod.
-						snapshot, err := obj.GetObjectInfo(ctx, bucket, name, ObjectOptions{})
+						snapshot, err := obj.GetObjectInfo(ctx, bucket, name, types.ObjectOptions{})
 						if err != nil {
 							t.Fatal(err)
 						}
 						copyInfo := snapshot.Clone()
-						copyInfo.metadataOnly = metadataOnly
+						copyInfo.MetadataOnly = metadataOnly
 						copyInfo.PutObjReader = ifMatchBackendReader(t, body)
 						copyInfo.UserDefined[xhttp.AmzObjectTagging] = snapshot.UserTags
 						copyInfo.UserDefined["description"] = "stale authorized copy"
 						wantTags, wantDescription := "environment=dev", "original"
 						if mutation == "tags" {
-							if _, err := obj.PutObjectTags(ctx, bucket, name, wantTags, ObjectOptions{}); err != nil {
+							if _, err := obj.PutObjectTags(ctx, bucket, name, wantTags, types.ObjectOptions{}); err != nil {
 								t.Fatal(err)
 							}
 						} else {
 							wantTags, wantDescription = "environment=prod", "new metadata"
 							update := snapshot.Clone()
-							update.metadataOnly = true
+							update.MetadataOnly = true
 							update.UserDefined[xhttp.AmzObjectTagging] = wantTags
 							update.UserDefined["description"] = wantDescription
-							if _, err := obj.CopyObject(ctx, bucket, name, bucket, name, update, ObjectOptions{}, ObjectOptions{CopySourceExpected: &snapshot}); err != nil {
+							if _, err := obj.CopyObject(ctx, bucket, name, bucket, name, update, types.ObjectOptions{}, types.ObjectOptions{CopySourceExpected: &snapshot}); err != nil {
 								t.Fatalf("current metadata copy: %v", err)
 							}
 						}
-						if _, err := obj.CopyObject(ctx, bucket, name, bucket, name, copyInfo, ObjectOptions{}, ObjectOptions{CopySourceExpected: &snapshot}); !isErrPreconditionFailed(err) {
+						if _, err := obj.CopyObject(ctx, bucket, name, bucket, name, copyInfo, types.ObjectOptions{}, types.ObjectOptions{CopySourceExpected: &snapshot}); !types.IsErrPreconditionFailed(err) {
 							t.Fatalf("copy accepted a stale source snapshot after %s changed: %v", mutation, err)
 						}
 						current := ifMatchBackendContents(t, obj, bucket, name, body)
@@ -176,11 +179,11 @@ func TestSelfCopyReviewRejectsChangedMetadataSnapshot(t *testing.T) {
 }
 
 func TestSelfCopyReviewRejectsStaleSSECKeyRotation(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, instance string, _ TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {
 			ctx := context.Background()
 			const bucket, name, body = "self-copy-review-rotation", "encrypted-source", "encrypted source bytes"
-			if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			oldKey, winnerKey, staleKey := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32), bytes.Repeat([]byte{3}, 32)
@@ -190,47 +193,47 @@ func TestSelfCopyReviewRejectsStaleSSECKeyRotation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sizeInfo := ObjectInfo{Size: int64(len(body))}
-			encHash, err := hash.NewReader(encReader, sizeInfo.EncryptedSize(), "", "", int64(len(body)))
+			sizeInfo := types.ObjectInfo{Size: int64(len(body))}
+			encHash, err := hash.NewReader(encReader, crypto.EncryptedSize(sizeInfo), "", "", int64(len(body)))
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := plain.WithEncryption(encHash, &objectKey)
+			data, err := crypto.WithEncryption(plain, encHash, &objectKey)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := obj.PutObject(ctx, bucket, name, data, ObjectOptions{UserDefined: metadata}); err != nil {
+			if _, err := obj.PutObject(ctx, bucket, name, data, types.ObjectOptions{UserDefined: metadata}); err != nil {
 				t.Fatal(err)
 			}
-			snapshot, err := obj.GetObjectInfo(ctx, bucket, name, ObjectOptions{})
+			snapshot, err := obj.GetObjectInfo(ctx, bucket, name, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			// Two rotations have prepared different seals from the same old key.
-			rotation := func(key []byte) ObjectInfo {
+			rotation := func(key []byte) types.ObjectInfo {
 				t.Helper()
 				info := snapshot.Clone()
-				info.metadataOnly, info.keyRotation = true, true
+				info.MetadataOnly, info.KeyRotation = true, true
 				if err := rotateKey(oldKey, key, bucket, name, info.UserDefined); err != nil {
 					t.Fatal(err)
 				}
 				return info
 			}
 			winner, stale := rotation(winnerKey), rotation(staleKey)
-			if _, err := obj.CopyObject(ctx, bucket, name, bucket, name, winner, ObjectOptions{}, ObjectOptions{CopySourceExpected: &snapshot}); err != nil {
+			if _, err := obj.CopyObject(ctx, bucket, name, bucket, name, winner, types.ObjectOptions{}, types.ObjectOptions{CopySourceExpected: &snapshot}); err != nil {
 				t.Fatalf("first key rotation: %v", err)
 			}
-			current, err := obj.GetObjectInfo(ctx, bucket, name, ObjectOptions{})
+			current, err := obj.GetObjectInfo(ctx, bucket, name, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if current.ETag != snapshot.ETag || current.Size != snapshot.Size || !current.ModTime.Equal(snapshot.ModTime) {
 				t.Fatal("key rotation must preserve the data identity; this regression needs a metadata-only change")
 			}
-			if _, err := obj.CopyObject(ctx, bucket, name, bucket, name, stale, ObjectOptions{}, ObjectOptions{CopySourceExpected: &snapshot}); !isErrPreconditionFailed(err) {
+			if _, err := obj.CopyObject(ctx, bucket, name, bucket, name, stale, types.ObjectOptions{}, types.ObjectOptions{CopySourceExpected: &snapshot}); !types.IsErrPreconditionFailed(err) {
 				t.Fatalf("stale rotation replaced a newer customer key: %v", err)
 			}
-			current, err = obj.GetObjectInfo(ctx, bucket, name, ObjectOptions{})
+			current, err = obj.GetObjectInfo(ctx, bucket, name, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -245,7 +248,7 @@ func TestSelfCopyReviewRejectsStaleSSECKeyRotation(t *testing.T) {
 			headers.Set(xhttp.AmzServerSideEncryptionCustomerAlgorithm, xhttp.AmzEncryptionAES)
 			headers.Set(xhttp.AmzServerSideEncryptionCustomerKey, base64.StdEncoding.EncodeToString(winnerKey))
 			headers.Set(xhttp.AmzServerSideEncryptionCustomerKeyMD5, base64.StdEncoding.EncodeToString(digest[:]))
-			reader, err := obj.GetObjectNInfo(ctx, bucket, name, nil, headers, readLock, ObjectOptions{})
+			reader, err := obj.GetObjectNInfo(ctx, bucket, name, nil, headers, types.ReadLock, types.ObjectOptions{})
 			if err != nil {
 				t.Fatalf("read with winning key: %v", err)
 			}
@@ -263,11 +266,11 @@ func TestSelfCopyReviewUsesPersistedStorageClass(t *testing.T) {
 	fi.TransitionStatus = lifecycle.TransitionComplete
 	ref := transitionStorageReference()
 	ref.StorageClass = ""
-	if err := setTransitionedObject(fi.Metadata, ref); err != nil {
+	if err := xlmeta.SetTransitionedObject(fi.Metadata, ref); err != nil {
 		t.Fatal(err)
 	}
 	// GET and metadata-only copy obtain this raw representation from FileInfo.
-	raw := fi.ToObjectInfo(fi.Volume, fi.Name)
+	raw := fileInfoToObjectInfo(fi, fi.Volume, fi.Name)
 	// getObjectInfo supplements legacy transitioned objects with a class from
 	// the current lifecycle configuration. That derived label is not a change
 	// to the stored source snapshot, in either direction of a self-copy check.

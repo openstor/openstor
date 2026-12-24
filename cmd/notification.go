@@ -37,6 +37,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	bandwidth "github.com/openstor/openstor/pkg/bandwidth"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
@@ -430,8 +431,8 @@ func (sys *NotificationSys) SignalService(sig serviceSignal) []NotificationPeerE
 
 // updateBloomFilter will cycle all servers to the current index and
 // return a merged bloom filter if a complete one can be retrieved.
-func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint64) (*bloomFilter, error) {
-	var req = bloomFilterRequest{
+func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint64) (*types.BloomFilter, error) {
+	var req = types.BloomFilterRequest{
 		Current: current,
 		Oldest:  current - dataUsageUpdateDirCycles,
 	}
@@ -440,7 +441,7 @@ func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint6
 	}
 
 	// Load initial state from local...
-	var bf *bloomFilter
+	var bf *types.BloomFilter
 	bfr, err := intDataUpdateTracker.cycleFilter(ctx, req)
 	globalLogger.LogIf(ctx, err)
 	if err == nil && bfr.Complete {
@@ -500,14 +501,14 @@ func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint6
 // collectBloomFilter will collect bloom filters from all servers from the specified cycle.
 //
 //nolint:unused
-func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64) (*bloomFilter, error) {
-	var req = bloomFilterRequest{
+func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64) (*types.BloomFilter, error) {
+	var req = types.BloomFilterRequest{
 		Current: 0,
 		Oldest:  from,
 	}
 
 	// Load initial state from local...
-	var bf *bloomFilter
+	var bf *types.BloomFilter
 	bfr, err := intDataUpdateTracker.cycleFilter(ctx, req)
 	globalLogger.LogIf(ctx, err)
 	if err == nil && bfr.Complete {
@@ -581,7 +582,7 @@ func (sys *NotificationSys) findEarliestCleanBloomFilter(ctx context.Context, di
 		return current
 	}
 
-	var req = bloomFilterRequest{
+	var req = types.BloomFilterRequest{
 		Current:     0,
 		Oldest:      best,
 		OldestClean: dir,
@@ -731,7 +732,7 @@ func (sys *NotificationSys) GetClusterBucketStats(ctx context.Context, bucketNam
 }
 
 // Loads notification policies for all buckets into NotificationSys.
-func (sys *NotificationSys) load(buckets []BucketInfo) {
+func (sys *NotificationSys) load(buckets []types.BucketInfo) {
 	for _, bucket := range buckets {
 		ctx := logger.SetReqInfo(GlobalContext, &logger.ReqInfo{BucketName: bucket.Name})
 		config, err := globalBucketMetadataSys.GetNotificationConfig(bucket.Name)
@@ -751,9 +752,9 @@ func (sys *NotificationSys) load(buckets []BucketInfo) {
 }
 
 // Init - initializes notification system from notification.xml and listenxl.meta of all buckets.
-func (sys *NotificationSys) Init(ctx context.Context, buckets []BucketInfo, objAPI ObjectLayer) error {
+func (sys *NotificationSys) Init(ctx context.Context, buckets []types.BucketInfo, objAPI types.ObjectLayer) error {
 	if objAPI == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	globalLogger.LogIf(ctx, sys.targetList.Add(globalConfigTargetList.Targets()...))
@@ -1307,7 +1308,7 @@ func (sys *NotificationSys) ProcInfo(ctx context.Context) []madmin.ServerProcInf
 	return reply
 }
 
-func getOfflineDisks(offlineHost string, endpoints EndpointServerPools) []madmin.Disk {
+func getOfflineDisks(offlineHost string, endpoints types.EndpointServerPools) []madmin.Disk {
 	var offlineDisks []madmin.Disk
 	for _, pool := range endpoints {
 		for _, ep := range pool.Endpoints {
@@ -1393,7 +1394,7 @@ func (sys *NotificationSys) restClientFromHash(s string) (client *peerRESTClient
 }
 
 // NewNotificationSys - creates new notification system object.
-func NewNotificationSys(endpoints EndpointServerPools) *NotificationSys {
+func NewNotificationSys(endpoints types.EndpointServerPools) *NotificationSys {
 	// targetList/bucketRulesMap/bucketRemoteTargetRulesMap are populated by NotificationSys.Init()
 	remote, all := newPeerRestClients(endpoints)
 	return &NotificationSys{
@@ -1424,7 +1425,7 @@ func GetPeerOnlineCount() (nodesOnline, nodesOffline int) {
 type eventArgs struct {
 	EventName    event.Name
 	BucketName   string
-	Object       ObjectInfo
+	Object       types.ObjectInfo
 	ReqParams    map[string]string
 	RespElements map[string]string
 	Host         string
@@ -1492,7 +1493,7 @@ func (args eventArgs) ToEvent(escape bool) event.Event {
 
 func sendEvent(args eventArgs) {
 	args.Object = args.Object.Clone()
-	args.Object.Size, _ = args.Object.GetActualSize()
+	args.Object.Size, _ = crypto.GetActualSize(args.Object)
 
 	// avoid generating a notification for REPLICA creation event.
 	if _, ok := args.ReqParams[xhttp.OpenStorSourceReplicationRequest]; ok {
@@ -1502,7 +1503,7 @@ func sendEvent(args eventArgs) {
 	crypto.RemoveSensitiveEntries(args.Object.UserDefined)
 	crypto.RemoveInternalEntries(args.Object.UserDefined)
 	for key := range args.Object.UserDefined {
-		if strings.HasPrefix(strings.ToLower(key), ReservedMetadataPrefixLower) {
+		if strings.HasPrefix(strings.ToLower(key), types.ReservedMetadataPrefixLower) {
 			delete(args.Object.UserDefined, key)
 		}
 	}

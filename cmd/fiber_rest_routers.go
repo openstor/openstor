@@ -22,6 +22,8 @@ import (
 	"path"
 
 	"github.com/gofiber/fiber/v3"
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 func registerInternalPOST(app *fiber.App, routePath string, handler OpenStorHandler, queries map[string]string) {
@@ -68,7 +70,7 @@ func internalHdrStream(h func(http.ResponseWriter, *http.Request)) OpenStorHandl
 	return httpTraceHdrsFiber(toOpenStorStreamHandler(h))
 }
 
-func registerStorageRESTHandlersFiber(app *fiber.App, endpointServerPools EndpointServerPools) {
+func registerStorageRESTHandlersFiber(app *fiber.App, endpointServerPools types.EndpointServerPools) {
 	for _, ep := range endpointServerPools {
 		for _, endpoint := range ep.Endpoints {
 			if !endpoint.IsLocal {
@@ -174,7 +176,7 @@ func registerBootstrapRESTHandlersFiber(app *fiber.App) {
 
 func registerLockRESTHandlersFiber(app *fiber.App) {
 	lockServer := &lockRESTServer{
-		ll: newLocker(),
+		ll: storagelock.NewLocalLocker(globalEndpoints.Localhost()),
 	}
 
 	base := lockRESTPrefix + lockRESTVersionPrefix

@@ -11,13 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
 type lifecycleHeaderObjectLayer struct {
-	ObjectLayer
-	fresh                ObjectInfo
+	types.ObjectLayer
+
+	fresh                types.ObjectInfo
 	err                  error
 	reads                int
 	bucket, key, version string
@@ -33,7 +35,7 @@ func lifecycleResponseHeader(h http.Header, name string) string {
 	return ""
 }
 
-func (o *lifecycleHeaderObjectLayer) GetObjectInfo(ctx context.Context, bucket, key string, opts ObjectOptions) (ObjectInfo, error) {
+func (o *lifecycleHeaderObjectLayer) GetObjectInfo(ctx context.Context, bucket, key string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	o.reads++
 	o.bucket, o.key, o.version = bucket, key, opts.VersionID
 	if deadline, ok := ctx.Deadline(); ok {
@@ -54,7 +56,7 @@ func TestPutObjectExpiryHeadersRefreshExactVersionHistory(t *testing.T) {
 	lc := lifecycle.Lifecycle{Rules: []lifecycle.Rule{{ID: "current-rule", Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 30}}, {ID: "old-version-rule", Status: lifecycle.Enabled, NoncurrentVersionExpiration: lifecycle.NoncurrentVersionExpiration{NoncurrentDays: 7}}}}
 	globalBucketMetadataSys.metadataMap["bucket"] = BucketMetadata{lifecycleConfig: &lc}
 	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
-	written := ObjectInfo{Bucket: "bucket", Name: "item", VersionID: "committed-version", ModTime: now.Add(-30 * 24 * time.Hour), ETag: "committed-etag", Size: 23}
+	written := types.ObjectInfo{Bucket: "bucket", Name: "item", VersionID: "committed-version", ModTime: now.Add(-30 * 24 * time.Hour), ETag: "committed-etag", Size: 23}
 	for _, latest := range []bool{true, false} {
 		fresh := written
 		fresh.IsLatest, fresh.NumVersions = latest, 2
@@ -82,7 +84,7 @@ func TestPutObjectExpiryHeadersRefreshExactVersionHistory(t *testing.T) {
 		err  error
 		etag string
 	}{
-		{"deleted-before-reply", VersionNotFound{Bucket: "bucket", Object: "item", VersionID: written.VersionID}, written.ETag},
+		{"deleted-before-reply", types.VersionNotFound{Bucket: "bucket", Object: "item", VersionID: written.VersionID}, written.ETag},
 		{"replaced-null-version", nil, "replacement-etag"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -99,7 +101,7 @@ func TestPutObjectExpiryHeadersRefreshExactVersionHistory(t *testing.T) {
 	}
 	obj := &lifecycleHeaderObjectLayer{}
 	setObjectLayer(obj)
-	for _, known := range []ObjectInfo{
+	for _, known := range []types.ObjectInfo{
 		{Bucket: written.Bucket, Name: written.Name, ModTime: written.ModTime},
 		{Bucket: written.Bucket, Name: written.Name, VersionID: written.VersionID, IsLatest: true, ModTime: written.ModTime},
 		{Bucket: written.Bucket, Name: written.Name, VersionID: written.VersionID, ModTime: written.ModTime, SuccessorModTime: now},

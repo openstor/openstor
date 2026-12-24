@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/lock"
 )
 
@@ -31,15 +32,15 @@ func TestRWPoolLongPath(t *testing.T) {
 	}
 
 	longPath := "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
-	if _, err := rwPool.Create(longPath); err != errFileNameTooLong {
+	if _, err := rwPool.Create(longPath); err != types.ErrFileNameTooLong {
 		t.Fatal(err)
 	}
 
-	if _, err := rwPool.Write(longPath); err != errFileNameTooLong {
+	if _, err := rwPool.Write(longPath); err != types.ErrFileNameTooLong {
 		t.Fatal(err)
 	}
 
-	if _, err := rwPool.Open(longPath); err != errFileNameTooLong {
+	if _, err := rwPool.Open(longPath); err != types.ErrFileNameTooLong {
 		t.Fatal(err)
 	}
 }
@@ -56,56 +57,56 @@ func TestRWPool(t *testing.T) {
 	rwPool := &fsIOPool{
 		readersMap: make(map[string]*lock.RLockedFile),
 	}
-	wlk, err := rwPool.Create(pathJoin(path, "success-vol", "file/path/1.txt"))
+	wlk, err := rwPool.Create(types.PathJoin(path, "success-vol", "file/path/1.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	wlk.Close()
 
 	// Fails to create a parent directory if there is a file.
-	_, err = rwPool.Create(pathJoin(path, "success-vol", "file/path/1.txt/test"))
-	if err != errFileAccessDenied {
+	_, err = rwPool.Create(types.PathJoin(path, "success-vol", "file/path/1.txt/test"))
+	if err != types.ErrFileAccessDenied {
 		t.Fatal("Unexpected error", err)
 	}
 
 	// Fails to create a file if there is a directory.
-	_, err = rwPool.Create(pathJoin(path, "success-vol", "file"))
+	_, err = rwPool.Create(types.PathJoin(path, "success-vol", "file"))
 	if runtime.GOOS == globalWindowsOSName {
-		if err != errFileAccessDenied {
+		if err != types.ErrFileAccessDenied {
 			t.Fatal("Unexpected error", err)
 		}
 	} else {
-		if err != errIsNotRegular {
+		if err != types.ErrIsNotRegular {
 			t.Fatal("Unexpected error", err)
 		}
 	}
 
-	rlk, err := rwPool.Open(pathJoin(path, "success-vol", "file/path/1.txt"))
+	rlk, err := rwPool.Open(types.PathJoin(path, "success-vol", "file/path/1.txt"))
 	if err != nil {
 		t.Fatal("Unexpected error", err)
 	}
 	rlk.Close()
 
 	// Fails to read a directory.
-	_, err = rwPool.Open(pathJoin(path, "success-vol", "file"))
+	_, err = rwPool.Open(types.PathJoin(path, "success-vol", "file"))
 	if runtime.GOOS == globalWindowsOSName {
-		if err != errFileAccessDenied {
+		if err != types.ErrFileAccessDenied {
 			t.Fatal("Unexpected error", err)
 		}
 	} else {
-		if err != errIsNotRegular {
+		if err != types.ErrIsNotRegular {
 			t.Fatal("Unexpected error", err)
 		}
 	}
 
 	// Fails to open a file which has a parent as file.
-	_, err = rwPool.Open(pathJoin(path, "success-vol", "file/path/1.txt/test"))
+	_, err = rwPool.Open(types.PathJoin(path, "success-vol", "file/path/1.txt/test"))
 	if runtime.GOOS != globalWindowsOSName {
-		if err != errFileAccessDenied {
+		if err != types.ErrFileAccessDenied {
 			t.Fatal("Unexpected error", err)
 		}
 	} else {
-		if err != errFileNotFound {
+		if err != types.ErrFileNotFound {
 			t.Fatal("Unexpected error", err)
 		}
 	}

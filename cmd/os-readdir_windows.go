@@ -24,6 +24,8 @@ import (
 	"io"
 	"os"
 	"syscall"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 const windowsReadDirBatchSize = 128
@@ -44,7 +46,7 @@ func readDir(dirPath string) (entries []string, err error) {
 func readDirFn(dirPath string, filter func(name string, typ os.FileMode) error) error {
 	f, err := os.Open(dirPath)
 	if err != nil {
-		if osErrToFileErr(err) == errFileNotFound {
+		if osErrToFileErr(err) == types.ErrFileNotFound {
 			return nil
 		}
 		return osErrToFileErr(err)
@@ -53,17 +55,17 @@ func readDirFn(dirPath string, filter func(name string, typ os.FileMode) error) 
 
 	fi, err := f.Stat()
 	if err != nil {
-		if osErrToFileErr(err) == errFileNotFound {
+		if osErrToFileErr(err) == types.ErrFileNotFound {
 			return nil
 		}
 		return osErrToFileErr(err)
 	}
 	if !fi.IsDir() {
-		return errFileNotFound
+		return types.ErrFileNotFound
 	}
 
 	err = readDirEntriesWindows(dirPath, f, -1, filter)
-	if osErrToFileErr(err) == errFileNotFound {
+	if osErrToFileErr(err) == types.ErrFileNotFound {
 		// The directory may disappear while the scanner is reading it.
 		return nil
 	}
@@ -83,12 +85,12 @@ func readDirN(dirPath string, count int) (entries []string, err error) {
 		return nil, osErrToFileErr(err)
 	}
 	if !fi.IsDir() {
-		return nil, errFileNotFound
+		return nil, types.ErrFileNotFound
 	}
 
 	err = readDirEntriesWindows(dirPath, f, count, func(name string, typ os.FileMode) error {
 		if typ.IsDir() {
-			name += SlashSeparator
+			name += types.SlashSeparator
 		}
 		entries = append(entries, name)
 		return nil
@@ -128,7 +130,7 @@ func readDirEntriesWindows(dirPath string, reader interface {
 			if skip {
 				continue
 			}
-			if filter(name, typ) == errDoneForNow {
+			if filter(name, typ) == types.ErrDoneForNow {
 				return nil
 			}
 			if count > 0 {
@@ -156,7 +158,7 @@ func windowsDirEntryType(dirPath string, entry os.DirEntry) (typ os.FileMode, sk
 	}
 	attrs, ok := fi.Sys().(*syscall.Win32FileAttributeData)
 	if ok && attrs.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		fi, err = os.Stat(pathJoin(dirPath, entry.Name()))
+		fi, err = os.Stat(types.PathJoin(dirPath, entry.Name()))
 		if err != nil {
 			if osIsNotExist(err) || isSysErrPathNotFound(err) || isSysErrTooManySymlinks(err) {
 				return 0, true, nil

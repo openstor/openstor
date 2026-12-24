@@ -32,6 +32,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
+
 	jsoniter "github.com/json-iterator/go"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
@@ -78,7 +82,7 @@ type FSObjects struct {
 	appendFileMapMu sync.Mutex
 
 	// To manage the appendRoutine go-routines
-	nsMutex *nsLockMap
+	nsMutex *storagelock.NSLockMap
 
 	// Lifecycle management for goroutines started in NewFSObjectLayer.
 	cancelCtx context.Context
@@ -89,8 +93,8 @@ type FSObjects struct {
 // Represents the background append file.
 type fsAppendFile struct {
 	sync.Mutex
-	parts    []PartInfo // List of parts appended.
-	filePath string     // Absolute path of the file in the temp location.
+	parts    []types.PartInfo // List of parts appended.
+	filePath string           // Absolute path of the file in the temp location.
 }
 
 // Initializes meta volume on all the fs path.
@@ -99,35 +103,35 @@ func initMetaVolumeFS(fsPath, fsUUID string) error {
 	// is the only place where it can be made less expensive
 	// optimizing all other calls. Create openstor meta volume,
 	// if it doesn't exist yet.
-	metaBucketPath := pathJoin(fsPath, openstorMetaBucket)
+	metaBucketPath := types.PathJoin(fsPath, types.OpenStorMetaBucket)
 
 	if err := os.MkdirAll(metaBucketPath, 0777); err != nil {
 		return err
 	}
 
-	metaTmpPath := pathJoin(fsPath, openstorMetaTmpBucket, fsUUID)
+	metaTmpPath := types.PathJoin(fsPath, types.OpenStorMetaTmpBucket, fsUUID)
 	if err := os.MkdirAll(metaTmpPath, 0777); err != nil {
 		return err
 	}
 
-	if err := os.MkdirAll(pathJoin(fsPath, dataUsageBucket), 0777); err != nil {
+	if err := os.MkdirAll(types.PathJoin(fsPath, types.DataUsageBucket), 0777); err != nil {
 		return err
 	}
 
-	metaMultipartPath := pathJoin(fsPath, openstorMetaMultipartBucket)
+	metaMultipartPath := types.PathJoin(fsPath, types.OpenStorMetaMultipartBucket)
 	return os.MkdirAll(metaMultipartPath, 0777)
 
 }
 
 // NewFSObjectLayer - initialize new fs object layer.
-func NewFSObjectLayer(ctx context.Context, fsPath string) (ObjectLayer, error) {
+func NewFSObjectLayer(ctx context.Context, fsPath string) (types.ObjectLayer, error) {
 	if fsPath == "" {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 
 	var err error
 	if fsPath, err = getValidPath(fsPath); err != nil {
-		if err == errMinDiskSize {
+		if err == types.ErrMinDiskSize {
 			return nil, config.ErrUnableToWriteInBackend(err).Hint("%s", err.Error())
 		}
 
@@ -165,7 +169,7 @@ func NewFSObjectLayer(ctx context.Context, fsPath string) (ObjectLayer, error) {
 		rwPool: &fsIOPool{
 			readersMap: make(map[string]*lock.RLockedFile),
 		},
-		nsMutex:       newNSLock(false),
+		nsMutex:       storagelock.NewNSLockMap(false),
 		listPool:      NewTreeWalkPool(globalLookupTimeout),
 		appendFileMap: make(map[string]*fsAppendFile),
 		diskMount:     mountinfo.IsLikelyMountPoint(fsPath),
@@ -191,8 +195,8 @@ func NewFSObjectLayer(ctx context.Context, fsPath string) (ObjectLayer, error) {
 	return fs, nil
 }
 
-// NewNSLock - initialize a new namespace RWLocker instance.
-func (fs *FSObjects) NewNSLock(bucket string, objects ...string) RWLocker {
+// NewNSLock - initialize a new namespace storagelock.RWLocker instance.
+func (fs *FSObjects) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
 	// lockers are explicitly 'nil' for FS mode since there are only local lockers
 	return fs.nsMutex.NewNSLock(nil, bucket, objects...)
 }
@@ -222,7 +226,7 @@ func (fs *FSObjects) Shutdown(ctx context.Context) error {
 	fs.fsFormatRlk.Close()
 
 	// Cleanup and delete tmp uuid.
-	return fsRemoveAll(ctx, pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID))
+	return fsRemoveAll(ctx, types.PathJoin(fs.fsPath, types.OpenStorMetaTmpBucket, fs.fsUUID))
 }
 
 // BackendInfo - returns backend information
@@ -231,12 +235,12 @@ func (fs *FSObjects) BackendInfo() madmin.BackendInfo {
 }
 
 // LocalStorageInfo - returns underlying storage statistics.
-func (fs *FSObjects) LocalStorageInfo(ctx context.Context) (StorageInfo, []error) {
+func (fs *FSObjects) LocalStorageInfo(ctx context.Context) (types.StorageInfo, []error) {
 	return fs.StorageInfo(ctx)
 }
 
 // StorageInfo - returns underlying storage statistics.
-func (fs *FSObjects) StorageInfo(_ context.Context) (StorageInfo, []error) {
+func (fs *FSObjects) StorageInfo(_ context.Context) (types.StorageInfo, []error) {
 	atomic.AddInt64(&fs.activeIOCount, 1)
 	defer func() {
 		atomic.AddInt64(&fs.activeIOCount, -1)
@@ -244,9 +248,9 @@ func (fs *FSObjects) StorageInfo(_ context.Context) (StorageInfo, []error) {
 
 	di, err := getDiskInfo(fs.fsPath)
 	if err != nil {
-		return StorageInfo{}, []error{err}
+		return types.StorageInfo{}, []error{err}
 	}
-	storageInfo := StorageInfo{
+	storageInfo := types.StorageInfo{
 		Disks: []madmin.Disk{
 			{
 				TotalSpace:     di.Total,
@@ -261,34 +265,34 @@ func (fs *FSObjects) StorageInfo(_ context.Context) (StorageInfo, []error) {
 }
 
 // NSScanner returns data usage stats of the current FS deployment
-func (fs *FSObjects) NSScanner(ctx context.Context, bf *bloomFilter, updates chan<- madmin.DataUsageInfo) error {
+func (fs *FSObjects) NSScanner(ctx context.Context, bf *types.BloomFilter, updates chan<- madmin.DataUsageInfo) error {
 	// Load bucket totals
-	var totalCache dataUsageCache
-	err := totalCache.load(ctx, fs, dataUsageCacheName)
+	var totalCache types.DataUsageCache
+	err := totalCache.Load(ctx, fs, dataUsageCacheName)
 	if err != nil {
 		return err
 	}
-	totalCache.Info.Name = dataUsageRoot
+	totalCache.Info.Name = types.DataUsageRoot
 	buckets, err := fs.ListBuckets(ctx)
 	if err != nil {
 		return err
 	}
-	totalCache.Info.BloomFilter = bf.bytes()
+	totalCache.Info.BloomFilter = bf.Bytes()
 
 	// Clear totals.
-	var root dataUsageEntry
-	if r := totalCache.root(); r != nil {
+	var root types.DataUsageEntry
+	if r := totalCache.Root(); r != nil {
 		root.Children = r.Children
 	}
-	totalCache.replace(dataUsageRoot, "", root)
+	totalCache.Replace(types.DataUsageRoot, "", root)
 
 	// Delete all buckets that does not exist anymore.
-	totalCache.keepBuckets(buckets)
+	totalCache.KeepBuckets(buckets)
 
 	for _, b := range buckets {
 		// Load bucket cache.
-		var bCache dataUsageCache
-		err := bCache.load(ctx, fs, path.Join(b.Name, dataUsageCacheName))
+		var bCache types.DataUsageCache
+		err := bCache.Load(ctx, fs, path.Join(b.Name, dataUsageCacheName))
 		if err != nil {
 			return err
 		}
@@ -306,31 +310,31 @@ func (fs *FSObjects) NSScanner(ctx context.Context, bf *bloomFilter, updates cha
 		globalLogger.LogIf(ctx, err)
 		cache.Info.BloomFilter = nil
 
-		if cache.root() == nil {
+		if cache.Root() == nil {
 			if intDataUpdateTracker.debug {
 				globalLogger.Info(color.Green("NSScanner:") + " No root added. Adding empty")
 			}
-			cache.replace(cache.Info.Name, dataUsageRoot, dataUsageEntry{})
+			cache.Replace(cache.Info.Name, types.DataUsageRoot, types.DataUsageEntry{})
 		}
 		if cache.Info.LastUpdate.After(bCache.Info.LastUpdate) {
 			if intDataUpdateTracker.debug {
 				globalLogger.Info(color.Green("NSScanner:")+" Saving bucket %q cache with %d entries", b.Name, len(cache.Cache))
 			}
-			globalLogger.LogIf(ctx, cache.save(ctx, fs, path.Join(b.Name, dataUsageCacheName)))
+			globalLogger.LogIf(ctx, cache.Save(ctx, fs, path.Join(b.Name, dataUsageCacheName)))
 		}
 		// Merge, save and send update.
 		// We do it even if unchanged.
-		cl := cache.clone()
-		entry := cl.flatten(*cl.root())
-		totalCache.replace(cl.Info.Name, dataUsageRoot, entry)
+		cl := cache.Clone()
+		entry := cl.Flatten(*cl.Root())
+		totalCache.Replace(cl.Info.Name, types.DataUsageRoot, entry)
 		if intDataUpdateTracker.debug {
 			globalLogger.Info(color.Green("NSScanner:")+" Saving totals cache with %d entries", len(totalCache.Cache))
 		}
 		totalCache.Info.LastUpdate = time.Now()
-		globalLogger.LogIf(ctx, totalCache.save(ctx, fs, dataUsageCacheName))
-		cloned := totalCache.clone()
-		updates <- cloned.dui(dataUsageRoot, buckets)
-		enforceFIFOQuotaBucket(ctx, fs, b.Name, cloned.bucketUsageInfo(b.Name))
+		globalLogger.LogIf(ctx, totalCache.Save(ctx, fs, dataUsageCacheName))
+		cloned := totalCache.Clone()
+		updates <- cloned.DUI(types.DataUsageRoot, buckets)
+		enforceFIFOQuotaBucket(ctx, fs, b.Name, cloned.BucketUsageInfo(b.Name))
 	}
 
 	return nil
@@ -339,7 +343,7 @@ func (fs *FSObjects) NSScanner(ctx context.Context, bf *bloomFilter, updates cha
 // scanBucket scans a single bucket in FS mode.
 // The updated cache for the bucket is returned.
 // A partially updated bucket may be returned.
-func (fs *FSObjects) scanBucket(ctx context.Context, bucket string, cache dataUsageCache) (dataUsageCache, error) {
+func (fs *FSObjects) scanBucket(ctx context.Context, bucket string, cache types.DataUsageCache) (types.DataUsageCache, error) {
 	// Get bucket policy
 	// Check if the current bucket has a configured lifecycle policy
 	lc, err := globalLifecycleSys.Get(bucket)
@@ -347,18 +351,18 @@ func (fs *FSObjects) scanBucket(ctx context.Context, bucket string, cache dataUs
 		if intDataUpdateTracker.debug {
 			globalLogger.Info(color.Green("scanBucket:") + " lifecycle: Active rules found")
 		}
-		cache.Info.lifeCycle = lc
+		cache.Info.LifeCycle = lc
 	}
 
 	// Load bucket info.
-	cache, err = scanDataFolder(ctx, fs.fsPath, cache, func(item scannerItem) (sizeSummary, error) {
+	cache, err = scanDataFolder(ctx, fs.fsPath, cache, func(item scannerItem) (types.SizeSummary, error) {
 		bucket, object := item.bucket, item.objectPath()
-		fsMetaBytes, err := xioutil.ReadFile(pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile))
+		fsMetaBytes, err := xioutil.ReadFile(types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile))
 		if err != nil && !osIsNotExist(err) {
 			if intDataUpdateTracker.debug {
 				globalLogger.Info(color.Green("scanBucket:")+" object return unexpected error: %v/%v: %w", item.bucket, item.objectPath(), err)
 			}
-			return sizeSummary{}, errSkipFile
+			return types.SizeSummary{}, types.ErrSkipFile
 		}
 
 		fsMeta := newFSMetaV1()
@@ -379,16 +383,16 @@ func (fs *FSObjects) scanBucket(ctx context.Context, bucket string, cache dataUs
 			if intDataUpdateTracker.debug {
 				globalLogger.Info(color.Green("scanBucket:")+" object path missing: %v: %w", item.Path, fiErr)
 			}
-			return sizeSummary{}, errSkipFile
+			return types.SizeSummary{}, types.ErrSkipFile
 		}
 
 		oi := fsMeta.ToObjectInfo(bucket, object, fi)
 		sz := item.applyActions(ctx, fs, actionMeta{oi: oi})
 		if sz >= 0 {
-			return sizeSummary{totalSize: sz}, nil
+			return types.SizeSummary{TotalSize: sz}, nil
 		}
 
-		return sizeSummary{totalSize: fi.Size()}, nil
+		return types.SizeSummary{TotalSize: fi.Size()}, nil
 	})
 
 	return cache, err
@@ -401,9 +405,9 @@ func (fs *FSObjects) scanBucket(ctx context.Context, bucket string, cache dataUs
 // compatible way for all operating systems.
 func (fs *FSObjects) getBucketDir(_ context.Context, bucket string) (string, error) {
 	if bucket == "" || bucket == "." || bucket == ".." {
-		return "", errVolumeNotFound
+		return "", types.ErrVolumeNotFound
 	}
-	bucketDir := pathJoin(fs.fsPath, bucket)
+	bucketDir := types.PathJoin(fs.fsPath, bucket)
 	return bucketDir, nil
 }
 
@@ -420,9 +424,9 @@ func (fs *FSObjects) statBucketDir(ctx context.Context, bucket string) (os.FileI
 }
 
 // MakeBucketWithLocation - create a new bucket, returns if it already exists.
-func (fs *FSObjects) MakeBucketWithLocation(ctx context.Context, bucket string, opts BucketOptions) error {
-	transaction := fs.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
-	locked, err := transaction.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
+func (fs *FSObjects) MakeBucketWithLocation(ctx context.Context, bucket string, opts types.BucketOptions) error {
+	transaction := fs.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+	locked, err := transaction.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		return err
 	}
@@ -430,12 +434,12 @@ func (fs *FSObjects) MakeBucketWithLocation(ctx context.Context, bucket string, 
 	defer transaction.Unlock()
 
 	if opts.LockEnabled || opts.VersioningEnabled {
-		return NotImplemented{}
+		return types.NotImplemented{}
 	}
 
 	// Verify if bucket is valid.
 	if s3utils.CheckValidBucketNameStrict(bucket) != nil {
-		return BucketNameInvalid{Bucket: bucket}
+		return types.BucketNameInvalid{Bucket: bucket}
 	}
 
 	defer ObjectPathUpdated(bucket + slashSeparator)
@@ -446,16 +450,16 @@ func (fs *FSObjects) MakeBucketWithLocation(ctx context.Context, bucket string, 
 
 	bucketDir, err := fs.getBucketDir(ctx, bucket)
 	if err != nil {
-		return toObjectErr(err, bucket)
+		return types.ToObjectErr(err, bucket)
 	}
 
 	if err = fsMkdir(ctx, bucketDir); err != nil {
-		return toObjectErr(err, bucket)
+		return types.ToObjectErr(err, bucket)
 	}
 
 	meta := newBucketMetadata(bucket)
 	if err := meta.Save(ctx, fs); err != nil {
-		return toObjectErr(err, bucket)
+		return types.ToObjectErr(err, bucket)
 	}
 
 	globalBucketMetadataSys.Set(bucket, meta)
@@ -470,7 +474,7 @@ func (fs *FSObjects) MakeBucketWithLocation(ctx context.Context, bucket string, 
 // DeleteBucketPolicy - only needed for FS in NAS mode
 
 // GetBucketInfo - fetch bucket metadata info.
-func (fs *FSObjects) GetBucketInfo(ctx context.Context, bucket string) (bi BucketInfo, e error) {
+func (fs *FSObjects) GetBucketInfo(ctx context.Context, bucket string) (bi types.BucketInfo, e error) {
 	atomic.AddInt64(&fs.activeIOCount, 1)
 	defer func() {
 		atomic.AddInt64(&fs.activeIOCount, -1)
@@ -478,7 +482,7 @@ func (fs *FSObjects) GetBucketInfo(ctx context.Context, bucket string) (bi Bucke
 
 	st, err := fs.statBucketDir(ctx, bucket)
 	if err != nil {
-		return bi, toObjectErr(err, bucket)
+		return bi, types.ToObjectErr(err, bucket)
 	}
 
 	createdTime := st.ModTime()
@@ -487,14 +491,14 @@ func (fs *FSObjects) GetBucketInfo(ctx context.Context, bucket string) (bi Bucke
 		createdTime = meta.Created
 	}
 
-	return BucketInfo{
+	return types.BucketInfo{
 		Name:    bucket,
 		Created: createdTime,
 	}, nil
 }
 
 // ListBuckets - list all s3 compatible buckets (directories) at fsPath.
-func (fs *FSObjects) ListBuckets(ctx context.Context) ([]BucketInfo, error) {
+func (fs *FSObjects) ListBuckets(ctx context.Context) ([]types.BucketInfo, error) {
 	if err := checkPathLength(fs.fsPath); err != nil {
 		globalLogger.LogIf(ctx, err)
 		return nil, err
@@ -507,18 +511,18 @@ func (fs *FSObjects) ListBuckets(ctx context.Context) ([]BucketInfo, error) {
 
 	entries, err := readDir(fs.fsPath)
 	if err != nil {
-		globalLogger.LogIf(ctx, errDiskNotFound)
-		return nil, toObjectErr(errDiskNotFound)
+		globalLogger.LogIf(ctx, types.ErrDiskNotFound)
+		return nil, types.ToObjectErr(types.ErrDiskNotFound)
 	}
 
-	bucketInfos := make([]BucketInfo, 0, len(entries))
+	bucketInfos := make([]types.BucketInfo, 0, len(entries))
 	for _, entry := range entries {
 		// Ignore all reserved bucket names and invalid bucket names.
 		if isReservedOrInvalidBucket(entry, false) {
 			continue
 		}
 		var fi os.FileInfo
-		fi, err = fsStatVolume(ctx, pathJoin(fs.fsPath, entry))
+		fi, err = fsStatVolume(ctx, types.PathJoin(fs.fsPath, entry))
 		// There seems like no practical reason to check for errors
 		// at this point, if there are indeed errors we can simply
 		// just ignore such buckets and list only those which
@@ -533,7 +537,7 @@ func (fs *FSObjects) ListBuckets(ctx context.Context) ([]BucketInfo, error) {
 			created = meta.Created
 		}
 
-		bucketInfos = append(bucketInfos, BucketInfo{
+		bucketInfos = append(bucketInfos, types.BucketInfo{
 			Name:    fi.Name(),
 			Created: created,
 		})
@@ -551,8 +555,8 @@ func (fs *FSObjects) ListBuckets(ctx context.Context) ([]BucketInfo, error) {
 // DeleteBucket - delete a bucket and all the metadata associated
 // with the bucket including pending multipart, object metadata.
 func (fs *FSObjects) DeleteBucket(ctx context.Context, bucket string, forceDelete bool) error {
-	transaction := fs.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
-	locked, err := transaction.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
+	transaction := fs.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+	locked, err := transaction.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		return err
 	}
@@ -566,18 +570,18 @@ func (fs *FSObjects) DeleteBucket(ctx context.Context, bucket string, forceDelet
 
 	bucketDir, err := fs.getBucketDir(ctx, bucket)
 	if err != nil {
-		return toObjectErr(err, bucket)
+		return types.ToObjectErr(err, bucket)
 	}
 
 	if !forceDelete {
 		// Attempt to delete regular bucket.
 		if err = fsRemoveDir(ctx, bucketDir); err != nil {
-			return toObjectErr(err, bucket)
+			return types.ToObjectErr(err, bucket)
 		}
 	} else {
-		tmpBucketPath := pathJoin(fs.fsPath, openstorMetaTmpBucket, bucket+"."+mustGetUUID())
+		tmpBucketPath := types.PathJoin(fs.fsPath, types.OpenStorMetaTmpBucket, bucket+"."+mustGetUUID())
 		if err = fsSimpleRenameFile(ctx, bucketDir, tmpBucketPath); err != nil {
-			return toObjectErr(err, bucket)
+			return types.ToObjectErr(err, bucket)
 		}
 
 		go func() {
@@ -586,9 +590,9 @@ func (fs *FSObjects) DeleteBucket(ctx context.Context, bucket string, forceDelet
 	}
 
 	// Cleanup all the bucket metadata.
-	openstorMetadataBucketDir := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket)
+	openstorMetadataBucketDir := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket)
 	if err = fsRemoveAll(ctx, openstorMetadataBucketDir); err != nil {
-		return toObjectErr(err, bucket)
+		return types.ToObjectErr(err, bucket)
 	}
 
 	// Delete all bucket metadata.
@@ -602,19 +606,19 @@ func (fs *FSObjects) DeleteBucket(ctx context.Context, bucket string, forceDelet
 // CopyObject - copy object source object to destination object.
 // if source object and destination object are same we only
 // update metadata.
-func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo ObjectInfo, srcOpts, dstOpts ObjectOptions) (oi ObjectInfo, err error) {
+func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo types.ObjectInfo, srcOpts, dstOpts types.ObjectOptions) (oi types.ObjectInfo, err error) {
 	if err = checkConditionalCopyOptions(dstOpts); err != nil {
 		return oi, err
 	}
-	if srcOpts.VersionID != "" && srcOpts.VersionID != nullVersionID {
-		return oi, VersionNotFound{
+	if srcOpts.VersionID != "" && srcOpts.VersionID != types.NullVersionID {
+		return oi, types.VersionNotFound{
 			Bucket:    srcBucket,
 			Object:    srcObject,
 			VersionID: srcOpts.VersionID,
 		}
 	}
 
-	cpSrcDstSame := isStringEqual(pathJoin(srcBucket, srcObject), pathJoin(dstBucket, dstObject))
+	cpSrcDstSame := types.IsStringEqual(types.PathJoin(srcBucket, srcObject), types.PathJoin(dstBucket, dstObject))
 	defer ObjectPathUpdated(path.Join(dstBucket, dstObject))
 
 	// Self-copy must serialize with ordinary PUT, conditional PUT and DELETE.
@@ -635,15 +639,15 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 	}()
 
 	if _, err := fs.statBucketDir(ctx, srcBucket); err != nil {
-		return oi, toObjectErr(err, srcBucket)
+		return oi, types.ToObjectErr(err, srcBucket)
 	}
 	if dstOpts.RequireNewObject {
 		if err = requireNewObject(ctx, dstBucket, dstObject, fs.getObjectInfo); err != nil {
-			return oi, toObjectErr(err, dstBucket, dstObject)
+			return oi, types.ToObjectErr(err, dstBucket, dstObject)
 		}
 	}
 
-	var currentCopySource ObjectInfo
+	var currentCopySource types.ObjectInfo
 	if cpSrcDstSame {
 		expected := dstOpts.CopySourceExpected
 		identityOnly := dstOpts.CopySourceIdentityOnly
@@ -652,27 +656,27 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 			identityOnly = true
 		}
 		currentCopySource, err = fs.getObjectInfo(ctx, srcBucket, srcObject)
-		if isErrObjectNotFound(toObjectErr(err, srcBucket, srcObject)) {
-			return oi, PreConditionFailed{}
+		if types.IsErrObjectNotFound(types.ToObjectErr(err, srcBucket, srcObject)) {
+			return oi, types.PreConditionFailed{}
 		}
 		if err != nil {
-			return oi, toObjectErr(err, srcBucket, srcObject)
+			return oi, types.ToObjectErr(err, srcBucket, srcObject)
 		}
 		// The HTTP reader may have returned decrypted/compressed metadata;
 		// CopySourceExpected carries the original storage snapshot instead.
 		if !sameCopySource(currentCopySource, expected, identityOnly) {
-			return oi, PreConditionFailed{}
+			return oi, types.PreConditionFailed{}
 		}
 	}
 
-	if cpSrcDstSame && srcInfo.metadataOnly {
-		fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, srcBucket, srcObject, fs.metaJSONFile)
+	if cpSrcDstSame && srcInfo.MetadataOnly {
+		fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, srcBucket, srcObject, fs.metaJSONFile)
 		wlk, err := fs.rwPool.Write(fsMetaPath)
 		if err != nil {
 			wlk, err = fs.rwPool.Create(fsMetaPath)
 			if err != nil {
 				globalLogger.LogIf(ctx, err)
-				return oi, toObjectErr(err, srcBucket, srcObject)
+				return oi, types.ToObjectErr(err, srcBucket, srcObject)
 			}
 		}
 		// This close will allow for locks to be synchronized on `fs.json`.
@@ -693,7 +697,7 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 		fsMeta.Meta["etag"] = currentCopySource.ETag
 		// Metadata replacement does not rewrite the source bytes. Keep the
 		// physical compression description attached to those same bytes.
-		for _, key := range []string{ReservedMetadataPrefix + "compression", ReservedMetadataPrefix + "actual-size"} {
+		for _, key := range []string{types.ReservedMetadataPrefix + "compression", types.ReservedMetadataPrefix + "actual-size"} {
 			if value, ok := currentCopySource.UserDefined[key]; ok {
 				fsMeta.Meta[key] = value
 			} else {
@@ -701,13 +705,13 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 			}
 		}
 		if _, err = fsMeta.WriteTo(wlk); err != nil {
-			return oi, toObjectErr(err, srcBucket, srcObject)
+			return oi, types.ToObjectErr(err, srcBucket, srcObject)
 		}
 
 		// Stat the file to get file size.
-		fi, err := fsStatFile(ctx, pathJoin(fs.fsPath, srcBucket, srcObject))
+		fi, err := fsStatFile(ctx, types.PathJoin(fs.fsPath, srcBucket, srcObject))
 		if err != nil {
-			return oi, toObjectErr(err, srcBucket, srcObject)
+			return oi, types.ToObjectErr(err, srcBucket, srcObject)
 		}
 
 		// Return the new object info.
@@ -715,12 +719,12 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 	}
 
 	if err := checkPutObjectArgs(ctx, dstBucket, dstObject, fs); err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
 
-	objInfo, err := fs.putObject(ctx, dstBucket, dstObject, srcInfo.PutObjReader, ObjectOptions{ServerSideEncryption: dstOpts.ServerSideEncryption, UserDefined: srcInfo.UserDefined})
+	objInfo, err := fs.putObject(ctx, dstBucket, dstObject, srcInfo.PutObjReader, types.ObjectOptions{ServerSideEncryption: dstOpts.ServerSideEncryption, UserDefined: srcInfo.UserDefined})
 	if err != nil {
-		return oi, toObjectErr(err, dstBucket, dstObject)
+		return oi, types.ToObjectErr(err, dstBucket, dstObject)
 	}
 
 	return objInfo, nil
@@ -728,9 +732,9 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 
 // GetObjectNInfo - returns object info and a reader for object
 // content.
-func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, rs *HTTPRangeSpec, h http.Header, lockType LockType, opts ObjectOptions) (gr *GetObjectReader, err error) {
-	if opts.VersionID != "" && opts.VersionID != nullVersionID {
-		return nil, VersionNotFound{
+func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, lockType types.LockType, opts types.ObjectOptions) (gr *types.GetObjectReader, err error) {
+	if opts.VersionID != "" && opts.VersionID != types.NullVersionID {
+		return nil, types.VersionNotFound{
 			Bucket:    bucket,
 			Object:    object,
 			VersionID: opts.VersionID,
@@ -746,22 +750,22 @@ func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, 
 	}()
 
 	if _, err = fs.statBucketDir(ctx, bucket); err != nil {
-		return nil, toObjectErr(err, bucket)
+		return nil, types.ToObjectErr(err, bucket)
 	}
 
 	var nsUnlocker = func() {}
 
-	if lockType != noLock {
+	if lockType != types.NoLock {
 		// Lock the object before reading.
 		lock := fs.NewNSLock(bucket, object)
 		switch lockType {
-		case writeLock:
+		case types.WriteLock:
 			ctx, err = lock.GetLock(ctx, globalOperationTimeout)
 			if err != nil {
 				return nil, err
 			}
 			nsUnlocker = lock.Unlock
-		case readLock:
+		case types.ReadLock:
 			ctx, err = lock.GetRLock(ctx, globalOperationTimeout)
 			if err != nil {
 				return nil, err
@@ -771,26 +775,26 @@ func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, 
 	}
 
 	// Otherwise we get the object info
-	var objInfo ObjectInfo
+	var objInfo types.ObjectInfo
 	if objInfo, err = fs.getObjectInfo(ctx, bucket, object); err != nil {
 		nsUnlocker()
-		return nil, toObjectErr(err, bucket, object)
+		return nil, types.ToObjectErr(err, bucket, object)
 	}
 	// For a directory, we need to return a reader that returns no bytes.
-	if HasSuffix(object, SlashSeparator) {
+	if types.HasSuffix(object, types.SlashSeparator) {
 		// The lock taken above is released when
 		// objReader.Close() is called by the caller.
 		return NewGetObjectReaderFromReader(bytes.NewBuffer(nil), objInfo, opts, nsUnlocker)
 	}
 	// Take a rwPool lock for metadata update
 	rwPoolUnlocker := func() {}
-	if bucket != openstorMetaBucket && lockType != noLock {
-		fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
+	if bucket != types.OpenStorMetaBucket && lockType != types.NoLock {
+		fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 		_, err = fs.rwPool.Open(fsMetaPath)
-		if err != nil && err != errFileNotFound {
+		if err != nil && err != types.ErrFileNotFound {
 			globalLogger.LogIf(ctx, err)
 			nsUnlocker()
-			return nil, toObjectErr(err, bucket, object)
+			return nil, types.ToObjectErr(err, bucket, object)
 		}
 		// Need to clean up lock after getObject is
 		// completed.
@@ -803,12 +807,12 @@ func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, 
 	}
 
 	// Read the object, doesn't exist returns an s3 compatible error.
-	fsObjPath := pathJoin(fs.fsPath, bucket, object)
+	fsObjPath := types.PathJoin(fs.fsPath, bucket, object)
 	readCloser, size, err := fsOpenFile(ctx, fsObjPath, off)
 	if err != nil {
 		rwPoolUnlocker()
 		nsUnlocker()
-		return nil, toObjectErr(err, bucket, object)
+		return nil, types.ToObjectErr(err, bucket, object)
 	}
 
 	closeFn := func() {
@@ -818,7 +822,7 @@ func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, 
 
 	// Check if range is valid
 	if off > size || off+length > size {
-		err = InvalidRange{off, length, size}
+		err = types.InvalidRange{OffsetBegin: off, OffsetEnd: length, ResourceSize: size}
 		globalLogger.LogIf(ctx, err, logger.Application)
 		closeFn()
 		rwPoolUnlocker()
@@ -834,35 +838,35 @@ func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, 
 //nolint:unused
 func (fs *FSObjects) getObject(ctx context.Context, bucket, object string, offset int64, length int64, writer io.Writer, etag string, lock bool) (err error) {
 	if _, err = fs.statBucketDir(ctx, bucket); err != nil {
-		return toObjectErr(err, bucket)
+		return types.ToObjectErr(err, bucket)
 	}
 
 	// Offset cannot be negative.
 	if offset < 0 {
-		globalLogger.LogIf(ctx, errUnexpected, logger.Application)
-		return toObjectErr(errUnexpected, bucket, object)
+		globalLogger.LogIf(ctx, types.ErrUnexpected, logger.Application)
+		return types.ToObjectErr(types.ErrUnexpected, bucket, object)
 	}
 
 	// Writer cannot be nil.
 	if writer == nil {
-		globalLogger.LogIf(ctx, errUnexpected, logger.Application)
-		return toObjectErr(errUnexpected, bucket, object)
+		globalLogger.LogIf(ctx, types.ErrUnexpected, logger.Application)
+		return types.ToObjectErr(types.ErrUnexpected, bucket, object)
 	}
 
 	// If its a directory request, we return an empty body.
-	if HasSuffix(object, SlashSeparator) {
+	if types.HasSuffix(object, types.SlashSeparator) {
 		_, err = writer.Write([]byte(""))
 		globalLogger.LogIf(ctx, err)
-		return toObjectErr(err, bucket, object)
+		return types.ToObjectErr(err, bucket, object)
 	}
 
-	if bucket != openstorMetaBucket {
-		fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
+	if bucket != types.OpenStorMetaBucket {
+		fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 		if lock {
 			_, err = fs.rwPool.Open(fsMetaPath)
-			if err != nil && err != errFileNotFound {
+			if err != nil && err != types.ErrFileNotFound {
 				globalLogger.LogIf(ctx, err)
-				return toObjectErr(err, bucket, object)
+				return types.ToObjectErr(err, bucket, object)
 			}
 			defer fs.rwPool.Close(fsMetaPath)
 		}
@@ -871,19 +875,19 @@ func (fs *FSObjects) getObject(ctx context.Context, bucket, object string, offse
 	if etag != "" && etag != defaultEtag {
 		objEtag, perr := fs.getObjectETag(ctx, bucket, object, lock)
 		if perr != nil {
-			return toObjectErr(perr, bucket, object)
+			return types.ToObjectErr(perr, bucket, object)
 		}
 		if objEtag != etag {
-			globalLogger.LogIf(ctx, InvalidETag{}, logger.Application)
-			return toObjectErr(InvalidETag{}, bucket, object)
+			globalLogger.LogIf(ctx, types.InvalidETag{}, logger.Application)
+			return types.ToObjectErr(types.InvalidETag{}, bucket, object)
 		}
 	}
 
 	// Read the object, doesn't exist returns an s3 compatible error.
-	fsObjPath := pathJoin(fs.fsPath, bucket, object)
+	fsObjPath := types.PathJoin(fs.fsPath, bucket, object)
 	reader, size, err := fsOpenFile(ctx, fsObjPath, offset)
 	if err != nil {
-		return toObjectErr(err, bucket, object)
+		return types.ToObjectErr(err, bucket, object)
 	}
 	defer reader.Close()
 
@@ -894,7 +898,7 @@ func (fs *FSObjects) getObject(ctx context.Context, bucket, object string, offse
 
 	// Reply back invalid range if the input offset and length fall out of range.
 	if offset > size || offset+length > size {
-		err = InvalidRange{offset, length, size}
+		err = types.InvalidRange{OffsetBegin: offset, OffsetEnd: length, ResourceSize: size}
 		globalLogger.LogIf(ctx, err, logger.Application)
 		return err
 	}
@@ -904,7 +908,7 @@ func (fs *FSObjects) getObject(ctx context.Context, bucket, object string, offse
 	if err == io.ErrClosedPipe {
 		err = nil
 	}
-	return toObjectErr(err, bucket, object)
+	return types.ToObjectErr(err, bucket, object)
 }
 
 // Create a new fs.json file, if the existing one is corrupt. Should happen very rarely.
@@ -933,17 +937,17 @@ func (fs *FSObjects) defaultFsJSON(object string) fsMetaV1 {
 	return fsMeta
 }
 
-func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object string) (oi ObjectInfo, e error) {
+func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object string) (oi types.ObjectInfo, e error) {
 	fsMeta := fsMetaV1{}
-	if HasSuffix(object, SlashSeparator) {
-		fi, err := fsStatDir(ctx, pathJoin(fs.fsPath, bucket, object))
+	if types.HasSuffix(object, types.SlashSeparator) {
+		fi, err := fsStatDir(ctx, types.PathJoin(fs.fsPath, bucket, object))
 		if err != nil {
 			return oi, err
 		}
 		return fsMeta.ToObjectInfo(bucket, object, fi), nil
 	}
 
-	fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
+	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 	// Read `fs.json` to perhaps contend with
 	// parallel Put() operations.
 
@@ -964,18 +968,18 @@ func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object s
 	}
 
 	// Return a default etag and content-type based on the object's extension.
-	if err == errFileNotFound {
+	if err == types.ErrFileNotFound {
 		fsMeta = fs.defaultFsJSON(object)
 	}
 
 	// Ignore if `fs.json` is not available, this is true for pre-existing data.
-	if err != nil && err != errFileNotFound {
+	if err != nil && err != types.ErrFileNotFound {
 		globalLogger.LogIf(ctx, err)
 		return oi, err
 	}
 
 	// Stat the file to get file size.
-	fi, err := fsStatFile(ctx, pathJoin(fs.fsPath, bucket, object))
+	fi, err := fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
 	if err != nil {
 		return oi, err
 	}
@@ -984,21 +988,21 @@ func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object s
 }
 
 // getObjectInfo - wrapper for reading object metadata and constructs ObjectInfo.
-func (fs *FSObjects) getObjectInfo(ctx context.Context, bucket, object string) (oi ObjectInfo, e error) {
-	if strings.HasSuffix(object, SlashSeparator) && !fs.isObjectDir(bucket, object) {
-		return oi, errFileNotFound
+func (fs *FSObjects) getObjectInfo(ctx context.Context, bucket, object string) (oi types.ObjectInfo, e error) {
+	if strings.HasSuffix(object, types.SlashSeparator) && !fs.isObjectDir(bucket, object) {
+		return oi, types.ErrFileNotFound
 	}
 
 	fsMeta := fsMetaV1{}
-	if HasSuffix(object, SlashSeparator) {
-		fi, err := fsStatDir(ctx, pathJoin(fs.fsPath, bucket, object))
+	if types.HasSuffix(object, types.SlashSeparator) {
+		fi, err := fsStatDir(ctx, types.PathJoin(fs.fsPath, bucket, object))
 		if err != nil {
 			return oi, err
 		}
 		return fsMeta.ToObjectInfo(bucket, object, fi), nil
 	}
 
-	fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
+	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 	// Read `fs.json` to perhaps contend with
 	// parallel Put() operations.
 
@@ -1014,18 +1018,18 @@ func (fs *FSObjects) getObjectInfo(ctx context.Context, bucket, object string) (
 	}
 
 	// Return a default etag and content-type based on the object's extension.
-	if err == errFileNotFound {
+	if err == types.ErrFileNotFound {
 		fsMeta = fs.defaultFsJSON(object)
 	}
 
 	// Ignore if `fs.json` is not available, this is true for pre-existing data.
-	if err != nil && err != errFileNotFound {
+	if err != nil && err != types.ErrFileNotFound {
 		globalLogger.LogIf(ctx, err)
 		return oi, err
 	}
 
 	// Stat the file to get file size.
-	fi, err := fsStatFile(ctx, pathJoin(fs.fsPath, bucket, object))
+	fi, err := fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
 	if err != nil {
 		return oi, err
 	}
@@ -1034,7 +1038,7 @@ func (fs *FSObjects) getObjectInfo(ctx context.Context, bucket, object string) (
 }
 
 // getObjectInfoWithLock - reads object metadata and replies back ObjectInfo.
-func (fs *FSObjects) getObjectInfoWithLock(ctx context.Context, bucket, object string) (oi ObjectInfo, err error) {
+func (fs *FSObjects) getObjectInfoWithLock(ctx context.Context, bucket, object string) (oi types.ObjectInfo, err error) {
 	// Lock the object before reading.
 	lk := fs.NewNSLock(bucket, object)
 	ctx, err = lk.GetRLock(ctx, globalOperationTimeout)
@@ -1051,17 +1055,17 @@ func (fs *FSObjects) getObjectInfoWithLock(ctx context.Context, bucket, object s
 		return oi, err
 	}
 
-	if strings.HasSuffix(object, SlashSeparator) && !fs.isObjectDir(bucket, object) {
-		return oi, errFileNotFound
+	if strings.HasSuffix(object, types.SlashSeparator) && !fs.isObjectDir(bucket, object) {
+		return oi, types.ErrFileNotFound
 	}
 
 	return fs.getObjectInfo(ctx, bucket, object)
 }
 
 // GetObjectInfo - reads object metadata and replies back ObjectInfo.
-func (fs *FSObjects) GetObjectInfo(ctx context.Context, bucket, object string, opts ObjectOptions) (oi ObjectInfo, e error) {
-	if opts.VersionID != "" && opts.VersionID != nullVersionID {
-		return oi, VersionNotFound{
+func (fs *FSObjects) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (oi types.ObjectInfo, e error) {
+	if opts.VersionID != "" && opts.VersionID != types.NullVersionID {
+		return oi, types.VersionNotFound{
 			Bucket:    bucket,
 			Object:    object,
 			VersionID: opts.VersionID,
@@ -1077,23 +1081,23 @@ func (fs *FSObjects) GetObjectInfo(ctx context.Context, bucket, object string, o
 	}
 
 	oi, err := fs.getObjectInfoWithLock(ctx, bucket, object)
-	if err == errCorruptedFormat || err == io.EOF {
+	if err == types.ErrCorruptedFormat || err == io.EOF {
 		lk := fs.NewNSLock(bucket, object)
 		ctx, err = lk.GetLock(ctx, globalOperationTimeout)
 		if err != nil {
-			return oi, toObjectErr(err, bucket, object)
+			return oi, types.ToObjectErr(err, bucket, object)
 		}
 
-		fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
+		fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 		err = fs.createFsJSON(object, fsMetaPath)
 		lk.Unlock()
 		if err != nil {
-			return oi, toObjectErr(err, bucket, object)
+			return oi, types.ToObjectErr(err, bucket, object)
 		}
 
 		oi, err = fs.getObjectInfoWithLock(ctx, bucket, object)
 	}
-	return oi, toObjectErr(err, bucket, object)
+	return oi, types.ToObjectErr(err, bucket, object)
 }
 
 // This function does the following check, suppose
@@ -1102,10 +1106,10 @@ func (fs *FSObjects) GetObjectInfo(ctx context.Context, bucket, object string, o
 func (fs *FSObjects) parentDirIsObject(ctx context.Context, bucket, parent string) bool {
 	var isParentDirObject func(string) bool
 	isParentDirObject = func(p string) bool {
-		if p == "." || p == SlashSeparator {
+		if p == "." || p == types.SlashSeparator {
 			return false
 		}
-		if fsIsFile(ctx, pathJoin(fs.fsPath, bucket, p)) {
+		if fsIsFile(ctx, types.PathJoin(fs.fsPath, bucket, p)) {
 			// If there is already a file at prefix "p", return true.
 			return true
 		}
@@ -1120,13 +1124,13 @@ func (fs *FSObjects) parentDirIsObject(ctx context.Context, bucket, parent strin
 // until EOF, writes data directly to configured filesystem path.
 // Additionally writes `fs.json` which carries the necessary metadata
 // for future object operations.
-func (fs *FSObjects) PutObject(ctx context.Context, bucket string, object string, r *PutObjReader, opts ObjectOptions) (objInfo ObjectInfo, err error) {
+func (fs *FSObjects) PutObject(ctx context.Context, bucket string, object string, r *types.PutObjReader, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	if opts.Versioned || opts.TransitionRestore != nil || opts.TransitionStatus != "" || opts.TransitionedObject != nil || opts.TransitionExpected != nil {
-		return objInfo, NotImplemented{}
+		return objInfo, types.NotImplemented{}
 	}
 
 	if err := checkPutObjectArgs(ctx, bucket, object, fs); err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
 
 	// Lock the object.
@@ -1139,10 +1143,10 @@ func (fs *FSObjects) PutObject(ctx context.Context, bucket string, object string
 	defer lk.Unlock()
 	defer ObjectPathUpdated(path.Join(bucket, object))
 	if opts.RequireNewObject || opts.IfMatch != nil {
-		if err = checkObjectWritePreconditions(ctx, bucket, object, opts, func(ctx context.Context, bucket, object string, _ ObjectOptions) (ObjectInfo, error) {
+		if err = checkObjectWritePreconditions(ctx, bucket, object, opts, func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
 			return fs.getObjectInfo(ctx, bucket, object)
 		}); err != nil {
-			return objInfo, toObjectErr(err, bucket, object)
+			return objInfo, types.ToObjectErr(err, bucket, object)
 		}
 	}
 
@@ -1155,7 +1159,7 @@ func (fs *FSObjects) PutObject(ctx context.Context, bucket string, object string
 }
 
 // putObject - wrapper for PutObject
-func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string, r *PutObjReader, opts ObjectOptions) (objInfo ObjectInfo, retErr error) {
+func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string, r *types.PutObjReader, opts types.ObjectOptions) (objInfo types.ObjectInfo, retErr error) {
 	data := r.Reader
 
 	// No metadata is set, allocate a new one.
@@ -1164,7 +1168,7 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 
 	// Validate if bucket name is valid and exists.
 	if _, err = fs.statBucketDir(ctx, bucket); err != nil {
-		return ObjectInfo{}, toObjectErr(err, bucket)
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket)
 	}
 
 	fsMeta := newFSMetaV1()
@@ -1176,41 +1180,41 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 	if isObjectDir(object, data.Size()) {
 		// Check if an object is present as one of the parent dir.
 		if fs.parentDirIsObject(ctx, bucket, path.Dir(object)) {
-			return ObjectInfo{}, toObjectErr(errFileParentIsFile, bucket, object)
+			return types.ObjectInfo{}, types.ToObjectErr(types.ErrFileParentIsFile, bucket, object)
 		}
-		if err = mkdirAll(pathJoin(fs.fsPath, bucket, object), 0777); err != nil {
+		if err = mkdirAll(types.PathJoin(fs.fsPath, bucket, object), 0777); err != nil {
 			globalLogger.LogIf(ctx, err)
-			return ObjectInfo{}, toObjectErr(err, bucket, object)
+			return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 		}
 		var fi os.FileInfo
-		if fi, err = fsStatDir(ctx, pathJoin(fs.fsPath, bucket, object)); err != nil {
-			return ObjectInfo{}, toObjectErr(err, bucket, object)
+		if fi, err = fsStatDir(ctx, types.PathJoin(fs.fsPath, bucket, object)); err != nil {
+			return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 		}
 		return fsMeta.ToObjectInfo(bucket, object, fi), nil
 	}
 
 	// Check if an object is present as one of the parent dir.
 	if fs.parentDirIsObject(ctx, bucket, path.Dir(object)) {
-		return ObjectInfo{}, toObjectErr(errFileParentIsFile, bucket, object)
+		return types.ObjectInfo{}, types.ToObjectErr(types.ErrFileParentIsFile, bucket, object)
 	}
 
 	// Validate input data size and it can never be less than zero.
 	if data.Size() < -1 {
-		globalLogger.LogIf(ctx, errInvalidArgument, logger.Application)
-		return ObjectInfo{}, errInvalidArgument
+		globalLogger.LogIf(ctx, types.ErrInvalidArgument, logger.Application)
+		return types.ObjectInfo{}, types.ErrInvalidArgument
 	}
 
 	var wlk *lock.LockedFile
-	if bucket != openstorMetaBucket {
-		bucketMetaDir := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix)
-		fsMetaPath := pathJoin(bucketMetaDir, bucket, object, fs.metaJSONFile)
+	if bucket != types.OpenStorMetaBucket {
+		bucketMetaDir := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix)
+		fsMetaPath := types.PathJoin(bucketMetaDir, bucket, object, fs.metaJSONFile)
 		wlk, err = fs.rwPool.Write(fsMetaPath)
 		var freshFile bool
 		if err != nil {
 			wlk, err = fs.rwPool.Create(fsMetaPath)
 			if err != nil {
 				globalLogger.LogIf(ctx, err)
-				return ObjectInfo{}, toObjectErr(err, bucket, object)
+				return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 			}
 			freshFile = true
 		}
@@ -1223,7 +1227,7 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 			// We should preserve the `fs.json` of any
 			// existing object
 			if retErr != nil && freshFile {
-				tmpDir := pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID)
+				tmpDir := types.PathJoin(fs.fsPath, types.OpenStorMetaTmpBucket, fs.fsUUID)
 				fsRemoveMeta(ctx, bucketMetaDir, fsMetaPath, tmpDir)
 			}
 		}()
@@ -1234,7 +1238,7 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 	// so that cleaning it up will be easy if the server goes down.
 	tempObj := mustGetUUID()
 
-	fsTmpObjPath := pathJoin(fs.fsPath, openstorMetaTmpBucket, fs.fsUUID, tempObj)
+	fsTmpObjPath := types.PathJoin(fs.fsPath, types.OpenStorMetaTmpBucket, fs.fsUUID, tempObj)
 	bytesWritten, err := fsCreateFile(ctx, fsTmpObjPath, data, data.Size())
 
 	// Delete the temporary object in the case of a
@@ -1243,33 +1247,33 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 	defer fsRemoveFile(ctx, fsTmpObjPath)
 
 	if err != nil {
-		return ObjectInfo{}, toObjectErr(err, bucket, object)
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 	fsMeta.Meta["etag"] = r.MD5CurrentHexString()
 
 	// Should return IncompleteBody{} error when reader has fewer
 	// bytes than specified in request header.
 	if bytesWritten < data.Size() {
-		return ObjectInfo{}, IncompleteBody{Bucket: bucket, Object: object}
+		return types.ObjectInfo{}, types.IncompleteBody{Bucket: bucket, Object: object}
 	}
 
 	// Entire object was written to the temp location, now it's safe to rename it to the actual location.
-	fsNSObjPath := pathJoin(fs.fsPath, bucket, object)
+	fsNSObjPath := types.PathJoin(fs.fsPath, bucket, object)
 	if err = fsRenameFile(ctx, fsTmpObjPath, fsNSObjPath); err != nil {
-		return ObjectInfo{}, toObjectErr(err, bucket, object)
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
-	if bucket != openstorMetaBucket {
+	if bucket != types.OpenStorMetaBucket {
 		// Write FS metadata after a successful namespace operation.
 		if _, err = fsMeta.WriteTo(wlk); err != nil {
-			return ObjectInfo{}, toObjectErr(err, bucket, object)
+			return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 		}
 	}
 
 	// Stat the file to fetch timestamp, size.
-	fi, err := fsStatFile(ctx, pathJoin(fs.fsPath, bucket, object))
+	fi, err := fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
 	if err != nil {
-		return ObjectInfo{}, toObjectErr(err, bucket, object)
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
 	// Success.
@@ -1278,12 +1282,12 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 
 // DeleteObjects - deletes an object from a bucket, this operation is destructive
 // and there are no rollbacks supported.
-func (fs *FSObjects) DeleteObjects(ctx context.Context, bucket string, objects []ObjectToDelete, opts ObjectOptions) ([]DeletedObject, []error) {
+func (fs *FSObjects) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
 	errs := make([]error, len(objects))
-	dobjects := make([]DeletedObject, len(objects))
+	dobjects := make([]types.DeletedObject, len(objects))
 	for idx, object := range objects {
 		if object.VersionID != "" {
-			errs[idx] = VersionNotFound{
+			errs[idx] = types.VersionNotFound{
 				Bucket:    bucket,
 				Object:    object.ObjectName,
 				VersionID: object.VersionID,
@@ -1291,8 +1295,8 @@ func (fs *FSObjects) DeleteObjects(ctx context.Context, bucket string, objects [
 			continue
 		}
 		_, errs[idx] = fs.DeleteObject(ctx, bucket, object.ObjectName, opts)
-		if errs[idx] == nil || isErrObjectNotFound(errs[idx]) {
-			dobjects[idx] = DeletedObject{
+		if errs[idx] == nil || types.IsErrObjectNotFound(errs[idx]) {
+			dobjects[idx] = types.DeletedObject{
 				ObjectName: object.ObjectName,
 			}
 			errs[idx] = nil
@@ -1303,12 +1307,12 @@ func (fs *FSObjects) DeleteObjects(ctx context.Context, bucket string, objects [
 
 // DeleteObject - deletes an object from a bucket, this operation is destructive
 // and there are no rollbacks supported.
-func (fs *FSObjects) DeleteObject(ctx context.Context, bucket, object string, opts ObjectOptions) (objInfo ObjectInfo, err error) {
+func (fs *FSObjects) DeleteObject(ctx context.Context, bucket, object string, opts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	if opts.TransitionStatus != "" || opts.TransitionedObject != nil || opts.TransitionExpected != nil {
-		return objInfo, NotImplemented{}
+		return objInfo, types.NotImplemented{}
 	}
-	if opts.VersionID != "" && opts.VersionID != nullVersionID {
-		return objInfo, VersionNotFound{
+	if opts.VersionID != "" && opts.VersionID != types.NullVersionID {
+		return objInfo, types.VersionNotFound{
 			Bucket:    bucket,
 			Object:    object,
 			VersionID: opts.VersionID,
@@ -1337,33 +1341,33 @@ func (fs *FSObjects) DeleteObject(ctx context.Context, bucket, object string, op
 	}()
 
 	if _, err = fs.statBucketDir(ctx, bucket); err != nil {
-		return objInfo, toObjectErr(err, bucket)
+		return objInfo, types.ToObjectErr(err, bucket)
 	}
 
-	if err = checkObjectDeletePreconditions(ctx, bucket, object, opts, func(ctx context.Context, bucket, object string, _ ObjectOptions) (ObjectInfo, error) {
+	if err = checkObjectDeletePreconditions(ctx, bucket, object, opts, func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
 		return fs.getObjectInfo(ctx, bucket, object)
 	}); err != nil {
-		return objInfo, toObjectErr(err, bucket, object)
+		return objInfo, types.ToObjectErr(err, bucket, object)
 	}
 
 	var rwlk *lock.LockedFile
 
-	openstorMetaBucketDir := pathJoin(fs.fsPath, openstorMetaBucket)
-	fsMetaPath := pathJoin(openstorMetaBucketDir, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
-	if bucket != openstorMetaBucket {
+	openstorMetaBucketDir := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket)
+	fsMetaPath := types.PathJoin(openstorMetaBucketDir, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
+	if bucket != types.OpenStorMetaBucket {
 		rwlk, err = fs.rwPool.Write(fsMetaPath)
-		if err != nil && err != errFileNotFound {
+		if err != nil && err != types.ErrFileNotFound {
 			globalLogger.LogIf(ctx, err)
-			return objInfo, toObjectErr(err, bucket, object)
+			return objInfo, types.ToObjectErr(err, bucket, object)
 		}
 	}
 
 	// Delete the object.
-	if err = fsDeleteFile(ctx, pathJoin(fs.fsPath, bucket), pathJoin(fs.fsPath, bucket, object)); err != nil {
+	if err = fsDeleteFile(ctx, types.PathJoin(fs.fsPath, bucket), types.PathJoin(fs.fsPath, bucket, object)); err != nil {
 		if rwlk != nil {
 			rwlk.Close()
 		}
-		return objInfo, toObjectErr(err, bucket, object)
+		return objInfo, types.ToObjectErr(err, bucket, object)
 	}
 
 	// Close fsMetaPath before deletion
@@ -1371,14 +1375,14 @@ func (fs *FSObjects) DeleteObject(ctx context.Context, bucket, object string, op
 		rwlk.Close()
 	}
 
-	if bucket != openstorMetaBucket {
+	if bucket != types.OpenStorMetaBucket {
 		// Delete the metadata object.
 		err = fsDeleteFile(ctx, openstorMetaBucketDir, fsMetaPath)
-		if err != nil && err != errFileNotFound {
-			return objInfo, toObjectErr(err, bucket, object)
+		if err != nil && err != types.ErrFileNotFound {
+			return objInfo, types.ToObjectErr(err, bucket, object)
 		}
 	}
-	return ObjectInfo{Bucket: bucket, Name: object}, nil
+	return types.ObjectInfo{Bucket: bucket, Name: object}, nil
 }
 
 func (fs *FSObjects) isLeafDir(bucket string, leafPath string) bool {
@@ -1396,8 +1400,8 @@ func (fs *FSObjects) listDirFactory() ListDirFunc {
 	// listDir - lists all the entries at a given prefix and given entry in the prefix.
 	listDir := func(bucket, prefixDir, prefixEntry string) (emptyDir bool, entries []string, delayIsLeaf bool) {
 		var err error
-		entries, err = readDir(pathJoin(fs.fsPath, bucket, prefixDir))
-		if err != nil && err != errFileNotFound {
+		entries, err = readDir(types.PathJoin(fs.fsPath, bucket, prefixDir))
+		if err != nil && err != types.ErrFileNotFound {
 			globalLogger.LogIf(GlobalContext, err)
 			return false, nil, false
 		}
@@ -1416,7 +1420,7 @@ func (fs *FSObjects) listDirFactory() ListDirFunc {
 // and the prefix represents an empty directory. An S3 empty directory
 // is also an empty directory in the FS backend.
 func (fs *FSObjects) isObjectDir(bucket, prefix string) bool {
-	entries, err := readDirN(pathJoin(fs.fsPath, bucket, prefix), 1)
+	entries, err := readDirN(types.PathJoin(fs.fsPath, bucket, prefix), 1)
 	if err != nil {
 		return false
 	}
@@ -1428,7 +1432,7 @@ func (fs *FSObjects) isObjectDir(bucket, prefix string) bool {
 //
 //nolint:unused
 func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lock bool) (string, error) {
-	fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, entry, fs.metaJSONFile)
+	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, entry, fs.metaJSONFile)
 
 	var reader io.Reader
 	var fi os.FileInfo
@@ -1438,13 +1442,13 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 		// parallel Put() operations.
 		rlk, err := fs.rwPool.Open(fsMetaPath)
 		// Ignore if `fs.json` is not available, this is true for pre-existing data.
-		if err != nil && err != errFileNotFound {
+		if err != nil && err != types.ErrFileNotFound {
 			globalLogger.LogIf(ctx, err)
-			return "", toObjectErr(err, bucket, entry)
+			return "", types.ToObjectErr(err, bucket, entry)
 		}
 
 		// If file is not found, we don't need to proceed forward.
-		if err == errFileNotFound {
+		if err == types.ErrFileNotFound {
 			return "", nil
 		}
 
@@ -1455,7 +1459,7 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 		fi, err = rlk.LockedFile.Stat()
 		if err != nil {
 			globalLogger.LogIf(ctx, err)
-			return "", toObjectErr(err, bucket, entry)
+			return "", types.ToObjectErr(err, bucket, entry)
 		}
 
 		size = fi.Size()
@@ -1464,7 +1468,7 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 		var err error
 		reader, size, err = fsOpenFile(ctx, fsMetaPath, 0)
 		if err != nil {
-			return "", toObjectErr(err, bucket, entry)
+			return "", types.ToObjectErr(err, bucket, entry)
 		}
 	}
 
@@ -1478,7 +1482,7 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 	fsMetaBuf, err := io.ReadAll(reader)
 	if err != nil {
 		globalLogger.LogIf(ctx, err)
-		return "", toObjectErr(err, bucket, entry)
+		return "", types.ToObjectErr(err, bucket, entry)
 	}
 
 	var fsMeta fsMetaV1
@@ -1489,21 +1493,21 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 
 	// Check if FS metadata is valid, if not return error.
 	if !isFSMetaValid(fsMeta.Version) {
-		globalLogger.LogIf(ctx, errCorruptedFormat)
-		return "", toObjectErr(errCorruptedFormat, bucket, entry)
+		globalLogger.LogIf(ctx, types.ErrCorruptedFormat)
+		return "", types.ToObjectErr(types.ErrCorruptedFormat, bucket, entry)
 	}
 
-	return extractETag(fsMeta.Meta), nil
+	return xlmeta.ExtractETag(fsMeta.Meta), nil
 }
 
 // ListObjectVersions not implemented for FS mode.
-func (fs *FSObjects) ListObjectVersions(_ context.Context, _, _, _, _, _ string, _ int) (loi ListObjectVersionsInfo, e error) {
-	return loi, NotImplemented{}
+func (fs *FSObjects) ListObjectVersions(_ context.Context, _, _, _, _, _ string, _ int) (loi types.ListObjectVersionsInfo, e error) {
+	return loi, types.NotImplemented{}
 }
 
 // ListObjects - list all objects at prefix upto maxKeys., optionally delimited by '/'. Maintains the list pool
 // state for future re-entrant list requests.
-func (fs *FSObjects) ListObjects(ctx context.Context, bucket, prefix, marker, delimiter string, maxKeys int) (loi ListObjectsInfo, e error) {
+func (fs *FSObjects) ListObjects(ctx context.Context, bucket, prefix, marker, delimiter string, maxKeys int) (loi types.ListObjectsInfo, e error) {
 	atomic.AddInt64(&fs.activeIOCount, 1)
 	defer func() {
 		atomic.AddInt64(&fs.activeIOCount, -1)
@@ -1514,63 +1518,63 @@ func (fs *FSObjects) ListObjects(ctx context.Context, bucket, prefix, marker, de
 }
 
 // PutObjectMetadata replaces metadata on an existing object.
-func (fs *FSObjects) PutObjectMetadata(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error) {
-	if opts.VersionID != "" && opts.VersionID != nullVersionID {
-		return ObjectInfo{}, VersionNotFound{Bucket: bucket, Object: object, VersionID: opts.VersionID}
+func (fs *FSObjects) PutObjectMetadata(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+	if opts.VersionID != "" && opts.VersionID != types.NullVersionID {
+		return types.ObjectInfo{}, types.VersionNotFound{Bucket: bucket, Object: object, VersionID: opts.VersionID}
 	}
 	if !opts.NoLock {
 		lk := fs.NewNSLock(bucket, object)
 		var err error
 		ctx, err = lk.GetLock(ctx, globalOperationTimeout)
 		if err != nil {
-			return ObjectInfo{}, err
+			return types.ObjectInfo{}, err
 		}
 		defer lk.Unlock()
 	}
-	fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
+	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 	fsMeta := fsMetaV1{}
 	wlk, err := fs.rwPool.Write(fsMetaPath)
 	if err != nil {
 		wlk, err = fs.rwPool.Create(fsMetaPath)
 		if err != nil {
 			globalLogger.LogIf(ctx, err)
-			return ObjectInfo{}, toObjectErr(err, bucket, object)
+			return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 		}
 	}
 	defer wlk.Close()
 	if _, err = fsMeta.ReadFrom(ctx, wlk); err != nil {
 		fsMeta = fs.defaultFsJSON(object)
 	}
-	fi, err := fsStatFile(ctx, pathJoin(fs.fsPath, bucket, object))
+	fi, err := fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
 	if err != nil {
-		return ObjectInfo{}, toObjectErr(err, bucket, object)
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 	o := fsMeta.ToObjectInfo(bucket, object, fi)
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(o) {
-		return ObjectInfo{}, PreConditionFailed{}
+		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
-	if opts.TransitionExpected != nil && !sameTransitionSource(o, opts.TransitionExpected) {
-		return ObjectInfo{}, PreConditionFailed{}
+	if opts.TransitionExpected != nil && !xlmeta.SameTransitionSource(o, opts.TransitionExpected) {
+		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 	for k, v := range opts.UserDefined {
 		fsMeta.Meta[k] = v
 	}
 	if _, err = fsMeta.WriteTo(wlk); err != nil {
-		return ObjectInfo{}, toObjectErr(err, bucket, object)
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 	return fsMeta.ToObjectInfo(bucket, object, fi), nil
 }
 
 // GetObjectTags - get object tags from an existing object
-func (fs *FSObjects) GetObjectTags(ctx context.Context, bucket, object string, opts ObjectOptions) (*tags.Tags, error) {
-	if opts.VersionID != "" && opts.VersionID != nullVersionID {
-		return nil, VersionNotFound{
+func (fs *FSObjects) GetObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (*tags.Tags, error) {
+	if opts.VersionID != "" && opts.VersionID != types.NullVersionID {
+		return nil, types.VersionNotFound{
 			Bucket:    bucket,
 			Object:    object,
 			VersionID: opts.VersionID,
 		}
 	}
-	oi, err := fs.GetObjectInfo(ctx, bucket, object, ObjectOptions{})
+	oi, err := fs.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -1579,9 +1583,9 @@ func (fs *FSObjects) GetObjectTags(ctx context.Context, bucket, object string, o
 }
 
 // PutObjectTags - replace or add tags to an existing object
-func (fs *FSObjects) PutObjectTags(ctx context.Context, bucket, object string, tags string, opts ObjectOptions) (ObjectInfo, error) {
-	if opts.VersionID != "" && opts.VersionID != nullVersionID {
-		return ObjectInfo{}, VersionNotFound{
+func (fs *FSObjects) PutObjectTags(ctx context.Context, bucket, object string, tags string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+	if opts.VersionID != "" && opts.VersionID != types.NullVersionID {
+		return types.ObjectInfo{}, types.VersionNotFound{
 			Bucket:    bucket,
 			Object:    object,
 			VersionID: opts.VersionID,
@@ -1595,19 +1599,19 @@ func (fs *FSObjects) PutObjectTags(ctx context.Context, bucket, object string, t
 		lk := fs.NewNSLock(bucket, object)
 		ctx, err = lk.GetLock(ctx, globalOperationTimeout)
 		if err != nil {
-			return ObjectInfo{}, err
+			return types.ObjectInfo{}, err
 		}
 		defer lk.Unlock()
 	}
 
-	fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
+	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 	fsMeta := fsMetaV1{}
 	wlk, err := fs.rwPool.Write(fsMetaPath)
 	if err != nil {
 		wlk, err = fs.rwPool.Create(fsMetaPath)
 		if err != nil {
 			globalLogger.LogIf(ctx, err)
-			return ObjectInfo{}, toObjectErr(err, bucket, object)
+			return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 		}
 	}
 	// This close will allow for locks to be synchronized on `fs.json`.
@@ -1620,12 +1624,12 @@ func (fs *FSObjects) PutObjectTags(ctx context.Context, bucket, object string, t
 	}
 
 	// Authorize the actual old metadata while the metadata write lock is held.
-	fi, err := fsStatFile(ctx, pathJoin(fs.fsPath, bucket, object))
+	fi, err := fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
 	if err != nil {
-		return ObjectInfo{}, toObjectErr(err, bucket, object)
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(fsMeta.ToObjectInfo(bucket, object, fi)) {
-		return ObjectInfo{}, PreConditionFailed{}
+		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 
 	// clean fsMeta.Meta of tag key, before updating the new tags
@@ -1637,32 +1641,32 @@ func (fs *FSObjects) PutObjectTags(ctx context.Context, bucket, object string, t
 	}
 
 	if _, err = fsMeta.WriteTo(wlk); err != nil {
-		return ObjectInfo{}, toObjectErr(err, bucket, object)
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
 	return fsMeta.ToObjectInfo(bucket, object, fi), nil
 }
 
 // DeleteObjectTags - delete object tags from an existing object
-func (fs *FSObjects) DeleteObjectTags(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error) {
+func (fs *FSObjects) DeleteObjectTags(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	return fs.PutObjectTags(ctx, bucket, object, "", opts)
 }
 
 // HealFormat - no-op for fs, Valid only for Erasure.
 func (fs *FSObjects) HealFormat(_ context.Context, _ bool) (madmin.HealResultItem, error) {
-	return madmin.HealResultItem{}, NotImplemented{}
+	return madmin.HealResultItem{}, types.NotImplemented{}
 }
 
 // HealObject - no-op for fs. Valid only for Erasure.
 func (fs *FSObjects) HealObject(_ context.Context, _, _, _ string, _ madmin.HealOpts) (
 	res madmin.HealResultItem, err error) {
-	return res, NotImplemented{}
+	return res, types.NotImplemented{}
 }
 
 // HealBucket - no-op for fs, Valid only for Erasure.
 func (fs *FSObjects) HealBucket(_ context.Context, _ string, _ madmin.HealOpts) (madmin.HealResultItem,
 	error) {
-	return madmin.HealResultItem{}, NotImplemented{}
+	return madmin.HealResultItem{}, types.NotImplemented{}
 }
 
 // Walk a bucket, optionally prefix recursively, until we have returned
@@ -1670,24 +1674,24 @@ func (fs *FSObjects) HealBucket(_ context.Context, _ string, _ madmin.HealOpts) 
 // to allocate a receive channel for ObjectInfo, upon any unhandled
 // error walker returns error. Optionally if context.Done() is received
 // then Walk() stops the walker.
-func (fs *FSObjects) Walk(ctx context.Context, bucket, prefix string, results chan<- ObjectInfo, _ ObjectOptions) error {
+func (fs *FSObjects) Walk(ctx context.Context, bucket, prefix string, results chan<- types.ObjectInfo, _ types.ObjectOptions) error {
 	return fsWalk(ctx, fs, bucket, prefix, fs.listDirFactory(), fs.isLeaf, fs.isLeafDir, results, fs.getObjectInfoNoFSLock, fs.getObjectInfoNoFSLock)
 }
 
 // HealObjects - no-op for fs. Valid only for Erasure.
-func (fs *FSObjects) HealObjects(ctx context.Context, _, _ string, _ madmin.HealOpts, _ HealObjectFn) (e error) {
-	globalLogger.LogIf(ctx, NotImplemented{})
-	return NotImplemented{}
+func (fs *FSObjects) HealObjects(ctx context.Context, _, _ string, _ madmin.HealOpts, _ types.HealObjectFn) (e error) {
+	globalLogger.LogIf(ctx, types.NotImplemented{})
+	return types.NotImplemented{}
 }
 
 // GetMetrics - no op
-func (fs *FSObjects) GetMetrics(ctx context.Context) (*BackendMetrics, error) {
-	globalLogger.LogIf(ctx, NotImplemented{})
-	return &BackendMetrics{}, NotImplemented{}
+func (fs *FSObjects) GetMetrics(ctx context.Context) (*types.BackendMetrics, error) {
+	globalLogger.LogIf(ctx, types.NotImplemented{})
+	return &types.BackendMetrics{}, types.NotImplemented{}
 }
 
 // ListObjectsV2 lists all blobs in bucket filtered by prefix
-func (fs *FSObjects) ListObjectsV2(ctx context.Context, bucket, prefix, continuationToken, delimiter string, maxKeys int, _ bool, startAfter string) (result ListObjectsV2Info, err error) {
+func (fs *FSObjects) ListObjectsV2(ctx context.Context, bucket, prefix, continuationToken, delimiter string, maxKeys int, _ bool, startAfter string) (result types.ListObjectsV2Info, err error) {
 	marker := continuationToken
 	if marker == "" {
 		marker = startAfter
@@ -1698,7 +1702,7 @@ func (fs *FSObjects) ListObjectsV2(ctx context.Context, bucket, prefix, continua
 		return result, err
 	}
 
-	listObjectsV2Info := ListObjectsV2Info{
+	listObjectsV2Info := types.ListObjectsV2Info{
 		IsTruncated:           loi.IsTruncated,
 		ContinuationToken:     continuationToken,
 		NextContinuationToken: loi.NextMarker,
@@ -1734,11 +1738,11 @@ func (fs *FSObjects) IsTaggingSupported() bool {
 }
 
 // Health returns health of the object layer
-func (fs *FSObjects) Health(_ context.Context, _ HealthOptions) HealthResult {
+func (fs *FSObjects) Health(_ context.Context, _ types.HealthOptions) types.HealthResult {
 	if _, err := os.Stat(fs.fsPath); err != nil {
-		return HealthResult{}
+		return types.HealthResult{}
 	}
-	return HealthResult{
+	return types.HealthResult{
 		Healthy: newObjectLayerFn() != nil,
 	}
 }

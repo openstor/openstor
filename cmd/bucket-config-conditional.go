@@ -11,6 +11,9 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 type bucketConfigCommit struct {
@@ -31,7 +34,7 @@ func bucketMetadataTransactionKey(bucket string) string {
 	return path.Join(bucketConfigPrefix, bucket, ".transaction.lock")
 }
 
-func bucketMetadataTransactionSupported(object ObjectLayer) bool {
+func bucketMetadataTransactionSupported(object types.ObjectLayer) bool {
 	switch object.(type) {
 	case *FSObjects, *erasureServerPools:
 		return true
@@ -40,7 +43,7 @@ func bucketMetadataTransactionSupported(object ObjectLayer) bool {
 	}
 }
 
-func bucketMetadataErasureBackend(object ObjectLayer) bool {
+func bucketMetadataErasureBackend(object types.ObjectLayer) bool {
 	_, ok := object.(*erasureServerPools)
 	return ok
 }
@@ -120,13 +123,13 @@ func bucketConfigCondition(r *http.Request, file string) (string, APIErrorCode) 
 // updates too. Never calculate a revision from a possibly stale peer cache.
 func (sys *BucketMetadataSys) ReadConfigWithRevision(ctx context.Context, bucket, file string) ([]byte, string, error) {
 	if !bucketConfigSupported(file) {
-		return nil, "", NotImplemented{}
+		return nil, "", types.NotImplemented{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	obj := newObjectLayerFn()
-	lock := obj.NewNSLock(openstorMetaBucket, bucketMetadataTransactionKey(bucket))
-	ctx, err := lock.GetLock(ctx, newDynamicTimeout(10*time.Second, time.Second))
+	lock := obj.NewNSLock(types.OpenStorMetaBucket, bucketMetadataTransactionKey(bucket))
+	ctx, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(10*time.Second, time.Second))
 	if err != nil {
 		return nil, "", err
 	}

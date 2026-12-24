@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy"
@@ -153,15 +154,14 @@ func installAllowPolicy(t *testing.T, bucketName, objectName string) {
 // putTaggedObject puts a small object whose X-Amz-Tagging header value is
 // persisted as the object's UserTags. This is what the handler later
 // supplies through request context so per-tag policies can be evaluated.
-func putTaggedObject(t *testing.T, obj ObjectLayer, bucket, object, tagging string, body []byte) ObjectInfo {
+func putTaggedObject(t *testing.T, obj types.ObjectLayer, bucket, object, tagging string, body []byte) types.ObjectInfo {
 	t.Helper()
 	meta := map[string]string{}
 	if tagging != "" {
 		meta[xhttp.AmzObjectTagging] = tagging
 	}
 	oi, err := obj.PutObject(context.Background(), bucket, object,
-		mustGetPutObjReader(t, bytes.NewReader(body), int64(len(body)), "", ""),
-		ObjectOptions{UserDefined: meta})
+		mustGetPutObjReader(t, bytes.NewReader(body), int64(len(body)), "", ""), types.ObjectOptions{UserDefined: meta})
 	if err != nil {
 		t.Fatalf("PutObject: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestGetObjectPreconditionDoesNotLeakOnAuthDeny(t *testing.T) {
 	ExecObjectLayerAPITest(t, testGetObjectPreconditionDoesNotLeakOnAuthDeny, []string{"GetObject", "PutObject"})
 }
 
-func testGetObjectPreconditionDoesNotLeakOnAuthDeny(obj ObjectLayer, instanceType, bucketName string,
+func testGetObjectPreconditionDoesNotLeakOnAuthDeny(obj types.ObjectLayer, instanceType, bucketName string,
 	apiRouter http.Handler, _ auth.Credentials, t *testing.T) {
 
 	const (
@@ -232,7 +232,7 @@ func TestHeadObjectPreconditionDoesNotLeakOnAuthDeny(t *testing.T) {
 	ExecObjectLayerAPITest(t, testHeadObjectPreconditionDoesNotLeakOnAuthDeny, []string{"HeadObject", "PutObject"})
 }
 
-func testHeadObjectPreconditionDoesNotLeakOnAuthDeny(obj ObjectLayer, instanceType, bucketName string,
+func testHeadObjectPreconditionDoesNotLeakOnAuthDeny(obj types.ObjectLayer, instanceType, bucketName string,
 	apiRouter http.Handler, _ auth.Credentials, t *testing.T) {
 
 	const (
@@ -265,7 +265,7 @@ func TestGetObjectPreconditionStillWorksOnAuthAllow(t *testing.T) {
 	ExecObjectLayerAPITest(t, testGetObjectPreconditionStillWorksOnAuthAllow, []string{"GetObject", "PutObject"})
 }
 
-func testGetObjectPreconditionStillWorksOnAuthAllow(obj ObjectLayer, instanceType, bucketName string,
+func testGetObjectPreconditionStillWorksOnAuthAllow(obj types.ObjectLayer, instanceType, bucketName string,
 	apiRouter http.Handler, _ auth.Credentials, t *testing.T) {
 
 	const objectName = "public-object"

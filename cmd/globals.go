@@ -25,6 +25,9 @@ import (
 	"sync"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/handlers"
@@ -63,8 +66,6 @@ const (
 	globalOpenStorModeFS              = "mode-server-fs"
 	globalOpenStorModeErasure         = "mode-server-xl"
 	globalOpenStorModeDistErasure     = "mode-server-distributed-xl"
-	globalDirSuffix                   = "__XLDIR__"
-	globalDirSuffixWithSlash          = globalDirSuffix + slashSeparator
 
 	// Add new global values here.
 )
@@ -195,12 +196,12 @@ var (
 	// registered listeners
 	globalConsoleSys *HTTPConsoleLoggerSys
 
-	globalEndpoints EndpointServerPools
+	globalEndpoints types.EndpointServerPools
 
 	// The name of this local node, fetched from arguments
 	globalLocalNodeName string
 
-	globalRemoteEndpoints map[string]Endpoint
+	globalRemoteEndpoints map[string]types.Endpoint
 
 	// Global server's network statistics
 	globalConnStats = newConnStats()
@@ -221,8 +222,8 @@ var (
 	globalDomainNames []string      // Root domains for virtual host style requests
 	globalDomainIPs   set.StringSet // Root domain IP address(s) for a distributed OpenStor deployment
 
-	globalOperationTimeout       = newDynamicTimeout(10*time.Minute, 5*time.Minute) // default timeout for general ops
-	globalDeleteOperationTimeout = newDynamicTimeout(5*time.Minute, 1*time.Minute)  // default time for delete ops
+	globalOperationTimeout       = storagelock.NewDynamicTimeout(10*time.Minute, 5*time.Minute) // default timeout for general ops
+	globalDeleteOperationTimeout = storagelock.NewDynamicTimeout(5*time.Minute, 1*time.Minute)  // default time for delete ops
 
 	globalBucketObjectLockSys *BucketObjectLockSys
 	globalBucketQuotaSys      *BucketQuotaSys
@@ -257,7 +258,7 @@ var (
 	// If writes to FS backend should be O_SYNC.
 	globalFSOSync bool
 
-	globalProxyEndpoints []ProxyEndpoint
+	globalProxyEndpoints []types.ProxyEndpoint
 
 	globalInternodeTransport http.RoundTripper
 

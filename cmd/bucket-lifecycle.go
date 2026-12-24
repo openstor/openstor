@@ -30,6 +30,8 @@ import (
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/event"
@@ -56,7 +58,7 @@ func NewLifecycleSys() *LifecycleSys {
 }
 
 type expiryTask struct {
-	objInfo       ObjectInfo
+	objInfo       types.ObjectInfo
 	versionExpiry bool
 }
 
@@ -64,7 +66,7 @@ type expiryState struct {
 	expiryCh chan expiryTask
 }
 
-func (es *expiryState) queueExpiryTask(oi ObjectInfo, rmVersion bool) {
+func (es *expiryState) queueExpiryTask(oi types.ObjectInfo, rmVersion bool) {
 	if GlobalContext.Err() != nil {
 		return
 	}
@@ -86,7 +88,7 @@ func newExpiryState() *expiryState {
 	}
 }
 
-func initBackgroundExpiry(ctx context.Context, objectAPI ObjectLayer) {
+func initBackgroundExpiry(ctx context.Context, objectAPI types.ObjectLayer) {
 	globalExpiryState = newExpiryState()
 	go func() {
 		for {
@@ -102,10 +104,10 @@ func initBackgroundExpiry(ctx context.Context, objectAPI ObjectLayer) {
 
 type transitionState struct {
 	// add future metrics here
-	transitionCh chan ObjectInfo
+	transitionCh chan types.ObjectInfo
 }
 
-func (t *transitionState) queueTransitionTask(oi ObjectInfo) {
+func (t *transitionState) queueTransitionTask(oi types.ObjectInfo) {
 	if GlobalContext.Err() != nil {
 		return
 	}
@@ -128,12 +130,12 @@ func newTransitionState() *transitionState {
 		globalTransitionConcurrent = 1
 	}
 	return &transitionState{
-		transitionCh: make(chan ObjectInfo, 10000),
+		transitionCh: make(chan types.ObjectInfo, 10000),
 	}
 }
 
 // addWorker creates a new worker to process tasks
-func (t *transitionState) addWorker(ctx context.Context, objectAPI ObjectLayer) {
+func (t *transitionState) addWorker(ctx context.Context, objectAPI types.ObjectLayer) {
 	// Add a new worker.
 	go func() {
 		for {
@@ -152,7 +154,7 @@ func (t *transitionState) addWorker(ctx context.Context, objectAPI ObjectLayer) 
 	}()
 }
 
-func initBackgroundTransition(ctx context.Context, objectAPI ObjectLayer) {
+func initBackgroundTransition(ctx context.Context, objectAPI types.ObjectLayer) {
 	if globalTransitionState == nil {
 		return
 	}
@@ -174,7 +176,7 @@ func validateLifecycleTransition(ctx context.Context, bucket string, lfc *lifecy
 				return err
 			}
 			if !globalIsErasure || !lifecycleTransitionSupported(newObjectLayerFn()) {
-				return NotImplemented{Message: "Lifecycle transition requires erasure storage"}
+				return types.NotImplemented{Message: "Lifecycle transition requires erasure storage"}
 			}
 			if sameTarget && destbucket == bucket {
 				return fmt.Errorf("Transition destination cannot be the same as the source bucket")
@@ -189,21 +191,21 @@ func validateLifecycleTransition(ctx context.Context, bucket string, lfc *lifecy
 func validateTransitionDestination(ctx context.Context, bucket string, targetLabel string) (bool, string, error) {
 	tgt := globalBucketTargetSys.GetRemoteTargetWithLabel(ctx, bucket, targetLabel)
 	if tgt == nil {
-		return false, "", BucketRemoteTargetNotFound{Bucket: bucket}
+		return false, "", types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
 	arn, err := madmin.ParseARN(tgt.Arn)
 	if err != nil {
-		return false, "", BucketRemoteTargetNotFound{Bucket: bucket}
+		return false, "", types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
 	if arn.Type != madmin.ILMService {
-		return false, "", BucketRemoteArnTypeInvalid{}
+		return false, "", types.BucketRemoteArnTypeInvalid{}
 	}
 	clnt := globalBucketTargetSys.GetRemoteTargetClientForBucket(ctx, bucket, tgt.Arn)
 	if clnt == nil {
-		return false, "", BucketRemoteTargetNotFound{Bucket: bucket}
+		return false, "", types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
 	if found, _ := clnt.BucketExists(ctx, arn.Bucket); !found {
-		return false, "", BucketRemoteDestinationNotFound{Bucket: arn.Bucket}
+		return false, "", types.BucketRemoteDestinationNotFound{Bucket: arn.Bucket}
 	}
 	sameTarget, _ := isLocalHost(clnt.EndpointURL().Hostname(), clnt.EndpointURL().Port(), globalOpenStorPort)
 	return sameTarget, arn.Bucket, nil
@@ -227,7 +229,7 @@ func transitionSC(_ context.Context, bucket string) string {
 }
 
 // set PutObjectOptions for PUT operation to transition data to target cluster
-func putTransitionOpts(objInfo ObjectInfo) (putOpts openstorgo.PutObjectOptions, err error) {
+func putTransitionOpts(objInfo types.ObjectInfo) (putOpts openstorgo.PutObjectOptions, err error) {
 	meta := make(map[string]string)
 
 	putOpts = openstorgo.PutObjectOptions{
@@ -242,13 +244,13 @@ func putTransitionOpts(objInfo ObjectInfo) (putOpts openstorgo.PutObjectOptions,
 		},
 	}
 	for k, v := range objInfo.UserDefined {
-		if strings.HasPrefix(strings.ToLower(k), "x-amz-meta-") && !strings.EqualFold(k, "x-amz-meta-"+transitionIdentityMetadata) {
+		if strings.HasPrefix(strings.ToLower(k), "x-amz-meta-") && !strings.EqualFold(k, "x-amz-meta-"+types.TransitionIdentityMetadata) {
 			putOpts.UserMetadata[k] = v
 		}
 	}
 	if objInfo.TransitionedObject != nil {
 		putOpts.Internal.SourceVersionID = objInfo.TransitionedObject.VersionID
-		putOpts.UserMetadata[transitionIdentityMetadata] = objInfo.TransitionedObject.Key
+		putOpts.UserMetadata[types.TransitionIdentityMetadata] = objInfo.TransitionedObject.Key
 	}
 
 	if objInfo.UserTags != "" {
@@ -258,7 +260,7 @@ func putTransitionOpts(objInfo ObjectInfo) (putOpts openstorgo.PutObjectOptions,
 		}
 	}
 
-	lkMap := caseInsensitiveMap(objInfo.UserDefined)
+	lkMap := types.CaseInsensitiveMap(objInfo.UserDefined)
 	if lang, ok := lkMap.Lookup(xhttp.ContentLanguage); ok {
 		putOpts.ContentLanguage = lang
 	}
@@ -290,10 +292,10 @@ func putTransitionOpts(objInfo ObjectInfo) (putOpts openstorgo.PutObjectOptions,
 // 1. temporarily restored copies of objects (restored with the PostRestoreObject API) expired.
 // 2. life cycle expiry date is met on the object.
 // 3. Object is removed through DELETE api call
-func deleteTransitionedObject(ctx context.Context, objectAPI ObjectLayer, bucket, object string, lcOpts lifecycle.ObjectOpts, restoredObject, isDeleteTierOnly bool, expected ...ObjectInfo) error {
+func deleteTransitionedObject(ctx context.Context, objectAPI types.ObjectLayer, bucket, object string, lcOpts lifecycle.ObjectOpts, restoredObject, isDeleteTierOnly bool, expected ...types.ObjectInfo) error {
 	if !isDeleteTierOnly {
-		queued := ObjectInfo{Bucket: bucket, Name: object, VersionID: lcOpts.VersionID, ModTime: lcOpts.ModTime}
-		var source *ObjectInfo
+		queued := types.ObjectInfo{Bucket: bucket, Name: object, VersionID: lcOpts.VersionID, ModTime: lcOpts.ModTime}
+		var source *types.ObjectInfo
 		if len(expected) != 0 {
 			queued = expected[0]
 			source = &expected[0]
@@ -301,57 +303,57 @@ func deleteTransitionedObject(ctx context.Context, objectAPI ObjectLayer, bucket
 		_, err := executeExpiry(ctx, objectAPI, queued, restoredObject, lcOpts.VersionID != "" && (!lcOpts.IsLatest || lcOpts.DeleteMarker), source)
 		return err
 	}
-	lk := objectAPI.NewNSLock(bucket, encodeDirObject(object))
+	lk := objectAPI.NewNSLock(bucket, types.EncodeDirObject(object))
 	ctx, err := lk.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return err
 	}
 	defer lk.Unlock()
-	oi, err := objectAPI.GetObjectInfo(ctx, bucket, object, ObjectOptions{VersionID: lcOpts.VersionID, NoLock: true})
+	oi, err := objectAPI.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{VersionID: lcOpts.VersionID, NoLock: true})
 	if err != nil {
 		return err
 	}
-	if len(expected) != 0 && !sameTransitionSource(oi, &expected[0]) || !lcOpts.ModTime.IsZero() && !lcOpts.ModTime.Equal(oi.ModTime) {
-		return PreConditionFailed{}
+	if len(expected) != 0 && !xlmeta.SameTransitionSource(oi, &expected[0]) || !lcOpts.ModTime.IsZero() && !lcOpts.ModTime.Equal(oi.ModTime) {
+		return types.PreConditionFailed{}
 	}
 	if oi.TransitionStatus == "" {
 		return nil
 	}
-	return cleanupTransitionBeforeDelete(ctx, oi, ObjectOptions{VersionID: oi.VersionID, NoLock: true, TransitionExpected: &oi})
+	return cleanupTransitionBeforeDelete(ctx, oi, types.ObjectOptions{VersionID: oi.VersionID, NoLock: true, TransitionExpected: &oi})
 }
 
 // prepareTransition binds a fresh source version to one durable destination
 // before any remote upload. Lock order is target registry, then source object.
-func prepareTransition(ctx context.Context, objectAPI ObjectLayer, queued ObjectInfo) (ObjectInfo, error) {
+func prepareTransition(ctx context.Context, objectAPI types.ObjectLayer, queued types.ObjectInfo) (types.ObjectInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	targetLock := lifecycleTargetLock(objectAPI, queued.Bucket)
 	ctx, err := targetLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
 	defer targetLock.Unlock()
-	objectLock := objectAPI.NewNSLock(queued.Bucket, encodeDirObject(queued.Name))
+	objectLock := objectAPI.NewNSLock(queued.Bucket, types.EncodeDirObject(queued.Name))
 	ctx, err = objectLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
 	defer objectLock.Unlock()
 	return prepareTransitionLocked(ctx, objectAPI, queued)
 }
 
-func prepareTransitionLocked(ctx context.Context, objectAPI ObjectLayer, queued ObjectInfo) (ObjectInfo, error) {
-	oi, err := objectAPI.GetObjectInfo(ctx, queued.Bucket, queued.Name, ObjectOptions{VersionID: queued.VersionID, NoLock: true})
+func prepareTransitionLocked(ctx context.Context, objectAPI types.ObjectLayer, queued types.ObjectInfo) (types.ObjectInfo, error) {
+	oi, err := objectAPI.GetObjectInfo(ctx, queued.Bucket, queued.Name, types.ObjectOptions{VersionID: queued.VersionID, NoLock: true})
 	if err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
 	if oi.DeleteMarker || !oi.ModTime.Equal(queued.ModTime) || oi.ETag != queued.ETag || oi.Size != queued.Size {
-		return ObjectInfo{}, PreConditionFailed{}
+		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 	if deleting, err := transitionDeletionPending(oi); err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	} else if deleting {
-		return ObjectInfo{}, PreConditionFailed{}
+		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 	if oi.TransitionStatus == lifecycle.TransitionComplete {
 		return oi, nil
@@ -359,55 +361,55 @@ func prepareTransitionLocked(ctx context.Context, objectAPI ObjectLayer, queued 
 	if oi.TransitionStatus == lifecycle.TransitionPending && oi.TransitionedObject != nil {
 		return oi, nil
 	}
-	if oi.UserDefined[transitionReferenceKey] != "" {
-		return ObjectInfo{}, fmt.Errorf("corrupt persisted transition reference")
+	if oi.UserDefined[types.TransitionReferenceKey] != "" {
+		return types.ObjectInfo{}, fmt.Errorf("corrupt persisted transition reference")
 	}
 	meta, err := loadBucketMetadata(ctx, objectAPI, oi.Bucket)
 	if err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
 	lc := meta.lifecycleConfig
 	if lc == nil {
-		return ObjectInfo{}, BucketLifecycleNotFound{Bucket: oi.Bucket}
+		return types.ObjectInfo{}, types.BucketLifecycleNotFound{Bucket: oi.Bucket}
 	}
 	selection := lc.Select(lifecycleObjectOpts(oi))
 	if selection.Action != lifecycle.TransitionAction && selection.Action != lifecycle.TransitionVersionAction {
-		return ObjectInfo{}, PreConditionFailed{}
+		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 	if !lifecycleTransitionSupported(objectAPI) {
-		return ObjectInfo{}, NotImplemented{Message: "Lifecycle transition requires native single-pool local erasure storage"}
+		return types.ObjectInfo{}, types.NotImplemented{Message: "Lifecycle transition requires native single-pool local erasure storage"}
 	}
 	arn := globalBucketTargetSys.GetRemoteArnWithLabel(ctx, oi.Bucket, selection.StorageClass)
 	if arn == nil || arn.Type != madmin.ILMService {
-		return ObjectInfo{}, BucketRemoteTargetNotFound{Bucket: oi.Bucket}
+		return types.ObjectInfo{}, types.BucketRemoteTargetNotFound{Bucket: oi.Bucket}
 	}
-	ref := &TransitionedObject{ARN: arn.String(), Key: "openstor-tier/" + mustGetUUID(), StorageClass: selection.StorageClass}
+	ref := &types.TransitionedObject{ARN: arn.String(), Key: "openstor-tier/" + mustGetUUID(), StorageClass: selection.StorageClass}
 	clnt, remoteBucket, err := transitionClient(ctx, oi.Bucket, ref)
 	if err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
 	versioning, err := clnt.GetBucketVersioning(ctx, remoteBucket)
 	if err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
 	if versioning.Status == "Enabled" {
 		ref.VersionID = mustGetUUID()
 	}
 	if err = pinLifecycleTarget(ctx, objectAPI, oi.Bucket, oi, ref); err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
-	if _, err = objectAPI.DeleteObject(ctx, oi.Bucket, oi.Name, ObjectOptions{
+	if _, err = objectAPI.DeleteObject(ctx, oi.Bucket, oi.Name, types.ObjectOptions{
 		VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionPending,
 		TransitionedObject: ref, TransitionExpected: &oi, NoLock: true,
 	}); err != nil {
-		return ObjectInfo{}, err
+		return types.ObjectInfo{}, err
 	}
-	return objectAPI.GetObjectInfo(ctx, oi.Bucket, oi.Name, ObjectOptions{VersionID: oi.VersionID, NoLock: true})
+	return objectAPI.GetObjectInfo(ctx, oi.Bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID, NoLock: true})
 }
 
 // transitionObject retains the source write lock until the remote upload and
 // its exact destination version have committed. Retry uses the persisted key.
-func transitionObject(ctx context.Context, objectAPI ObjectLayer, queued ObjectInfo) error {
+func transitionObject(ctx context.Context, objectAPI types.ObjectLayer, queued types.ObjectInfo) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	prepared, err := prepareTransition(ctx, objectAPI, queued)
@@ -416,27 +418,27 @@ func transitionObject(ctx context.Context, objectAPI ObjectLayer, queued ObjectI
 	}
 	queued = prepared
 	if prepared.TransitionStatus == lifecycle.TransitionPending && !lifecycleTransitionSupported(objectAPI) {
-		return NotImplemented{Message: "Lifecycle transition requires native single-pool local erasure storage"}
+		return types.NotImplemented{Message: "Lifecycle transition requires native single-pool local erasure storage"}
 	}
-	objectLock := objectAPI.NewNSLock(queued.Bucket, encodeDirObject(queued.Name))
+	objectLock := objectAPI.NewNSLock(queued.Bucket, types.EncodeDirObject(queued.Name))
 	ctx, err = objectLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return err
 	}
 	defer objectLock.Unlock()
-	oi, err := objectAPI.GetObjectInfo(ctx, queued.Bucket, queued.Name, ObjectOptions{VersionID: queued.VersionID, NoLock: true})
+	oi, err := objectAPI.GetObjectInfo(ctx, queued.Bucket, queued.Name, types.ObjectOptions{VersionID: queued.VersionID, NoLock: true})
 	if err != nil {
 		return err
 	}
-	if !sameTransitionSource(oi, &prepared) || oi.TransitionStatus != lifecycle.TransitionComplete &&
+	if !xlmeta.SameTransitionSource(oi, &prepared) || oi.TransitionStatus != lifecycle.TransitionComplete &&
 		(oi.TransitionStatus != lifecycle.TransitionPending || oi.TransitionedObject == nil ||
 			prepared.TransitionedObject == nil || *oi.TransitionedObject != *prepared.TransitionedObject) {
-		return PreConditionFailed{}
+		return types.PreConditionFailed{}
 	}
 	if deleting, err := transitionDeletionPending(oi); err != nil {
 		return err
 	} else if deleting {
-		return PreConditionFailed{}
+		return types.PreConditionFailed{}
 	}
 	if oi.TransitionStatus == lifecycle.TransitionComplete {
 		if oi.RestoreOngoing {
@@ -473,8 +475,7 @@ func transitionObject(ctx context.Context, objectAPI ObjectLayer, queued ObjectI
 		}
 		ref.VersionID = remote.VersionID
 	} else {
-		gr, err := objectAPI.GetObjectNInfo(ctx, oi.Bucket, oi.Name, nil, http.Header{}, noLock,
-			ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionPending, NoLock: true})
+		gr, err := objectAPI.GetObjectNInfo(ctx, oi.Bucket, oi.Name, nil, http.Header{}, types.NoLock, types.ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionPending, NoLock: true})
 		if err != nil {
 			return err
 		}
@@ -490,14 +491,14 @@ func transitionObject(ctx context.Context, objectAPI ObjectLayer, queued ObjectI
 		}
 		ref.VersionID = uploaded.VersionID
 	}
-	_, err = objectAPI.DeleteObject(ctx, oi.Bucket, oi.Name, ObjectOptions{
+	_, err = objectAPI.DeleteObject(ctx, oi.Bucket, oi.Name, types.ObjectOptions{
 		VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionComplete,
 		TransitionedObject: &ref, TransitionExpected: &oi, NoLock: true,
 	})
 	return err
 }
 
-func getTransitionedObjectReader(ctx context.Context, bucket, object string, rs *HTTPRangeSpec, h http.Header, oi ObjectInfo, opts ObjectOptions) (gr *GetObjectReader, err error) {
+func getTransitionedObjectReader(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, oi types.ObjectInfo, opts types.ObjectOptions) (gr *types.GetObjectReader, err error) {
 	ref, err := transitionReference(ctx, bucket, object, oi)
 	if err != nil {
 		return nil, err
@@ -611,7 +612,7 @@ func parseRestoreRequest(reader io.Reader) (*RestoreObjectRequest, error) {
 }
 
 // validate a RestoreObjectRequest as per AWS S3 spec https://docs.aws.amazon.com/AmazonS3/latest/API/API_RestoreObject.html
-func (r *RestoreObjectRequest) validate(ctx context.Context, objAPI ObjectLayer) error {
+func (r *RestoreObjectRequest) validate(ctx context.Context, objAPI types.ObjectLayer) error {
 	if r.Days <= 0 {
 		return fmt.Errorf("restoration days should be at least 1")
 	}
@@ -619,7 +620,7 @@ func (r *RestoreObjectRequest) validate(ctx context.Context, objAPI ObjectLayer)
 }
 
 // set ObjectOptions for PUT call to restore temporary copy of transitioned data
-func putRestoreOpts(bucket string, _ string, rreq *RestoreObjectRequest, objInfo ObjectInfo) (putOpts ObjectOptions) {
+func putRestoreOpts(bucket string, _ string, rreq *RestoreObjectRequest, objInfo types.ObjectInfo) (putOpts types.ObjectOptions) {
 	meta := make(map[string]string)
 	sc := objInfo.StorageClass
 	if sc == "" {
@@ -634,7 +635,7 @@ func putRestoreOpts(bucket string, _ string, rreq *RestoreObjectRequest, objInfo
 		meta[xhttp.AmzObjectTagging] = objInfo.UserTags
 	}
 
-	return ObjectOptions{
+	return types.ObjectOptions{
 		Versioned:          globalBucketVersioningSys.Enabled(bucket),
 		VersionSuspended:   globalBucketVersioningSys.Suspended(bucket),
 		UserDefined:        meta,
@@ -649,60 +650,28 @@ func putRestoreOpts(bucket string, _ string, rreq *RestoreObjectRequest, objInfo
 	}
 }
 
-var (
-	errRestoreHDRMissing   = fmt.Errorf("x-amz-restore header not found")
-	errRestoreHDRMalformed = fmt.Errorf("x-amz-restore header malformed")
-)
-
 // parse x-amz-restore header from user metadata to get the status of ongoing request and expiry of restoration
 // if any. This header value is of format: ongoing-request=true|false, expires=time
-func parseRestoreHeaderFromMeta(meta map[string]string) (ongoing bool, expiry time.Time, err error) {
-	restoreHdr, ok := meta[xhttp.AmzRestore]
-	if !ok {
-		return ongoing, expiry, errRestoreHDRMissing
-	}
-	rslc := strings.SplitN(restoreHdr, ",", 2)
-	if len(rslc) == 1 && strings.TrimSpace(rslc[0]) == "ongoing-request=true" {
-		return true, time.Time{}, nil
-	}
-	if len(rslc) != 2 {
-		return ongoing, expiry, errRestoreHDRMalformed
-	}
-	rstatusSlc := strings.SplitN(rslc[0], "=", 2)
-	if len(rstatusSlc) != 2 {
-		return ongoing, expiry, errRestoreHDRMalformed
-	}
-	rExpSlc := strings.SplitN(rslc[1], "=", 2)
-	if len(rExpSlc) != 2 {
-		return ongoing, expiry, errRestoreHDRMalformed
-	}
-
-	expiry, err = time.Parse(http.TimeFormat, rExpSlc[1])
-	if err != nil {
-		return
-	}
-	return rstatusSlc[1] == "true", expiry, nil
-}
 
 // restoreTransitionedObject is similar to PostObjectRestore from AWS GLACIER
 // storage class. When PostObjectRestore API is called, a temporary copy of the object
 // is restored locally to the bucket on source cluster until the restore expiry date.
 // The copy that was transitioned continues to reside in the transitioned tier.
-func restoreTransitionedObject(ctx context.Context, bucket, object string, objAPI ObjectLayer, objInfo ObjectInfo, rreq *RestoreObjectRequest, restoreExpiry time.Time) error {
+func restoreTransitionedObject(ctx context.Context, bucket, object string, objAPI types.ObjectLayer, objInfo types.ObjectInfo, rreq *RestoreObjectRequest, restoreExpiry time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	objectLock := objAPI.NewNSLock(bucket, encodeDirObject(object))
+	objectLock := objAPI.NewNSLock(bucket, types.EncodeDirObject(object))
 	ctx, err := objectLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return err
 	}
 	defer objectLock.Unlock()
-	fresh, err := objAPI.GetObjectInfo(ctx, bucket, object, ObjectOptions{VersionID: objInfo.VersionID, NoLock: true})
+	fresh, err := objAPI.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{VersionID: objInfo.VersionID, NoLock: true})
 	if err != nil {
 		return err
 	}
 	if !fresh.ModTime.Equal(objInfo.ModTime) || fresh.ETag != objInfo.ETag || fresh.TransitionStatus != lifecycle.TransitionComplete {
-		return PreConditionFailed{}
+		return types.PreConditionFailed{}
 	}
 	objInfo = fresh
 	if !objInfo.RestoreOngoing && !objInfo.RestoreExpires.IsZero() && time.Now().Before(objInfo.RestoreExpires) {
@@ -711,14 +680,14 @@ func restoreTransitionedObject(ctx context.Context, bucket, object string, objAP
 	return restoreTransitionedObjectLocked(ctx, bucket, object, objAPI, objInfo, rreq, restoreExpiry)
 }
 
-func restoreTransitionedObjectLocked(ctx context.Context, bucket, object string, objAPI ObjectLayer, objInfo ObjectInfo, rreq *RestoreObjectRequest, restoreExpiry time.Time) error {
+func restoreTransitionedObjectLocked(ctx context.Context, bucket, object string, objAPI types.ObjectLayer, objInfo types.ObjectInfo, rreq *RestoreObjectRequest, restoreExpiry time.Time) error {
 	if deleting, err := transitionDeletionPending(objInfo); err != nil {
 		return err
 	} else if deleting {
-		return PreConditionFailed{}
+		return types.PreConditionFailed{}
 	}
-	var rs *HTTPRangeSpec
-	gr, err := getTransitionedObjectReader(ctx, bucket, object, rs, http.Header{}, objInfo, ObjectOptions{
+	var rs *types.HTTPRangeSpec
+	gr, err := getTransitionedObjectReader(ctx, bucket, object, rs, http.Header{}, objInfo, types.ObjectOptions{
 		VersionID: objInfo.VersionID, TransitionStatus: lifecycle.TransitionPending})
 	if err != nil {
 		return err
@@ -728,7 +697,7 @@ func restoreTransitionedObjectLocked(ctx context.Context, bucket, object string,
 	if err != nil {
 		return err
 	}
-	pReader := NewPutObjReader(hashReader)
+	pReader := types.NewPutObjReader(hashReader)
 	opts := putRestoreOpts(bucket, object, rreq, objInfo)
 	opts.UserDefined[xhttp.AmzRestore] = fmt.Sprintf("ongoing-request=%t, expiry-date=%s", false, restoreExpiry.Format(http.TimeFormat))
 	restored, err := objAPI.PutObject(ctx, bucket, object, pReader, opts)
@@ -759,27 +728,27 @@ var errTransitionRestoreInProgress = fmt.Errorf("transition restore already in p
 
 // Reserve the exact source version atomically. The durable request date and
 // duration let the scanner resume unfinished work after a process restart.
-func beginTransitionRestore(ctx context.Context, objAPI ObjectLayer, bucket, object string, expected ObjectInfo, days int) (ObjectInfo, bool, error) {
-	lk := objAPI.NewNSLock(bucket, encodeDirObject(object))
+func beginTransitionRestore(ctx context.Context, objAPI types.ObjectLayer, bucket, object string, expected types.ObjectInfo, days int) (types.ObjectInfo, bool, error) {
+	lk := objAPI.NewNSLock(bucket, types.EncodeDirObject(object))
 	ctx, err := lk.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
-		return ObjectInfo{}, false, err
+		return types.ObjectInfo{}, false, err
 	}
 	defer lk.Unlock()
-	oi, err := objAPI.GetObjectInfo(ctx, bucket, object, ObjectOptions{VersionID: expected.VersionID, NoLock: true})
+	oi, err := objAPI.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{VersionID: expected.VersionID, NoLock: true})
 	if err != nil {
-		return ObjectInfo{}, false, err
+		return types.ObjectInfo{}, false, err
 	}
 	if days <= 0 || oi.TransitionStatus != lifecycle.TransitionComplete || !oi.ModTime.Equal(expected.ModTime) || oi.ETag != expected.ETag {
-		return ObjectInfo{}, false, PreConditionFailed{}
+		return types.ObjectInfo{}, false, types.PreConditionFailed{}
 	}
 	if deleting, err := transitionDeletionPending(oi); err != nil {
-		return ObjectInfo{}, false, err
+		return types.ObjectInfo{}, false, err
 	} else if deleting {
-		return ObjectInfo{}, false, PreConditionFailed{}
+		return types.ObjectInfo{}, false, types.PreConditionFailed{}
 	}
 	if oi.RestoreOngoing {
-		return ObjectInfo{}, false, errTransitionRestoreInProgress
+		return types.ObjectInfo{}, false, errTransitionRestoreInProgress
 	}
 	alreadyRestored := !oi.RestoreExpires.IsZero() && time.Now().Before(oi.RestoreExpires)
 	meta := cloneMSS(oi.UserDefined)
@@ -791,7 +760,7 @@ func beginTransitionRestore(ctx context.Context, objAPI ObjectLayer, bucket, obj
 	} else {
 		meta[xhttp.AmzRestore] = "ongoing-request=true"
 	}
-	oi, err = objAPI.PutObjectMetadata(ctx, bucket, object, ObjectOptions{
+	oi, err = objAPI.PutObjectMetadata(ctx, bucket, object, types.ObjectOptions{
 		VersionID: oi.VersionID, MTime: oi.ModTime, UserDefined: meta,
 		NoLock: true, TransitionExpected: &oi,
 	})

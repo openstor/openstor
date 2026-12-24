@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -29,7 +30,7 @@ func TestConditionalCopyCapability(t *testing.T) {
 	})
 	for _, test := range []struct {
 		name        string
-		object      ObjectLayer
+		object      types.ObjectLayer
 		distributed bool
 		want        bool
 	}{
@@ -50,7 +51,7 @@ func TestConditionalCopyCapability(t *testing.T) {
 			if got := response.Header().Get(conditionalCopyWritesHeader) == "v1"; got != test.want {
 				t.Fatalf("advertised=%v want %v", got, test.want)
 			}
-			if err := checkConditionalCopyOptions(ObjectOptions{RequireNewObject: true}); (err == nil) != test.want {
+			if err := checkConditionalCopyOptions(types.ObjectOptions{RequireNewObject: true}); (err == nil) != test.want {
 				t.Fatalf("object-layer support: %v", err)
 			}
 		})
@@ -110,7 +111,7 @@ func TestConditionalCopyConditionValidation(t *testing.T) {
 			if test.anonymous {
 				request.Header.Del(xhttp.Authorization)
 			}
-			var opts ObjectOptions
+			var opts types.ObjectOptions
 			if code := setObjectCopyWriteConditions(request, &opts); code != test.code {
 				t.Fatalf("code=%v want %v", code, test.code)
 			}
@@ -119,8 +120,8 @@ func TestConditionalCopyConditionValidation(t *testing.T) {
 			}
 		})
 	}
-	for _, opts := range []ObjectOptions{
-		{IfMatch: &ObjectIfMatchCondition{ETag: "opaque"}},
+	for _, opts := range []types.ObjectOptions{
+		{IfMatch: &types.ObjectIfMatchCondition{ETag: "opaque"}},
 		{RequireNewObject: true, VersionID: "null"},
 	} {
 		if err := checkConditionalCopyOptions(opts); err == nil {
@@ -130,21 +131,21 @@ func TestConditionalCopyConditionValidation(t *testing.T) {
 }
 
 func TestConditionalCopyBackend(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, instance string, _ TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {
 			ctx := context.Background()
 			const bucket = "conditional-copy"
-			if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			source, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "source bytes"), ObjectOptions{UserDefined: map[string]string{"x-amz-meta-description": "preserved"}})
+			source, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "source bytes"), types.ObjectOptions{UserDefined: map[string]string{"x-amz-meta-description": "preserved"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			copyTo := func(key string, opts ObjectOptions) error {
+			copyTo := func(key string, opts types.ObjectOptions) error {
 				info := source.Clone()
 				info.PutObjReader = ifMatchBackendReader(t, "source bytes")
-				_, err := obj.CopyObject(ctx, bucket, "source", bucket, key, info, ObjectOptions{}, opts)
+				_, err := obj.CopyObject(ctx, bucket, "source", bucket, key, info, types.ObjectOptions{}, opts)
 				return err
 			}
 			const writers = 8
@@ -154,7 +155,7 @@ func TestConditionalCopyBackend(t *testing.T) {
 				wg.Add(1)
 				go func(i int) {
 					defer wg.Done()
-					errs[i] = copyTo("concurrent", ObjectOptions{RequireNewObject: true})
+					errs[i] = copyTo("concurrent", types.ObjectOptions{RequireNewObject: true})
 				}(i)
 			}
 			wg.Wait()
@@ -162,7 +163,7 @@ func TestConditionalCopyBackend(t *testing.T) {
 			for _, err := range errs {
 				if err == nil {
 					successes++
-				} else if !isErrPreconditionFailed(err) {
+				} else if !types.IsErrPreconditionFailed(err) {
 					t.Fatalf("unexpected concurrent copy error: %v", err)
 				}
 			}
@@ -173,20 +174,20 @@ func TestConditionalCopyBackend(t *testing.T) {
 			if copied.UserDefined["x-amz-meta-description"] != "preserved" {
 				t.Fatal("conditional copy lost source metadata")
 			}
-			if _, err := obj.PutObject(ctx, bucket, "empty", ifMatchBackendReader(t, ""), ObjectOptions{}); err != nil {
+			if _, err := obj.PutObject(ctx, bucket, "empty", ifMatchBackendReader(t, ""), types.ObjectOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			if err := copyTo("empty", ObjectOptions{RequireNewObject: true}); !isErrPreconditionFailed(err) {
+			if err := copyTo("empty", types.ObjectOptions{RequireNewObject: true}); !types.IsErrPreconditionFailed(err) {
 				t.Fatalf("empty destination overwritten: %v", err)
 			}
 			ifMatchBackendContents(t, obj, bucket, "empty", "")
 			for _, metadataOnly := range []bool{false, true} {
 				info := source.Clone()
-				info.metadataOnly = metadataOnly
+				info.MetadataOnly = metadataOnly
 				info.UserDefined = map[string]string{"x-amz-meta-description": "must not replace"}
 				info.PutObjReader = ifMatchBackendReader(t, "must not replace")
-				_, err := obj.CopyObject(ctx, bucket, "source", bucket, "source", info, ObjectOptions{}, ObjectOptions{RequireNewObject: true})
-				if !isErrPreconditionFailed(err) {
+				_, err := obj.CopyObject(ctx, bucket, "source", bucket, "source", info, types.ObjectOptions{}, types.ObjectOptions{RequireNewObject: true})
+				if !types.IsErrPreconditionFailed(err) {
 					t.Fatalf("self-copy metadataOnly=%v: %v", metadataOnly, err)
 				}
 			}
@@ -198,7 +199,7 @@ func TestConditionalCopyBackend(t *testing.T) {
 			}
 			info := source.Clone()
 			info.PutObjReader = ifMatchBackendReader(t, "source bytes")
-			_, err = obj.CopyObject(lockedCtx, bucket, "source", bucket, "caller-owned", info, ObjectOptions{}, ObjectOptions{RequireNewObject: true, NoLock: true})
+			_, err = obj.CopyObject(lockedCtx, bucket, "source", bucket, "caller-owned", info, types.ObjectOptions{}, types.ObjectOptions{RequireNewObject: true, NoLock: true})
 			lock.Unlock()
 			if err != nil {
 				t.Fatalf("copy reentered caller-owned lock: %v", err)
@@ -209,9 +210,9 @@ func TestConditionalCopyBackend(t *testing.T) {
 }
 
 func TestAPIConditionalCopy(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		ctx := context.Background()
-		source, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "source bytes"), ObjectOptions{UserDefined: map[string]string{
+		source, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "source bytes"), types.ObjectOptions{UserDefined: map[string]string{
 			"x-amz-meta-description": "preserved", xhttp.AmzObjectTagging: "kind=source", "content-type": "text/plain",
 		}})
 		if err != nil {
@@ -259,7 +260,7 @@ func TestAPIConditionalCopy(t *testing.T) {
 						t.Fatalf("copy changed source metadata: %+v", copied)
 					}
 				} else if test.name == "changed-source" {
-					if _, err := obj.GetObjectInfo(ctx, bucket, test.target, ObjectOptions{}); !isErrObjectNotFound(err) {
+					if _, err := obj.GetObjectInfo(ctx, bucket, test.target, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 						t.Fatalf("failed source condition created target: %v", err)
 					}
 				}
@@ -274,16 +275,16 @@ func TestAPIConditionalCopy(t *testing.T) {
 		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "<Code>AccessDenied</Code>") {
 			t.Fatalf("unsigned conditional copy accepted: %d %s", response.Code, response.Body.String())
 		}
-		if _, err := obj.GetObjectInfo(ctx, bucket, "unsigned", ObjectOptions{}); !isErrObjectNotFound(err) {
+		if _, err := obj.GetObjectInfo(ctx, bucket, "unsigned", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 			t.Fatalf("unsigned condition created target: %v", err)
 		}
 	}, nil)
 }
 
 func TestAPIConditionalCopyAuthorization(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, instance, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 		ctx := context.Background()
-		source, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "protected source"), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
+		source, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "protected source"), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -342,7 +343,7 @@ func TestAPIConditionalCopyAuthorization(t *testing.T) {
 				if test.want == http.StatusOK {
 					ifMatchBackendContents(t, obj, bucket, test.name, "protected source")
 				} else {
-					if _, err := obj.GetObjectInfo(ctx, bucket, test.name, ObjectOptions{}); !isErrObjectNotFound(err) {
+					if _, err := obj.GetObjectInfo(ctx, bucket, test.name, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 						t.Fatalf("unauthorized copy created target: %v", err)
 					}
 					conditionalMatchMetadataHeadersAbsent(t, response)
@@ -353,7 +354,7 @@ func TestAPIConditionalCopyAuthorization(t *testing.T) {
 }
 
 func TestAPIConditionalCopyVersions(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		if instance == FSTestStr {
 			return // FS cannot enable bucket versioning.
 		}
@@ -365,14 +366,14 @@ func TestAPIConditionalCopyVersions(t *testing.T) {
 			}
 		}
 		configure("Enabled")
-		old, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "selected history"), ObjectOptions{Versioned: true})
+		old, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "selected history"), types.ObjectOptions{Versioned: true})
 		if err != nil || old.VersionID == "" {
 			t.Fatalf("historical source: %+v / %v", old, err)
 		}
-		if _, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "current source"), ObjectOptions{Versioned: true}); err != nil {
+		if _, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "current source"), types.ObjectOptions{Versioned: true}); err != nil {
 			t.Fatal(err)
 		}
-		copyTo := func(want int) ObjectInfo {
+		copyTo := func(want int) types.ObjectInfo {
 			t.Helper()
 			request, err := newTestSignedRequestV4(http.MethodPut, "/"+bucket+"/target", 0, nil, credentials.AccessKey, credentials.SecretKey, map[string]string{
 				xhttp.AmzCopySource: "/" + bucket + "/source?versionId=" + old.VersionID, xhttp.AmzCopySourceIfMatch: `"` + old.ETag + `"`, xhttp.IfNoneMatch: "*",
@@ -392,7 +393,7 @@ func TestAPIConditionalCopyVersions(t *testing.T) {
 			t.Fatal("copy into a versioned bucket did not create a version")
 		}
 		copyTo(http.StatusPreconditionFailed)
-		if _, err := obj.DeleteObject(ctx, bucket, "target", ObjectOptions{Versioned: true}); err != nil {
+		if _, err := obj.DeleteObject(ctx, bucket, "target", types.ObjectOptions{Versioned: true}); err != nil {
 			t.Fatal(err)
 		}
 		second := copyTo(http.StatusOK)
@@ -400,15 +401,15 @@ func TestAPIConditionalCopyVersions(t *testing.T) {
 			t.Fatal("copy over a current delete marker did not create a new version")
 		}
 		configure("Suspended")
-		if _, err := obj.DeleteObject(ctx, bucket, "target", ObjectOptions{VersionSuspended: true}); err != nil {
+		if _, err := obj.DeleteObject(ctx, bucket, "target", types.ObjectOptions{VersionSuspended: true}); err != nil {
 			t.Fatal(err)
 		}
 		suspended := copyTo(http.StatusOK)
-		if suspended.VersionID != "" && suspended.VersionID != nullVersionID {
+		if suspended.VersionID != "" && suspended.VersionID != types.NullVersionID {
 			t.Fatalf("suspended copy created a non-null version: %s", suspended.VersionID)
 		}
 		for _, version := range []string{first.VersionID, second.VersionID} {
-			if _, err := obj.GetObjectInfo(ctx, bucket, "target", ObjectOptions{VersionID: version}); err != nil {
+			if _, err := obj.GetObjectInfo(ctx, bucket, "target", types.ObjectOptions{VersionID: version}); err != nil {
 				t.Fatalf("conditional copy removed a previous version %s: %v", version, err)
 			}
 		}
@@ -416,7 +417,7 @@ func TestAPIConditionalCopyVersions(t *testing.T) {
 }
 
 func TestAPIConditionalCopyEncryption(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(_ ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(_ types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		oldKMS, oldTLS := GlobalKMS, globalIsTLS
 		GlobalKMS, globalIsTLS = conditionalMatchTestKMS(t), true
 		defer func() { GlobalKMS, globalIsTLS = oldKMS, oldTLS }()

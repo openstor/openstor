@@ -16,9 +16,11 @@
 
 package cmd
 
+import "github.com/openstor/openstor/internal/storage/types"
+
 const (
 	peerRESTVersion       = "v14" // Add GetBucketStats API
-	peerRESTVersionPrefix = SlashSeparator + peerRESTVersion
+	peerRESTVersionPrefix = types.SlashSeparator + peerRESTVersion
 	peerRESTPrefix        = openstorReservedBucketPath + "/peer"
 	peerRESTPath          = peerRESTPrefix + peerRESTVersionPrefix
 )

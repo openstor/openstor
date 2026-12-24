@@ -21,6 +21,8 @@ import (
 	"context"
 	"sort"
 	"strings"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // TreeWalkResult - Tree walk result carries results of tree walking.
@@ -39,7 +41,7 @@ func filterMatchingPrefix(entries []string, prefixEntry string) []string {
 	// Write to the beginning of entries.
 	dst := entries[:0]
 	for _, s := range entries {
-		if !HasPrefix(s, prefixEntry) {
+		if !types.HasPrefix(s, prefixEntry) {
 			continue
 		}
 		dst = append(dst, s)
@@ -61,7 +63,7 @@ func filterMatchingPrefix(entries []string, prefixEntry string) []string {
 // isLeaf should be done in listDir()
 func delayIsLeafCheck(entries []string) bool {
 	for i, entry := range entries {
-		if HasSuffix(entry, globalDirSuffixWithSlash) {
+		if types.HasSuffix(entry, types.DirSuffixWithSlash) {
 			return false
 		}
 		if i == len(entries)-1 {
@@ -104,16 +106,16 @@ func filterListEntries(bucket, prefixDir string, entries []string, prefixEntry s
 
 	// Listing needs to be sorted.
 	sort.Slice(entries, func(i, j int) bool {
-		if !HasSuffix(entries[i], globalDirSuffixWithSlash) && !HasSuffix(entries[j], globalDirSuffixWithSlash) {
+		if !types.HasSuffix(entries[i], types.DirSuffixWithSlash) && !types.HasSuffix(entries[j], types.DirSuffixWithSlash) {
 			return entries[i] < entries[j]
 		}
 		first := entries[i]
 		second := entries[j]
-		if HasSuffix(first, globalDirSuffixWithSlash) {
-			first = strings.TrimSuffix(first, globalDirSuffixWithSlash) + slashSeparator
+		if types.HasSuffix(first, types.DirSuffixWithSlash) {
+			first = strings.TrimSuffix(first, types.DirSuffixWithSlash) + slashSeparator
 		}
-		if HasSuffix(second, globalDirSuffixWithSlash) {
-			second = strings.TrimSuffix(second, globalDirSuffixWithSlash) + slashSeparator
+		if types.HasSuffix(second, types.DirSuffixWithSlash) {
+			second = strings.TrimSuffix(second, types.DirSuffixWithSlash) + slashSeparator
 		}
 		return first < second
 	})
@@ -127,7 +129,7 @@ func filterListEntries(bucket, prefixDir string, entries []string, prefixEntry s
 
 	// isLeaf() check has to happen here so that trailing "/" for objects can be removed.
 	for i, entry := range entries {
-		if isLeaf(bucket, pathJoin(prefixDir, entry)) {
+		if isLeaf(bucket, types.PathJoin(prefixDir, entry)) {
 			entries[i] = strings.TrimSuffix(entry, slashSeparator)
 		}
 	}
@@ -135,19 +137,19 @@ func filterListEntries(bucket, prefixDir string, entries []string, prefixEntry s
 	// Sort again after removing trailing "/" for objects as the previous sort
 	// does not hold good anymore.
 	sort.Slice(entries, func(i, j int) bool {
-		if !HasSuffix(entries[i], globalDirSuffix) && !HasSuffix(entries[j], globalDirSuffix) {
+		if !types.HasSuffix(entries[i], types.DirSuffix) && !types.HasSuffix(entries[j], types.DirSuffix) {
 			return entries[i] < entries[j]
 		}
 		first := entries[i]
 		second := entries[j]
-		if HasSuffix(first, globalDirSuffix) {
-			first = strings.TrimSuffix(first, globalDirSuffix) + slashSeparator
+		if types.HasSuffix(first, types.DirSuffix) {
+			first = strings.TrimSuffix(first, types.DirSuffix) + slashSeparator
 		}
-		if HasSuffix(second, globalDirSuffix) {
-			second = strings.TrimSuffix(second, globalDirSuffix) + slashSeparator
+		if types.HasSuffix(second, types.DirSuffix) {
+			second = strings.TrimSuffix(second, types.DirSuffix) + slashSeparator
 		}
 		if first == second {
-			return HasSuffix(entries[i], globalDirSuffix)
+			return types.HasSuffix(entries[i], types.DirSuffix)
 		}
 		return first < second
 	})
@@ -163,10 +165,10 @@ func doTreeWalk(ctx context.Context, bucket, prefixDir, entryPrefixMatch, marker
 	var markerBase, markerDir string
 	if marker != "" {
 		// Ex: if marker="four/five.txt", markerDir="four/" markerBase="five.txt"
-		markerSplit := strings.SplitN(marker, SlashSeparator, 2)
+		markerSplit := strings.SplitN(marker, types.SlashSeparator, 2)
 		markerDir = markerSplit[0]
 		if len(markerSplit) == 2 {
-			markerDir += SlashSeparator
+			markerDir += types.SlashSeparator
 			markerBase = markerSplit[1]
 		}
 	}
@@ -174,7 +176,7 @@ func doTreeWalk(ctx context.Context, bucket, prefixDir, entryPrefixMatch, marker
 	emptyDir, entries, delayIsLeaf := listDir(bucket, prefixDir, entryPrefixMatch)
 	// When isleaf check is delayed, make sure that it is set correctly here.
 	if delayIsLeaf && isLeaf == nil || isLeafDir == nil {
-		return false, errInvalidArgument
+		return false, types.ErrInvalidArgument
 	}
 
 	// For an empty list return right here.
@@ -199,16 +201,16 @@ func doTreeWalk(ctx context.Context, bucket, prefixDir, entryPrefixMatch, marker
 
 		// Decision to do isLeaf check was pushed from listDir() to here.
 		if delayIsLeaf {
-			leaf = isLeaf(bucket, pathJoin(prefixDir, entry))
+			leaf = isLeaf(bucket, types.PathJoin(prefixDir, entry))
 			if leaf {
 				entry = strings.TrimSuffix(entry, slashSeparator)
 			}
 		} else {
-			leaf = !HasSuffix(entry, slashSeparator)
+			leaf = !types.HasSuffix(entry, slashSeparator)
 		}
 
-		if HasSuffix(entry, slashSeparator) {
-			leafDir = isLeafDir(bucket, pathJoin(prefixDir, entry))
+		if types.HasSuffix(entry, slashSeparator) {
+			leafDir = isLeafDir(bucket, types.PathJoin(prefixDir, entry))
 		}
 
 		isDir := !leafDir && !leaf
@@ -239,7 +241,7 @@ func doTreeWalk(ctx context.Context, bucket, prefixDir, entryPrefixMatch, marker
 			// markIsEnd is passed to this entry's treeWalk() so that treeWalker.end can be marked
 			// true at the end of the treeWalk stream.
 			markIsEnd := i == len(entries)-1 && isEnd
-			emptyDir, err := doTreeWalk(ctx, bucket, pathJoin(prefixDir, entry), prefixMatch, markerArg, recursive,
+			emptyDir, err := doTreeWalk(ctx, bucket, types.PathJoin(prefixDir, entry), prefixMatch, markerArg, recursive,
 				listDir, isLeaf, isLeafDir, resultCh, endWalkCh, markIsEnd)
 			if err != nil {
 				return false, err
@@ -258,7 +260,7 @@ func doTreeWalk(ctx context.Context, bucket, prefixDir, entryPrefixMatch, marker
 		select {
 		case <-endWalkCh:
 			return false, errWalkAbort
-		case resultCh <- TreeWalkResult{entry: pathJoin(prefixDir, entry), isEmptyDir: leafDir, end: isEOF}:
+		case resultCh <- TreeWalkResult{entry: types.PathJoin(prefixDir, entry), isEmptyDir: leafDir, end: isEOF}:
 		}
 	}
 
@@ -281,7 +283,7 @@ func startTreeWalk(ctx context.Context, bucket, prefix, marker string, recursive
 	resultCh := make(chan TreeWalkResult, maxObjectList)
 	entryPrefixMatch := prefix
 	prefixDir := ""
-	lastIndex := strings.LastIndex(prefix, SlashSeparator)
+	lastIndex := strings.LastIndex(prefix, types.SlashSeparator)
 	if lastIndex != -1 {
 		entryPrefixMatch = prefix[lastIndex+1:]
 		prefixDir = prefix[:lastIndex+1]

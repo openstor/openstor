@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -90,16 +91,16 @@ type allHealState struct {
 
 	// map of heal path to heal sequence
 	healSeqMap     map[string]*healSequence // Indexed by endpoint
-	healLocalDisks map[Endpoint]struct{}
-	healStatus     map[string]healingTracker // Indexed by disk ID
+	healLocalDisks map[types.Endpoint]struct{}
+	healStatus     map[string]types.HealingTracker // Indexed by disk ID
 }
 
 // newHealState - initialize global heal state management
 func newHealState(ctx context.Context, cleanup bool) *allHealState {
 	hstate := &allHealState{
 		healSeqMap:     make(map[string]*healSequence),
-		healLocalDisks: map[Endpoint]struct{}{},
-		healStatus:     make(map[string]healingTracker),
+		healLocalDisks: map[types.Endpoint]struct{}{},
+		healStatus:     make(map[string]types.HealingTracker),
 	}
 	if cleanup {
 		go hstate.periodicHealSeqsClean(ctx)
@@ -114,7 +115,7 @@ func (ahs *allHealState) healDriveCount() int {
 	return len(ahs.healLocalDisks)
 }
 
-func (ahs *allHealState) popHealLocalDisks(healLocalDisks ...Endpoint) {
+func (ahs *allHealState) popHealLocalDisks(healLocalDisks ...types.Endpoint) {
 	ahs.Lock()
 	defer ahs.Unlock()
 
@@ -131,7 +132,7 @@ func (ahs *allHealState) popHealLocalDisks(healLocalDisks ...Endpoint) {
 }
 
 // updateHealStatus will update the heal status.
-func (ahs *allHealState) updateHealStatus(tracker *healingTracker) {
+func (ahs *allHealState) updateHealStatus(tracker *types.HealingTracker) {
 	ahs.Lock()
 	defer ahs.Unlock()
 	ahs.healStatus[tracker.ID] = *tracker
@@ -157,24 +158,24 @@ func (ahs *allHealState) getLocalHealingDisks() map[string]madmin.HealingDisk {
 	defer ahs.RUnlock()
 	dst := make(map[string]madmin.HealingDisk, len(ahs.healStatus))
 	for _, v := range ahs.healStatus {
-		dst[v.Endpoint] = v.toHealingDisk()
+		dst[v.Endpoint] = v.ToHealingDisk()
 	}
 
 	return dst
 }
 
-func (ahs *allHealState) getHealLocalDiskEndpoints() Endpoints {
+func (ahs *allHealState) getHealLocalDiskEndpoints() types.Endpoints {
 	ahs.RLock()
 	defer ahs.RUnlock()
 
-	var endpoints Endpoints
+	var endpoints types.Endpoints
 	for ep := range ahs.healLocalDisks {
 		endpoints = append(endpoints, ep)
 	}
 	return endpoints
 }
 
-func (ahs *allHealState) pushHealLocalDisks(healLocalDisks ...Endpoint) {
+func (ahs *allHealState) pushHealLocalDisks(healLocalDisks ...types.Endpoint) {
 	ahs.Lock()
 	defer ahs.Unlock()
 
@@ -275,16 +276,16 @@ func (ahs *allHealState) stopHealSequence(path string) ([]byte, APIError) {
 // `keepHealSeqStateDuration`. This function also launches a
 // background routine to clean up heal results after the
 // aforementioned duration.
-func (ahs *allHealState) LaunchNewHealSequence(h *healSequence, objAPI ObjectLayer) (
+func (ahs *allHealState) LaunchNewHealSequence(h *healSequence, objAPI types.ObjectLayer) (
 	respBytes []byte, apiErr APIError, errMsg string) {
 
 	if h.forceStarted {
-		_, apiErr = ahs.stopHealSequence(pathJoin(h.bucket, h.object))
+		_, apiErr = ahs.stopHealSequence(types.PathJoin(h.bucket, h.object))
 		if apiErr.Code != "" {
 			return respBytes, apiErr, ""
 		}
 	} else {
-		oh, exists := ahs.getHealSequence(pathJoin(h.bucket, h.object))
+		oh, exists := ahs.getHealSequence(types.PathJoin(h.bucket, h.object))
 		if exists && !oh.hasEnded() {
 			errMsg = "Heal is already running on the given path " +
 				"(use force-start option to stop and start afresh). " +
@@ -299,9 +300,9 @@ func (ahs *allHealState) LaunchNewHealSequence(h *healSequence, objAPI ObjectLay
 
 	// Check if new heal sequence to be started overlaps with any
 	// existing, running sequence
-	hpath := pathJoin(h.bucket, h.object)
+	hpath := types.PathJoin(h.bucket, h.object)
 	for k, hSeq := range ahs.healSeqMap {
-		if !hSeq.hasEnded() && (HasPrefix(k, hpath) || HasPrefix(hpath, k)) {
+		if !hSeq.hasEnded() && (types.HasPrefix(k, hpath) || types.HasPrefix(hpath, k)) {
 			errMsg = "The provided heal sequence path overlaps with an existing " +
 				fmt.Sprintf("heal path: %s", k)
 			return nil, errorCodes.ToAPIErr(ErrHealOverlappingPaths), errMsg
@@ -658,7 +659,7 @@ func (h *healSequence) pushHealResultItem(r madmin.HealResultItem) error {
 // routine for completion, and (2) listens for external stop
 // signals. When either event happens, it sets the finish status for
 // the heal-sequence.
-func (h *healSequence) healSequenceStart(objAPI ObjectLayer) {
+func (h *healSequence) healSequenceStart(objAPI types.ObjectLayer) {
 	// Set status as running
 	h.mutex.Lock()
 	h.currentStatus.Summary = healRunningStatus
@@ -749,7 +750,7 @@ func (h *healSequence) queueHealTask(source healSource, healType madmin.HealItem
 			// was attempted, we should ignore this object and
 			// return the error and not calculate this object
 			// as part of the metrics.
-			if isErrObjectNotFound(res.err) || isErrVersionNotFound(res.err) {
+			if types.IsErrObjectNotFound(res.err) || types.IsErrVersionNotFound(res.err) {
 				// Return the error so that caller can handle it.
 				return res.err
 			}
@@ -778,7 +779,7 @@ func (h *healSequence) queueHealTask(source healSource, healType madmin.HealItem
 		if res.err != nil {
 			// Object might have been deleted, by the time heal
 			// was attempted, we should ignore this object and return success.
-			if isErrObjectNotFound(res.err) || isErrVersionNotFound(res.err) {
+			if types.IsErrObjectNotFound(res.err) || types.IsErrVersionNotFound(res.err) {
 				return nil
 			}
 			// Only report object error
@@ -805,7 +806,7 @@ func (h *healSequence) healItemsFromSourceCh() error {
 			switch source.bucket {
 			case nopHeal:
 				continue
-			case SlashSeparator:
+			case types.SlashSeparator:
 				itemType = madmin.HealItemMetadata
 			default:
 				if source.object == "" {
@@ -817,12 +818,11 @@ func (h *healSequence) healItemsFromSourceCh() error {
 
 			if err := h.queueHealTask(source, itemType); err != nil {
 				switch err.(type) {
-				case ObjectExistsAsDirectory:
-				case ObjectNotFound:
-				case VersionNotFound:
+				case types.ObjectExistsAsDirectory:
+				case types.ObjectNotFound:
+				case types.VersionNotFound:
 				default:
-					globalLogger.LogIf(h.ctx, fmt.Errorf("Heal attempt failed for %s: %w",
-						pathJoin(source.bucket, source.object), err))
+					globalLogger.LogIf(h.ctx, fmt.Errorf("Heal attempt failed for %s: %w", types.PathJoin(source.bucket, source.object), err))
 				}
 			}
 		case <-h.ctx.Done():
@@ -835,13 +835,13 @@ func (h *healSequence) healFromSourceCh() {
 	h.healItemsFromSourceCh()
 }
 
-func (h *healSequence) healDiskMeta(objAPI ObjectLayer) error {
+func (h *healSequence) healDiskMeta(objAPI types.ObjectLayer) error {
 	// Try to pro-actively heal backend-encrypted file.
 	if err := h.queueHealTask(healSource{
-		bucket: openstorMetaBucket,
+		bucket: types.OpenStorMetaBucket,
 		object: backendEncryptedFile,
 	}, madmin.HealItemBucketMetadata); err != nil {
-		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+		if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 			return err
 		}
 	}
@@ -850,7 +850,7 @@ func (h *healSequence) healDiskMeta(objAPI ObjectLayer) error {
 	return h.healOpenStorSysMeta(objAPI, openstorConfigPrefix)()
 }
 
-func (h *healSequence) healItems(objAPI ObjectLayer, bucketsOnly bool) error {
+func (h *healSequence) healItems(objAPI types.ObjectLayer, bucketsOnly bool) error {
 	if err := h.healDiskMeta(objAPI); err != nil {
 		return err
 	}
@@ -866,7 +866,7 @@ func (h *healSequence) healItems(objAPI ObjectLayer, bucketsOnly bool) error {
 // quit signal is received, this routine cannot quit immediately and
 // has to wait until a safe point is reached, such as between scanning
 // two objects.
-func (h *healSequence) traverseAndHeal(objAPI ObjectLayer) {
+func (h *healSequence) traverseAndHeal(objAPI types.ObjectLayer) {
 	bucketsOnly := false // Heals buckets and objects also.
 	h.traverseAndHealDoneCh <- h.healItems(objAPI, bucketsOnly)
 	close(h.traverseAndHealDoneCh)
@@ -874,12 +874,12 @@ func (h *healSequence) traverseAndHeal(objAPI ObjectLayer) {
 
 // healOpenStorSysMeta - heals all files under a given meta prefix, returns a function
 // which in-turn heals the respective meta directory path and any files in int.
-func (h *healSequence) healOpenStorSysMeta(objAPI ObjectLayer, metaPrefix string) func() error {
+func (h *healSequence) healOpenStorSysMeta(objAPI types.ObjectLayer, metaPrefix string) func() error {
 	return func() error {
 		// NOTE: Healing on meta is run regardless
 		// of any bucket being selected, this is to ensure that
 		// meta are always upto date and correct.
-		return objAPI.HealObjects(h.ctx, openstorMetaBucket, metaPrefix, h.settings, func(bucket, object, versionID string) error {
+		return objAPI.HealObjects(h.ctx, types.OpenStorMetaBucket, metaPrefix, h.settings, func(bucket, object, versionID string) error {
 			if h.isQuitting() {
 				return errHealStopSignalled
 			}
@@ -891,7 +891,7 @@ func (h *healSequence) healOpenStorSysMeta(objAPI ObjectLayer, metaPrefix string
 			}, madmin.HealItemBucketMetadata)
 			// Object might have been deleted, by the time heal
 			// was attempted we ignore this object an move on.
-			if isErrObjectNotFound(err) || isErrVersionNotFound(err) {
+			if types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err) {
 				return nil
 			}
 			return err
@@ -906,11 +906,11 @@ func (h *healSequence) healDiskFormat() error {
 		return errHealStopSignalled
 	}
 
-	return h.queueHealTask(healSource{bucket: SlashSeparator}, madmin.HealItemMetadata)
+	return h.queueHealTask(healSource{bucket: types.SlashSeparator}, madmin.HealItemMetadata)
 }
 
 // healBuckets - check for all buckets heal or just particular bucket.
-func (h *healSequence) healBuckets(objAPI ObjectLayer, bucketsOnly bool) error {
+func (h *healSequence) healBuckets(objAPI types.ObjectLayer, bucketsOnly bool) error {
 	if h.isQuitting() {
 		return errHealStopSignalled
 	}
@@ -940,9 +940,9 @@ func (h *healSequence) healBuckets(objAPI ObjectLayer, bucketsOnly bool) error {
 }
 
 // healBucket - traverses and heals given bucket
-func (h *healSequence) healBucket(objAPI ObjectLayer, bucket string, bucketsOnly bool) error {
+func (h *healSequence) healBucket(objAPI types.ObjectLayer, bucket string, bucketsOnly bool) error {
 	if err := h.queueHealTask(healSource{bucket: bucket}, madmin.HealItemBucket); err != nil {
-		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+		if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 			return err
 		}
 	}
@@ -955,10 +955,10 @@ func (h *healSequence) healBucket(objAPI ObjectLayer, bucket string, bucketsOnly
 		if h.object != "" {
 			// Check if an object named as the objPrefix exists,
 			// and if so heal it.
-			oi, err := objAPI.GetObjectInfo(h.ctx, bucket, h.object, ObjectOptions{})
+			oi, err := objAPI.GetObjectInfo(h.ctx, bucket, h.object, types.ObjectOptions{})
 			if err == nil {
 				if err = h.healObject(bucket, h.object, oi.VersionID); err != nil {
-					if isErrObjectNotFound(err) || isErrVersionNotFound(err) {
+					if types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err) {
 						return nil
 					}
 					return err
@@ -972,7 +972,7 @@ func (h *healSequence) healBucket(objAPI ObjectLayer, bucket string, bucketsOnly
 	if err := objAPI.HealObjects(h.ctx, bucket, h.object, h.settings, h.healObject); err != nil {
 		// Object might have been deleted, by the time heal
 		// was attempted we ignore this object an move on.
-		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+		if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 			return errFnHealFromAPIErr(h.ctx, err)
 		}
 	}

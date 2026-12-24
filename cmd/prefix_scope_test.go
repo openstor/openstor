@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
@@ -78,10 +79,10 @@ func TestPrefixScopedListBucketRejectsUnexpectedPrefixValues(t *testing.T) {
 	ExecObjectLayerAPITest(t, testPrefixScopedListBucketRejectsUnexpectedPrefixValues, nil)
 }
 
-func testPrefixScopedListBucketRejectsUnexpectedPrefixValues(obj ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+func testPrefixScopedListBucketRejectsUnexpectedPrefixValues(obj types.ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 	ctx := context.Background()
 	for _, key := range []string{"tenant1/private-key", "tenant1234/sibling-key"} {
-		if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader(key), int64(len(key)), "", ""), ObjectOptions{}); err != nil {
+		if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader(key), int64(len(key)), "", ""), types.ObjectOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -129,7 +130,7 @@ func TestPrefixScopedListObjectVersionsRejectsUnexpectedPrefixValues(t *testing.
 	ExecObjectLayerAPITest(t, testPrefixScopedListObjectVersionsRejectsUnexpectedPrefixValues, nil)
 }
 
-func testPrefixScopedListObjectVersionsRejectsUnexpectedPrefixValues(obj ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+func testPrefixScopedListObjectVersionsRejectsUnexpectedPrefixValues(obj types.ObjectLayer, instanceType, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 	if instanceType == FSTestStr {
 		return
 	}
@@ -138,7 +139,7 @@ func testPrefixScopedListObjectVersionsRejectsUnexpectedPrefixValues(obj ObjectL
 		t.Fatal(err)
 	}
 	for _, key := range []string{"tenant1/private-key", "tenant1234/sibling-key"} {
-		info, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader(key), int64(len(key)), "", ""), ObjectOptions{Versioned: true})
+		info, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader(key), int64(len(key)), "", ""), types.ObjectOptions{Versioned: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +185,7 @@ func newPrefixTestServer(router http.Handler, transport string) *httptest.Server
 	return httptest.NewServer(router)
 }
 
-func setPrefixPolicy(t *testing.T, obj ObjectLayer, bucket, accessKey, action string) auth.Credentials {
+func setPrefixPolicy(t *testing.T, obj types.ObjectLayer, bucket, accessKey, action string) auth.Credentials {
 	t.Helper()
 	globalIAMSys.InitStore(obj)
 	user := auth.Credentials{AccessKey: accessKey, SecretKey: accessKey + "-secret"}

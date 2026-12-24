@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -20,11 +21,11 @@ import (
 // A remote-only object's selected metadata is still authoritative for tag
 // permissions when its persisted reference or remote target is unavailable.
 func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
-	if _, supported := reflect.TypeOf(ObjectOptions{}).FieldByName("TransitionedObject"); !supported {
+	if _, supported := reflect.TypeOf(types.ObjectOptions{}).FieldByName("TransitionedObject"); !supported {
 		t.Skip("the 12 tier error authorization scenarios require the optional lifecycle storage profile")
 	}
 	defer DetectTestLeak(t)()
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
 		if backend == FSTestStr {
 			return // Remote-only lifecycle storage is an erasure backend capability.
 		}
@@ -39,7 +40,7 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 				object = "corrupt-tier-reference"
 			}
 			body := "remote-only object data"
-			source, err := obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
+			source, err := obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -47,14 +48,14 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 			// optional storage patch. JSON binds its fixture only when the
 			// storage profile above exposes the optional ObjectOptions fields.
 			transitionFixture, err := json.Marshal(struct {
-				TransitionExpected ObjectInfo
+				TransitionExpected types.ObjectInfo
 				TransitionedObject json.RawMessage
 			}{source, json.RawMessage(`{"arn":"arn:openstor:ilm::storage-test:archive","key":"unique/object","versionId":"remote-version","storageClass":"ARCHIVE"}`)})
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, status := range []string{lifecycle.TransitionPending, lifecycle.TransitionComplete} {
-				opts := ObjectOptions{VersionID: source.VersionID, TransitionStatus: status}
+				opts := types.ObjectOptions{VersionID: source.VersionID, TransitionStatus: status}
 				if err = json.Unmarshal(transitionFixture, &opts); err != nil {
 					t.Fatal(err)
 				}
@@ -77,13 +78,13 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 					}
 				}
 			}
-			selected, err := obj.GetObjectInfo(ctx, bucket, object, ObjectOptions{})
+			selected, err := obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{})
 			if err != nil || selected.UserTags != "environment=prod" || selected.TransitionStatus != lifecycle.TransitionComplete {
 				t.Fatalf("remote-only metadata was not selected: %+v / %v", selected, err)
 			}
 			// Establish the existing backend error without a request authorization
 			// callback. No remote target is configured, so no network is involved.
-			reader, backendErr := obj.GetObjectNInfo(ctx, bucket, object, nil, http.Header{}, readLock, ObjectOptions{})
+			reader, backendErr := obj.GetObjectNInfo(ctx, bucket, object, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 			if reader != nil {
 				reader.Close()
 			}
@@ -94,7 +95,7 @@ func TestConsoleVersionAuthorizationTierErrorsHTTPStorage(t *testing.T) {
 				t.Fatalf("want corrupt reference error, got %v", backendErr)
 			}
 			if !corruptReference {
-				if _, ok := backendErr.(BucketRemoteTargetNotFound); !ok {
+				if _, ok := backendErr.(types.BucketRemoteTargetNotFound); !ok {
 					t.Fatalf("want missing tier client error, got %T: %v", backendErr, backendErr)
 				}
 			}

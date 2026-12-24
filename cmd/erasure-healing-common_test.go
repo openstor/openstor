@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -144,13 +145,9 @@ func TestListOnlineDisks(t *testing.T) {
 			expectedTime: threeNanoSecs,
 			errs: []error{
 				// Disks that have a valid xl.meta.
-				nil, nil, nil, nil, nil, nil, nil,
-				// Majority of disks don't have xl.meta.
-				errFileNotFound, errFileNotFound,
-				errFileNotFound, errFileNotFound,
-				errFileNotFound, errDiskAccessDenied,
-				errDiskNotFound, errFileNotFound,
-				errFileNotFound,
+				nil, nil, nil, nil, nil, nil, nil, types.
+					// Majority of disks don't have xl.meta.
+					ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrDiskAccessDenied, types.ErrDiskNotFound, types.ErrFileNotFound, types.ErrFileNotFound,
 			},
 			_tamperBackend: deletePart,
 		},
@@ -159,20 +156,16 @@ func TestListOnlineDisks(t *testing.T) {
 			expectedTime: threeNanoSecs,
 			errs: []error{
 				// Disks that have a valid xl.meta.
-				nil, nil, nil, nil, nil, nil, nil,
-				// Majority of disks don't have xl.meta.
-				errFileNotFound, errFileNotFound,
-				errFileNotFound, errFileNotFound,
-				errFileNotFound, errDiskAccessDenied,
-				errDiskNotFound, errFileNotFound,
-				errFileNotFound,
+				nil, nil, nil, nil, nil, nil, nil, types.
+					// Majority of disks don't have xl.meta.
+					ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrDiskAccessDenied, types.ErrDiskNotFound, types.ErrFileNotFound, types.ErrFileNotFound,
 			},
 			_tamperBackend: corruptPart,
 		},
 	}
 
 	bucket := "bucket"
-	err = obj.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("Failed to make a bucket %v", err)
 	}
@@ -184,7 +177,7 @@ func TestListOnlineDisks(t *testing.T) {
 	for i, test := range testCases {
 		test := test
 		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
-			_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{})
+			_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{})
 			if err != nil {
 				t.Fatalf("Failed to putObject %v", err)
 			}
@@ -214,7 +207,7 @@ func TestListOnlineDisks(t *testing.T) {
 					// and check if that disk
 					// appears in outDatedDisks.
 					tamperedIndex = index
-					dErr := erasureDisks[index].Delete(context.Background(), bucket, pathJoin(object, fi.DataDir, "part.1"), false)
+					dErr := erasureDisks[index].Delete(context.Background(), bucket, types.PathJoin(object, fi.DataDir, "part.1"), false)
 					if dErr != nil {
 						t.Fatalf("Failed to delete %s - %v", filepath.Join(object, "part.1"), dErr)
 					}
@@ -230,7 +223,7 @@ func TestListOnlineDisks(t *testing.T) {
 					// and check if that disk
 					// appears in outDatedDisks.
 					tamperedIndex = index
-					filePath := pathJoin(erasureDisks[index].String(), bucket, object, fi.DataDir, "part.1")
+					filePath := types.PathJoin(erasureDisks[index].String(), bucket, object, fi.DataDir, "part.1")
 					f, err := os.OpenFile(filePath, os.O_WRONLY|os.O_SYNC, 0)
 					if err != nil {
 						t.Fatalf("Failed to open %s: %s\n", filePath, err)
@@ -320,13 +313,9 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 			expectedTime: threeNanoSecs,
 			errs: []error{
 				// Disks that have a valid xl.meta.
-				nil, nil, nil, nil, nil, nil, nil,
-				// Majority of disks don't have xl.meta.
-				errFileNotFound, errFileNotFound,
-				errFileNotFound, errFileNotFound,
-				errFileNotFound, errDiskAccessDenied,
-				errDiskNotFound, errFileNotFound,
-				errFileNotFound,
+				nil, nil, nil, nil, nil, nil, nil, types.
+					// Majority of disks don't have xl.meta.
+					ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrDiskAccessDenied, types.ErrDiskNotFound, types.ErrFileNotFound, types.ErrFileNotFound,
 			},
 			_tamperBackend: deletePart,
 		},
@@ -335,20 +324,16 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 			expectedTime: threeNanoSecs,
 			errs: []error{
 				// Disks that have a valid xl.meta.
-				nil, nil, nil, nil, nil, nil, nil,
-				// Majority of disks don't have xl.meta.
-				errFileNotFound, errFileNotFound,
-				errFileNotFound, errFileNotFound,
-				errFileNotFound, errDiskAccessDenied,
-				errDiskNotFound, errFileNotFound,
-				errFileNotFound,
+				nil, nil, nil, nil, nil, nil, nil, types.
+					// Majority of disks don't have xl.meta.
+					ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrDiskAccessDenied, types.ErrDiskNotFound, types.ErrFileNotFound, types.ErrFileNotFound,
 			},
 			_tamperBackend: corruptPart,
 		},
 	}
 
 	bucket := "bucket"
-	err = obj.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("Failed to make a bucket %v", err)
 	}
@@ -362,7 +347,7 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 			// Each case deliberately leaves conflicting or corrupt metadata.
 			// Start with a new object instead of overwriting the previous case.
 			object := fmt.Sprintf("object-%d", i)
-			_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{})
+			_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{})
 			if err != nil {
 				t.Fatalf("Failed to putObject %v", err)
 			}
@@ -396,9 +381,9 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 					// and check if that disk
 					// appears in outDatedDisks.
 					tamperedIndex = index
-					dErr := erasureDisks[index].Delete(context.Background(), bucket, pathJoin(object, xlStorageFormatFile), false)
+					dErr := erasureDisks[index].Delete(context.Background(), bucket, types.PathJoin(object, xlStorageFormatFile), false)
 					if dErr != nil {
-						t.Fatalf("Failed to delete %s - %v", pathJoin(object, xlStorageFormatFile), dErr)
+						t.Fatalf("Failed to delete %s - %v", types.PathJoin(object, xlStorageFormatFile), dErr)
 					}
 					break
 				}
@@ -412,7 +397,7 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 					// and check if that disk
 					// appears in outDatedDisks.
 					tamperedIndex = index
-					filePath := pathJoin(erasureDisks[index].String(), bucket, object, xlStorageFormatFile)
+					filePath := types.PathJoin(erasureDisks[index].String(), bucket, object, xlStorageFormatFile)
 					f, err := os.OpenFile(filePath, os.O_WRONLY|os.O_SYNC, 0)
 					if err != nil {
 						t.Fatalf("Failed to open %s: %s\n", filePath, err)
@@ -472,12 +457,12 @@ func TestDisksWithAllParts(t *testing.T) {
 	z := obj.(*erasureServerPools)
 	s := z.serverPools[0].sets[0]
 	erasureDisks := s.getDisks()
-	err = obj.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("Failed to make a bucket %v", err)
 	}
 
-	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{})
+	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("Failed to putObject %v", err)
 	}
@@ -520,7 +505,7 @@ func TestDisksWithAllParts(t *testing.T) {
 	for diskIndex, partName := range diskFailures {
 		for i := range partsMetadata[diskIndex].Erasure.Checksums {
 			if fmt.Sprintf("part.%d", i+1) == partName {
-				filePath := pathJoin(erasureDisks[diskIndex].String(), bucket, object, partsMetadata[diskIndex].DataDir, partName)
+				filePath := types.PathJoin(erasureDisks[diskIndex].String(), bucket, object, partsMetadata[diskIndex].DataDir, partName)
 				f, err := os.OpenFile(filePath, os.O_WRONLY|os.O_SYNC, 0)
 				if err != nil {
 					t.Fatalf("Failed to open %s: %s\n", filePath, err)

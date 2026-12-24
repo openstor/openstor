@@ -24,6 +24,7 @@ import (
 	jwtgo "github.com/dgrijalva/jwt-go"
 	jwtreq "github.com/dgrijalva/jwt-go/request"
 	xjwt "github.com/openstor/openstor/internal/jwt"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 const (
@@ -56,7 +57,7 @@ func bearerTokenKey(claims *xjwt.MapClaims) ([]byte, error) {
 	}
 	ok, _, err := globalIAMSys.IsTempUser(claims.AccessKey)
 	if err != nil {
-		if err == errNoSuchUser {
+		if err == types.ErrNoSuchUser {
 			return nil, errInvalidAccessKeyID
 		}
 		return nil, err

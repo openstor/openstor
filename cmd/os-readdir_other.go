@@ -24,6 +24,8 @@ import (
 	"io"
 	"os"
 	"syscall"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 func access(name string) error {
@@ -42,7 +44,7 @@ func readDir(dirPath string) (entries []string, err error) {
 func readDirFn(dirPath string, filter func(name string, typ os.FileMode) error) error {
 	d, err := Open(dirPath)
 	if err != nil {
-		if osErrToFileErr(err) == errFileNotFound {
+		if osErrToFileErr(err) == types.ErrFileNotFound {
 			return nil
 		}
 		return osErrToFileErr(err)
@@ -58,14 +60,14 @@ func readDirFn(dirPath string, filter func(name string, typ os.FileMode) error) 
 				break
 			}
 			err = osErrToFileErr(err)
-			if err == errFileNotFound {
+			if err == types.ErrFileNotFound {
 				return nil
 			}
 			return err
 		}
 		for _, fi := range fis {
 			if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
-				fi, err = Stat(pathJoin(dirPath, fi.Name()))
+				fi, err = Stat(types.PathJoin(dirPath, fi.Name()))
 				if err != nil {
 					// It got deleted in the meantime, not found
 					// or returns too many symlinks ignore this
@@ -82,7 +84,7 @@ func readDirFn(dirPath string, filter func(name string, typ os.FileMode) error) 
 					continue
 				}
 			}
-			if err = filter(fi.Name(), fi.Mode()); err == errDoneForNow {
+			if err = filter(fi.Name(), fi.Mode()); err == types.ErrDoneForNow {
 				// filtering requested to return by caller.
 				return nil
 			}
@@ -124,7 +126,7 @@ func readDirN(dirPath string, count int) (entries []string, err error) {
 		}
 		for _, fi := range fis {
 			if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
-				fi, err = Stat(pathJoin(dirPath, fi.Name()))
+				fi, err = Stat(types.PathJoin(dirPath, fi.Name()))
 				if err != nil {
 					// It got deleted in the meantime, not found
 					// or returns too many symlinks ignore this
@@ -144,7 +146,7 @@ func readDirN(dirPath string, count int) (entries []string, err error) {
 
 			if fi.IsDir() {
 				// Append SlashSeparator instead of "\" so that sorting is achieved as expected.
-				entries = append(entries, fi.Name()+SlashSeparator)
+				entries = append(entries, fi.Name()+types.SlashSeparator)
 			} else if fi.Mode().IsRegular() {
 				entries = append(entries, fi.Name())
 			}

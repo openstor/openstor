@@ -30,31 +30,32 @@ import (
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/mimedb"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 func (er erasureObjects) getUploadIDDir(bucket, object, uploadID string) string {
-	return pathJoin(er.getMultipartSHADir(bucket, object), uploadID)
+	return types.PathJoin(er.getMultipartSHADir(bucket, object), uploadID)
 }
 
 func (er erasureObjects) getMultipartSHADir(bucket, object string) string {
-	return getSHA256Hash([]byte(pathJoin(bucket, object)))
+	return getSHA256Hash([]byte(types.PathJoin(bucket, object)))
 }
 
 // checkUploadIDExists - verify if a given uploadID exists and is valid.
 func (er erasureObjects) checkUploadIDExists(ctx context.Context, bucket, object, uploadID string) (err error) {
 	defer func() {
-		if err == errFileNotFound {
-			err = errUploadIDNotFound
+		if err == types.ErrFileNotFound {
+			err = types.ErrUploadIDNotFound
 		}
 	}()
 
 	disks := er.getDisks()
 
 	// Read metadata associated with the object from all disks.
-	metaArr, errs := readAllFileInfo(ctx, disks, openstorMetaMultipartBucket, er.getUploadIDDir(bucket, object, uploadID), "", false)
+	metaArr, errs := readAllFileInfo(ctx, disks, types.OpenStorMetaMultipartBucket, er.getUploadIDDir(bucket, object, uploadID), "", false)
 
 	readQuorum, _, err := objectQuorumFromMeta(ctx, metaArr, errs, er.defaultParityCount)
 	if err != nil {
@@ -76,7 +77,7 @@ func (er erasureObjects) checkUploadIDExists(ctx context.Context, bucket, object
 // Removes part given by partName belonging to a multipart upload from openstorMetaBucket
 func (er erasureObjects) removeObjectPart(bucket, object, uploadID, dataDir string, partNumber int) {
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
-	curpartPath := pathJoin(uploadIDPath, dataDir, fmt.Sprintf("part.%d", partNumber))
+	curpartPath := types.PathJoin(uploadIDPath, dataDir, fmt.Sprintf("part.%d", partNumber))
 	storageDisks := er.getDisks()
 
 	g := errgroup.WithNErrs(len(storageDisks))
@@ -89,7 +90,7 @@ func (er erasureObjects) removeObjectPart(bucket, object, uploadID, dataDir stri
 			// Ignoring failure to remove parts that weren't present in CompleteMultipartUpload
 			// requests. xl.meta is the authoritative source of truth on which parts constitute
 			// the object. The presence of parts that don't belong in the object doesn't affect correctness.
-			_ = storageDisks[index].Delete(context.TODO(), openstorMetaMultipartBucket, curpartPath, false)
+			_ = storageDisks[index].Delete(context.TODO(), types.OpenStorMetaMultipartBucket, curpartPath, false)
 			return nil
 		}, index)
 	}
@@ -103,7 +104,7 @@ func (er erasureObjects) cleanupStaleUploads(ctx context.Context, expiry time.Du
 	for _, disk := range er.getLoadBalancedLocalDisks() {
 		if disk != nil {
 			wg.Add(1)
-			go func(disk StorageAPI) {
+			go func(disk types.StorageAPI) {
 				defer wg.Done()
 				er.cleanupStaleUploadsOnDisk(ctx, disk, expiry)
 			}(disk)
@@ -119,9 +120,9 @@ func (er erasureObjects) renameAll(ctx context.Context, bucket, prefix string) {
 			continue
 		}
 		wg.Add(1)
-		go func(disk StorageAPI) {
+		go func(disk types.StorageAPI) {
 			defer wg.Done()
-			disk.RenameFile(ctx, bucket, prefix, openstorMetaTmpBucket, mustGetUUID())
+			disk.RenameFile(ctx, bucket, prefix, types.OpenStorMetaTmpBucket, mustGetUUID())
 		}(disk)
 	}
 	wg.Wait()
@@ -134,7 +135,7 @@ func (er erasureObjects) deleteAll(ctx context.Context, bucket, prefix string) {
 			continue
 		}
 		wg.Add(1)
-		go func(disk StorageAPI) {
+		go func(disk types.StorageAPI) {
 			defer wg.Done()
 			disk.Delete(ctx, bucket, prefix, true)
 		}(disk)
@@ -143,37 +144,37 @@ func (er erasureObjects) deleteAll(ctx context.Context, bucket, prefix string) {
 }
 
 // Remove the old multipart uploads on the given disk.
-func (er erasureObjects) cleanupStaleUploadsOnDisk(ctx context.Context, disk StorageAPI, expiry time.Duration) {
+func (er erasureObjects) cleanupStaleUploadsOnDisk(ctx context.Context, disk types.StorageAPI, expiry time.Duration) {
 	now := time.Now()
 	diskPath := disk.Endpoint().Path
 
-	readDirFn(pathJoin(diskPath, openstorMetaMultipartBucket), func(shaDir string, _ os.FileMode) error {
-		return readDirFn(pathJoin(diskPath, openstorMetaMultipartBucket, shaDir), func(uploadIDDir string, _ os.FileMode) error {
-			uploadIDPath := pathJoin(shaDir, uploadIDDir)
-			fi, err := disk.ReadVersion(ctx, openstorMetaMultipartBucket, uploadIDPath, "", false)
+	readDirFn(types.PathJoin(diskPath, types.OpenStorMetaMultipartBucket), func(shaDir string, _ os.FileMode) error {
+		return readDirFn(types.PathJoin(diskPath, types.OpenStorMetaMultipartBucket, shaDir), func(uploadIDDir string, _ os.FileMode) error {
+			uploadIDPath := types.PathJoin(shaDir, uploadIDDir)
+			fi, err := disk.ReadVersion(ctx, types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
 			if err != nil {
 				return nil
 			}
 			wait := er.deletedCleanupSleeper.Timer(ctx)
 			if now.Sub(fi.ModTime) > expiry {
-				er.renameAll(ctx, openstorMetaMultipartBucket, uploadIDPath)
+				er.renameAll(ctx, types.OpenStorMetaMultipartBucket, uploadIDPath)
 			}
 			wait()
 			return nil
 		})
 	})
 
-	readDirFn(pathJoin(diskPath, openstorMetaTmpBucket), func(tmpDir string, _ os.FileMode) error {
+	readDirFn(types.PathJoin(diskPath, types.OpenStorMetaTmpBucket), func(tmpDir string, _ os.FileMode) error {
 		if tmpDir == ".trash/" { // do not remove .trash/ here, it has its own routines
 			return nil
 		}
-		vi, err := disk.StatVol(ctx, pathJoin(openstorMetaTmpBucket, tmpDir))
+		vi, err := disk.StatVol(ctx, types.PathJoin(types.OpenStorMetaTmpBucket, tmpDir))
 		if err != nil {
 			return nil
 		}
 		wait := er.deletedCleanupSleeper.Timer(ctx)
 		if now.Sub(vi.Created) > expiry {
-			er.deleteAll(ctx, openstorMetaTmpBucket, tmpDir)
+			er.deleteAll(ctx, types.OpenStorMetaTmpBucket, tmpDir)
 		}
 		wait()
 		return nil
@@ -187,36 +188,36 @@ func (er erasureObjects) cleanupStaleUploadsOnDisk(ctx context.Context, disk Sto
 // not support prefix based listing, this is a deliberate attempt
 // towards simplification of multipart APIs.
 // The resulting ListMultipartsInfo structure is unmarshalled directly as XML.
-func (er erasureObjects) ListMultipartUploads(ctx context.Context, bucket, object, keyMarker, uploadIDMarker, delimiter string, maxUploads int) (result ListMultipartsInfo, err error) {
+func (er erasureObjects) ListMultipartUploads(ctx context.Context, bucket, object, keyMarker, uploadIDMarker, delimiter string, maxUploads int) (result types.ListMultipartsInfo, err error) {
 	result.MaxUploads = maxUploads
 	result.KeyMarker = keyMarker
 	result.Prefix = object
 	result.Delimiter = delimiter
 
 	var uploadIDs []string
-	var disk StorageAPI
+	var disk types.StorageAPI
 	for _, disk = range er.getLoadBalancedDisks(true) {
-		uploadIDs, err = disk.ListDir(ctx, openstorMetaMultipartBucket, er.getMultipartSHADir(bucket, object), -1)
+		uploadIDs, err = disk.ListDir(ctx, types.OpenStorMetaMultipartBucket, er.getMultipartSHADir(bucket, object), -1)
 		if err != nil {
-			if err == errDiskNotFound {
+			if err == types.ErrDiskNotFound {
 				continue
 			}
-			if err == errFileNotFound {
+			if err == types.ErrFileNotFound {
 				return result, nil
 			}
 			globalLogger.LogIf(ctx, err)
-			return result, toObjectErr(err, bucket, object)
+			return result, types.ToObjectErr(err, bucket, object)
 		}
 		break
 	}
 
 	for i := range uploadIDs {
-		uploadIDs[i] = strings.TrimSuffix(uploadIDs[i], SlashSeparator)
+		uploadIDs[i] = strings.TrimSuffix(uploadIDs[i], types.SlashSeparator)
 	}
 
 	// S3 spec says uploadIDs should be sorted based on initiated time, we need
 	// to read the metadata entry.
-	var uploads []MultipartInfo
+	var uploads []types.MultipartInfo
 
 	populatedUploadIDs := set.NewStringSet()
 
@@ -224,12 +225,12 @@ func (er erasureObjects) ListMultipartUploads(ctx context.Context, bucket, objec
 		if populatedUploadIDs.Contains(uploadID) {
 			continue
 		}
-		fi, err := disk.ReadVersion(ctx, openstorMetaMultipartBucket, pathJoin(er.getUploadIDDir(bucket, object, uploadID)), "", false)
+		fi, err := disk.ReadVersion(ctx, types.OpenStorMetaMultipartBucket, types.PathJoin(er.getUploadIDDir(bucket, object, uploadID)), "", false)
 		if err != nil {
-			return result, toObjectErr(err, bucket, object)
+			return result, types.ToObjectErr(err, bucket, object)
 		}
 		populatedUploadIDs.Add(uploadID)
-		uploads = append(uploads, MultipartInfo{
+		uploads = append(uploads, types.MultipartInfo{
 			Object:    object,
 			UploadID:  uploadID,
 			Initiated: fi.ModTime,
@@ -281,7 +282,7 @@ func (er erasureObjects) ListMultipartUploads(ctx context.Context, bucket, objec
 // '.openstor.sys/multipart/bucket/object/uploads.json' on all the
 // disks. `uploads.json` carries metadata regarding on-going multipart
 // operation(s) on the object.
-func (er erasureObjects) newMultipartUpload(ctx context.Context, bucket string, object string, opts ObjectOptions) (string, error) {
+func (er erasureObjects) newMultipartUpload(ctx context.Context, bucket string, object string, opts types.ObjectOptions) (string, error) {
 	onlineDisks := er.getDisks()
 	parityDrives := globalStorageClass.GetParityForSC(opts.UserDefined[xhttp.AmzStorageClass])
 	if parityDrives <= 0 {
@@ -297,9 +298,9 @@ func (er erasureObjects) newMultipartUpload(ctx context.Context, bucket string, 
 	}
 
 	// Initialize parts metadata
-	partsMetadata := make([]FileInfo, len(onlineDisks))
+	partsMetadata := make([]types.FileInfo, len(onlineDisks))
 
-	fi := newFileInfo(pathJoin(bucket, object), dataDrives, parityDrives)
+	fi := types.NewFileInfo(types.PathJoin(bucket, object), dataDrives, parityDrives)
 	if opts.Versioned {
 		fi.VersionID = opts.VersionID
 		if fi.VersionID == "" {
@@ -336,8 +337,8 @@ func (er erasureObjects) newMultipartUpload(ctx context.Context, bucket string, 
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
 
 	// Write updated `xl.meta` to all disks.
-	if _, err := writeUniqueFileInfo(ctx, onlineDisks, openstorMetaMultipartBucket, uploadIDPath, partsMetadata, writeQuorum); err != nil {
-		return "", toObjectErr(err, openstorMetaMultipartBucket, uploadIDPath)
+	if _, err := writeUniqueFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, partsMetadata, writeQuorum); err != nil {
+		return "", types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
 	// Return success.
@@ -349,7 +350,7 @@ func (er erasureObjects) newMultipartUpload(ctx context.Context, bucket string, 
 // subsequent request each UUID is unique.
 //
 // Implements S3 compatible initiate multipart API.
-func (er erasureObjects) NewMultipartUpload(ctx context.Context, bucket, object string, opts ObjectOptions) (string, error) {
+func (er erasureObjects) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (string, error) {
 	// No metadata is set, allocate a new one.
 	if opts.UserDefined == nil {
 		opts.UserDefined = make(map[string]string)
@@ -362,10 +363,10 @@ func (er erasureObjects) NewMultipartUpload(ctx context.Context, bucket, object 
 // data is read from an existing object.
 //
 // Implements S3 compatible Upload Part Copy API.
-func (er erasureObjects) CopyObjectPart(ctx context.Context, _, _, dstBucket, dstObject, uploadID string, partID int, _ int64, _ int64, srcInfo ObjectInfo, _, dstOpts ObjectOptions) (pi PartInfo, e error) {
-	partInfo, err := er.PutObjectPart(ctx, dstBucket, dstObject, uploadID, partID, NewPutObjReader(srcInfo.Reader), dstOpts)
+func (er erasureObjects) CopyObjectPart(ctx context.Context, _, _, dstBucket, dstObject, uploadID string, partID int, _ int64, _ int64, srcInfo types.ObjectInfo, _, dstOpts types.ObjectOptions) (pi types.PartInfo, e error) {
+	partInfo, err := er.PutObjectPart(ctx, dstBucket, dstObject, uploadID, partID, types.NewPutObjReader(srcInfo.Reader), dstOpts)
 	if err != nil {
-		return pi, toObjectErr(err, dstBucket, dstObject)
+		return pi, types.ToObjectErr(err, dstBucket, dstObject)
 	}
 
 	// Success.
@@ -377,11 +378,11 @@ func (er erasureObjects) CopyObjectPart(ctx context.Context, _, _, dstBucket, ds
 // of the multipart transaction.
 //
 // Implements S3 compatible Upload Part API.
-func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID string, partID int, r *PutObjReader, _ ObjectOptions) (pi PartInfo, err error) {
-	uploadIDLock := er.NewNSLock(bucket, pathJoin(object, uploadID))
+func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID string, partID int, r *types.PutObjReader, _ types.ObjectOptions) (pi types.PartInfo, err error) {
+	uploadIDLock := er.NewNSLock(bucket, types.PathJoin(object, uploadID))
 	ctx, err = uploadIDLock.GetRLock(ctx, globalOperationTimeout)
 	if err != nil {
-		return PartInfo{}, err
+		return types.PartInfo{}, err
 	}
 	readLocked := true
 	defer func() {
@@ -393,34 +394,33 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	data := r.Reader
 	// Validate input data size and it can never be less than zero.
 	if data.Size() < -1 {
-		globalLogger.LogIf(ctx, errInvalidArgument, logger.Application)
-		return pi, toObjectErr(errInvalidArgument)
+		globalLogger.LogIf(ctx, types.ErrInvalidArgument, logger.Application)
+		return pi, types.ToObjectErr(types.ErrInvalidArgument)
 	}
 
-	var partsMetadata []FileInfo
+	var partsMetadata []types.FileInfo
 	var errs []error
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
 
 	// Validates if upload ID exists.
 	if err = er.checkUploadIDExists(ctx, bucket, object, uploadID); err != nil {
-		return pi, toObjectErr(err, bucket, object, uploadID)
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	storageDisks := er.getDisks()
 
 	// Read metadata associated with the object from all disks.
-	partsMetadata, errs = readAllFileInfo(ctx, storageDisks, openstorMetaMultipartBucket,
-		uploadIDPath, "", false)
+	partsMetadata, errs = readAllFileInfo(ctx, storageDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
 
 	// get Quorum for this object
 	_, writeQuorum, err := objectQuorumFromMeta(ctx, partsMetadata, errs, er.defaultParityCount)
 	if err != nil {
-		return pi, toObjectErr(err, bucket, object)
+		return pi, types.ToObjectErr(err, bucket, object)
 	}
 
 	reducedErr := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
-	if reducedErr == errErasureWriteQuorum {
-		return pi, toObjectErr(reducedErr, bucket, object)
+	if reducedErr == types.ErrErasureWriteQuorum {
+		return pi, types.ToObjectErr(reducedErr, bucket, object)
 	}
 
 	// List all online disks.
@@ -439,19 +439,19 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 
 	partSuffix := fmt.Sprintf("part.%d", partID)
 	tmpPart := mustGetUUID()
-	tmpPartPath := pathJoin(tmpPart, partSuffix)
+	tmpPartPath := types.PathJoin(tmpPart, partSuffix)
 
 	// Delete the temporary object part. If PutObjectPart succeeds there would be nothing to delete.
 	var online int
 	defer func() {
 		if online != len(onlineDisks) {
-			er.deleteObject(context.Background(), openstorMetaTmpBucket, tmpPart, writeQuorum)
+			er.deleteObject(context.Background(), types.OpenStorMetaTmpBucket, tmpPart, writeQuorum)
 		}
 	}()
 
 	erasure, err := NewErasure(ctx, fi.Erasure.DataBlocks, fi.Erasure.ParityBlocks, fi.Erasure.BlockSize)
 	if err != nil {
-		return pi, toObjectErr(err, bucket, object)
+		return pi, types.ToObjectErr(err, bucket, object)
 	}
 
 	// Fetch buffer for I/O, returns from the pool if not allocates a new one and returns.
@@ -482,20 +482,20 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 		if disk == nil {
 			continue
 		}
-		writers[i] = newBitrotWriter(disk, openstorMetaTmpBucket, tmpPartPath,
-			erasure.ShardFileSize(data.Size()), DefaultBitrotAlgorithm, erasure.ShardSize(), false)
+		writers[i] = newBitrotWriter(disk, types.OpenStorMetaTmpBucket, tmpPartPath,
+			erasure.ShardFileSize(data.Size()), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false)
 	}
 
 	n, err := erasure.Encode(ctx, data, writers, buffer, writeQuorum)
 	closeBitrotWriters(writers)
 	if err != nil {
-		return pi, toObjectErr(err, bucket, object)
+		return pi, types.ToObjectErr(err, bucket, object)
 	}
 
 	// Should return IncompleteBody{} error when reader has fewer bytes
 	// than specified in request header.
 	if n < data.Size() {
-		return pi, IncompleteBody{Bucket: bucket, Object: object}
+		return pi, types.IncompleteBody{Bucket: bucket, Object: object}
 	}
 
 	for i := range writers {
@@ -510,27 +510,27 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	readLocked = false
 	ctx, err = uploadIDLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
-		return PartInfo{}, err
+		return types.PartInfo{}, err
 	}
 	defer uploadIDLock.Unlock()
 
 	// Validates if upload ID exists.
 	if err = er.checkUploadIDExists(ctx, bucket, object, uploadID); err != nil {
-		return pi, toObjectErr(err, bucket, object, uploadID)
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	// Rename temporary part file to its final location.
-	partPath := pathJoin(uploadIDPath, fi.DataDir, partSuffix)
-	onlineDisks, err = rename(ctx, onlineDisks, openstorMetaTmpBucket, tmpPartPath, openstorMetaMultipartBucket, partPath, false, writeQuorum, nil)
+	partPath := types.PathJoin(uploadIDPath, fi.DataDir, partSuffix)
+	onlineDisks, err = rename(ctx, onlineDisks, types.OpenStorMetaTmpBucket, tmpPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil)
 	if err != nil {
-		return pi, toObjectErr(err, openstorMetaMultipartBucket, partPath)
+		return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, partPath)
 	}
 
 	// Read metadata again because it might be updated with parallel upload of another part.
-	partsMetadata, errs = readAllFileInfo(ctx, onlineDisks, openstorMetaMultipartBucket, uploadIDPath, "", false)
+	partsMetadata, errs = readAllFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
 	reducedErr = reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
-	if reducedErr == errErasureWriteQuorum {
-		return pi, toObjectErr(reducedErr, bucket, object)
+	if reducedErr == types.ErrErasureWriteQuorum {
+		return pi, types.ToObjectErr(reducedErr, bucket, object)
 	}
 
 	// Get current highest version based on re-read partsMetadata.
@@ -557,22 +557,22 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 		partsMetadata[i].Size = fi.Size
 		partsMetadata[i].ModTime = fi.ModTime
 		partsMetadata[i].Parts = fi.Parts
-		partsMetadata[i].Erasure.AddChecksumInfo(ChecksumInfo{
+		partsMetadata[i].Erasure.AddChecksumInfo(types.ChecksumInfo{
 			PartNumber: partID,
-			Algorithm:  DefaultBitrotAlgorithm,
+			Algorithm:  types.DefaultBitrotAlgorithm,
 			Hash:       bitrotWriterSum(writers[i]),
 		})
 	}
 
 	// Writes update `xl.meta` format for each disk.
-	if _, err = writeUniqueFileInfo(ctx, onlineDisks, openstorMetaMultipartBucket, uploadIDPath, partsMetadata, writeQuorum); err != nil {
-		return pi, toObjectErr(err, openstorMetaMultipartBucket, uploadIDPath)
+	if _, err = writeUniqueFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, partsMetadata, writeQuorum); err != nil {
+		return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
 	online = countOnlineDisks(onlineDisks)
 
 	// Return success.
-	return PartInfo{
+	return types.PartInfo{
 		PartNumber:   partID,
 		ETag:         md5hex,
 		LastModified: fi.ModTime,
@@ -585,23 +585,23 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 // by callers to verify object states
 // - encrypted
 // - compressed
-func (er erasureObjects) GetMultipartInfo(ctx context.Context, bucket, object, uploadID string, opts ObjectOptions) (MultipartInfo, error) {
-	result := MultipartInfo{
+func (er erasureObjects) GetMultipartInfo(ctx context.Context, bucket, object, uploadID string, opts types.ObjectOptions) (types.MultipartInfo, error) {
+	result := types.MultipartInfo{
 		Bucket:   bucket,
 		Object:   object,
 		UploadID: uploadID,
 	}
 
 	var err error
-	uploadIDLock := er.NewNSLock(bucket, pathJoin(object, uploadID))
+	uploadIDLock := er.NewNSLock(bucket, types.PathJoin(object, uploadID))
 	ctx, err = uploadIDLock.GetRLock(ctx, globalOperationTimeout)
 	if err != nil {
-		return MultipartInfo{}, err
+		return types.MultipartInfo{}, err
 	}
 	defer uploadIDLock.RUnlock()
 
 	if err := er.checkUploadIDExists(ctx, bucket, object, uploadID); err != nil {
-		return result, toObjectErr(err, bucket, object, uploadID)
+		return result, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
@@ -609,17 +609,17 @@ func (er erasureObjects) GetMultipartInfo(ctx context.Context, bucket, object, u
 	storageDisks := er.getDisks()
 
 	// Read metadata associated with the object from all disks.
-	partsMetadata, errs := readAllFileInfo(ctx, storageDisks, openstorMetaMultipartBucket, uploadIDPath, opts.VersionID, false)
+	partsMetadata, errs := readAllFileInfo(ctx, storageDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, opts.VersionID, false)
 
 	// get Quorum for this object
 	readQuorum, _, err := objectQuorumFromMeta(ctx, partsMetadata, errs, er.defaultParityCount)
 	if err != nil {
-		return result, toObjectErr(err, openstorMetaMultipartBucket, uploadIDPath)
+		return result, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
 	reducedErr := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum)
-	if reducedErr == errErasureReadQuorum {
-		return result, toObjectErr(reducedErr, openstorMetaMultipartBucket, uploadIDPath)
+	if reducedErr == types.ErrErasureReadQuorum {
+		return result, types.ToObjectErr(reducedErr, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
 	_, modTime, dataDir := listOnlineDisks(storageDisks, partsMetadata, errs)
@@ -641,16 +641,16 @@ func (er erasureObjects) GetMultipartInfo(ctx context.Context, bucket, object, u
 // Implements S3 compatible ListObjectParts API. The resulting
 // ListPartsInfo structure is marshaled directly into XML and
 // replied back to the client.
-func (er erasureObjects) ListObjectParts(ctx context.Context, bucket, object, uploadID string, partNumberMarker, maxParts int, _ ObjectOptions) (result ListPartsInfo, err error) {
-	uploadIDLock := er.NewNSLock(bucket, pathJoin(object, uploadID))
+func (er erasureObjects) ListObjectParts(ctx context.Context, bucket, object, uploadID string, partNumberMarker, maxParts int, _ types.ObjectOptions) (result types.ListPartsInfo, err error) {
+	uploadIDLock := er.NewNSLock(bucket, types.PathJoin(object, uploadID))
 	ctx, err = uploadIDLock.GetRLock(ctx, globalOperationTimeout)
 	if err != nil {
-		return ListPartsInfo{}, err
+		return types.ListPartsInfo{}, err
 	}
 	defer uploadIDLock.RUnlock()
 
 	if err := er.checkUploadIDExists(ctx, bucket, object, uploadID); err != nil {
-		return result, toObjectErr(err, bucket, object, uploadID)
+		return result, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
@@ -658,17 +658,17 @@ func (er erasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 	storageDisks := er.getDisks()
 
 	// Read metadata associated with the object from all disks.
-	partsMetadata, errs := readAllFileInfo(ctx, storageDisks, openstorMetaMultipartBucket, uploadIDPath, "", false)
+	partsMetadata, errs := readAllFileInfo(ctx, storageDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
 
 	// get Quorum for this object
 	_, writeQuorum, err := objectQuorumFromMeta(ctx, partsMetadata, errs, er.defaultParityCount)
 	if err != nil {
-		return result, toObjectErr(err, openstorMetaMultipartBucket, uploadIDPath)
+		return result, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
 	reducedErr := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
-	if reducedErr == errErasureWriteQuorum {
-		return result, toObjectErr(reducedErr, openstorMetaMultipartBucket, uploadIDPath)
+	if reducedErr == types.ErrErasureWriteQuorum {
+		return result, types.ToObjectErr(reducedErr, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
 	_, modTime, dataDir := listOnlineDisks(storageDisks, partsMetadata, errs)
@@ -705,7 +705,7 @@ func (er erasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 	}
 	count := maxParts
 	for _, part := range parts {
-		result.Parts = append(result.Parts, PartInfo{
+		result.Parts = append(result.Parts, types.PartInfo{
 			PartNumber:   part.Number,
 			ETag:         part.ETag,
 			LastModified: fi.ModTime,
@@ -733,11 +733,11 @@ func (er erasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 // md5sums of all the parts.
 //
 // Implements S3 compatible Complete multipart API.
-func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket string, object string, uploadID string, parts []CompletePart, opts ObjectOptions) (oi ObjectInfo, err error) {
+func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket string, object string, uploadID string, parts []types.CompletePart, opts types.ObjectOptions) (oi types.ObjectInfo, err error) {
 	// Completion consumes the upload metadata and parts. Serialize other
 	// completions as well as part uploads and aborts, so a second completion
 	// cannot recreate metadata for data already committed by the first.
-	uploadIDLock := er.NewNSLock(bucket, pathJoin(object, uploadID))
+	uploadIDLock := er.NewNSLock(bucket, types.PathJoin(object, uploadID))
 	ctx, err = uploadIDLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return oi, err
@@ -745,16 +745,16 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	defer uploadIDLock.Unlock()
 
 	if err = er.checkUploadIDExists(ctx, bucket, object, uploadID); err != nil {
-		return oi, toObjectErr(err, bucket, object, uploadID)
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	// Check if an object is present as one of the parent dir.
 	// -- FIXME. (needs a new kind of lock).
 	if opts.ParentIsObject != nil && opts.ParentIsObject(ctx, bucket, path.Dir(object)) {
-		return oi, toObjectErr(errFileParentIsFile, bucket, object)
+		return oi, types.ToObjectErr(types.ErrFileParentIsFile, bucket, object)
 	}
 
-	defer ObjectPathUpdated(pathJoin(bucket, object))
+	defer ObjectPathUpdated(types.PathJoin(bucket, object))
 
 	// Calculate s3 compatible md5sum for complete multipart.
 	s3MD5 := getCompleteMultipartMD5(parts)
@@ -764,17 +764,17 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	storageDisks := er.getDisks()
 
 	// Read metadata associated with the object from all disks.
-	partsMetadata, errs := readAllFileInfo(ctx, storageDisks, openstorMetaMultipartBucket, uploadIDPath, "", false)
+	partsMetadata, errs := readAllFileInfo(ctx, storageDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
 
 	// get Quorum for this object
 	_, writeQuorum, err := objectQuorumFromMeta(ctx, partsMetadata, errs, er.defaultParityCount)
 	if err != nil {
-		return oi, toObjectErr(err, bucket, object)
+		return oi, types.ToObjectErr(err, bucket, object)
 	}
 
 	reducedErr := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
-	if reducedErr == errErasureWriteQuorum {
-		return oi, toObjectErr(reducedErr, bucket, object)
+	if reducedErr == types.ErrErasureWriteQuorum {
+		return oi, types.ToObjectErr(reducedErr, bucket, object)
 	}
 
 	onlineDisks, modTime, dataDir := listOnlineDisks(storageDisks, partsMetadata, errs)
@@ -799,14 +799,14 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	var currentFI = fi
 
 	// Allocate parts similar to incoming slice.
-	fi.Parts = make([]ObjectPartInfo, len(parts))
+	fi.Parts = make([]types.ObjectPartInfo, len(parts))
 
 	// Validate each part and then commit to disk.
 	for i, part := range parts {
 		partIdx := objectPartIndex(currentFI.Parts, part.PartNumber)
 		// All parts should have same part number.
 		if partIdx == -1 {
-			invp := InvalidPart{
+			invp := types.InvalidPart{
 				PartNumber: part.PartNumber,
 				GotETag:    part.ETag,
 			}
@@ -816,7 +816,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 		// ensure that part ETag is canonicalized to strip off extraneous quotes
 		part.ETag = canonicalizeETag(part.ETag)
 		if currentFI.Parts[partIdx].ETag != part.ETag {
-			invp := InvalidPart{
+			invp := types.InvalidPart{
 				PartNumber: part.PartNumber,
 				ExpETag:    currentFI.Parts[partIdx].ETag,
 				GotETag:    part.ETag,
@@ -826,7 +826,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 
 		// All parts except the last part has to be atleast 5MB.
 		if (i < len(parts)-1) && !isMinAllowedPartSize(currentFI.Parts[partIdx].ActualSize) {
-			return oi, PartTooSmall{
+			return oi, types.PartTooSmall{
 				PartNumber: part.PartNumber,
 				PartSize:   currentFI.Parts[partIdx].ActualSize,
 				PartETag:   part.ETag,
@@ -840,7 +840,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 		objectActualSize += currentFI.Parts[partIdx].ActualSize
 
 		// Add incoming parts.
-		fi.Parts[i] = ObjectPartInfo{
+		fi.Parts[i] = types.ObjectPartInfo{
 			Number:     part.PartNumber,
 			Size:       currentFI.Parts[partIdx].Size,
 			ActualSize: currentFI.Parts[partIdx].ActualSize,
@@ -861,7 +861,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	}
 
 	// Save the consolidated actual size.
-	fi.Metadata[ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
+	fi.Metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 
 	// Hold the destination namespace lock through the final commit. Evaluate
 	// conditions before rewriting upload metadata or removing unused parts, so a
@@ -890,8 +890,8 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	}
 
 	// Write final `xl.meta` at uploadID location
-	if onlineDisks, err = writeUniqueFileInfo(ctx, onlineDisks, openstorMetaMultipartBucket, uploadIDPath, partsMetadata, writeQuorum); err != nil {
-		return oi, toObjectErr(err, openstorMetaMultipartBucket, uploadIDPath)
+	if onlineDisks, err = writeUniqueFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, partsMetadata, writeQuorum); err != nil {
+		return oi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
 	// Remove parts that weren't present in CompleteMultipartUpload request.
@@ -908,9 +908,9 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	}
 
 	// Rename the multipart object to final location.
-	if onlineDisks, err = renameData(ctx, onlineDisks, openstorMetaMultipartBucket, uploadIDPath,
+	if onlineDisks, err = renameData(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath,
 		partsMetadata, bucket, object, writeQuorum); err != nil {
-		return oi, toObjectErr(err, bucket, object)
+		return oi, types.ToObjectErr(err, bucket, object)
 	}
 
 	// Check if there is any offline disk and add it to the MRF list
@@ -932,7 +932,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	}
 
 	// Success, return object info.
-	return fi.ToObjectInfo(bucket, object), nil
+	return fileInfoToObjectInfo(fi, bucket, object), nil
 }
 
 // AbortMultipartUpload - aborts an ongoing multipart operation
@@ -942,8 +942,8 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 // All parts are purged from all disks and reference to the uploadID
 // would be removed from the system, rollback is not possible on this
 // operation.
-func (er erasureObjects) AbortMultipartUpload(ctx context.Context, bucket, object, uploadID string, _ ObjectOptions) (err error) {
-	lk := er.NewNSLock(bucket, pathJoin(object, uploadID))
+func (er erasureObjects) AbortMultipartUpload(ctx context.Context, bucket, object, uploadID string, _ types.ObjectOptions) (err error) {
+	lk := er.NewNSLock(bucket, types.PathJoin(object, uploadID))
 	ctx, err = lk.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return err
@@ -952,23 +952,23 @@ func (er erasureObjects) AbortMultipartUpload(ctx context.Context, bucket, objec
 
 	// Validates if upload ID exists.
 	if err := er.checkUploadIDExists(ctx, bucket, object, uploadID); err != nil {
-		return toObjectErr(err, bucket, object, uploadID)
+		return types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
 
 	// Read metadata associated with the object from all disks.
-	partsMetadata, errs := readAllFileInfo(ctx, er.getDisks(), openstorMetaMultipartBucket, uploadIDPath, "", false)
+	partsMetadata, errs := readAllFileInfo(ctx, er.getDisks(), types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
 
 	// get Quorum for this object
 	_, writeQuorum, err := objectQuorumFromMeta(ctx, partsMetadata, errs, er.defaultParityCount)
 	if err != nil {
-		return toObjectErr(err, bucket, object, uploadID)
+		return types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	// Cleanup all uploaded parts.
-	if err = er.deleteObject(ctx, openstorMetaMultipartBucket, uploadIDPath, writeQuorum); err != nil {
-		return toObjectErr(err, bucket, object, uploadID)
+	if err = er.deleteObject(ctx, types.OpenStorMetaMultipartBucket, uploadIDPath, writeQuorum); err != nil {
+		return types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	// Successfully purged.

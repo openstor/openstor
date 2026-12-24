@@ -15,6 +15,7 @@
 package crypto
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/openstor/openstor/internal/logger"
@@ -116,3 +117,18 @@ func criticalIf(err error) {
 		panic(logger.ErrCritical)
 	}
 }
+
+var (
+	// ErrEncryptedObject indicates the object is stored using SSE.
+	ErrEncryptedObject = errors.New("The object was stored using a form of SSE")
+	// ErrInvalidSSEParameters indicates the SSE-C key for key-rotation is wrong.
+	ErrInvalidSSEParameters = errors.New("The SSE-C key for key-rotation is not correct")
+	// ErrKMSNotConfigured indicates KMS is required but not configured.
+	ErrKMSNotConfigured = errors.New("KMS not configured for a server side encrypted object")
+	// ErrObjectTampered indicates the object was modified or compromised.
+	ErrObjectTampered = errors.New("The requested object was modified and may be compromised")
+	// ErrInvalidEncryptionParameters indicates invalid encryption parameters.
+	ErrInvalidEncryptionParameters = errors.New("The encryption parameters are not applicable to this object")
+	// ErrInvalidDecompressedSize indicates invalid decompressed size metadata.
+	ErrInvalidDecompressedSize = errors.New("Invalid Decompressed Size")
+)

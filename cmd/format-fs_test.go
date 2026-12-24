@@ -21,6 +21,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // TestFSFormatFS - tests initFormatFS, formatMetaGetFormatBackendFS, formatFSGetVersion.
@@ -29,7 +31,7 @@ func TestFSFormatFS(t *testing.T) {
 	disk := filepath.Join(globalTestTmpDir, "openstor-"+nextSuffix())
 	defer os.RemoveAll(disk)
 
-	fsFormatPath := pathJoin(disk, openstorMetaBucket, formatConfigFile)
+	fsFormatPath := types.PathJoin(disk, types.OpenStorMetaBucket, formatConfigFile)
 
 	// Assign a new UUID.
 	uuid := mustGetUUID()

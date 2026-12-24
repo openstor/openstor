@@ -33,6 +33,9 @@ import (
 	"strings"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/logger/message/log"
@@ -85,7 +88,7 @@ func (a adminAPIHandlers) ServiceHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var objectAPI ObjectLayer
+	var objectAPI types.ObjectLayer
 	switch serviceSig {
 	case serviceRestart:
 		objectAPI, _ = validateAdminReq(ctx, w, r, iampolicy.ServiceRestartAdminAction)
@@ -221,7 +224,7 @@ func (a adminAPIHandlers) DataUsageInfoHandler(w http.ResponseWriter, r *http.Re
 	writeSuccessResponseJSON(w, dataUsageInfoJSON)
 }
 
-func lriToLockEntry(l lockRequesterInfo, resource, server string) *madmin.LockEntry {
+func lriToLockEntry(l storagelock.LockRequesterInfo, resource, server string) *madmin.LockEntry {
 	entry := &madmin.LockEntry{
 		Timestamp:  l.Timestamp,
 		Resource:   resource,
@@ -272,7 +275,7 @@ func topLockEntries(peerLocks []*PeerLocks, stale bool) madmin.LockEntries {
 // PeerLocks holds server information result of one node
 type PeerLocks struct {
 	Addr  string
-	Locks map[string][]lockRequesterInfo
+	Locks map[string][]storagelock.LockRequesterInfo
 }
 
 // ForceUnlockHandler force unlocks requested resource
@@ -672,7 +675,7 @@ func (a adminAPIHandlers) HealHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	healPath := pathJoin(hip.bucket, hip.objPrefix)
+	healPath := types.PathJoin(hip.bucket, hip.objPrefix)
 	if hip.clientToken == "" && !hip.forceStart && !hip.forceStop {
 		nh, exists := globalAllHealState.getHealSequence(healPath)
 		if exists && !nh.hasEnded() && len(nh.currentStatus.Items) > 0 {
@@ -736,11 +739,11 @@ func (a adminAPIHandlers) HealHandler(w http.ResponseWriter, r *http.Request) {
 
 // getAggregatedBackgroundHealState returns the heal state of disks.
 // If no ObjectLayer is provided no set status is returned.
-func getAggregatedBackgroundHealState(ctx context.Context, o ObjectLayer) (madmin.BgHealState, error) {
+func getAggregatedBackgroundHealState(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, error) {
 	// Get local heal status first
 	bgHealStates, ok := getBackgroundHealStatus(ctx, o)
 	if !ok {
-		return bgHealStates, errServerNotInitialized
+		return bgHealStates, types.ErrServerNotInitialized
 	}
 
 	if globalIsDistErasure {
@@ -792,7 +795,7 @@ func (a adminAPIHandlers) BackgroundHealStatusHandler(w http.ResponseWriter, r *
 	w.(http.Flusher).Flush()
 }
 
-func validateAdminReq(ctx context.Context, w http.ResponseWriter, r *http.Request, action iampolicy.AdminAction) (ObjectLayer, auth.Credentials) {
+func validateAdminReq(ctx context.Context, w http.ResponseWriter, r *http.Request, action iampolicy.AdminAction) (types.ObjectLayer, auth.Credentials) {
 	var cred auth.Credentials
 	var adminAPIErr APIErrorCode
 	// Get current object layer instance.
@@ -827,7 +830,7 @@ func (ae AdminError) Error() string {
 // specific error.
 func toAdminAPIErrCode(ctx context.Context, err error) APIErrorCode {
 	switch err {
-	case errErasureWriteQuorum:
+	case types.ErrErasureWriteQuorum:
 		return ErrAdminConfigNoQuorum
 	default:
 		return toAPIErrorCode(ctx, err)
@@ -867,13 +870,13 @@ func toAdminAPIErr(ctx context.Context, err error) APIError {
 				Description:    err.Error(),
 				HTTPStatusCode: http.StatusNotFound,
 			}
-		case errors.Is(err, errIAMActionNotAllowed):
+		case errors.Is(err, types.ErrIAMActionNotAllowed):
 			apiErr = APIError{
 				Code:           "XOpenStorIAMActionNotAllowed",
 				Description:    err.Error(),
 				HTTPStatusCode: http.StatusForbidden,
 			}
-		case errors.Is(err, errIAMNotInitialized):
+		case errors.Is(err, types.ErrIAMNotInitialized):
 			apiErr = APIError{
 				Code:           "XOpenStorIAMNotInitialized",
 				Description:    err.Error(),
@@ -919,11 +922,11 @@ func mustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (shouldTrace boo
 		}
 	}
 
-	if opts.Internal && trcInfo.TraceType == trace.HTTP && HasPrefix(trcInfo.ReqInfo.Path, openstorReservedBucketPath+SlashSeparator) {
+	if opts.Internal && trcInfo.TraceType == trace.HTTP && types.HasPrefix(trcInfo.ReqInfo.Path, openstorReservedBucketPath+types.SlashSeparator) {
 		return true
 	}
 
-	if opts.S3 && trcInfo.TraceType == trace.HTTP && !HasPrefix(trcInfo.ReqInfo.Path, openstorReservedBucketPath+SlashSeparator) {
+	if opts.S3 && trcInfo.TraceType == trace.HTTP && !types.HasPrefix(trcInfo.ReqInfo.Path, openstorReservedBucketPath+types.SlashSeparator) {
 		return true
 	}
 
@@ -1145,8 +1148,8 @@ func (a adminAPIHandlers) HealthInfoHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	var err error
-	nsLock := objectAPI.NewNSLock(openstorMetaBucket, "health-check-in-progress")
-	ctx, err = nsLock.GetLock(ctx, newDynamicTimeout(deadline, deadline))
+	nsLock := objectAPI.NewNSLock(types.OpenStorMetaBucket, "health-check-in-progress")
+	ctx, err = nsLock.GetLock(ctx, storagelock.NewDynamicTimeout(deadline, deadline))
 	if err != nil { // returns a locked lock
 		errResp(err)
 		return

@@ -13,37 +13,41 @@ import (
 	"testing"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/versioning"
 )
 
 type expiryFreshObjectLayer struct {
-	ObjectLayer
-	fresh                ObjectInfo
-	locks                *nsLockMap
+	types.ObjectLayer
+
+	fresh                types.ObjectInfo
+	locks                *storagelock.NSLockMap
 	reads, deletes       int
-	readOpts, deleteOpts ObjectOptions
+	readOpts, deleteOpts types.ObjectOptions
 	metadata             []byte
 	deleteErr            error
 	targetReadEntered    chan struct{}
 }
 
 type expiryObservedTargetLock struct {
-	RWLocker
+	storagelock.RWLocker
 	entered chan struct{}
 }
 
-func (l expiryObservedTargetLock) GetRLock(ctx context.Context, timeout *dynamicTimeout) (context.Context, error) {
+func (l expiryObservedTargetLock) GetRLock(ctx context.Context, timeout *storagelock.DynamicTimeout) (context.Context, error) {
 	l.entered <- struct{}{}
 	return l.RWLocker.GetRLock(ctx, timeout)
 }
 
-func (o *expiryFreshObjectLayer) GetObjectNInfo(_ context.Context, bucket, key string, _ *HTTPRangeSpec, _ http.Header, _ LockType, _ ObjectOptions) (*GetObjectReader, error) {
-	if bucket != openstorMetaBucket || key != pathJoin(bucketConfigPrefix, "expiry-bucket", bucketMetadataFile) {
-		return nil, ObjectNotFound{Bucket: bucket, Object: key}
+func (o *expiryFreshObjectLayer) GetObjectNInfo(_ context.Context, bucket, key string, _ *types.HTTPRangeSpec, _ http.Header, _ types.LockType, _ types.ObjectOptions) (*types.GetObjectReader, error) {
+	if bucket != types.OpenStorMetaBucket || key != types.PathJoin(bucketConfigPrefix, "expiry-bucket", bucketMetadataFile) {
+		return nil, types.ObjectNotFound{Bucket: bucket, Object: key}
 	}
-	return NewGetObjectReaderFromReader(bytes.NewReader(o.metadata), ObjectInfo{}, ObjectOptions{})
+	return NewGetObjectReaderFromReader(bytes.NewReader(o.metadata), types.ObjectInfo{}, types.ObjectOptions{})
 }
 
 func expiryTestMetadata(t *testing.T, lc *lifecycle.Lifecycle, status versioning.State) BucketMetadata {
@@ -96,27 +100,27 @@ func expiryTestMockMetadata(t *testing.T, obj *expiryFreshObjectLayer, meta Buck
 	}
 }
 
-func (o *expiryFreshObjectLayer) NewNSLock(bucket string, names ...string) RWLocker {
+func (o *expiryFreshObjectLayer) NewNSLock(bucket string, names ...string) storagelock.RWLocker {
 	lk := o.locks.NewNSLock(nil, bucket, names...)
-	if bucket == openstorMetaBucket && o.targetReadEntered != nil {
+	if bucket == types.OpenStorMetaBucket && o.targetReadEntered != nil {
 		return expiryObservedTargetLock{RWLocker: lk, entered: o.targetReadEntered}
 	}
 	return lk
 }
 
-func (o *expiryFreshObjectLayer) GetObjectInfo(_ context.Context, _, _ string, opts ObjectOptions) (ObjectInfo, error) {
+func (o *expiryFreshObjectLayer) GetObjectInfo(_ context.Context, _, _ string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	o.reads++
 	o.readOpts = opts
 	return o.fresh, nil
 }
 
-func (o *expiryFreshObjectLayer) DeleteObject(_ context.Context, _, _ string, opts ObjectOptions) (ObjectInfo, error) {
+func (o *expiryFreshObjectLayer) DeleteObject(_ context.Context, _, _ string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	o.deletes++
 	o.deleteOpts = opts
 	return o.fresh, o.deleteErr
 }
 
-func expiryTestDeletionIntent(t *testing.T, oi ObjectInfo) ObjectInfo {
+func expiryTestDeletionIntent(t *testing.T, oi types.ObjectInfo) types.ObjectInfo {
 	t.Helper()
 	oi.TransitionStatus, oi.TransitionedObject = lifecycle.TransitionComplete, transitionStorageReference()
 	oi.UserDefined = cloneMSS(oi.UserDefined)
@@ -127,12 +131,12 @@ func expiryTestDeletionIntent(t *testing.T, oi ObjectInfo) ObjectInfo {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oi.UserDefined[transitionDeleteIntentKey] = string(data)
+	oi.UserDefined[types.TransitionDeleteIntentKey] = string(data)
 	return oi
 }
 
 func TestExpiryPendingDeletionCompletesExactVersionAfterPolicyChange(t *testing.T) {
-	for _, version := range []string{"old", nullVersionID, ""} {
+	for _, version := range []string{"old", types.NullVersionID, ""} {
 		for _, policy := range []struct {
 			name string
 			lc   *lifecycle.Lifecycle
@@ -145,7 +149,7 @@ func TestExpiryPendingDeletionCompletesExactVersionAfterPolicyChange(t *testing.
 				oi := expiryTestObject()
 				oi.VersionID, oi.UserDefined = version, map[string]string{xhttp.AmzObjectLockLegalHold: "ON"}
 				oi = expiryTestDeletionIntent(t, oi)
-				obj := &expiryFreshObjectLayer{fresh: oi, locks: newNSLock(false)}
+				obj := &expiryFreshObjectLayer{fresh: oi, locks: storagelock.NewNSLockMap(false)}
 				expiryTestGlobals(t, obj, policy.lc, versioning.Enabled)
 				// Even a queued restored-copy expiry must finish a later permanent
 				// delete intent rather than leave its absent remote authority behind.
@@ -154,7 +158,7 @@ func TestExpiryPendingDeletionCompletesExactVersionAfterPolicyChange(t *testing.
 				}
 				wantVersion := version
 				if wantVersion == "" {
-					wantVersion = nullVersionID
+					wantVersion = types.NullVersionID
 				}
 				if obj.deletes != 1 || obj.readOpts.VersionID != wantVersion || obj.deleteOpts.VersionID != wantVersion ||
 					!obj.deleteOpts.NoLock || obj.deleteOpts.Versioned || obj.deleteOpts.VersionSuspended ||
@@ -170,25 +174,25 @@ func TestExpiryPendingDeletionCompletesExactVersionAfterPolicyChange(t *testing.
 func TestExpiryPendingDeletionRetainsCorruptOrReplacedSource(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		change func(*ObjectInfo)
+		change func(*types.ObjectInfo)
 	}{
-		{"corrupt-json", func(oi *ObjectInfo) { oi.UserDefined[transitionDeleteIntentKey] = "{" }},
-		{"different-locator", func(oi *ObjectInfo) {
+		{"corrupt-json", func(oi *types.ObjectInfo) { oi.UserDefined[types.TransitionDeleteIntentKey] = "{" }},
+		{"different-locator", func(oi *types.ObjectInfo) {
 			ref := *oi.TransitionedObject
 			ref.Key += "changed"
 			oi.TransitionedObject = &ref
 		}},
-		{"missing-locator", func(oi *ObjectInfo) { oi.TransitionedObject = nil }},
-		{"same-time-replacement-etag", func(oi *ObjectInfo) { oi.ETag = "replacement" }},
-		{"same-time-replacement-size", func(oi *ObjectInfo) { oi.Size++ }},
-		{"different-source-version", func(oi *ObjectInfo) { oi.VersionID = "replacement-version" }},
+		{"missing-locator", func(oi *types.ObjectInfo) { oi.TransitionedObject = nil }},
+		{"same-time-replacement-etag", func(oi *types.ObjectInfo) { oi.ETag = "replacement" }},
+		{"same-time-replacement-size", func(oi *types.ObjectInfo) { oi.Size++ }},
+		{"different-source-version", func(oi *types.ObjectInfo) { oi.VersionID = "replacement-version" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			queued := expiryTestDeletionIntent(t, expiryTestObject())
 			fresh := queued
 			fresh.UserDefined = cloneMSS(queued.UserDefined)
 			tc.change(&fresh)
-			obj := &expiryFreshObjectLayer{fresh: fresh, locks: newNSLock(false)}
+			obj := &expiryFreshObjectLayer{fresh: fresh, locks: storagelock.NewNSLockMap(false)}
 			expiryTestGlobals(t, obj, nil, versioning.Enabled)
 			if applied, err := executeExpiry(context.Background(), obj, queued, false, true, &queued); applied || err == nil || obj.deletes != 0 {
 				t.Fatalf("corrupt/replaced source was deleted: applied=%v error=%v deletes=%d", applied, err, obj.deletes)
@@ -199,7 +203,7 @@ func TestExpiryPendingDeletionRetainsCorruptOrReplacedSource(t *testing.T) {
 
 func TestExpiryPendingDeletionLocalFailureRemainsQueuedWithoutRules(t *testing.T) {
 	oi := expiryTestDeletionIntent(t, expiryTestObject())
-	obj := &expiryFreshObjectLayer{fresh: oi, locks: newNSLock(false), deleteErr: errors.New("local write quorum failed")}
+	obj := &expiryFreshObjectLayer{fresh: oi, locks: storagelock.NewNSLockMap(false), deleteErr: errors.New("local write quorum failed")}
 	expiryTestGlobals(t, obj, nil, versioning.Enabled)
 	if applied, err := executeExpiry(context.Background(), obj, oi, false, true, &oi); applied || err == nil || obj.deletes != 1 {
 		t.Fatalf("failed local commit was confirmed: applied=%v error=%v deletes=%d", applied, err, obj.deletes)
@@ -213,7 +217,7 @@ func TestExpiryPendingDeletionLocalFailureRemainsQueuedWithoutRules(t *testing.T
 	}
 	select {
 	case queued := <-globalExpiryState.expiryCh:
-		if !queued.versionExpiry || queued.objInfo.VersionID != oi.VersionID || queued.objInfo.UserDefined[transitionDeleteIntentKey] != oi.UserDefined[transitionDeleteIntentKey] {
+		if !queued.versionExpiry || queued.objInfo.VersionID != oi.VersionID || queued.objInfo.UserDefined[types.TransitionDeleteIntentKey] != oi.UserDefined[types.TransitionDeleteIntentKey] {
 			t.Fatalf("retry queue lost permanent deletion identity: %+v", queued)
 		}
 	default:
@@ -221,7 +225,7 @@ func TestExpiryPendingDeletionLocalFailureRemainsQueuedWithoutRules(t *testing.T
 	}
 }
 
-func expiryTestGlobals(t *testing.T, obj ObjectLayer, lc *lifecycle.Lifecycle, status versioning.State) {
+func expiryTestGlobals(t *testing.T, obj types.ObjectLayer, lc *lifecycle.Lifecycle, status versioning.State) {
 	t.Helper()
 	savedObject, savedMetadata, savedLifecycle := newObjectLayerFn(), globalBucketMetadataSys, globalLifecycleSys
 	t.Cleanup(func() {
@@ -238,8 +242,8 @@ func expiryTestGlobals(t *testing.T, obj ObjectLayer, lc *lifecycle.Lifecycle, s
 	}
 }
 
-func expiryTestObject() ObjectInfo {
-	return ObjectInfo{Bucket: "expiry-bucket", Name: "logs/item", VersionID: "old", IsLatest: true,
+func expiryTestObject() types.ObjectInfo {
+	return types.ObjectInfo{Bucket: "expiry-bucket", Name: "logs/item", VersionID: "old", IsLatest: true,
 		ModTime: time.Now().Add(-30 * 24 * time.Hour), ETag: "original", Size: 23, NumVersions: 1}
 }
 
@@ -248,13 +252,16 @@ func TestExpiryQueuedActionRechecksRuleAndSource(t *testing.T) {
 		for _, tc := range []struct {
 			name   string
 			lc     *lifecycle.Lifecycle
-			change func(*ObjectInfo)
+			change func(*types.ObjectInfo)
 		}{
-			{"rule-removed", nil, func(*ObjectInfo) {}},
-			{"deadline-delayed", &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 60}}}}, func(*ObjectInfo) {}},
-			{"tags-changed", &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Filter: lifecycle.Filter{Tag: lifecycle.Tag{Key: "environment", Value: "prod"}}, Expiration: lifecycle.Expiration{Days: 1}}}}, func(o *ObjectInfo) { o.UserTags = "environment=dev" }},
-			{"current-became-noncurrent", &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, NoncurrentVersionExpiration: lifecycle.NoncurrentVersionExpiration{NoncurrentDays: 1}}}}, func(o *ObjectInfo) { o.IsLatest = false; o.SuccessorModTime = time.Now().Add(-10 * 24 * time.Hour) }},
-			{"same-time-replacement", &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 1}}}}, func(o *ObjectInfo) { o.ETag = "replacement"; o.Size++ }},
+			{"rule-removed", nil, func(*types.ObjectInfo) {}},
+			{"deadline-delayed", &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 60}}}}, func(*types.ObjectInfo) {}},
+			{"tags-changed", &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Filter: lifecycle.Filter{Tag: lifecycle.Tag{Key: "environment", Value: "prod"}}, Expiration: lifecycle.Expiration{Days: 1}}}}, func(o *types.ObjectInfo) { o.UserTags = "environment=dev" }},
+			{"current-became-noncurrent", &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, NoncurrentVersionExpiration: lifecycle.NoncurrentVersionExpiration{NoncurrentDays: 1}}}}, func(o *types.ObjectInfo) {
+				o.IsLatest = false
+				o.SuccessorModTime = time.Now().Add(-10 * 24 * time.Hour)
+			}},
+			{"same-time-replacement", &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 1}}}}, func(o *types.ObjectInfo) { o.ETag = "replacement"; o.Size++ }},
 		} {
 			name := tc.name
 			if tiered {
@@ -269,7 +276,7 @@ func TestExpiryQueuedActionRechecksRuleAndSource(t *testing.T) {
 				}
 				fresh := queued
 				tc.change(&fresh)
-				obj := &expiryFreshObjectLayer{fresh: fresh, locks: newNSLock(false)}
+				obj := &expiryFreshObjectLayer{fresh: fresh, locks: storagelock.NewNSLockMap(false)}
 				expiryTestGlobals(t, obj, tc.lc, versioning.Enabled)
 				if applyExpiryRule(context.Background(), obj, queued, false, false) || obj.deletes != 0 {
 					t.Fatalf("old queued verdict deleted fresh object: reads=%d deletes=%d opts=%+v", obj.reads, obj.deletes, obj.deleteOpts)
@@ -282,7 +289,7 @@ func TestExpiryQueuedActionRechecksRuleAndSource(t *testing.T) {
 func TestExpiryCurrentVersionCreatesMarker(t *testing.T) {
 	oi := expiryTestObject()
 	oi.TransitionStatus, oi.TransitionedObject = lifecycle.TransitionComplete, transitionStorageReference()
-	obj := &expiryFreshObjectLayer{fresh: oi, locks: newNSLock(false)}
+	obj := &expiryFreshObjectLayer{fresh: oi, locks: storagelock.NewNSLockMap(false)}
 	expiryTestGlobals(t, obj, &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 1}}}}, versioning.Enabled)
 	if applied, err := executeExpiry(context.Background(), obj, oi, false, false, &oi); !applied || obj.deleteOpts.VersionID != "" || !obj.deleteOpts.Versioned {
 		t.Fatalf("current version expiry became permanent deletion: %+v / %v", obj.deleteOpts, err)
@@ -293,7 +300,7 @@ func TestExpiryIgnoresStaleCachedConfiguration(t *testing.T) {
 	for _, malformed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "durable-rule-removed", true: "durable-config-unreadable"}[malformed], func(t *testing.T) {
 			oi := expiryTestObject()
-			obj := &expiryFreshObjectLayer{fresh: oi, locks: newNSLock(false)}
+			obj := &expiryFreshObjectLayer{fresh: oi, locks: storagelock.NewNSLockMap(false)}
 			lc := &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 1}}}}
 			expiryTestGlobals(t, obj, lc, versioning.Enabled)
 			expiryTestMockMetadata(t, obj, expiryTestMetadata(t, nil, versioning.Enabled))
@@ -319,7 +326,7 @@ func TestExpiryFreshRetentionAndRestoreDeadline(t *testing.T) {
 			if localRestore {
 				fresh.RestoreExpires = time.Now().Add(time.Hour)
 			}
-			obj := &expiryFreshObjectLayer{fresh: fresh, locks: newNSLock(false)}
+			obj := &expiryFreshObjectLayer{fresh: fresh, locks: storagelock.NewNSLockMap(false)}
 			expiryTestGlobals(t, obj, &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, NoncurrentVersionExpiration: lifecycle.NoncurrentVersionExpiration{NoncurrentDays: 1}}}}, versioning.Enabled)
 			if applyExpiryRule(context.Background(), obj, queued, localRestore, true) || obj.deletes != 0 {
 				t.Fatalf("fresh retention/restore state was ignored: deletes=%d", obj.deletes)
@@ -330,7 +337,7 @@ func TestExpiryFreshRetentionAndRestoreDeadline(t *testing.T) {
 
 func TestExpiryWaitsForRuleCommitBeforeSourceLock(t *testing.T) {
 	oi := expiryTestObject()
-	obj := &expiryFreshObjectLayer{fresh: oi, locks: newNSLock(false), targetReadEntered: make(chan struct{}, 1)}
+	obj := &expiryFreshObjectLayer{fresh: oi, locks: storagelock.NewNSLockMap(false), targetReadEntered: make(chan struct{}, 1)}
 	lc := &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 1}}}}
 	expiryTestGlobals(t, obj, lc, versioning.Enabled)
 	target := lifecycleTargetLock(obj, oi.Bucket)
@@ -348,7 +355,7 @@ func TestExpiryWaitsForRuleCommitBeforeSourceLock(t *testing.T) {
 	}
 	// While configuration owns the target lock, expiry must not own the
 	// source lock. It must see the committed rule removal after waiting.
-	source := obj.NewNSLock(oi.Bucket, encodeDirObject(oi.Name))
+	source := obj.NewNSLock(oi.Bucket, types.EncodeDirObject(oi.Name))
 	short, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if _, err = source.GetLock(short, globalOperationTimeout); err != nil {
@@ -381,7 +388,7 @@ func TestExpiryRestoredCopyUsesFreshDeadlineWithoutRules(t *testing.T) {
 			case "incomplete":
 				fresh.TransitionStatus = lifecycle.TransitionPending
 			}
-			obj := &expiryFreshObjectLayer{fresh: fresh, locks: newNSLock(false)}
+			obj := &expiryFreshObjectLayer{fresh: fresh, locks: storagelock.NewNSLockMap(false)}
 			expiryTestGlobals(t, obj, nil, versioning.Enabled)
 			if got := applyExpiryRule(context.Background(), obj, oi, true, true); got != (state == "expired") {
 				t.Fatalf("persisted restore deadline applied=%v state=%s", got, state)
@@ -405,7 +412,7 @@ func TestExpiryRealErasureMarkerAndSuspendedNull(t *testing.T) {
 	lc := &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 1}}}}
 	expiryTestGlobals(t, obj, lc, versioning.Enabled)
 	const bucket = "expiry-bucket"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{VersioningEnabled: true}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{VersioningEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	setConfig := func(status versioning.State) {
@@ -416,7 +423,7 @@ func TestExpiryRealErasureMarkerAndSuspendedNull(t *testing.T) {
 		globalBucketMetadataSys.Set(bucket, meta)
 	}
 	setConfig(versioning.Enabled)
-	putTiered := func(key string, opts ObjectOptions) ObjectInfo {
+	putTiered := func(key string, opts types.ObjectOptions) types.ObjectInfo {
 		data := []byte("retained remote authority")
 		opts.MTime = time.Now().Add(-30 * 24 * time.Hour)
 		oi, perr := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), opts)
@@ -424,17 +431,17 @@ func TestExpiryRealErasureMarkerAndSuspendedNull(t *testing.T) {
 			t.Fatal(perr)
 		}
 		for _, status := range []string{lifecycle.TransitionPending, lifecycle.TransitionComplete} {
-			if _, perr = obj.DeleteObject(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID, TransitionStatus: status, TransitionExpected: &oi, TransitionedObject: transitionStorageReference()}); perr != nil {
+			if _, perr = obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID, TransitionStatus: status, TransitionExpected: &oi, TransitionedObject: transitionStorageReference()}); perr != nil {
 				t.Fatal(perr)
 			}
 		}
-		oi, perr = obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID})
+		oi, perr = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID})
 		if perr != nil {
 			t.Fatal(perr)
 		}
 		return oi
 	}
-	current := putTiered("current", ObjectOptions{Versioned: true})
+	current := putTiered("current", types.ObjectOptions{Versioned: true})
 	for _, changed := range []*lifecycle.Lifecycle{
 		nil,
 		{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Days: 60}}}},
@@ -448,7 +455,7 @@ func TestExpiryRealErasureMarkerAndSuspendedNull(t *testing.T) {
 		if applyExpiryRule(ctx, obj, current, false, false) {
 			t.Fatal("real backend used cached rule after durable rule removal/edit")
 		}
-		if _, err = obj.GetObjectInfo(ctx, bucket, current.Name, ObjectOptions{VersionID: current.VersionID}); err != nil {
+		if _, err = obj.GetObjectInfo(ctx, bucket, current.Name, types.ObjectOptions{VersionID: current.VersionID}); err != nil {
 			t.Fatal("durable rule edit lost remote source authority", err)
 		}
 	}
@@ -456,23 +463,23 @@ func TestExpiryRealErasureMarkerAndSuspendedNull(t *testing.T) {
 	if applied, err := executeExpiry(ctx, obj, current, false, false, &current); !applied {
 		t.Fatal("current version expiry attempted permanent tier cleanup", err)
 	}
-	marker, merr := obj.GetObjectInfo(ctx, bucket, current.Name, ObjectOptions{})
-	if !isErrObjectNotFound(merr) || !marker.DeleteMarker {
+	marker, merr := obj.GetObjectInfo(ctx, bucket, current.Name, types.ObjectOptions{})
+	if !types.IsErrObjectNotFound(merr) || !marker.DeleteMarker {
 		t.Fatalf("current expiry did not create a marker: %+v / %v", marker, merr)
 	}
-	retained, rerr := obj.GetObjectInfo(ctx, bucket, current.Name, ObjectOptions{VersionID: current.VersionID})
+	retained, rerr := obj.GetObjectInfo(ctx, bucket, current.Name, types.ObjectOptions{VersionID: current.VersionID})
 	if rerr != nil || retained.IsLatest || retained.TransitionedObject == nil {
 		t.Fatalf("current expiry discarded its version/ref: %+v / %v", retained, rerr)
 	}
 	setConfig(versioning.Suspended)
 	for _, operation := range []string{"single", "bulk", "expiry"} {
 		t.Run("suspended-null-"+operation, func(t *testing.T) {
-			oi := putTiered(operation, ObjectOptions{VersionSuspended: true})
+			oi := putTiered(operation, types.ObjectOptions{VersionSuspended: true})
 			switch operation {
 			case "single":
-				_, err = obj.DeleteObject(ctx, bucket, oi.Name, ObjectOptions{VersionSuspended: true})
+				_, err = obj.DeleteObject(ctx, bucket, oi.Name, types.ObjectOptions{VersionSuspended: true})
 			case "bulk":
-				_, errs := obj.DeleteObjects(ctx, bucket, []ObjectToDelete{{ObjectName: oi.Name}}, ObjectOptions{VersionSuspended: true})
+				_, errs := obj.DeleteObjects(ctx, bucket, []types.ObjectToDelete{{ObjectName: oi.Name}}, types.ObjectOptions{VersionSuspended: true})
 				err = errs[0]
 			case "expiry":
 				if applyExpiryRule(ctx, obj, oi, false, false) {
@@ -483,21 +490,21 @@ func TestExpiryRealErasureMarkerAndSuspendedNull(t *testing.T) {
 			if err == nil {
 				t.Fatal("null marker replacement ignored failed tier cleanup")
 			}
-			fresh, ferr := obj.GetObjectInfo(ctx, bucket, oi.Name, ObjectOptions{VersionID: nullVersionID})
+			fresh, ferr := obj.GetObjectInfo(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: types.NullVersionID})
 			if ferr != nil || fresh.DeleteMarker || fresh.TransitionedObject == nil || fresh.ETag != oi.ETag {
 				t.Fatalf("failed tier cleanup lost null recovery authority: %+v / %v", fresh, ferr)
 			}
 		})
 	}
-	named := putTiered("suspended-named", ObjectOptions{Versioned: true})
+	named := putTiered("suspended-named", types.ObjectOptions{Versioned: true})
 	if !applyExpiryRule(ctx, obj, named, false, false) {
 		t.Fatal("suspended named version expiry tried to clean its retained tier")
 	}
-	marker, merr = obj.GetObjectInfo(ctx, bucket, named.Name, ObjectOptions{})
-	if !isErrObjectNotFound(merr) || !marker.DeleteMarker || marker.VersionID != nullVersionID {
+	marker, merr = obj.GetObjectInfo(ctx, bucket, named.Name, types.ObjectOptions{})
+	if !types.IsErrObjectNotFound(merr) || !marker.DeleteMarker || marker.VersionID != types.NullVersionID {
 		t.Fatalf("suspended expiry did not create null marker: %+v / %v", marker, merr)
 	}
-	if _, rerr = obj.GetObjectInfo(ctx, bucket, named.Name, ObjectOptions{VersionID: named.VersionID}); rerr != nil {
+	if _, rerr = obj.GetObjectInfo(ctx, bucket, named.Name, types.ObjectOptions{VersionID: named.VersionID}); rerr != nil {
 		t.Fatalf("suspended marker purged named source: %v", rerr)
 	}
 }
@@ -514,7 +521,7 @@ func TestExpiryRealErasureExactVersionAndMarker(t *testing.T) {
 	lc := &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, NoncurrentVersionExpiration: lifecycle.NoncurrentVersionExpiration{NoncurrentDays: 1}}}}
 	expiryTestGlobals(t, obj, lc, versioning.Enabled)
 	const bucket, key = "expiry-bucket", "exact"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{VersioningEnabled: true}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{VersioningEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	meta := expiryTestMetadata(t, lc, versioning.Enabled)
@@ -523,32 +530,32 @@ func TestExpiryRealErasureExactVersionAndMarker(t *testing.T) {
 	}
 	globalBucketMetadataSys.Set(bucket, meta)
 	data := []byte("old version")
-	oi, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{Versioned: true, MTime: time.Now().Add(-30 * 24 * time.Hour)})
+	oi, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{Versioned: true, MTime: time.Now().Add(-30 * 24 * time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	marker, err := obj.DeleteObject(ctx, bucket, key, ObjectOptions{Versioned: true, MTime: time.Now().Add(-10 * 24 * time.Hour)})
+	marker, err := obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{Versioned: true, MTime: time.Now().Add(-10 * 24 * time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID})
+	old, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !applyExpiryRule(ctx, obj, old, false, true) {
 		t.Fatal("due exact noncurrent version was not removed")
 	}
-	if _, err = obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID}); !isErrVersionNotFound(err) {
+	if _, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID}); !types.IsErrVersionNotFound(err) {
 		t.Fatalf("exact old version remains: %v", err)
 	}
-	remaining, err := obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: marker.VersionID})
-	if _, allowed := err.(MethodNotAllowed); !allowed || !remaining.DeleteMarker || remaining.NumVersions != 1 {
+	remaining, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: marker.VersionID})
+	if _, allowed := err.(types.MethodNotAllowed); !allowed || !remaining.DeleteMarker || remaining.NumVersions != 1 {
 		t.Fatalf("expected one remaining marker: %+v / %v", remaining, err)
 	}
 	if !applyExpiryRule(ctx, obj, remaining, false, true) {
 		t.Fatal("fresh expired sole marker was not removed")
 	}
-	if _, err = obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{}); !isErrObjectNotFound(err) {
+	if _, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 		t.Fatalf("expired sole marker remains: %v", err)
 	}
 
@@ -559,19 +566,19 @@ func TestExpiryRealErasureExactVersionAndMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	globalBucketMetadataSys.Set(bucket, meta)
-	old, err = obj.PutObject(ctx, bucket, "replaced", mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{MTime: time.Now().Add(-30 * 24 * time.Hour)})
+	old, err = obj.PutObject(ctx, bucket, "replaced", mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{MTime: time.Now().Add(-30 * 24 * time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	newData := []byte("newer replacement")
-	replacement, err := obj.PutObject(ctx, bucket, "replaced", mustGetPutObjReader(t, bytes.NewReader(newData), int64(len(newData)), "", ""), ObjectOptions{MTime: old.ModTime})
+	replacement, err := obj.PutObject(ctx, bucket, "replaced", mustGetPutObjReader(t, bytes.NewReader(newData), int64(len(newData)), "", ""), types.ObjectOptions{MTime: old.ModTime})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if applyExpiryRule(ctx, obj, old, false, false) {
 		t.Fatal("old queue deleted overwritten null object")
 	}
-	fresh, err := obj.GetObjectInfo(ctx, bucket, "replaced", ObjectOptions{})
+	fresh, err := obj.GetObjectInfo(ctx, bucket, "replaced", types.ObjectOptions{})
 	if err != nil || fresh.ETag != replacement.ETag {
 		t.Fatalf("replacement was not retained: %+v / %v", fresh, err)
 	}
@@ -583,7 +590,7 @@ func TestExpiryFSUsesOwnedLock(t *testing.T) {
 	lc := &lifecycle.Lifecycle{Rules: []lifecycle.Rule{{Status: lifecycle.Enabled, Expiration: lifecycle.Expiration{Date: lifecycle.ExpirationDate{Time: time.Now().UTC().Truncate(24 * time.Hour).Add(-24 * time.Hour)}}}}}
 	expiryTestGlobals(t, obj, lc, "")
 	const bucket = "expiry-bucket"
-	if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	meta := expiryTestMetadata(t, lc, "")
@@ -592,7 +599,7 @@ func TestExpiryFSUsesOwnedLock(t *testing.T) {
 	}
 	globalBucketMetadataSys.Set(bucket, meta)
 	data := []byte("expired FS object")
-	oi, err := obj.PutObject(ctx, bucket, "expired", mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{MTime: time.Now().Add(-30 * 24 * time.Hour)})
+	oi, err := obj.PutObject(ctx, bucket, "expired", mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{MTime: time.Now().Add(-30 * 24 * time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +608,7 @@ func TestExpiryFSUsesOwnedLock(t *testing.T) {
 	if applied, expireErr := executeExpiry(short, obj, oi, false, false, &oi); !applied {
 		t.Fatalf("FS expiry reacquired its owned source lock or did not delete: %v", expireErr)
 	}
-	if _, err = obj.GetObjectNInfo(ctx, bucket, oi.Name, nil, http.Header{}, readLock, ObjectOptions{}); !isErrObjectNotFound(err) {
+	if _, err = obj.GetObjectNInfo(ctx, bucket, oi.Name, nil, http.Header{}, types.ReadLock, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 		t.Fatalf("FS expired object still readable: %v", err)
 	}
 }

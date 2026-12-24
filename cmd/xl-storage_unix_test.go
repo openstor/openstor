@@ -26,6 +26,8 @@ import (
 	"path"
 	"syscall"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Based on `man getumask` a vaporware GNU extension to glibc.
@@ -108,7 +110,7 @@ func TestIsValidUmaskFile(t *testing.T) {
 
 	// Attempt to create a file to verify the permissions later.
 	// AppendFile creates file with 0666 perms.
-	if err = disk.AppendFile(context.Background(), testCase.volName, pathJoin("hello-world.txt", xlStorageFormatFile), []byte("Hello World")); err != nil {
+	if err = disk.AppendFile(context.Background(), testCase.volName, types.PathJoin("hello-world.txt", xlStorageFormatFile), []byte("Hello World")); err != nil {
 		t.Fatalf("Create a file `test` failed with %s expected to pass.", err)
 	}
 

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
@@ -91,7 +92,7 @@ func encodeResponseJSON(response interface{}) []byte {
 }
 
 // Write parts count
-func setPartsCountHeaders(w http.ResponseWriter, objInfo ObjectInfo) {
+func setPartsCountHeaders(w http.ResponseWriter, objInfo types.ObjectInfo) {
 	if strings.Contains(objInfo.ETag, "-") && len(objInfo.Parts) > 0 {
 		w.Header()[xhttp.AmzMpPartsCount] = []string{strconv.Itoa(len(objInfo.Parts))}
 	}
@@ -109,7 +110,7 @@ func consoleVersionAuthorizationSupported() bool {
 }
 
 // Write object header
-func setObjectHeaders(w http.ResponseWriter, objInfo ObjectInfo, rs *HTTPRangeSpec, opts ObjectOptions) (err error) {
+func setObjectHeaders(w http.ResponseWriter, objInfo types.ObjectInfo, rs *types.HTTPRangeSpec, opts types.ObjectOptions) (err error) {
 	// set common headers
 	setCommonHeaders(w)
 
@@ -144,14 +145,14 @@ func setObjectHeaders(w http.ResponseWriter, objInfo ObjectInfo, rs *HTTPRangeSp
 
 	// Set all other user defined metadata.
 	for k, v := range objInfo.UserDefined {
-		if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
+		if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
 			// Do not need to send any internal metadata
 			// values to client.
 			continue
 		}
 
 		// https://github.com/google/security-research/security/advisories/GHSA-76wf-9vgp-pj7w
-		if equals(k, xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5) {
+		if types.Equals(k, xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5) {
 			continue
 		}
 
@@ -171,7 +172,7 @@ func setObjectHeaders(w http.ResponseWriter, objInfo ObjectInfo, rs *HTTPRangeSp
 	}
 
 	var start, rangeLen int64
-	totalObjectSize, err := objInfo.GetActualSize()
+	totalObjectSize, err := crypto.GetActualSize(objInfo)
 	if err != nil {
 		return err
 	}

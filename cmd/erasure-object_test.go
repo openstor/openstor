@@ -27,6 +27,7 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/config/storageclass"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 func TestRepeatPutObjectPart(t *testing.T) {
@@ -34,10 +35,10 @@ func TestRepeatPutObjectPart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	var objLayer ObjectLayer
+	var objLayer types.ObjectLayer
 	var disks []string
 	var err error
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 
 	objLayer, disks, err = prepareErasure16(ctx)
 	if err != nil {
@@ -48,7 +49,7 @@ func TestRepeatPutObjectPart(t *testing.T) {
 	defer objLayer.Shutdown(context.Background())
 	defer removeRoots(disks)
 
-	err = objLayer.MakeBucketWithLocation(ctx, "bucket1", BucketOptions{})
+	err = objLayer.MakeBucketWithLocation(ctx, "bucket1", types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,13 +78,13 @@ func TestErasureDeleteObjectBasic(t *testing.T) {
 		object      string
 		expectedErr error
 	}{
-		{".test", "dir/obj", BucketNameInvalid{Bucket: ".test"}},
-		{"----", "dir/obj", BucketNameInvalid{Bucket: "----"}},
-		{"bucket", "", ObjectNameInvalid{Bucket: "bucket", Object: ""}},
-		{"bucket", "doesnotexist", ObjectNotFound{Bucket: "bucket", Object: "doesnotexist"}},
-		{"bucket", "dir/doesnotexist", ObjectNotFound{Bucket: "bucket", Object: "dir/doesnotexist"}},
-		{"bucket", "dir", ObjectNotFound{Bucket: "bucket", Object: "dir"}},
-		{"bucket", "dir/", ObjectNotFound{Bucket: "bucket", Object: "dir/"}},
+		{".test", "dir/obj", types.BucketNameInvalid{Bucket: ".test"}},
+		{"----", "dir/obj", types.BucketNameInvalid{Bucket: "----"}},
+		{"bucket", "", types.ObjectNameInvalid{Bucket: "bucket", Object: ""}},
+		{"bucket", "doesnotexist", types.ObjectNotFound{Bucket: "bucket", Object: "doesnotexist"}},
+		{"bucket", "dir/doesnotexist", types.ObjectNotFound{Bucket: "bucket", Object: "dir/doesnotexist"}},
+		{"bucket", "dir", types.ObjectNotFound{Bucket: "bucket", Object: "dir"}},
+		{"bucket", "dir/", types.ObjectNotFound{Bucket: "bucket", Object: "dir/"}},
 		{"bucket", "dir/obj", nil},
 	}
 
@@ -97,24 +98,24 @@ func TestErasureDeleteObjectBasic(t *testing.T) {
 	}
 	defer xl.Shutdown(context.Background())
 
-	err = xl.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = xl.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Create object "dir/obj" under bucket "bucket" for Test 7 to pass
-	_, err = xl.PutObject(ctx, "bucket", "dir/obj", mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), ObjectOptions{})
+	_, err = xl.PutObject(ctx, "bucket", "dir/obj", mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("Erasure Object upload failed: <ERROR> %s", err)
 	}
 	for _, test := range testCases {
 		test := test
 		t.Run("", func(t *testing.T) {
-			_, err := xl.GetObjectInfo(ctx, "bucket", "dir/obj", ObjectOptions{})
+			_, err := xl.GetObjectInfo(ctx, "bucket", "dir/obj", types.ObjectOptions{})
 			if err != nil {
 				t.Fatal("dir/obj not found before last test")
 			}
-			_, actualErr := xl.DeleteObject(ctx, test.bucket, test.object, ObjectOptions{})
+			_, actualErr := xl.DeleteObject(ctx, test.bucket, test.object, types.ObjectOptions{})
 			if test.expectedErr != nil && actualErr != test.expectedErr {
 				t.Errorf("Expected to fail with %s, but failed with %s", test.expectedErr, actualErr)
 			}
@@ -163,29 +164,29 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 		{bucketName, "obj_4"},
 	}
 
-	err := erasureSets.MakeBucketWithLocation(ctx, bucketName, BucketOptions{})
+	err := erasureSets.MakeBucketWithLocation(ctx, bucketName, types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, testCase := range testCases {
 		_, err = erasureSets.PutObject(ctx, testCase.bucket, testCase.object,
-			mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), ObjectOptions{})
+			mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
 		if err != nil {
 			t.Fatalf("Erasure Object upload failed: <ERROR> %s", err)
 		}
 	}
 
-	toObjectNames := func(testCases []testCaseType) []ObjectToDelete {
-		names := make([]ObjectToDelete, len(testCases))
+	toObjectNames := func(testCases []testCaseType) []types.ObjectToDelete {
+		names := make([]types.ObjectToDelete, len(testCases))
 		for i := range testCases {
-			names[i] = ObjectToDelete{ObjectName: testCases[i].object}
+			names[i] = types.ObjectToDelete{ObjectName: testCases[i].object}
 		}
 		return names
 	}
 
 	objectNames := toObjectNames(testCases)
-	_, delErrs := erasureSets.DeleteObjects(ctx, bucketName, objectNames, ObjectOptions{})
+	_, delErrs := erasureSets.DeleteObjects(ctx, bucketName, objectNames, types.ObjectOptions{})
 
 	for i := range delErrs {
 		if delErrs[i] != nil {
@@ -194,11 +195,11 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 	}
 
 	for _, test := range testCases {
-		_, statErr := erasureSets.GetObjectInfo(ctx, test.bucket, test.object, ObjectOptions{})
+		_, statErr := erasureSets.GetObjectInfo(ctx, test.bucket, test.object, types.ObjectOptions{})
 		switch statErr.(type) {
-		case ObjectNotFound:
+		case types.ObjectNotFound:
 		default:
-			t.Fatalf("Object %s is not removed", test.bucket+SlashSeparator+test.object)
+			t.Fatalf("Object %s is not removed", test.bucket+types.SlashSeparator+test.object)
 		}
 	}
 }
@@ -232,14 +233,14 @@ func TestErasureDeleteObjectDiskNotFound(t *testing.T) {
 	xl := z.serverPools[0].sets[0]
 
 	// Create "bucket"
-	err = obj.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	bucket := "bucket"
 	object := "object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// Create object "obj" under bucket "bucket".
 	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), opts)
 	if err != nil {
@@ -249,15 +250,15 @@ func TestErasureDeleteObjectDiskNotFound(t *testing.T) {
 	// quorum is available, we remove disks leaving quorum disks behind.
 	erasureDisks := xl.getDisks()
 	z.serverPools[0].erasureDisksMu.Lock()
-	xl.getDisks = func() []StorageAPI {
+	xl.getDisks = func() []types.StorageAPI {
 		for i := range erasureDisks[:4] {
-			erasureDisks[i] = newNaughtyDisk(erasureDisks[i], nil, errFaultyDisk)
+			erasureDisks[i] = newNaughtyDisk(erasureDisks[i], nil, types.ErrFaultyDisk)
 		}
 		return erasureDisks
 	}
 
 	z.serverPools[0].erasureDisksMu.Unlock()
-	_, err = obj.DeleteObject(ctx, bucket, object, ObjectOptions{})
+	_, err = obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,17 +272,17 @@ func TestErasureDeleteObjectDiskNotFound(t *testing.T) {
 	// Remove one more disk to 'lose' quorum, by setting it to nil.
 	erasureDisks = xl.getDisks()
 	z.serverPools[0].erasureDisksMu.Lock()
-	xl.getDisks = func() []StorageAPI {
+	xl.getDisks = func() []types.StorageAPI {
 		erasureDisks[7] = nil
 		erasureDisks[8] = nil
 		return erasureDisks
 	}
 
 	z.serverPools[0].erasureDisksMu.Unlock()
-	_, err = obj.DeleteObject(ctx, bucket, object, ObjectOptions{})
+	_, err = obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{})
 	// since majority of disks are not available, metaquorum is not achieved and hence errErasureWriteQuorum error
-	if !errors.Is(err, errErasureWriteQuorum) {
-		t.Errorf("Expected deleteObject to fail with %v, but failed with %v", toObjectErr(errErasureWriteQuorum, bucket, object), err)
+	if !errors.Is(err, types.ErrErasureWriteQuorum) {
+		t.Errorf("Expected deleteObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 	}
 }
 
@@ -303,14 +304,14 @@ func TestGetObjectNoQuorum(t *testing.T) {
 	xl := z.serverPools[0].sets[0]
 
 	// Create "bucket"
-	err = obj.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	bucket := "bucket"
 	object := "object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	buf := make([]byte, smallFileThreshold*16)
 	if _, err = io.ReadFull(crand.Reader, buf); err != nil {
 		t.Fatal(err)
@@ -326,14 +327,14 @@ func TestGetObjectNoQuorum(t *testing.T) {
 		files, _ := disk.ListDir(ctx, bucket, object, -1)
 		for _, file := range files {
 			if file != "xl.meta" {
-				disk.Delete(ctx, bucket, pathJoin(object, file), true)
+				disk.Delete(ctx, bucket, types.PathJoin(object, file), true)
 			}
 		}
 	}
 
 	err = xl.GetObject(ctx, bucket, object, 0, int64(len(buf)), io.Discard, "", opts)
-	if err != toObjectErr(errFileNotFound, bucket, object) {
-		t.Errorf("Expected GetObject to fail with %v, but failed with %v", toObjectErr(errErasureWriteQuorum, bucket, object), err)
+	if err != types.ToObjectErr(types.ErrFileNotFound, bucket, object) {
+		t.Errorf("Expected GetObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 	}
 
 	// Test use case 2: Make 9 disks offline, which leaves less than quorum number of disks
@@ -356,20 +357,20 @@ func TestGetObjectNoQuorum(t *testing.T) {
 		for i := range erasureDisks[:9] {
 			switch diskType := erasureDisks[i].(type) {
 			case *naughtyDisk:
-				erasureDisks[i] = newNaughtyDisk(diskType.disk, diskErrors, errFaultyDisk)
+				erasureDisks[i] = newNaughtyDisk(diskType.disk, diskErrors, types.ErrFaultyDisk)
 			default:
-				erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, errFaultyDisk)
+				erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, types.ErrFaultyDisk)
 			}
 		}
 		z.serverPools[0].erasureDisksMu.Lock()
-		xl.getDisks = func() []StorageAPI {
+		xl.getDisks = func() []types.StorageAPI {
 			return erasureDisks
 		}
 		z.serverPools[0].erasureDisksMu.Unlock()
 		// Fetch object from store.
 		err = xl.GetObject(ctx, bucket, object, 0, int64(len("abcd")), io.Discard, "", opts)
-		if err != toObjectErr(errErasureReadQuorum, bucket, object) {
-			t.Errorf("Expected GetObject to fail with %v, but failed with %v", toObjectErr(errErasureWriteQuorum, bucket, object), err)
+		if err != types.ToObjectErr(types.ErrErasureReadQuorum, bucket, object) {
+			t.Errorf("Expected GetObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 		}
 	}
 
@@ -393,14 +394,14 @@ func TestHeadObjectNoQuorum(t *testing.T) {
 	xl := z.serverPools[0].sets[0]
 
 	// Create "bucket"
-	err = obj.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	bucket := "bucket"
 	object := "object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 
 	// Test use case 1: All disks are online, xl.meta are present, but data are missing
 	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), opts)
@@ -411,7 +412,7 @@ func TestHeadObjectNoQuorum(t *testing.T) {
 		files, _ := disk.ListDir(ctx, bucket, object, -1)
 		for _, file := range files {
 			if file != "xl.meta" {
-				disk.Delete(ctx, bucket, pathJoin(object, file), true)
+				disk.Delete(ctx, bucket, types.PathJoin(object, file), true)
 			}
 		}
 	}
@@ -438,15 +439,15 @@ func TestHeadObjectNoQuorum(t *testing.T) {
 	}
 
 	z.serverPools[0].erasureDisksMu.Lock()
-	xl.getDisks = func() []StorageAPI {
+	xl.getDisks = func() []types.StorageAPI {
 		return erasureDisks
 	}
 	z.serverPools[0].erasureDisksMu.Unlock()
 
 	// Fetch object from store.
 	_, err = xl.GetObjectInfo(ctx, bucket, object, opts)
-	if err != toObjectErr(errErasureReadQuorum, bucket, object) {
-		t.Errorf("Expected getObjectInfo to fail with %v, but failed with %v", toObjectErr(errErasureWriteQuorum, bucket, object), err)
+	if err != types.ToObjectErr(types.ErrErasureReadQuorum, bucket, object) {
+		t.Errorf("Expected getObjectInfo to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 	}
 }
 
@@ -469,14 +470,14 @@ func TestPutObjectNoQuorum(t *testing.T) {
 	xl := z.serverPools[0].sets[0]
 
 	// Create "bucket"
-	err = obj.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	bucket := "bucket"
 	object := "object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// Create "object" under "bucket".
 	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{'a'}, smallFileThreshold*16)), smallFileThreshold*16, "", ""), opts)
 	if err != nil {
@@ -496,20 +497,20 @@ func TestPutObjectNoQuorum(t *testing.T) {
 		for i := range erasureDisks[:9] {
 			switch diskType := erasureDisks[i].(type) {
 			case *naughtyDisk:
-				erasureDisks[i] = newNaughtyDisk(diskType.disk, diskErrors, errFaultyDisk)
+				erasureDisks[i] = newNaughtyDisk(diskType.disk, diskErrors, types.ErrFaultyDisk)
 			default:
-				erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, errFaultyDisk)
+				erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, types.ErrFaultyDisk)
 			}
 		}
 		z.serverPools[0].erasureDisksMu.Lock()
-		xl.getDisks = func() []StorageAPI {
+		xl.getDisks = func() []types.StorageAPI {
 			return erasureDisks
 		}
 		z.serverPools[0].erasureDisksMu.Unlock()
 		// Upload new content to same object "object"
 		_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{byte(f)}, smallFileThreshold*16)), smallFileThreshold*16, "", ""), opts)
-		if !errors.Is(err, errErasureWriteQuorum) {
-			t.Errorf("Expected putObject to fail with %v, but failed with %v", toObjectErr(errErasureWriteQuorum, bucket, object), err)
+		if !errors.Is(err, types.ErrErasureWriteQuorum) {
+			t.Errorf("Expected putObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 		}
 	}
 }
@@ -533,14 +534,14 @@ func TestPutObjectNoQuorumSmall(t *testing.T) {
 	xl := z.serverPools[0].sets[0]
 
 	// Create "bucket"
-	err = obj.MakeBucketWithLocation(ctx, "bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(ctx, "bucket", types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	bucket := "bucket"
 	object := "object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// Create "object" under "bucket".
 	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{'a'}, smallFileThreshold/2)), smallFileThreshold/2, "", ""), opts)
 	if err != nil {
@@ -561,20 +562,20 @@ func TestPutObjectNoQuorumSmall(t *testing.T) {
 			for i := range erasureDisks[:9] {
 				switch diskType := erasureDisks[i].(type) {
 				case *naughtyDisk:
-					erasureDisks[i] = newNaughtyDisk(diskType.disk, diskErrors, errFaultyDisk)
+					erasureDisks[i] = newNaughtyDisk(diskType.disk, diskErrors, types.ErrFaultyDisk)
 				default:
-					erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, errFaultyDisk)
+					erasureDisks[i] = newNaughtyDisk(erasureDisks[i], diskErrors, types.ErrFaultyDisk)
 				}
 			}
 			z.serverPools[0].erasureDisksMu.Lock()
-			xl.getDisks = func() []StorageAPI {
+			xl.getDisks = func() []types.StorageAPI {
 				return erasureDisks
 			}
 			z.serverPools[0].erasureDisksMu.Unlock()
 			// Upload new content to same object "object"
 			_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{byte(f)}, smallFileThreshold/2)), smallFileThreshold/2, "", ""), opts)
-			if !errors.Is(err, errErasureWriteQuorum) {
-				t.Errorf("Expected putObject to fail with %v, but failed with %v", toObjectErr(errErasureWriteQuorum, bucket, object), err)
+			if !errors.Is(err, types.ErrErasureWriteQuorum) {
+				t.Errorf("Expected putObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 			}
 		})
 	}
@@ -584,7 +585,7 @@ func TestObjectQuorumFromMeta(t *testing.T) {
 	ExecObjectLayerTestWithDirs(t, testObjectQuorumFromMeta)
 }
 
-func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHandler) {
+func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t TestErrHandler) {
 	restoreGlobalStorageClass := globalStorageClass.Snapshot()
 	defer func() {
 		globalStorageClass.Update(restoreGlobalStorageClass)
@@ -594,7 +595,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 
 	bucket := getRandomBucketName()
 
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	// make data with more than one part
 	partCount := 3
 	data := bytes.Repeat([]byte("a"), 6*1024*1024*partCount)
@@ -606,7 +607,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 	ctx, cancel := context.WithCancel(GlobalContext)
 	defer cancel()
 
-	err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{})
+	err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{})
 	if err != nil {
 		t.Fatalf("Failed to make a bucket %v", err)
 	}
@@ -625,7 +626,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 	object2 := "object2"
 	metadata2 := make(map[string]string)
 	metadata2["x-amz-storage-class"] = storageclass.RRS
-	_, err = obj.PutObject(ctx, bucket, object2, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{UserDefined: metadata2})
+	_, err = obj.PutObject(ctx, bucket, object2, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{UserDefined: metadata2})
 	if err != nil {
 		t.Fatalf("Failed to putObject %v", err)
 	}
@@ -637,7 +638,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 	object3 := "object3"
 	metadata3 := make(map[string]string)
 	metadata3["x-amz-storage-class"] = storageclass.STANDARD
-	_, err = obj.PutObject(ctx, bucket, object3, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{UserDefined: metadata3})
+	_, err = obj.PutObject(ctx, bucket, object3, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{UserDefined: metadata3})
 	if err != nil {
 		t.Fatalf("Failed to putObject %v", err)
 	}
@@ -655,7 +656,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 		},
 	})
 
-	_, err = obj.PutObject(ctx, bucket, object4, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{UserDefined: metadata4})
+	_, err = obj.PutObject(ctx, bucket, object4, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{UserDefined: metadata4})
 	if err != nil {
 		t.Fatalf("Failed to putObject %v", err)
 	}
@@ -678,7 +679,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 		},
 	})
 
-	_, err = obj.PutObject(ctx, bucket, object5, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{UserDefined: metadata5})
+	_, err = obj.PutObject(ctx, bucket, object5, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{UserDefined: metadata5})
 	if err != nil {
 		t.Fatalf("Failed to putObject %v", err)
 	}
@@ -700,7 +701,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 		},
 	})
 
-	_, err = obj.PutObject(ctx, bucket, object6, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{UserDefined: metadata6})
+	_, err = obj.PutObject(ctx, bucket, object6, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{UserDefined: metadata6})
 	if err != nil {
 		t.Fatalf("Failed to putObject %v", err)
 	}
@@ -723,7 +724,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 		},
 	})
 
-	_, err = obj.PutObject(ctx, bucket, object7, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{UserDefined: metadata7})
+	_, err = obj.PutObject(ctx, bucket, object7, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{UserDefined: metadata7})
 	if err != nil {
 		t.Fatalf("Failed to putObject %v", err)
 	}
@@ -736,7 +737,7 @@ func testObjectQuorumFromMeta(obj ObjectLayer, _ string, _ []string, t TestErrHa
 	}
 
 	tests := []struct {
-		parts               []FileInfo
+		parts               []types.FileInfo
 		errs                []error
 		expectedReadQuorum  int
 		expectedWriteQuorum int

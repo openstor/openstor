@@ -26,6 +26,9 @@ import (
 	"strconv"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/openstor/openstor/pkg/dsync"
 )
 
@@ -39,8 +42,10 @@ const (
 
 // To abstract a node over network.
 type lockRESTServer struct {
-	ll *localLocker
+	ll *storagelock.LocalLocker
 }
+
+var globalLockServer *storagelock.LocalLocker
 
 func (l *lockRESTServer) writeErrorResponse(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusForbidden)
@@ -234,7 +239,7 @@ func lockMaintenance(ctx context.Context) {
 	// no need to start the lock maintenance
 	// if ObjectAPI is not initialized.
 
-	var objAPI ObjectLayer
+	var objAPI types.ObjectLayer
 
 	for {
 		objAPI = newObjectLayerFn()
@@ -263,7 +268,7 @@ func lockMaintenance(ctx context.Context) {
 			// Reset the timer for next cycle.
 			lkTimer.Reset(lockMaintenanceInterval)
 
-			globalLockServer.expireOldLocks(lockValidityDuration)
+			globalLockServer.ExpireOldLocks(lockValidityDuration)
 		}
 	}
 }

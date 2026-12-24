@@ -29,6 +29,7 @@ import (
 	"github.com/klauspost/compress/s2"
 	"github.com/klauspost/compress/zstd"
 	gzip "github.com/klauspost/pgzip"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/pierrec/lz4"
 )
 
@@ -145,7 +146,7 @@ func untar(r io.Reader, putObject func(reader io.Reader, info os.FileInfo, name 
 
 		switch header.Typeflag {
 		case tar.TypeDir: // = directory
-			putObject(tarReader, header.FileInfo(), trimLeadingSlash(pathJoin(name, slashSeparator)))
+			putObject(tarReader, header.FileInfo(), trimLeadingSlash(types.PathJoin(name, slashSeparator)))
 		case tar.TypeReg, tar.TypeChar, tar.TypeBlock, tar.TypeFifo, tar.TypeGNUSparse: // = regular
 			putObject(tarReader, header.FileInfo(), trimLeadingSlash(path.Clean(name)))
 		default:

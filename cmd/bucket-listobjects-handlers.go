@@ -23,22 +23,24 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
-func concurrentDecryptETag(ctx context.Context, objects []ObjectInfo) {
+func concurrentDecryptETag(ctx context.Context, objects []types.ObjectInfo) {
 	g := errgroup.WithNErrs(len(objects)).WithConcurrency(500)
 	_, cancel := g.WithCancelOnError(ctx)
 	defer cancel()
 	for index := range objects {
 		index := index
 		g.Go(func() error {
-			size, err := objects[index].GetActualSize()
+			size, err := crypto.GetActualSize(objects[index])
 			if err == nil {
 				objects[index].Size = size
 			}
-			objects[index].ETag = objects[index].GetActualETag(nil)
+			objects[index].ETag = crypto.GetActualETag(objects[index], nil, GlobalKMS)
 			return nil
 		}, index)
 	}

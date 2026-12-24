@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/s2"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/tinylib/msgp/msgp"
@@ -63,7 +64,7 @@ func newBucketMetacache(bucket string, cleanup bool) *bucketMetacache {
 		ez, ok := objAPI.(*erasureServerPools)
 		if ok {
 			ctx := context.Background()
-			ez.renameAll(ctx, openstorMetaBucket, metacachePrefixForID(bucket, slashSeparator))
+			ez.renameAll(ctx, types.OpenStorMetaBucket, metacachePrefixForID(bucket, slashSeparator))
 		}
 	}
 	return &bucketMetacache{
@@ -99,7 +100,7 @@ func loadBucketMetaCache(ctx context.Context, bucket string) (*bucketMetacache, 
 	var meta bucketMetacache
 	var decErr error
 	// Use global context for this.
-	r, err := objAPI.GetObjectNInfo(GlobalContext, openstorMetaBucket, pathJoin("buckets", bucket, ".metacache", "index.s2"), nil, http.Header{}, readLock, ObjectOptions{})
+	r, err := objAPI.GetObjectNInfo(GlobalContext, types.OpenStorMetaBucket, types.PathJoin("buckets", bucket, ".metacache", "index.s2"), nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err == nil {
 		dec := s2DecPool.Get().(*s2.Reader)
 		dec.Reset(r)
@@ -110,9 +111,9 @@ func loadBucketMetaCache(ctx context.Context, bucket string) (*bucketMetacache, 
 	}
 	if err != nil {
 		switch err.(type) {
-		case ObjectNotFound:
+		case types.ObjectNotFound:
 			err = nil
-		case InsufficientReadQuorum:
+		case types.InsufficientReadQuorum:
 			// Cache is likely lost. Clean up and return new.
 			return newBucketMetacache(bucket, true), nil
 		default:
@@ -149,7 +150,7 @@ func (b *bucketMetacache) save(ctx context.Context) error {
 	}
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	// Keep lock while we marshal.
@@ -179,7 +180,7 @@ func (b *bucketMetacache) save(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = objAPI.PutObject(ctx, openstorMetaBucket, pathJoin("buckets", b.bucket, ".metacache", "index.s2"), NewPutObjReader(hr), ObjectOptions{})
+	_, err = objAPI.PutObject(ctx, types.OpenStorMetaBucket, types.PathJoin("buckets", b.bucket, ".metacache", "index.s2"), types.NewPutObjReader(hr), types.ObjectOptions{})
 	globalLogger.LogIf(ctx, err)
 	return err
 }
@@ -409,7 +410,7 @@ func (b *bucketMetacache) updateCacheEntry(update metacache) (metacache, error) 
 	defer b.mu.Unlock()
 	existing, ok := b.caches[update.id]
 	if !ok {
-		return update, errFileNotFound
+		return update, types.ErrFileNotFound
 	}
 	existing.update(update)
 	b.caches[update.id] = existing
@@ -466,7 +467,7 @@ func (b *bucketMetacache) deleteAll() {
 	b.updated = true
 	if !b.transient {
 		// Delete all.
-		ez.renameAll(ctx, openstorMetaBucket, metacachePrefixForID(b.bucket, slashSeparator))
+		ez.renameAll(ctx, types.OpenStorMetaBucket, metacachePrefixForID(b.bucket, slashSeparator))
 		b.caches = make(map[string]metacache, 10)
 		b.cachesRoot = make(map[string][]string, 10)
 		return
@@ -478,7 +479,7 @@ func (b *bucketMetacache) deleteAll() {
 		wg.Add(1)
 		go func(cache metacache) {
 			defer wg.Done()
-			ez.renameAll(ctx, openstorMetaBucket, metacachePrefixForID(cache.bucket, cache.id))
+			ez.renameAll(ctx, types.OpenStorMetaBucket, metacachePrefixForID(cache.bucket, cache.id))
 		}(b.caches[id])
 	}
 	wg.Wait()

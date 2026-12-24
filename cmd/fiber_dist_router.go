@@ -19,10 +19,11 @@ package cmd
 
 import (
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // registerDistErasureRoutersFiber registers distributed erasure REST routers on a Fiber app.
-func registerDistErasureRoutersFiber(app *fiber.App, endpointServerPools EndpointServerPools) {
+func registerDistErasureRoutersFiber(app *fiber.App, endpointServerPools types.EndpointServerPools) {
 	registerStorageRESTHandlersFiber(app, endpointServerPools)
 	registerPeerRESTHandlersFiber(app)
 	registerBootstrapRESTHandlersFiber(app)

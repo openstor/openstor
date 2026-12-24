@@ -28,6 +28,8 @@ import (
 
 	jsoniter "github.com/json-iterator/go"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/lock"
 	"github.com/openstor/openstor/pkg/mimedb"
@@ -116,7 +118,7 @@ type fsMetaV1 struct {
 	// Metadata map for current object.
 	Meta map[string]string `json:"meta,omitempty"`
 	// parts info for current object - used in encryption.
-	Parts []ObjectPartInfo `json:"parts,omitempty"`
+	Parts []types.ObjectPartInfo `json:"parts,omitempty"`
 }
 
 // IsValid - tells if the format is sane by validating the version
@@ -132,7 +134,7 @@ func isFSMetaValid(version string) bool {
 }
 
 // Converts metadata to object info.
-func (m fsMetaV1) ToObjectInfo(bucket, object string, fi os.FileInfo) ObjectInfo {
+func (m fsMetaV1) ToObjectInfo(bucket, object string, fi os.FileInfo) types.ObjectInfo {
 	if len(m.Meta) == 0 {
 		m.Meta = make(map[string]string)
 	}
@@ -142,12 +144,12 @@ func (m fsMetaV1) ToObjectInfo(bucket, object string, fi os.FileInfo) ObjectInfo
 		m.Meta["content-type"] = mimedb.TypeByExtension(pathutil.Ext(object))
 	}
 
-	if HasSuffix(object, SlashSeparator) {
+	if types.HasSuffix(object, types.SlashSeparator) {
 		m.Meta["etag"] = emptyETag // For directories etag is d41d8cd98f00b204e9800998ecf8427e
 		m.Meta["content-type"] = "application/octet-stream"
 	}
 
-	objInfo := ObjectInfo{
+	objInfo := types.ObjectInfo{
 		Bucket: bucket,
 		Name:   object,
 	}
@@ -164,7 +166,7 @@ func (m fsMetaV1) ToObjectInfo(bucket, object string, fi os.FileInfo) ObjectInfo
 		}
 	}
 
-	objInfo.ETag = extractETag(m.Meta)
+	objInfo.ETag = xlmeta.ExtractETag(m.Meta)
 	objInfo.ContentType = m.Meta["content-type"]
 	objInfo.ContentEncoding = m.Meta["content-encoding"]
 	if storageClass, ok := m.Meta[xhttp.AmzStorageClass]; ok {
@@ -189,7 +191,7 @@ func (m fsMetaV1) ToObjectInfo(bucket, object string, fi os.FileInfo) ObjectInfo
 	// remove to avoid it from appearing as part of
 	// response headers. e.g, X-OpenStor-* or X-Amz-*.
 	// Tags have also been extracted, we remove that as well.
-	objInfo.UserDefined = cleanMetadata(m.Meta)
+	objInfo.UserDefined = xlmeta.CleanMetadata(m.Meta)
 
 	// All the parts per object.
 	objInfo.Parts = m.Parts
@@ -236,8 +238,8 @@ func (m *fsMetaV1) ReadFrom(ctx context.Context, lk *lock.LockedFile) (n int64, 
 	// for unrecognized formats.
 	if !isFSMetaValid(m.Version) {
 		logger.GetReqInfo(ctx).AppendTags("file", lk.Name())
-		globalLogger.LogIf(ctx, errCorruptedFormat)
-		return 0, errCorruptedFormat
+		globalLogger.LogIf(ctx, types.ErrCorruptedFormat)
+		return 0, types.ErrCorruptedFormat
 	}
 
 	// Success.

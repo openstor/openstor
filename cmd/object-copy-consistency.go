@@ -5,6 +5,9 @@ package cmd
 import (
 	"maps"
 	"slices"
+
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 )
 
 // sameCopySource checks the source snapshot used to authorize and prepare a
@@ -12,8 +15,8 @@ import (
 // source's ETag, size or modification time, so a raw snapshot must include them.
 // Legacy internal callers provide already-edited copy metadata and can only
 // supply the original data identity. Those fallbacks are explicitly marked.
-func sameCopySource(current ObjectInfo, expected *ObjectInfo, identityOnly bool) bool {
-	if !sameTransitionSource(current, expected) {
+func sameCopySource(current types.ObjectInfo, expected *types.ObjectInfo, identityOnly bool) bool {
+	if !xlmeta.SameTransitionSource(current, expected) {
 		return false
 	}
 	if expected == nil || identityOnly {

@@ -23,17 +23,18 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
 var errConfigNotFound = errors.New("config file not found")
 
-func readConfig(ctx context.Context, objAPI ObjectLayer, configFile string) ([]byte, error) {
+func readConfig(ctx context.Context, objAPI types.ObjectLayer, configFile string) ([]byte, error) {
 	// Read entire content by setting size to -1
-	r, err := objAPI.GetObjectNInfo(ctx, openstorMetaBucket, configFile, nil, http.Header{}, readLock, ObjectOptions{})
+	r, err := objAPI.GetObjectNInfo(ctx, types.OpenStorMetaBucket, configFile, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
 		// Treat object not found as config not found.
-		if isErrObjectNotFound(err) {
+		if types.IsErrObjectNotFound(err) {
 			return nil, errConfigNotFound
 		}
 
@@ -52,31 +53,31 @@ func readConfig(ctx context.Context, objAPI ObjectLayer, configFile string) ([]b
 }
 
 type objectDeleter interface {
-	DeleteObject(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error)
+	DeleteObject(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error)
 }
 
 func deleteConfig(ctx context.Context, objAPI objectDeleter, configFile string) error {
-	_, err := objAPI.DeleteObject(ctx, openstorMetaBucket, configFile, ObjectOptions{})
-	if err != nil && isErrObjectNotFound(err) {
+	_, err := objAPI.DeleteObject(ctx, types.OpenStorMetaBucket, configFile, types.ObjectOptions{})
+	if err != nil && types.IsErrObjectNotFound(err) {
 		return errConfigNotFound
 	}
 	return err
 }
 
-func saveConfig(ctx context.Context, objAPI ObjectLayer, configFile string, data []byte) error {
+func saveConfig(ctx context.Context, objAPI types.ObjectLayer, configFile string, data []byte) error {
 	hashReader, err := hash.NewReader(bytes.NewReader(data), int64(len(data)), "", getSHA256Hash(data), int64(len(data)))
 	if err != nil {
 		return err
 	}
 
-	_, err = objAPI.PutObject(ctx, openstorMetaBucket, configFile, NewPutObjReader(hashReader), ObjectOptions{MaxParity: true})
+	_, err = objAPI.PutObject(ctx, types.OpenStorMetaBucket, configFile, types.NewPutObjReader(hashReader), types.ObjectOptions{MaxParity: true})
 	return err
 }
 
-func checkConfig(ctx context.Context, objAPI ObjectLayer, configFile string) error {
-	if _, err := objAPI.GetObjectInfo(ctx, openstorMetaBucket, configFile, ObjectOptions{}); err != nil {
+func checkConfig(ctx context.Context, objAPI types.ObjectLayer, configFile string) error {
+	if _, err := objAPI.GetObjectInfo(ctx, types.OpenStorMetaBucket, configFile, types.ObjectOptions{}); err != nil {
 		// Treat object not found as config not found.
-		if isErrObjectNotFound(err) {
+		if types.IsErrObjectNotFound(err) {
 			return errConfigNotFound
 		}
 

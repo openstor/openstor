@@ -31,6 +31,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/bucket/replication"
@@ -49,23 +50,23 @@ func getReplicationConfig(ctx context.Context, bucketName string) (rc *replicati
 func validateReplicationDestination(ctx context.Context, bucket string, rCfg *replication.Config) (bool, error) {
 	arn, err := madmin.ParseARN(rCfg.RoleArn)
 	if err != nil {
-		return false, BucketRemoteArnInvalid{}
+		return false, types.BucketRemoteArnInvalid{}
 	}
 	if arn.Type != madmin.ReplicationService {
-		return false, BucketRemoteArnTypeInvalid{}
+		return false, types.BucketRemoteArnTypeInvalid{}
 	}
 	clnt := globalBucketTargetSys.GetRemoteTargetClient(ctx, rCfg.RoleArn)
 	if clnt == nil {
-		return false, BucketRemoteTargetNotFound{Bucket: bucket}
+		return false, types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
 	if found, _ := clnt.BucketExists(ctx, rCfg.GetDestination().Bucket); !found {
-		return false, BucketRemoteDestinationNotFound{Bucket: rCfg.GetDestination().Bucket}
+		return false, types.BucketRemoteDestinationNotFound{Bucket: rCfg.GetDestination().Bucket}
 	}
 	if ret, err := globalBucketObjectLockSys.Get(bucket); err == nil {
 		if ret.LockEnabled {
 			lock, _, _, _, err := clnt.GetObjectLockConfig(ctx, rCfg.GetDestination().Bucket)
 			if err != nil || lock != "Enabled" {
-				return false, BucketReplicationDestinationMissingLock{Bucket: rCfg.GetDestination().Bucket}
+				return false, types.BucketReplicationDestinationMissingLock{Bucket: rCfg.GetDestination().Bucket}
 			}
 		}
 	}
@@ -77,7 +78,7 @@ func validateReplicationDestination(ctx context.Context, bucket string, rCfg *re
 			return sameTarget, nil
 		}
 	}
-	return false, BucketRemoteTargetNotFound{Bucket: bucket}
+	return false, types.BucketRemoteTargetNotFound{Bucket: bucket}
 }
 
 // mustReplicate returns 2 booleans - true if object meets replication criteria and true if replication is to be done in
@@ -137,7 +138,7 @@ var standardHeaders = []string{
 }
 
 // returns true if any of the objects being deleted qualifies for replication.
-func hasReplicationRules(ctx context.Context, bucket string, objects []ObjectToDelete) bool {
+func hasReplicationRules(ctx context.Context, bucket string, objects []types.ObjectToDelete) bool {
 	c, err := getReplicationConfig(ctx, bucket)
 	if err != nil || c == nil {
 		return false
@@ -152,11 +153,11 @@ func hasReplicationRules(ctx context.Context, bucket string, objects []ObjectToD
 
 // isStandardHeader returns true if header is a supported header and not a custom header
 func isStandardHeader(matchHeaderKey string) bool {
-	return equals(matchHeaderKey, standardHeaders...)
+	return types.Equals(matchHeaderKey, standardHeaders...)
 }
 
 // returns whether object version is a deletemarker and if object qualifies for replication
-func checkReplicateDelete(ctx context.Context, bucket string, dobj ObjectToDelete, oi ObjectInfo, gerr error) (replicate, sync bool) {
+func checkReplicateDelete(ctx context.Context, bucket string, dobj types.ObjectToDelete, oi types.ObjectInfo, gerr error) (replicate, sync bool) {
 	rcfg, err := getReplicationConfig(ctx, bucket)
 	if err != nil || rcfg == nil {
 		return false, sync
@@ -183,7 +184,7 @@ func checkReplicateDelete(ctx context.Context, bucket string, dobj ObjectToDelet
 		}
 		// can be the case that other cluster is down and duplicate `mc rm --vid`
 		// is issued - this still needs to be replicated back to the other target
-		return oi.VersionPurgeStatus == Pending || oi.VersionPurgeStatus == Failed, sync
+		return oi.VersionPurgeStatus == types.Pending || oi.VersionPurgeStatus == types.Failed, sync
 	}
 	tgt := globalBucketTargetSys.GetRemoteTargetClient(ctx, rcfg.RoleArn)
 	// the target online status should not be used here while deciding
@@ -204,7 +205,7 @@ func checkReplicateDelete(ctx context.Context, bucket string, dobj ObjectToDelet
 // target cluster, the object version is marked deleted on the source and hidden from listing. It is permanently
 // deleted from the source when the VersionPurgeStatus changes to "Complete", i.e after replication succeeds
 // on target.
-func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectAPI ObjectLayer) {
+func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectAPI types.ObjectLayer) {
 	bucket := dobj.Bucket
 	versionID := dobj.DeleteMarkerVersionID
 	if versionID == "" {
@@ -216,7 +217,7 @@ func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectA
 		globalLogger.LogIf(ctx, err)
 		sendEvent(eventArgs{
 			BucketName: bucket,
-			Object: ObjectInfo{
+			Object: types.ObjectInfo{
 				Bucket:       bucket,
 				Name:         dobj.ObjectName,
 				VersionID:    versionID,
@@ -233,7 +234,7 @@ func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectA
 		globalLogger.LogIf(ctx, fmt.Errorf("failed to get target for bucket:%s arn:%s", bucket, rcfg.RoleArn))
 		sendEvent(eventArgs{
 			BucketName: bucket,
-			Object: ObjectInfo{
+			Object: types.ObjectInfo{
 				Bucket:       bucket,
 				Name:         dobj.ObjectName,
 				VersionID:    versionID,
@@ -262,14 +263,14 @@ func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectA
 		if dobj.VersionID == "" {
 			replicationStatus = string(replication.Failed)
 		} else {
-			versionPurgeStatus = Failed
+			versionPurgeStatus = types.Failed
 		}
 		globalLogger.LogIf(ctx, fmt.Errorf("Unable to replicate delete marker to %s/%s(%s): %s", rcfg.GetDestination().Bucket, dobj.ObjectName, versionID, rmErr))
 	} else {
 		if dobj.VersionID == "" {
 			replicationStatus = string(replication.Completed)
 		} else {
-			versionPurgeStatus = Complete
+			versionPurgeStatus = types.Complete
 		}
 	}
 	prevStatus := dobj.DeleteMarkerReplicationStatus
@@ -282,23 +283,23 @@ func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectA
 	globalReplicationStats.Update(dobj.Bucket, 0, replication.StatusType(currStatus), replication.StatusType(prevStatus), replication.DeleteReplicationType)
 
 	var eventName = event.ObjectReplicationComplete
-	if replicationStatus == string(replication.Failed) || versionPurgeStatus == Failed {
+	if replicationStatus == string(replication.Failed) || versionPurgeStatus == types.Failed {
 		eventName = event.ObjectReplicationFailed
 	}
 
 	// Update metadata on the delete marker or purge permanent delete if replication success.
-	dobjInfo, err := objectAPI.DeleteObject(ctx, bucket, dobj.ObjectName, ObjectOptions{
+	dobjInfo, err := objectAPI.DeleteObject(ctx, bucket, dobj.ObjectName, types.ObjectOptions{
 		VersionID:                     versionID,
 		DeleteMarkerReplicationStatus: replicationStatus,
 		VersionPurgeStatus:            versionPurgeStatus,
 		Versioned:                     globalBucketVersioningSys.Enabled(bucket),
 		VersionSuspended:              globalBucketVersioningSys.Suspended(bucket),
 	})
-	if err != nil && !isErrVersionNotFound(err) { // VersionNotFound would be reported by pool that object version is missing on.
+	if err != nil && !types.IsErrVersionNotFound(err) { // VersionNotFound would be reported by pool that object version is missing on.
 		globalLogger.LogIf(ctx, fmt.Errorf("Unable to update replication metadata for %s/%s(%s): %s", bucket, dobj.ObjectName, versionID, err))
 		sendEvent(eventArgs{
 			BucketName: bucket,
-			Object: ObjectInfo{
+			Object: types.ObjectInfo{
 				Bucket:       bucket,
 				Name:         dobj.ObjectName,
 				VersionID:    versionID,
@@ -317,19 +318,19 @@ func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectA
 	}
 }
 
-func getCopyObjMetadata(oi ObjectInfo, dest replication.Destination) map[string]string {
+func getCopyObjMetadata(oi types.ObjectInfo, dest replication.Destination) map[string]string {
 	meta := make(map[string]string, len(oi.UserDefined))
 	for k, v := range oi.UserDefined {
-		if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
+		if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
 			continue
 		}
 
-		if equals(k, xhttp.AmzBucketReplicationStatus) {
+		if types.Equals(k, xhttp.AmzBucketReplicationStatus) {
 			continue
 		}
 
 		// https://github.com/google/security-research/security/advisories/GHSA-76wf-9vgp-pj7w
-		if equals(k, xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5) {
+		if types.Equals(k, xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5) {
 			continue
 		}
 
@@ -362,30 +363,10 @@ func getCopyObjMetadata(oi ObjectInfo, dest replication.Destination) map[string]
 	return meta
 }
 
-type caseInsensitiveMap map[string]string
-
-// Lookup map entry case insensitively.
-func (m caseInsensitiveMap) Lookup(key string) (string, bool) {
-	if len(m) == 0 {
-		return "", false
-	}
-	for _, k := range []string{
-		key,
-		strings.ToLower(key),
-		http.CanonicalHeaderKey(key),
-	} {
-		v, ok := m[k]
-		if ok {
-			return v, ok
-		}
-	}
-	return "", false
-}
-
-func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo ObjectInfo) (putOpts openstorgo.PutObjectOptions, err error) {
+func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo types.ObjectInfo) (putOpts openstorgo.PutObjectOptions, err error) {
 	meta := make(map[string]string)
 	for k, v := range objInfo.UserDefined {
-		if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
+		if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
 			continue
 		}
 		if isStandardHeader(k) {
@@ -418,7 +399,7 @@ func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo
 		}
 	}
 
-	lkMap := caseInsensitiveMap(objInfo.UserDefined)
+	lkMap := types.CaseInsensitiveMap(objInfo.UserDefined)
 	if lang, ok := lkMap.Lookup(xhttp.ContentLanguage); ok {
 		putOpts.ContentLanguage = lang
 	}
@@ -456,18 +437,8 @@ const (
 	replicateAll      replicationAction = "all"
 )
 
-// matches k1 with all keys, returns 'true' if one of them matches
-func equals(k1 string, keys ...string) bool {
-	for _, k2 := range keys {
-		if strings.ToLower(k1) == strings.ToLower(k2) {
-			return true
-		}
-	}
-	return false
-}
-
 // returns replicationAction by comparing metadata between source and target
-func getReplicationAction(oi1 ObjectInfo, oi2 openstor.ObjectInfo) replicationAction {
+func getReplicationAction(oi1 types.ObjectInfo, oi2 openstor.ObjectInfo) replicationAction {
 	// needs full replication
 	if oi1.ETag != oi2.ETag ||
 		oi1.VersionID != oi2.VersionID ||
@@ -552,7 +523,7 @@ func getReplicationAction(oi1 ObjectInfo, oi2 openstor.ObjectInfo) replicationAc
 
 // replicateObject replicates the specified version of the object to destination bucket
 // The source object is then updated to reflect the replication status.
-func replicateObject(ctx context.Context, ri ReplicateObjectInfo, objectAPI ObjectLayer) {
+func replicateObject(ctx context.Context, ri types.ReplicateObjectInfo, objectAPI types.ObjectLayer) {
 	objInfo := ri.ObjectInfo
 	bucket := objInfo.Bucket
 	object := objInfo.Name
@@ -579,7 +550,7 @@ func replicateObject(ctx context.Context, ri ReplicateObjectInfo, objectAPI Obje
 		})
 		return
 	}
-	gr, err := objectAPI.GetObjectNInfo(ctx, bucket, object, nil, http.Header{}, writeLock, ObjectOptions{
+	gr, err := objectAPI.GetObjectNInfo(ctx, bucket, object, nil, http.Header{}, types.WriteLock, types.ObjectOptions{
 		VersionID: objInfo.VersionID,
 	})
 	if err != nil {
@@ -595,7 +566,7 @@ func replicateObject(ctx context.Context, ri ReplicateObjectInfo, objectAPI Obje
 	defer gr.Close() // hold write lock for entire transaction
 
 	objInfo = gr.ObjInfo
-	size, err := objInfo.GetActualSize()
+	size, err := crypto.GetActualSize(objInfo)
 	if err != nil {
 		globalLogger.LogIf(ctx, err)
 		sendEvent(eventArgs{
@@ -678,7 +649,7 @@ func replicateObject(ctx context.Context, ri ReplicateObjectInfo, objectAPI Obje
 		}
 
 		// Setup bandwidth throttling
-		peers, _ := globalEndpoints.peers()
+		peers, _ := endpointServerPoolsPeers(globalEndpoints)
 		totalNodesCount := len(peers)
 		if totalNodesCount == 0 {
 			totalNodesCount = 1 // For standalone erasure coding
@@ -729,7 +700,7 @@ func replicateObject(ctx context.Context, ri ReplicateObjectInfo, objectAPI Obje
 		if err != nil {
 			globalLogger.LogIf(ctx, fmt.Errorf("Unable to update replication metadata for %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, err))
 		} else {
-			fi := FileInfo{}
+			fi := types.FileInfo{}
 			fi.VersionID = objInfo.VersionID
 			fi.Metadata = make(map[string]string, len(objInfo.UserDefined))
 			for k, v := range objInfo.UserDefined {
@@ -785,7 +756,8 @@ func filterReplicationStatusMetadata(metadata map[string]string) map[string]stri
 
 // DeletedObjectVersionInfo has info on deleted object
 type DeletedObjectVersionInfo struct {
-	DeletedObject
+	types.DeletedObject
+
 	Bucket string
 }
 
@@ -799,22 +771,22 @@ type ReplicationPool struct {
 	once               sync.Once
 	mu                 sync.Mutex
 	size               int
-	replicaCh          chan ReplicateObjectInfo
+	replicaCh          chan types.ReplicateObjectInfo
 	replicaDeleteCh    chan DeletedObjectVersionInfo
-	mrfReplicaCh       chan ReplicateObjectInfo
+	mrfReplicaCh       chan types.ReplicateObjectInfo
 	mrfReplicaDeleteCh chan DeletedObjectVersionInfo
 	killCh             chan struct{}
 	wg                 sync.WaitGroup
 	ctx                context.Context
-	objLayer           ObjectLayer
+	objLayer           types.ObjectLayer
 }
 
 // NewReplicationPool creates a pool of replication workers of specified size
-func NewReplicationPool(ctx context.Context, o ObjectLayer, sz int) *ReplicationPool {
+func NewReplicationPool(ctx context.Context, o types.ObjectLayer, sz int) *ReplicationPool {
 	pool := &ReplicationPool{
-		replicaCh:          make(chan ReplicateObjectInfo, 1000),
+		replicaCh:          make(chan types.ReplicateObjectInfo, 1000),
 		replicaDeleteCh:    make(chan DeletedObjectVersionInfo, 1000),
-		mrfReplicaCh:       make(chan ReplicateObjectInfo, 100000),
+		mrfReplicaCh:       make(chan types.ReplicateObjectInfo, 100000),
 		mrfReplicaDeleteCh: make(chan DeletedObjectVersionInfo, 100000),
 		ctx:                ctx,
 		objLayer:           o,
@@ -886,7 +858,7 @@ func (p *ReplicationPool) Resize(n int) {
 	}
 }
 
-func (p *ReplicationPool) queueReplicaTask(ctx context.Context, ri ReplicateObjectInfo) {
+func (p *ReplicationPool) queueReplicaTask(ctx context.Context, ri types.ReplicateObjectInfo) {
 	if p == nil {
 		return
 	}
@@ -920,14 +892,14 @@ func (p *ReplicationPool) queueReplicaDeleteTask(ctx context.Context, doi Delete
 	}
 }
 
-func initBackgroundReplication(ctx context.Context, objectAPI ObjectLayer) {
+func initBackgroundReplication(ctx context.Context, objectAPI types.ObjectLayer) {
 	globalReplicationPool = NewReplicationPool(ctx, objectAPI, globalAPIConfig.getReplicationWorkers())
 	globalReplicationStats = NewReplicationStats(ctx, objectAPI)
 }
 
 // get Reader from replication target if active-active replication is in place and
 // this node returns a 404
-func proxyGetToReplicationTarget(ctx context.Context, bucket, object string, rs *HTTPRangeSpec, h http.Header, opts ObjectOptions) (gr *GetObjectReader, proxy bool) {
+func proxyGetToReplicationTarget(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, opts types.ObjectOptions) (gr *types.GetObjectReader, proxy bool) {
 	tgt, oi, proxy, err := proxyHeadToRepTarget(ctx, bucket, object, opts)
 	if !proxy || err != nil {
 		return nil, false
@@ -978,7 +950,7 @@ func isProxyable(ctx context.Context, bucket string) bool {
 	return dest.Bucket == bucket
 }
 
-func proxyHeadToRepTarget(ctx context.Context, bucket, object string, opts ObjectOptions) (tgt *TargetClient, oi ObjectInfo, proxy bool, err error) {
+func proxyHeadToRepTarget(ctx context.Context, bucket, object string, opts types.ObjectOptions) (tgt *TargetClient, oi types.ObjectInfo, proxy bool, err error) {
 	// this option is set when active-active replication is in place between site A -> B,
 	// and site B does not have the object yet.
 	if opts.ProxyRequest || (opts.ProxyHeaderSet && !opts.ProxyRequest) { // true only when site B sets OpenStorSourceProxyRequest header
@@ -1022,7 +994,7 @@ func proxyHeadToRepTarget(ctx context.Context, bucket, object string, opts Objec
 	}
 
 	tags, _ := tags.MapToObjectTags(objInfo.UserTags)
-	oi = ObjectInfo{
+	oi = types.ObjectInfo{
 		Bucket:            bucket,
 		Name:              object,
 		ModTime:           objInfo.LastModified,
@@ -1053,23 +1025,23 @@ func proxyHeadToRepTarget(ctx context.Context, bucket, object string, opts Objec
 
 // get object info from replication target if active-active replication is in place and
 // this node returns a 404
-func proxyHeadToReplicationTarget(ctx context.Context, bucket, object string, opts ObjectOptions) (oi ObjectInfo, proxy bool, err error) {
+func proxyHeadToReplicationTarget(ctx context.Context, bucket, object string, opts types.ObjectOptions) (oi types.ObjectInfo, proxy bool, err error) {
 	_, oi, proxy, err = proxyHeadToRepTarget(ctx, bucket, object, opts)
 	return oi, proxy, err
 }
 
-func scheduleReplication(ctx context.Context, objInfo ObjectInfo, o ObjectLayer, sync bool, opType replication.Type) {
+func scheduleReplication(ctx context.Context, objInfo types.ObjectInfo, o types.ObjectLayer, sync bool, opType replication.Type) {
 	if sync {
-		replicateObject(ctx, ReplicateObjectInfo{ObjectInfo: objInfo, OpType: opType}, o)
+		replicateObject(ctx, types.ReplicateObjectInfo{ObjectInfo: objInfo, OpType: opType}, o)
 	} else {
-		globalReplicationPool.queueReplicaTask(GlobalContext, ReplicateObjectInfo{ObjectInfo: objInfo, OpType: opType})
+		globalReplicationPool.queueReplicaTask(GlobalContext, types.ReplicateObjectInfo{ObjectInfo: objInfo, OpType: opType})
 	}
-	if sz, err := objInfo.GetActualSize(); err == nil {
+	if sz, err := crypto.GetActualSize(objInfo); err == nil {
 		globalReplicationStats.Update(objInfo.Bucket, sz, objInfo.ReplicationStatus, replication.StatusType(""), opType)
 	}
 }
 
-func scheduleReplicationDelete(_ context.Context, dv DeletedObjectVersionInfo, _ ObjectLayer, _ bool) {
+func scheduleReplicationDelete(_ context.Context, dv DeletedObjectVersionInfo, _ types.ObjectLayer, _ bool) {
 	globalReplicationPool.queueReplicaDeleteTask(GlobalContext, dv)
 	globalReplicationStats.Update(dv.Bucket, 0, replication.Pending, replication.StatusType(""), replication.DeleteReplicationType)
 }

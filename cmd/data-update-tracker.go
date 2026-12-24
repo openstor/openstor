@@ -27,11 +27,11 @@ import (
 	"os"
 	"path"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/bits-and-blooms/bloom/v3"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 )
@@ -43,7 +43,7 @@ const (
 	dataUpdateTrackerFP        = 0.99
 	dataUpdateTrackerQueueSize = 0
 
-	dataUpdateTrackerFilename     = dataUsageBucket + SlashSeparator + ".tracker.bin"
+	dataUpdateTrackerFilename     = types.DataUsageBucket + types.SlashSeparator + ".tracker.bin"
 	dataUpdateTrackerVersion      = 4
 	dataUpdateTrackerSaveInterval = 5 * time.Minute
 )
@@ -108,41 +108,7 @@ type dataUpdateTrackerHistory []dataUpdateFilter
 
 type dataUpdateFilter struct {
 	idx uint64
-	bf  bloomFilter
-}
-
-type bloomFilter struct {
-	*bloom.BloomFilter
-}
-
-// emptyBloomFilter returns an empty bloom filter.
-func emptyBloomFilter() bloomFilter {
-	return bloomFilter{BloomFilter: &bloom.BloomFilter{}}
-}
-
-// containsDir returns whether the bloom filter contains a directory.
-// Note that objects in XL mode are also considered directories.
-func (b bloomFilter) containsDir(in string) bool {
-	split := splitPathDeterministic(path.Clean(in))
-
-	if len(split) == 0 {
-		return false
-	}
-	return b.TestString(hashPath(path.Join(split...)).String())
-}
-
-// bytes returns the bloom filter serialized as a byte slice.
-func (b *bloomFilter) bytes() []byte {
-	if b == nil || b.BloomFilter == nil {
-		return nil
-	}
-	var buf bytes.Buffer
-	_, err := b.WriteTo(&buf)
-	if err != nil {
-		globalLogger.LogIf(GlobalContext, err)
-		return nil
-	}
-	return buf.Bytes()
+	bf  types.BloomFilter
 }
 
 // sort the dataUpdateTrackerHistory, newest first.
@@ -172,8 +138,8 @@ func (d *dataUpdateTrackerHistory) removeOlderThan(n uint64) {
 }
 
 // newBloomFilter returns a new bloom filter with default settings.
-func (d *dataUpdateTracker) newBloomFilter() bloomFilter {
-	return bloomFilter{bloom.NewWithEstimates(dataUpdateTrackerEstItems, dataUpdateTrackerFP)}
+func (d *dataUpdateTracker) newBloomFilter() types.BloomFilter {
+	return types.BloomFilter{BloomFilter: bloom.NewWithEstimates(dataUpdateTrackerEstItems, dataUpdateTrackerFP)}
 }
 
 // current returns the current index.
@@ -203,7 +169,7 @@ func (d *dataUpdateTracker) latestWithDir(dir string) uint64 {
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.Current.bf.containsDir(dir) || d.Current.idx == 0 {
+	if d.Current.bf.ContainsDir(dir) || d.Current.idx == 0 {
 		return d.Current.idx
 	}
 	if d.debug {
@@ -213,7 +179,7 @@ func (d *dataUpdateTracker) latestWithDir(dir string) uint64 {
 	idx := d.Current.idx - 1
 	for {
 		f := d.History.find(idx)
-		if f == nil || f.bf.containsDir(dir) || idx == 0 {
+		if f == nil || f.bf.ContainsDir(dir) || idx == 0 {
 			break
 		}
 		idx--
@@ -248,7 +214,7 @@ func (d *dataUpdateTracker) load(ctx context.Context, drives ...string) {
 	}
 	for _, drive := range drives {
 
-		cacheFormatPath := pathJoin(drive, dataUpdateTrackerFilename)
+		cacheFormatPath := types.PathJoin(drive, dataUpdateTrackerFilename)
 		f, err := os.Open(cacheFormatPath)
 		if err != nil {
 			if osIsNotExist(err) {
@@ -313,7 +279,7 @@ func (d *dataUpdateTracker) startSaver(ctx context.Context, interval time.Durati
 			continue
 		}
 		for _, drive := range drives {
-			cacheFormatPath := pathJoin(drive, dataUpdateTrackerFilename)
+			cacheFormatPath := types.PathJoin(drive, dataUpdateTrackerFilename)
 			err := os.WriteFile(cacheFormatPath, buf.Bytes(), os.ModePerm)
 			if err != nil {
 				if osIsNotExist(err) {
@@ -446,7 +412,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 		return err
 	}
 	dst.Current.idx = binary.LittleEndian.Uint64(tmp[:])
-	dst.Current.bf = emptyBloomFilter()
+	dst.Current.bf = types.EmptyBloomFilter()
 	if _, err := dst.Current.bf.ReadFrom(src); err != nil {
 		if d.debug {
 			globalLogger.LogIf(ctx, err)
@@ -471,7 +437,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 			return err
 		}
 		e.idx = binary.LittleEndian.Uint64(tmp[:])
-		e.bf = emptyBloomFilter()
+		e.bf = types.EmptyBloomFilter()
 		if _, err := e.bf.ReadFrom(src); err != nil {
 			if d.debug {
 				globalLogger.LogIf(ctx, err)
@@ -518,7 +484,7 @@ func (d *dataUpdateTracker) startCollector(ctx context.Context) {
 			}
 			continue
 		}
-		split := splitPathDeterministic(in)
+		split := types.SplitPathDeterministic(in)
 
 		// Add all paths until done.
 		d.mu.Lock()
@@ -526,7 +492,7 @@ func (d *dataUpdateTracker) startCollector(ctx context.Context) {
 			if d.debug {
 				console.Debugln(color.Green("dataUpdateTracker:") + " Marking path dirty: " + color.Blue(path.Join(split[:i+1]...)))
 			}
-			d.Current.bf.AddString(hashPath(path.Join(split[:i+1]...)).String())
+			d.Current.bf.AddString(types.HashPath(path.Join(split[:i+1]...)).String())
 		}
 		d.dirty = d.dirty || len(split) > 0
 		d.mu.Unlock()
@@ -550,7 +516,7 @@ func (d *dataUpdateTracker) markDirty(in string) {
 		}
 		return
 	}
-	split := splitPathDeterministic(in)
+	split := types.SplitPathDeterministic(in)
 
 	// Add all paths until done.
 	d.mu.Lock()
@@ -558,7 +524,7 @@ func (d *dataUpdateTracker) markDirty(in string) {
 		if d.debug {
 			console.Debugln(dateUpdateTrackerLogPrefix + " Marking path dirty: " + color.Blue(path.Join(split[:i+1]...)))
 		}
-		d.Current.bf.AddString(hashPath(path.Join(split[:i+1]...)).String())
+		d.Current.bf.AddString(types.HashPath(path.Join(split[:i+1]...)).String())
 	}
 	d.dirty = d.dirty || len(split) > 0
 	d.mu.Unlock()
@@ -576,9 +542,9 @@ func (d dataUpdateTrackerHistory) find(idx uint64) *dataUpdateFilter {
 }
 
 // filterFrom will return a combined bloom filter.
-func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint64) *bloomFilterResponse {
+func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint64) *types.BloomFilterResponse {
 	bf := d.newBloomFilter()
-	bfr := bloomFilterResponse{
+	bfr := types.BloomFilterResponse{
 		OldestIdx:  oldest,
 		CurrentIdx: d.Current.idx,
 		Complete:   true,
@@ -624,9 +590,9 @@ func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint6
 // The response will contain a bloom filter starting at index x up to, but not including index y.
 // If y is 0, the response will not update y, but return the currently recorded information
 // from the oldest (unless 0, then it will be all) until and including current y.
-func (d *dataUpdateTracker) cycleFilter(ctx context.Context, req bloomFilterRequest) (*bloomFilterResponse, error) {
+func (d *dataUpdateTracker) cycleFilter(ctx context.Context, req types.BloomFilterRequest) (*types.BloomFilterResponse, error) {
 	if req.OldestClean != "" {
-		return &bloomFilterResponse{OldestIdx: d.latestWithDir(req.OldestClean)}, nil
+		return &types.BloomFilterResponse{OldestIdx: d.latestWithDir(req.OldestClean)}, nil
 	}
 	current := req.Current
 	oldest := req.Oldest
@@ -667,48 +633,24 @@ func (d *dataUpdateTracker) cycleFilter(ctx context.Context, req bloomFilterRequ
 // slash and dot prefixes are removed.
 // Trailing slashes are removed.
 // Returns 0 length if no parts are found after trimming.
-func splitPathDeterministic(in string) []string {
-	split := strings.Split(decodeDirObject(in), SlashSeparator)
 
-	// Trim empty start/end
-	for len(split) > 0 {
-		if len(split[0]) > 0 && split[0] != "." {
-			break
-		}
-		split = split[1:]
-	}
-	for len(split) > 0 {
-		if len(split[len(split)-1]) > 0 {
-			break
-		}
-		split = split[:len(split)-1]
-	}
-
-	return split
-}
+// Trim empty start/end
 
 // bloomFilterRequest request bloom filters.
 // Current index will be updated to current and entries back to Oldest is returned.
-type bloomFilterRequest struct {
-	Oldest  uint64
-	Current uint64
-	// If set the oldest clean version will be returned in OldestIdx
-	// and the rest of the request will be ignored.
-	OldestClean string
-}
 
-type bloomFilterResponse struct {
-	// Current index being written to.
-	CurrentIdx uint64
-	// Oldest index in the returned bloom filter.
-	OldestIdx uint64
-	// Newest Index in the returned bloom filter.
-	NewestIdx uint64
-	// Are all indexes between oldest and newest filled?
-	Complete bool
-	// Binary data of the bloom filter.
-	Filter []byte
-}
+// If set the oldest clean version will be returned in OldestIdx
+// and the rest of the request will be ignored.
+
+// Current index being written to.
+
+// Oldest index in the returned bloom filter.
+
+// Newest Index in the returned bloom filter.
+
+// Are all indexes between oldest and newest filled?
+
+// Binary data of the bloom filter.
 
 // ObjectPathUpdated indicates a path has been updated.
 // The function will block until the entry has been picked up.

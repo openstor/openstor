@@ -42,6 +42,7 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/certs"
 	"github.com/openstor/openstor/pkg/handlers"
@@ -81,12 +82,12 @@ func request2BucketObjectName(r *http.Request) (bucketName, objectName string) {
 // of a 'path'. basePath is trimmed from the front of the 'path'.
 func path2BucketObjectWithBasePath(basePath, path string) (bucket, prefix string) {
 	path = strings.TrimPrefix(path, basePath)
-	path = strings.TrimPrefix(path, SlashSeparator)
-	m := strings.Index(path, SlashSeparator)
+	path = strings.TrimPrefix(path, types.SlashSeparator)
+	m := strings.Index(path, types.SlashSeparator)
 	if m < 0 {
 		return path, ""
 	}
-	return path[:m], path[m+len(SlashSeparator):]
+	return path[:m], path[m+len(types.SlashSeparator):]
 }
 
 func path2BucketObject(s string) (bucket, prefix string) {
@@ -164,7 +165,6 @@ const (
 
 	// Maximum Part ID for multipart upload is 10000
 	// (Acceptable values range from 1 to 10000 inclusive)
-	globalMaxPartID = 10000
 
 	// Default values used for internal service communication
 	defaultDialTimeout = 5 * time.Second
@@ -187,7 +187,7 @@ func isMinAllowedPartSize(size int64) bool {
 
 // isMaxPartNumber - Check if part ID is greater than the maximum allowed ID.
 func isMaxPartID(partID int) bool {
-	return partID > globalMaxPartID
+	return partID > types.MaxPartID
 }
 
 func contains(slice interface{}, elem interface{}) bool {
@@ -936,16 +936,16 @@ func (t *timedValue) update(v interface{}) {
 // On OpenStor a directory object is stored as a regular object with "__XLDIR__" suffix.
 // For ex. "prefix/" is stored as "prefix__XLDIR__"
 func encodeDirObject(object string) string {
-	if HasSuffix(object, slashSeparator) {
-		return strings.TrimSuffix(object, slashSeparator) + globalDirSuffix
+	if types.HasSuffix(object, slashSeparator) {
+		return strings.TrimSuffix(object, slashSeparator) + types.DirSuffix
 	}
 	return object
 }
 
 // Reverse process of encodeDirObject()
 func decodeDirObject(object string) string {
-	if HasSuffix(object, globalDirSuffix) {
-		return strings.TrimSuffix(object, globalDirSuffix) + slashSeparator
+	if types.HasSuffix(object, types.DirSuffix) {
+		return strings.TrimSuffix(object, types.DirSuffix) + slashSeparator
 	}
 	return object
 }

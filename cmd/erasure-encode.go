@@ -21,6 +21,8 @@ import (
 	"io"
 
 	"sync"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Writes in parallel to writers
@@ -36,7 +38,7 @@ func (p *parallelWriter) Write(ctx context.Context, blocks [][]byte) error {
 
 	for i := range p.writers {
 		if p.writers[i] == nil {
-			p.errs[i] = errDiskNotFound
+			p.errs[i] = types.ErrDiskNotFound
 			continue
 		}
 

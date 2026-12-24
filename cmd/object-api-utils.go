@@ -21,16 +21,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
-	"path"
 	"runtime"
-	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -38,11 +34,10 @@ import (
 	"github.com/klauspost/readahead"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor/internal/config/compress"
-	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/trie"
 	"github.com/openstor/openstor/pkg/wildcard"
@@ -50,15 +45,14 @@ import (
 
 const (
 	// OpenStor meta bucket.
-	openstorMetaBucket = ".openstor.sys"
+
 	// Multipart meta prefix.
-	mpartMetaPrefix = "multipart"
+
 	// OpenStor Multipart meta prefix.
-	openstorMetaMultipartBucket = openstorMetaBucket + SlashSeparator + mpartMetaPrefix
+
 	// OpenStor tmp meta prefix.
-	openstorMetaTmpBucket = openstorMetaBucket + "/tmp"
+
 	// OpenStor tmp meta prefix for deleted objects.
-	openstorMetaTmpDeletedBucket = openstorMetaTmpBucket + "/.trash"
 
 	// DNS separator (period), used for bucket name validation.
 	dnsDelimiter = "."
@@ -73,10 +67,10 @@ const (
 // isOpenStorBucket returns true if given bucket is a OpenStor internal
 // bucket and false otherwise.
 func isOpenStorMetaBucketName(bucket string) bool {
-	return bucket == openstorMetaBucket ||
-		bucket == openstorMetaMultipartBucket ||
-		bucket == openstorMetaTmpBucket ||
-		bucket == dataUsageBucket
+	return bucket == types.OpenStorMetaBucket ||
+		bucket == types.OpenStorMetaMultipartBucket ||
+		bucket == types.OpenStorMetaTmpBucket ||
+		bucket == types.DataUsageBucket
 }
 
 // IsValidBucketName verifies that a bucket name is in accordance with
@@ -149,7 +143,7 @@ func IsValidObjectName(object string) bool {
 	if len(object) == 0 {
 		return false
 	}
-	if HasSuffix(object, SlashSeparator) {
+	if types.HasSuffix(object, types.SlashSeparator) {
 		return false
 	}
 	return IsValidObjectPrefix(object)
@@ -174,14 +168,14 @@ func IsValidObjectPrefix(object string) bool {
 func checkObjectNameForLengthAndSlash(bucket, object string) error {
 	// Check for the length of object name
 	if len(object) > 1024 {
-		return ObjectNameTooLong{
+		return types.ObjectNameTooLong{
 			Bucket: bucket,
 			Object: object,
 		}
 	}
 	// Check for slash as prefix in object name
-	if HasPrefix(object, SlashSeparator) {
-		return ObjectNamePrefixAsSlash{
+	if types.HasPrefix(object, types.SlashSeparator) {
+		return types.ObjectNamePrefixAsSlash{
 			Bucket: bucket,
 			Object: object,
 		}
@@ -190,7 +184,7 @@ func checkObjectNameForLengthAndSlash(bucket, object string) error {
 		// Explicitly disallowed characters on windows.
 		// Avoids most problematic names.
 		if strings.ContainsAny(object, `:*?"|<>`) {
-			return ObjectNameInvalid{
+			return types.ObjectNameInvalid{
 				Bucket: bucket,
 				Object: object,
 			}
@@ -207,29 +201,13 @@ func retainSlash(s string) string {
 	if s == "" {
 		return s
 	}
-	return strings.TrimSuffix(s, SlashSeparator) + SlashSeparator
+	return strings.TrimSuffix(s, types.SlashSeparator) + types.SlashSeparator
 }
 
 // pathsJoinPrefix - like pathJoin retains trailing SlashSeparator
 // for all elements, prepends them with 'prefix' respectively.
-func pathsJoinPrefix(prefix string, elem ...string) (paths []string) {
-	paths = make([]string, len(elem))
-	for i, e := range elem {
-		paths[i] = pathJoin(prefix, e)
-	}
-	return paths
-}
 
 // pathJoin - like path.Join() but retains trailing SlashSeparator of the last element
-func pathJoin(elem ...string) string {
-	trailingSlash := ""
-	if len(elem) > 0 {
-		if HasSuffix(elem[len(elem)-1], SlashSeparator) {
-			trailingSlash = SlashSeparator
-		}
-	}
-	return path.Join(elem...) + trailingSlash
-}
 
 // mustGetUUID - get a random UUID.
 func mustGetUUID() string {
@@ -242,7 +220,7 @@ func mustGetUUID() string {
 }
 
 // Create an s3 compatible MD5sum for complete multipart transaction.
-func getCompleteMultipartMD5(parts []CompletePart) string {
+func getCompleteMultipartMD5(parts []types.CompletePart) string {
 	var finalMD5Bytes []byte
 	for _, part := range parts {
 		md5Bytes, err := hex.DecodeString(canonicalizeETag(part.ETag))
@@ -257,73 +235,32 @@ func getCompleteMultipartMD5(parts []CompletePart) string {
 }
 
 // Clean unwanted fields from metadata
-func cleanMetadata(metadata map[string]string) map[string]string {
-	// Remove STANDARD StorageClass
-	metadata = removeStandardStorageClass(metadata)
-	// Clean meta etag keys 'md5Sum', 'etag', "expires", "x-amz-tagging".
-	return cleanMetadataKeys(metadata, "md5Sum", "etag", "expires", xhttp.AmzObjectTagging, "last-modified")
-}
+
+// Remove STANDARD StorageClass
+
+// Clean meta etag keys 'md5Sum', 'etag', "expires", "x-amz-tagging".
 
 // Filter X-Amz-Storage-Class field only if it is set to STANDARD.
 // This is done since AWS S3 doesn't return STANDARD Storage class as response header.
-func removeStandardStorageClass(metadata map[string]string) map[string]string {
-	if metadata[xhttp.AmzStorageClass] == storageclass.STANDARD {
-		delete(metadata, xhttp.AmzStorageClass)
-	}
-	return metadata
-}
 
 // cleanMetadataKeys takes keyNames to be filtered
 // and returns a new map with all the entries with keyNames removed.
-func cleanMetadataKeys(metadata map[string]string, keyNames ...string) map[string]string {
-	var newMeta = make(map[string]string, len(metadata))
-	for k, v := range metadata {
-		if contains(keyNames, k) {
-			continue
-		}
-		newMeta[k] = v
-	}
-	return newMeta
-}
 
 // Extracts etag value from the metadata.
-func extractETag(metadata map[string]string) string {
-	// md5Sum tag is kept for backward compatibility.
-	etag, ok := metadata["md5Sum"]
-	if !ok {
-		etag = metadata["etag"]
-	}
-	// Success.
-	return etag
-}
+
+// md5Sum tag is kept for backward compatibility.
+
+// Success.
 
 // HasPrefix - Prefix matcher string matches prefix in a platform specific way.
 // For example on windows since its case insensitive we are supposed
 // to do case insensitive checks.
-func HasPrefix(s string, prefix string) bool {
-	if runtime.GOOS == globalWindowsOSName {
-		return strings.HasPrefix(strings.ToLower(s), strings.ToLower(prefix))
-	}
-	return strings.HasPrefix(s, prefix)
-}
 
 // HasSuffix - Suffix matcher string matches suffix in a platform specific way.
 // For example on windows since its case insensitive we are supposed
 // to do case insensitive checks.
-func HasSuffix(s string, suffix string) bool {
-	if runtime.GOOS == globalWindowsOSName {
-		return strings.HasSuffix(strings.ToLower(s), strings.ToLower(suffix))
-	}
-	return strings.HasSuffix(s, suffix)
-}
 
 // Validates if two strings are equal.
-func isStringEqual(s1 string, s2 string) bool {
-	if runtime.GOOS == globalWindowsOSName {
-		return strings.EqualFold(s1, s2)
-	}
-	return s1 == s2
-}
 
 // Ignores all reserved bucket names or invalid bucket names.
 func isReservedOrInvalidBucket(bucketEntry string, strict bool) bool {
@@ -331,7 +268,7 @@ func isReservedOrInvalidBucket(bucketEntry string, strict bool) bool {
 		return true
 	}
 
-	bucketEntry = strings.TrimSuffix(bucketEntry, SlashSeparator)
+	bucketEntry = strings.TrimSuffix(bucketEntry, types.SlashSeparator)
 	if strict {
 		if err := s3utils.CheckValidBucketNameStrict(bucketEntry); err != nil {
 			return true
@@ -346,7 +283,7 @@ func isReservedOrInvalidBucket(bucketEntry string, strict bool) bool {
 
 // Returns true if input bucket is a reserved openstor meta bucket '.openstor.sys'.
 func isOpenStorMetaBucket(bucketName string) bool {
-	return bucketName == openstorMetaBucket
+	return bucketName == types.OpenStorMetaBucket
 }
 
 // Returns true if input bucket is a reserved openstor bucket 'openstor'.
@@ -355,52 +292,13 @@ func isOpenStorReservedBucket(bucketName string) bool {
 }
 
 // IsCompressed returns true if the object is marked as compressed.
-func (o ObjectInfo) IsCompressed() bool {
-	_, ok := o.UserDefined[ReservedMetadataPrefix+"compression"]
-	return ok
-}
 
 // IsCompressedOK returns whether the object is compressed and can be decompressed.
-func (o ObjectInfo) IsCompressedOK() (bool, error) {
-	scheme, ok := o.UserDefined[ReservedMetadataPrefix+"compression"]
-	if !ok {
-		return false, nil
-	}
-	switch scheme {
-	case compressionAlgorithmV1, compressionAlgorithmV2:
-		return true, nil
-	}
-	return true, fmt.Errorf("unknown compression scheme: %s", scheme)
-}
 
 // GetActualETag - returns the actual etag of the stored object
 // decrypts SSE objects.
-func (o ObjectInfo) GetActualETag(h http.Header) string {
-	if _, ok := crypto.IsEncrypted(o.UserDefined); !ok {
-		return o.ETag
-	}
-	return getDecryptedETag(h, o, false)
-}
 
 // GetActualSize - returns the actual size of the stored object
-func (o ObjectInfo) GetActualSize() (int64, error) {
-	if o.IsCompressed() {
-		sizeStr, ok := o.UserDefined[ReservedMetadataPrefix+"actual-size"]
-		if !ok {
-			return -1, errInvalidDecompressedSize
-		}
-		size, err := strconv.ParseInt(sizeStr, 10, 64)
-		if err != nil {
-			return -1, errInvalidDecompressedSize
-		}
-		return size, nil
-	}
-	if _, ok := crypto.IsEncrypted(o.UserDefined); ok {
-		return o.DecryptedSize()
-	}
-
-	return o.Size, nil
-}
 
 // Disabling compression for encrypted enabled requests.
 // Using compression and encryption together enables room for side channel attacks.
@@ -473,7 +371,7 @@ func getPartFile(entriesTrie *trie.Trie, partNumber int, etag string) (partFile 
 	return partFile
 }
 
-func partNumberToRangeSpec(oi ObjectInfo, partNumber int) *HTTPRangeSpec {
+func partNumberToRangeSpec(oi types.ObjectInfo, partNumber int) *types.HTTPRangeSpec {
 	if oi.Size == 0 || len(oi.Parts) == 0 {
 		return nil
 	}
@@ -485,13 +383,13 @@ func partNumberToRangeSpec(oi ObjectInfo, partNumber int) *HTTPRangeSpec {
 		end = start + oi.Parts[i].ActualSize - 1
 	}
 
-	return &HTTPRangeSpec{Start: start, End: end}
+	return &types.HTTPRangeSpec{Start: start, End: end}
 }
 
 // Returns the compressed offset which should be skipped.
 // If encrypted offsets are adjusted for encrypted block headers/trailers.
 // Since de-compression is after decryption encryption overhead is only added to compressedOffset.
-func getCompressedOffsets(objectInfo ObjectInfo, offset int64) (compressedOffset int64, partSkip int64, firstPart int) {
+func getCompressedOffsets(objectInfo types.ObjectInfo, offset int64) (compressedOffset int64, partSkip int64, firstPart int) {
 	var skipLength int64
 	var cumulativeActualSize int64
 	var firstPartIdx int
@@ -508,55 +406,38 @@ func getCompressedOffsets(objectInfo ObjectInfo, offset int64) (compressedOffset
 		}
 	}
 
-	if isEncryptedMultipart(objectInfo) && firstPartIdx > 0 {
-		off, _, _, _, _, err := objectInfo.GetDecryptedRange(partNumberToRangeSpec(objectInfo, firstPartIdx))
+	if crypto.IsEncryptedMultipart(objectInfo) && firstPartIdx > 0 {
+		off, _, _, _, _, err := crypto.GetDecryptedRange(&objectInfo, partNumberToRangeSpec(objectInfo, firstPartIdx))
 		globalLogger.LogIf(context.Background(), err)
 		compressedOffset += off
 	}
 	return compressedOffset, offset - skipLength, firstPartIdx
 }
 
-// GetObjectReader is a type that wraps a reader with a lock to
-// provide a ReadCloser interface that unlocks on Close()
-type GetObjectReader struct {
-	ObjInfo ObjectInfo
-	pReader io.Reader
-
-	cleanUpFns []func()
-	opts       ObjectOptions
-	once       sync.Once
-}
-
 // NewGetObjectReaderFromReader sets up a GetObjectReader with a given
 // reader. This ignores any object properties.
-func NewGetObjectReaderFromReader(r io.Reader, oi ObjectInfo, opts ObjectOptions, cleanupFns ...func()) (*GetObjectReader, error) {
+func NewGetObjectReaderFromReader(r io.Reader, oi types.ObjectInfo, opts types.ObjectOptions, cleanupFns ...func()) (*types.GetObjectReader, error) {
 	if (opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(oi)) || (opts.CheckPrecondFn != nil && opts.CheckPrecondFn(oi)) {
 		// Call the cleanup funcs
 		for i := len(cleanupFns) - 1; i >= 0; i-- {
 			cleanupFns[i]()
 		}
-		return nil, PreConditionFailed{}
+		return nil, types.PreConditionFailed{}
 	}
-	return &GetObjectReader{
+	return &types.GetObjectReader{
 		ObjInfo:    oi,
-		pReader:    r,
-		cleanUpFns: cleanupFns,
-		opts:       opts,
+		PReader:    r,
+		CleanUpFns: cleanupFns,
+		Opts:       opts,
 	}, nil
 }
-
-// ObjReaderFn is a function type that takes a reader and returns
-// GetObjectReader and an error. Request headers are passed to provide
-// encryption parameters. cleanupFns allow cleanup funcs to be
-// registered for calling after usage of the reader.
-type ObjReaderFn func(inputReader io.Reader, h http.Header, pcfn CheckPreconditionFn, cleanupFns ...func()) (r *GetObjectReader, err error)
 
 // NewGetObjectReader creates a new GetObjectReader. The cleanUpFns
 // are called on Close() in reverse order as passed here. NOTE: It is
 // assumed that clean up functions do not panic (otherwise, they may
 // not all run!).
-func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cleanUpFns ...func()) (
-	fn ObjReaderFn, off, length int64, err error) {
+func NewGetObjectReader(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (
+	fn types.ObjReaderFn, off, length int64, err error) {
 
 	// Call the clean-up functions immediately in case of exit
 	// with error
@@ -571,7 +452,7 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 	// The selected storage snapshot must be authorized before a range or
 	// decryption error can reveal metadata or discard the snapshot's tags.
 	if opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(oi) {
-		return nil, 0, 0, PreConditionFailed{}
+		return nil, 0, 0, types.PreConditionFailed{}
 	}
 	if rs == nil && opts.PartNumber > 0 {
 		rs = partNumberToRangeSpec(oi, opts.PartNumber)
@@ -602,7 +483,7 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 
 		// If compressed, we start from the beginning of the part.
 		// Read the decompressed size from the meta.json.
-		actualSize, err := oi.GetActualSize()
+		actualSize, err := crypto.GetActualSize(oi)
 		if err != nil {
 			return nil, 0, 0, err
 		}
@@ -624,17 +505,17 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 
 			// Reply back invalid range if the input offset and length fall out of range.
 			if decOff > actualSize || decOff+decLength > actualSize {
-				return nil, 0, 0, errInvalidRange
+				return nil, 0, 0, types.ErrInvalidRange
 			}
 		}
-		fn = func(inputReader io.Reader, h http.Header, _ CheckPreconditionFn, cFns ...func()) (r *GetObjectReader, err error) {
+		fn = func(inputReader io.Reader, h http.Header, _ types.CheckPreconditionFn, cFns ...func()) (r *types.GetObjectReader, err error) {
 			cFns = append(cleanUpFns, cFns...)
 			if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(oi) {
 				// Call the cleanup funcs
 				for i := len(cFns) - 1; i >= 0; i-- {
 					cFns[i]()
 				}
-				return nil, PreConditionFailed{}
+				return nil, types.PreConditionFailed{}
 			}
 			if isEncrypted {
 				copySource := h.Get(xhttp.AmzServerSideEncryptionCopyCustomerAlgorithm) != ""
@@ -675,11 +556,11 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 			oi.Size = decLength
 
 			// Assemble the GetObjectReader
-			r = &GetObjectReader{
+			r = &types.GetObjectReader{
 				ObjInfo:    oi,
-				pReader:    decReader,
-				cleanUpFns: cFns,
-				opts:       opts,
+				PReader:    decReader,
+				CleanUpFns: cFns,
+				Opts:       opts,
 			}
 			return r, nil
 		}
@@ -689,12 +570,12 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 		var partStart int
 		var skipLen int64
 
-		off, length, skipLen, seqNumber, partStart, err = oi.GetDecryptedRange(rs)
+		off, length, skipLen, seqNumber, partStart, err = crypto.GetDecryptedRange(&oi, rs)
 		if err != nil {
 			return nil, 0, 0, err
 		}
 		var decSize int64
-		decSize, err = oi.DecryptedSize()
+		decSize, err = crypto.DecryptedSize(&oi)
 		if err != nil {
 			return nil, 0, 0, err
 		}
@@ -708,7 +589,7 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 		// a reader that returns the desired range of
 		// encrypted bytes. The header parameter is used to
 		// provide encryption parameters.
-		fn = func(inputReader io.Reader, h http.Header, _ CheckPreconditionFn, cFns ...func()) (r *GetObjectReader, err error) {
+		fn = func(inputReader io.Reader, h http.Header, _ types.CheckPreconditionFn, cFns ...func()) (r *types.GetObjectReader, err error) {
 			copySource := h.Get(xhttp.AmzServerSideEncryptionCopyCustomerAlgorithm) != ""
 
 			cFns = append(cleanUpFns, cFns...)
@@ -728,21 +609,21 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 				for i := len(cFns) - 1; i >= 0; i-- {
 					cFns[i]()
 				}
-				return nil, PreConditionFailed{}
+				return nil, types.PreConditionFailed{}
 			}
 
-			oi.ETag = getDecryptedETag(h, oi, false)
+			oi.ETag = crypto.GetDecryptedETag(h, oi, false, GlobalKMS)
 
 			// Apply the skipLen and limit on the
 			// decrypted stream
 			decReader = io.LimitReader(ioutil.NewSkipReader(decReader, skipLen), decRangeLength)
 
 			// Assemble the GetObjectReader
-			r = &GetObjectReader{
+			r = &types.GetObjectReader{
 				ObjInfo:    oi,
-				pReader:    decReader,
-				cleanUpFns: cFns,
-				opts:       opts,
+				PReader:    decReader,
+				CleanUpFns: cFns,
+				Opts:       opts,
 			}
 			return r, nil
 		}
@@ -752,20 +633,20 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 		if err != nil {
 			return nil, 0, 0, err
 		}
-		fn = func(inputReader io.Reader, _ http.Header, _ CheckPreconditionFn, cFns ...func()) (r *GetObjectReader, err error) {
+		fn = func(inputReader io.Reader, _ http.Header, _ types.CheckPreconditionFn, cFns ...func()) (r *types.GetObjectReader, err error) {
 			cFns = append(cleanUpFns, cFns...)
 			if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(oi) {
 				// Call the cleanup funcs
 				for i := len(cFns) - 1; i >= 0; i-- {
 					cFns[i]()
 				}
-				return nil, PreConditionFailed{}
+				return nil, types.PreConditionFailed{}
 			}
-			r = &GetObjectReader{
+			r = &types.GetObjectReader{
 				ObjInfo:    oi,
-				pReader:    inputReader,
-				cleanUpFns: cFns,
-				opts:       opts,
+				PReader:    inputReader,
+				CleanUpFns: cFns,
+				Opts:       opts,
 			}
 			return r, nil
 		}
@@ -774,101 +655,9 @@ func NewGetObjectReader(rs *HTTPRangeSpec, oi ObjectInfo, opts ObjectOptions, cl
 }
 
 // Close - calls the cleanup actions in reverse order
-func (g *GetObjectReader) Close() error {
-	// sync.Once is used here to ensure that Close() is
-	// idempotent.
-	g.once.Do(func() {
-		for i := len(g.cleanUpFns) - 1; i >= 0; i-- {
-			g.cleanUpFns[i]()
-		}
-	})
-	return nil
-}
 
-// Read - to implement Reader interface.
-func (g *GetObjectReader) Read(p []byte) (n int, err error) {
-	return g.pReader.Read(p)
-}
-
-// SealMD5CurrFn seals md5sum with object encryption key and returns sealed
-// md5sum
-type SealMD5CurrFn func([]byte) []byte
-
-// PutObjReader is a type that wraps sio.EncryptReader and
-// underlying hash.Reader in a struct
-type PutObjReader struct {
-	*hash.Reader              // actual data stream
-	rawReader    *hash.Reader // original data stream
-	sealMD5Fn    SealMD5CurrFn
-}
-
-// Size returns the absolute number of bytes the Reader
-// will return during reading. It returns -1 for unlimited
-// data.
-func (p *PutObjReader) Size() int64 {
-	return p.Reader.Size()
-}
-
-// MD5CurrentHexString returns the current MD5Sum or encrypted MD5Sum
-// as a hex encoded string
-func (p *PutObjReader) MD5CurrentHexString() string {
-	md5sumCurr := p.rawReader.MD5Current()
-	var appendHyphen bool
-	// md5sumcurr is not empty in two scenarios
-	// - server is running in strict compatibility mode
-	// - client set Content-Md5 during PUT operation
-	if len(md5sumCurr) == 0 {
-		// md5sumCurr is only empty when we are running
-		// in non-compatibility mode.
-		md5sumCurr = make([]byte, 16)
-		rand.Read(md5sumCurr)
-		appendHyphen = true
-	}
-	if p.sealMD5Fn != nil {
-		md5sumCurr = p.sealMD5Fn(md5sumCurr)
-	}
-	if appendHyphen {
-		// Make sure to return etag string upto 32 length, for SSE
-		// requests ETag might be longer and the code decrypting the
-		// ETag ignores ETag in multipart ETag form i.e <hex>-N
-		return hex.EncodeToString(md5sumCurr)[:32] + "-1"
-	}
-	return hex.EncodeToString(md5sumCurr)
-}
-
-// WithEncryption sets up encrypted reader and the sealing for content md5sum
-// using objEncKey. Unsealed md5sum is computed from the rawReader setup when
-// NewPutObjReader was called. It returns an error if called on an uninitialized
-// PutObjReader.
-func (p *PutObjReader) WithEncryption(encReader *hash.Reader, objEncKey *crypto.ObjectKey) (*PutObjReader, error) {
-	if p.Reader == nil {
-		return nil, errors.New("put-object reader uninitialized")
-	}
-	p.Reader = encReader
-	p.sealMD5Fn = sealETagFn(*objEncKey)
-	return p, nil
-}
-
-// NewPutObjReader returns a new PutObjReader. It uses given hash.Reader's
-// MD5Current method to construct md5sum when requested downstream.
-func NewPutObjReader(rawReader *hash.Reader) *PutObjReader {
-	return &PutObjReader{Reader: rawReader, rawReader: rawReader}
-}
-
-func sealETag(encKey crypto.ObjectKey, md5CurrSum []byte) []byte {
-	var emptyKey [32]byte
-	if bytes.Equal(encKey[:], emptyKey[:]) {
-		return md5CurrSum
-	}
-	return encKey.SealETag(md5CurrSum)
-}
-
-func sealETagFn(key crypto.ObjectKey) SealMD5CurrFn {
-	fn := func(md5sumcurr []byte) []byte {
-		return sealETag(key, md5sumcurr)
-	}
-	return fn
-}
+// sync.Once is used here to ensure that Close() is
+// idempotent.
 
 // CleanOpenStorInternalMetadataKeys strips the "X-Amz-Meta-" wrapper from
 // openstor internal encryption metadata that legitimate peers (e.g. the s3
@@ -913,7 +702,7 @@ func newS2CompressReader(r io.Reader, on int64) io.ReadCloser {
 			// if client didn't sent all data
 			// from the client verify here.
 			comp.Close()
-			pw.CloseWithError(IncompleteBody{})
+			pw.CloseWithError(types.IncompleteBody{})
 			return
 		}
 		// Close the stream.

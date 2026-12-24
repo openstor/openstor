@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -81,7 +82,7 @@ func TestConsoleIAMRelationshipGroupsUnionImpactAndStatus(t *testing.T) {
 		t.Fatal("disable inheritance impact missing")
 	}
 	relation = groupRelation(t, sys, "mutable-group")
-	if _, err := sys.mutateNativeRelationshipGroup(context.Background(), iamRelationshipGroupRequest{Action: "group.delete", Target: "mutable-group"}, relation.Revision, relation.ExpiresAt, guard); !errors.Is(err, errGroupNotEmpty) {
+	if _, err := sys.mutateNativeRelationshipGroup(context.Background(), iamRelationshipGroupRequest{Action: "group.delete", Target: "mutable-group"}, relation.Revision, relation.ExpiresAt, guard); !errors.Is(err, types.ErrGroupNotEmpty) {
 		t.Fatal("nonempty delete accepted")
 	}
 	relation = groupRelation(t, sys, "mutable-group")
@@ -164,16 +165,16 @@ func TestConsoleIAMRelationshipGroupsDenyAndUnknownNativeMembers(t *testing.T) {
 	sys.AddUsersToGroup("manager-deny-group", []string{"group-manager"})
 	sys.PolicyDBSet("manager-deny-group", "group-manager-deny", true)
 	relation = groupRelation(t, sys, "mutable-group")
-	if _, err := sys.mutateNativeRelationshipGroup(context.Background(), iamRelationshipGroupRequest{Action: "group.disable", Target: "mutable-group"}, relation.Revision, relation.ExpiresAt, nativeGuard); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.mutateNativeRelationshipGroup(context.Background(), iamRelationshipGroupRequest{Action: "group.disable", Target: "mutable-group"}, relation.Revision, relation.ExpiresAt, nativeGuard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("group deny ignored")
 	}
 	relation = groupRelation(t, sys, "mutable-group")
-	if _, err := sys.mutateNativeRelationshipGroup(context.Background(), iamRelationshipGroupRequest{Action: "group.add-members", Target: "mutable-group", Members: []string{"parent-service"}}, relation.Revision, relation.ExpiresAt, guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.mutateNativeRelationshipGroup(context.Background(), iamRelationshipGroupRequest{Action: "group.add-members", Target: "mutable-group", Members: []string{"parent-service"}}, relation.Revision, relation.ExpiresAt, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("service child became native group member")
 	}
 	bad := guard
 	bad.credential = sys.iamUsersMap["parent-service"]
-	if _, err := sys.mutateNativeRelationshipGroup(context.Background(), iamRelationshipGroupRequest{Action: "group.disable", Target: "mutable-group"}, relation.Revision, relation.ExpiresAt, bad); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.mutateNativeRelationshipGroup(context.Background(), iamRelationshipGroupRequest{Action: "group.disable", Target: "mutable-group"}, relation.Revision, relation.ExpiresAt, bad); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("service child inherited manager role")
 	}
 }

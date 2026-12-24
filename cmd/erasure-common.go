@@ -20,10 +20,11 @@ import (
 	"context"
 	"sync"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
-func (er erasureObjects) getLocalDisks() (localDisks []StorageAPI) {
+func (er erasureObjects) getLocalDisks() (localDisks []types.StorageAPI) {
 	disks := er.getDisks()
 	for _, disk := range disks {
 		if disk != nil && disk.IsLocal() {
@@ -33,10 +34,10 @@ func (er erasureObjects) getLocalDisks() (localDisks []StorageAPI) {
 	return localDisks
 }
 
-func (er erasureObjects) getLoadBalancedLocalDisks() (newDisks []StorageAPI) {
+func (er erasureObjects) getLoadBalancedLocalDisks() (newDisks []types.StorageAPI) {
 	disks := er.getDisks()
 	// Based on the random shuffling return back randomized disks.
-	for _, i := range hashOrder(UTCNow().String(), len(disks)) {
+	for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
 		if disks[i-1] != nil && disks[i-1].IsLocal() {
 			if disks[i-1].Healing() == nil && disks[i-1].IsOnline() {
 				newDisks = append(newDisks, disks[i-1])
@@ -46,11 +47,11 @@ func (er erasureObjects) getLoadBalancedLocalDisks() (newDisks []StorageAPI) {
 	return newDisks
 }
 
-func (er erasureObjects) getOnlineDisks() (newDisks []StorageAPI) {
+func (er erasureObjects) getOnlineDisks() (newDisks []types.StorageAPI) {
 	disks := er.getDisks()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	for _, i := range hashOrder(UTCNow().String(), len(disks)) {
+	for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
 		i := i
 		wg.Add(1)
 		go func() {
@@ -84,7 +85,7 @@ func (er erasureObjects) getOnlineDisks() (newDisks []StorageAPI) {
 // same if ndisks is greater than the number of all disks.
 //
 //nolint:unused
-func (er erasureObjects) getLoadBalancedNDisks(ndisks int) (newDisks []StorageAPI) {
+func (er erasureObjects) getLoadBalancedNDisks(ndisks int) (newDisks []types.StorageAPI) {
 	disks := er.getLoadBalancedDisks(ndisks != -1)
 	for _, disk := range disks {
 		if disk == nil {
@@ -101,12 +102,12 @@ func (er erasureObjects) getLoadBalancedNDisks(ndisks int) (newDisks []StorageAP
 
 // getLoadBalancedDisks - fetches load balanced (sufficiently randomized) disk slice.
 // ensures to skip disks if they are not healing and online.
-func (er erasureObjects) getLoadBalancedDisks(optimized bool) []StorageAPI {
+func (er erasureObjects) getLoadBalancedDisks(optimized bool) []types.StorageAPI {
 	disks := er.getDisks()
 
 	if !optimized {
-		var newDisks []StorageAPI
-		for _, i := range hashOrder(UTCNow().String(), len(disks)) {
+		var newDisks []types.StorageAPI
+		for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
 			newDisks = append(newDisks, disks[i-1])
 		}
 		return newDisks
@@ -114,9 +115,9 @@ func (er erasureObjects) getLoadBalancedDisks(optimized bool) []StorageAPI {
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var newDisks = map[uint64][]StorageAPI{}
+	var newDisks = map[uint64][]types.StorageAPI{}
 	// Based on the random shuffling return back randomized disks.
-	for _, i := range hashOrder(UTCNow().String(), len(disks)) {
+	for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
 		i := i
 		wg.Add(1)
 		go func() {
@@ -169,7 +170,7 @@ func (er erasureObjects) parentDirIsObject(ctx context.Context, bucket, parent s
 		index := index
 		g.Go(func() error {
 			if storageDisks[index] == nil {
-				return errDiskNotFound
+				return types.ErrDiskNotFound
 			}
 			// Check if 'prefix' is an object on this 'disk', else continue the check the next disk
 			return storageDisks[index].CheckFile(ctx, bucket, parent)

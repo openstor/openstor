@@ -30,6 +30,7 @@ import (
 	"time"
 
 	jsoniter "github.com/json-iterator/go"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/hash"
@@ -198,7 +199,7 @@ func (o *listPathOptions) gatherResults(in <-chan metaCacheEntry) func() (metaCa
 // findFirstPart will find the part with 0 being the first that corresponds to the marker in the options.
 // io.ErrUnexpectedEOF is returned if the place containing the marker hasn't been scanned yet.
 // io.EOF indicates the marker is beyond the end of the stream and does not exist.
-func (o *listPathOptions) findFirstPart(fi FileInfo) (int, error) {
+func (o *listPathOptions) findFirstPart(fi types.FileInfo) (int, error) {
 	search := o.Marker
 	if search == "" {
 		search = o.Prefix
@@ -211,7 +212,7 @@ func (o *listPathOptions) findFirstPart(fi FileInfo) (int, error) {
 	var json = jsoniter.ConfigCompatibleWithStandardLibrary
 	i := 0
 	for {
-		partKey := fmt.Sprintf("%s-metacache-part-%d", ReservedMetadataPrefixLower, i)
+		partKey := fmt.Sprintf("%s-metacache-part-%d", types.ReservedMetadataPrefixLower, i)
 		v, ok := fi.Metadata[partKey]
 		if !ok {
 			o.debugln("no match in metadata, waiting")
@@ -223,7 +224,7 @@ func (o *listPathOptions) findFirstPart(fi FileInfo) (int, error) {
 			return -1, err
 		}
 		if tmp.First == "" && tmp.Last == "" && tmp.EOS {
-			return 0, errFileNotFound
+			return 0, types.ErrFileNotFound
 		}
 		if tmp.First >= search {
 			o.debugln("First >= search", v)
@@ -253,9 +254,9 @@ func (o *listPathOptions) updateMetacacheListing(m metacache, rpc *peerRESTClien
 	return rpc.UpdateMetacacheListing(context.Background(), m)
 }
 
-func getMetacacheBlockInfo(fi FileInfo, block int) (*metacacheBlock, error) {
+func getMetacacheBlockInfo(fi types.FileInfo, block int) (*metacacheBlock, error) {
 	var tmp metacacheBlock
-	partKey := fmt.Sprintf("%s-metacache-part-%d", ReservedMetadataPrefixLower, block)
+	partKey := fmt.Sprintf("%s-metacache-part-%d", types.ReservedMetadataPrefixLower, block)
 	v, ok := fi.Metadata[partKey]
 	if !ok {
 		return nil, io.ErrUnexpectedEOF
@@ -266,12 +267,12 @@ func getMetacacheBlockInfo(fi FileInfo, block int) (*metacacheBlock, error) {
 const metacachePrefix = ".metacache"
 
 func metacachePrefixForID(bucket, id string) string {
-	return pathJoin(bucketMetaPrefix, bucket, metacachePrefix, id)
+	return types.PathJoin(types.BucketMetaPrefix, bucket, metacachePrefix, id)
 }
 
 // objectPath returns the object path of the cache.
 func (o *listPathOptions) objectPath(block int) string {
-	return pathJoin(metacachePrefixForID(o.Bucket, o.ID), "block-"+strconv.Itoa(block)+".s2")
+	return types.PathJoin(metacachePrefixForID(o.Bucket, o.ID), "block-"+strconv.Itoa(block)+".s2")
 }
 
 func (o *listPathOptions) SetFilter() {
@@ -377,7 +378,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o listPathOpt
 				continue
 			}
 
-			_, err := disks[0].ReadVersion(ctx, openstorMetaBucket, o.objectPath(0), "", false)
+			_, err := disks[0].ReadVersion(ctx, types.OpenStorMetaBucket, o.objectPath(0), "", false)
 			if err != nil {
 				time.Sleep(retryDelay)
 				retries++
@@ -386,14 +387,14 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o listPathOpt
 		}
 
 		// Read metadata associated with the object from all disks.
-		fi, metaArr, onlineDisks, err := er.getObjectFileInfo(ctx, openstorMetaBucket, o.objectPath(0), ObjectOptions{}, true)
+		fi, metaArr, onlineDisks, err := er.getObjectFileInfo(ctx, types.OpenStorMetaBucket, o.objectPath(0), types.ObjectOptions{}, true)
 		if err != nil {
-			switch toObjectErr(err, openstorMetaBucket, o.objectPath(0)).(type) {
-			case ObjectNotFound:
+			switch types.ToObjectErr(err, types.OpenStorMetaBucket, o.objectPath(0)).(type) {
+			case types.ObjectNotFound:
 				retries++
 				time.Sleep(retryDelay)
 				continue
-			case InsufficientReadQuorum:
+			case types.InsufficientReadQuorum:
 				retries++
 				time.Sleep(retryDelay)
 				continue
@@ -452,7 +453,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o listPathOpt
 						continue
 					}
 
-					_, err := disks[0].ReadVersion(ctx, openstorMetaBucket, o.objectPath(partN), "", false)
+					_, err := disks[0].ReadVersion(ctx, types.OpenStorMetaBucket, o.objectPath(partN), "", false)
 					if err != nil {
 						time.Sleep(retryDelay)
 						retries++
@@ -460,7 +461,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o listPathOpt
 					}
 				}
 				// Load first part metadata...
-				fi, metaArr, onlineDisks, err = er.getObjectFileInfo(ctx, openstorMetaBucket, o.objectPath(partN), ObjectOptions{}, true)
+				fi, metaArr, onlineDisks, err = er.getObjectFileInfo(ctx, types.OpenStorMetaBucket, o.objectPath(partN), types.ObjectOptions{}, true)
 				if err != nil {
 					time.Sleep(retryDelay)
 					retries++
@@ -476,14 +477,14 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o listPathOpt
 				}
 			}
 			buf.Reset()
-			err := er.getObjectWithFileInfo(ctx, openstorMetaBucket, o.objectPath(partN), 0, fi.Size, buf, fi, metaArr, onlineDisks)
+			err := er.getObjectWithFileInfo(ctx, types.OpenStorMetaBucket, o.objectPath(partN), 0, fi.Size, buf, fi, metaArr, onlineDisks)
 			if err != nil {
-				switch toObjectErr(err, openstorMetaBucket, o.objectPath(partN)).(type) {
-				case ObjectNotFound:
+				switch types.ToObjectErr(err, types.OpenStorMetaBucket, o.objectPath(partN)).(type) {
+				case types.ObjectNotFound:
 					retries++
 					time.Sleep(retryDelay)
 					continue
-				case InsufficientReadQuorum:
+				case types.InsufficientReadQuorum:
 					retries++
 					time.Sleep(retryDelay)
 					continue
@@ -589,7 +590,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 	}
 
 	if len(disks) < askDisks {
-		err = InsufficientReadQuorum{}
+		err = types.InsufficientReadQuorum{}
 		globalLogger.LogIf(ctx, fmt.Errorf("listPath: Insufficient disks, %d of %d needed are available", len(disks), askDisks))
 		cancel()
 		return
@@ -664,7 +665,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 				r, err := hash.NewReader(bytes.NewReader(b.data), int64(len(b.data)), "", "", int64(len(b.data)))
 				globalLogger.LogIf(ctx, err)
 				custom := b.headerKV()
-				_, err = er.putObject(ctx, openstorMetaBucket, o.objectPath(b.n), NewPutObjReader(r), ObjectOptions{
+				_, err = er.putObject(ctx, types.OpenStorMetaBucket, o.objectPath(b.n), types.NewPutObjReader(r), types.ObjectOptions{
 					UserDefined:    custom,
 					NoLock:         true, // No need to hold namespace lock, each prefix caches uniquely.
 					ParentIsObject: nil,
@@ -686,20 +687,20 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 				var retries int
 				for {
 					meta := b.headerKV()
-					fi := FileInfo{
+					fi := types.FileInfo{
 						Metadata: make(map[string]string, len(meta)),
 					}
 					for k, v := range meta {
 						fi.Metadata[k] = v
 					}
-					err := er.updateObjectMeta(ctx, openstorMetaBucket, o.objectPath(0), fi)
+					err := er.updateObjectMeta(ctx, types.OpenStorMetaBucket, o.objectPath(0), fi)
 					if err == nil {
 						break
 					}
 					switch err.(type) {
-					case ObjectNotFound:
+					case types.ObjectNotFound:
 						return err
-					case InsufficientReadQuorum:
+					case types.InsufficientReadQuorum:
 					default:
 						globalLogger.LogIf(ctx, err)
 					}
@@ -775,7 +776,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 }
 
 type listPathRawOptions struct {
-	disks        []StorageAPI
+	disks        []types.StorageAPI
 	bucket, path string
 	recursive    bool
 
@@ -834,7 +835,7 @@ func listPathRaw(ctx context.Context, opts listPathRawOptions) (err error) {
 		defer r.CloseWithError(context.Canceled)
 		// Send request to each disk.
 		go func() {
-			werr := d.WalkDir(ctx, WalkDirOptions{
+			werr := d.WalkDir(ctx, types.WalkDirOptions{
 				Bucket:         opts.bucket,
 				BaseDir:        opts.path,
 				Recursive:      opts.recursive,
@@ -844,8 +845,8 @@ func listPathRaw(ctx context.Context, opts listPathRawOptions) (err error) {
 			}, w)
 			w.CloseWithError(werr)
 			if werr != io.EOF && werr != nil &&
-				werr.Error() != errFileNotFound.Error() &&
-				werr.Error() != errVolumeNotFound.Error() &&
+				werr.Error() != types.ErrFileNotFound.Error() &&
+				werr.Error() != types.ErrVolumeNotFound.Error() &&
 				!errors.Is(werr, context.Canceled) {
 				globalLogger.LogIf(ctx, werr)
 			}
@@ -878,12 +879,12 @@ func listPathRaw(ctx context.Context, opts listPathRawOptions) (err error) {
 				continue
 			case nil:
 			default:
-				if err.Error() == errFileNotFound.Error() {
+				if err.Error() == types.ErrFileNotFound.Error() {
 					atEOF++
 					fnf++
 					continue
 				}
-				if err.Error() == errVolumeNotFound.Error() {
+				if err.Error() == types.ErrVolumeNotFound.Error() {
 					atEOF++
 					fnf++
 					continue
@@ -946,7 +947,7 @@ func listPathRaw(ctx context.Context, opts listPathRawOptions) (err error) {
 			break
 		}
 		if fnf == len(readers) {
-			return errFileNotFound
+			return types.ErrFileNotFound
 		}
 		if agree == len(readers) {
 			// Everybody agreed

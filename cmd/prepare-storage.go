@@ -29,15 +29,16 @@ import (
 
 	"github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
-var printEndpointError = func() func(Endpoint, error, bool) {
+var printEndpointError = func() func(types.Endpoint, error, bool) {
 	var mutex sync.Mutex
-	printOnce := make(map[Endpoint]map[string]int)
+	printOnce := make(map[types.Endpoint]map[string]int)
 
-	return func(endpoint Endpoint, err error, once bool) {
+	return func(endpoint types.Endpoint, err error, once bool) {
 		reqInfo := (&logger.ReqInfo{}).AppendTags("endpoint", endpoint.String())
 		ctx := logger.SetReqInfo(GlobalContext, reqInfo)
 		mutex.Lock()
@@ -72,7 +73,7 @@ var printEndpointError = func() func(Endpoint, error, bool) {
 }()
 
 // Migrates backend format of local disks.
-func formatErasureMigrateLocalEndpoints(endpoints Endpoints) error {
+func formatErasureMigrateLocalEndpoints(endpoints types.Endpoints) error {
 	g := errgroup.WithNErrs(len(endpoints))
 	for index, endpoint := range endpoints {
 		if !endpoint.IsLocal {
@@ -97,7 +98,7 @@ func formatErasureMigrateLocalEndpoints(endpoints Endpoints) error {
 }
 
 // Cleans up tmp directory of local disks.
-func formatErasureCleanupTmpLocalEndpoints(endpoints Endpoints) error {
+func formatErasureCleanupTmpLocalEndpoints(endpoints types.Endpoints) error {
 	g := errgroup.WithNErrs(len(endpoints))
 	for index, endpoint := range endpoints {
 		if !endpoint.IsLocal {
@@ -116,12 +117,9 @@ func formatErasureCleanupTmpLocalEndpoints(endpoints Endpoints) error {
 			//
 			// In this example, `33a58b40-aecc-4c9f-a22f-ff17bfa33b62` directory contains
 			// temporary objects from one of the previous runs of openstor server.
-			tmpOld := pathJoin(epPath, openstorMetaTmpBucket+"-old", mustGetUUID())
-			if err := renameAll(pathJoin(epPath, openstorMetaTmpBucket),
-				tmpOld); err != nil && err != errFileNotFound {
-				return fmt.Errorf("unable to rename (%s -> %s) %w",
-					pathJoin(epPath, openstorMetaTmpBucket),
-					tmpOld,
+			tmpOld := types.PathJoin(epPath, types.OpenStorMetaTmpBucket+"-old", mustGetUUID())
+			if err := renameAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket), tmpOld); err != nil && err != types.ErrFileNotFound {
+				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaTmpBucket), tmpOld,
 					osErrToFileErr(err))
 			}
 
@@ -129,12 +127,10 @@ func formatErasureCleanupTmpLocalEndpoints(endpoints Endpoints) error {
 			renameAllBucketMetacache(epPath)
 
 			// Removal of tmp-old folder is backgrounded completely.
-			go removeAll(pathJoin(epPath, openstorMetaTmpBucket+"-old"))
+			go removeAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket+"-old"))
 
-			if err := mkdirAll(pathJoin(epPath, openstorMetaTmpBucket), 0777); err != nil {
-				return fmt.Errorf("unable to create (%s) %w",
-					pathJoin(epPath, openstorMetaTmpBucket),
-					err)
+			if err := mkdirAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket), 0777); err != nil {
+				return fmt.Errorf("unable to create (%s) %w", types.PathJoin(epPath, types.OpenStorMetaTmpBucket), err)
 			}
 			return nil
 		}, index)
@@ -157,11 +153,11 @@ var errErasureV3ThisEmpty = fmt.Errorf("Erasure format version 3 has This field 
 
 // isServerResolvable - checks if the endpoint is resolvable
 // by sending a naked HTTP request with liveness checks.
-func isServerResolvable(endpoint Endpoint, timeout time.Duration) error {
+func isServerResolvable(endpoint types.Endpoint, timeout time.Duration) error {
 	serverURL := &url.URL{
 		Scheme: endpoint.Scheme,
 		Host:   endpoint.Host,
-		Path:   pathJoin(healthCheckPathPrefix, healthCheckLivenessPath),
+		Path:   types.PathJoin(healthCheckPathPrefix, healthCheckLivenessPath),
 	}
 
 	var tlsConfig *tls.Config
@@ -211,11 +207,11 @@ func isServerResolvable(endpoint Endpoint, timeout time.Duration) error {
 // connect to list of endpoints and load all Erasure disk formats, validate the formats are correct
 // and are in quorum, if no formats are found attempt to initialize all of them for the first
 // time. additionally make sure to close all the disks used in this attempt.
-func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints, poolCount, setCount, setDriveCount int, deploymentID, distributionAlgo string) (storageDisks []StorageAPI, format *formatErasureV3, err error) {
+func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints types.Endpoints, poolCount, setCount, setDriveCount int, deploymentID, distributionAlgo string) (storageDisks []types.StorageAPI, format *formatErasureV3, err error) {
 	// Initialize all storage disks
 	storageDisks, errs := initStorageDisksWithErrors(endpoints)
 
-	defer func(storageDisks []StorageAPI) {
+	defer func(storageDisks []types.StorageAPI) {
 		if err != nil {
 			closeStorageDisks(storageDisks)
 		}
@@ -223,7 +219,7 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints,
 
 	for i, err := range errs {
 		if err != nil {
-			if err != errDiskNotFound {
+			if err != types.ErrDiskNotFound {
 				return nil, nil, fmt.Errorf("Disk %s: %w", endpoints[i], err)
 			}
 			if retryCount >= 5 {
@@ -237,7 +233,7 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints,
 	// Check if we have
 	for i, sErr := range sErrs {
 		// print the error, nonetheless, which is perhaps unhandled
-		if sErr != errUnformattedDisk && sErr != errDiskNotFound && retryCount >= 5 {
+		if sErr != types.ErrUnformattedDisk && sErr != types.ErrDiskNotFound && retryCount >= 5 {
 			if sErr != nil {
 				globalLogger.Info("Unable to read 'format.json' from %s: %v\n", endpoints[i], sErr)
 			}
@@ -273,13 +269,13 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints,
 	// Return error when quorum unformatted disks - indicating we are
 	// waiting for first server to be online.
 	if quorumUnformattedDisks(sErrs) && !firstDisk {
-		return nil, nil, errNotFirstDisk
+		return nil, nil, types.ErrNotFirstDisk
 	}
 
 	// Return error when quorum unformatted disks but waiting for rest
 	// of the servers to be online.
 	if quorumUnformattedDisks(sErrs) && firstDisk {
-		return nil, nil, errFirstDiskWait
+		return nil, nil, types.ErrFirstDiskWait
 	}
 
 	// Mark all root disks down
@@ -307,7 +303,7 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints,
 	if format.ID == "" {
 		// Not a first disk, wait until first disk fixes deploymentID
 		if !firstDisk {
-			return nil, nil, errNotFirstDisk
+			return nil, nil, types.ErrNotFirstDisk
 		}
 		if err = formatErasureFixDeploymentID(endpoints, storageDisks, format); err != nil {
 			return nil, nil, err
@@ -328,9 +324,9 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints Endpoints,
 }
 
 // Format disks before initialization of object layer.
-func waitForFormatErasure(firstDisk bool, endpoints Endpoints, poolCount, setCount, setDriveCount int, deploymentID, distributionAlgo string) ([]StorageAPI, *formatErasureV3, error) {
+func waitForFormatErasure(firstDisk bool, endpoints types.Endpoints, poolCount, setCount, setDriveCount int, deploymentID, distributionAlgo string) ([]types.StorageAPI, *formatErasureV3, error) {
 	if len(endpoints) == 0 || setCount == 0 || setDriveCount == 0 {
-		return nil, nil, errInvalidArgument
+		return nil, nil, types.ErrInvalidArgument
 	}
 
 	if err := formatErasureMigrateLocalEndpoints(endpoints); err != nil {
@@ -359,15 +355,15 @@ func waitForFormatErasure(firstDisk bool, endpoints Endpoints, poolCount, setCou
 			if err != nil {
 				tries++
 				switch err {
-				case errNotFirstDisk:
+				case types.ErrNotFirstDisk:
 					// Fresh setup, wait for first server to be up.
 					globalLogger.Info("Waiting for the first server to format the disks.")
 					continue
-				case errFirstDiskWait:
+				case types.ErrFirstDiskWait:
 					// Fresh setup, wait for other servers to come up.
 					globalLogger.Info("Waiting for all other servers to be online to format the disks.")
 					continue
-				case errErasureReadQuorum:
+				case types.ErrErasureReadQuorum:
 					// no quorum available continue to wait for minimum number of servers.
 					globalLogger.Info("Waiting for a minimum of %d disks to come online (elapsed %s)\n", len(endpoints)/2, getElapsedTime())
 					continue

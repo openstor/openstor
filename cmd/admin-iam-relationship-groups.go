@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/storage/types"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -56,16 +57,16 @@ func decodeIAMRelationshipGroupBody(data []byte) (iamRelationshipGroupRequest, e
 	seen := map[string]bool{}
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	for decoder.More() {
 		key, err := decoder.Token()
 		if err != nil {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		name, ok := key.(string)
 		if !ok || seen[name] {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		seen[name] = true
 		switch name {
@@ -76,26 +77,26 @@ func decodeIAMRelationshipGroupBody(data []byte) (iamRelationshipGroupRequest, e
 		case "members":
 			err = decoder.Decode(&result.Members)
 		default:
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		if err != nil {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 	}
 	end, err := decoder.Token()
 	if err != nil || end != json.Delim('}') || decoder.Decode(new(any)) != io.EOF || !seen["action"] || !seen["target"] {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	action, ok := iamRelationshipGroupAction(result.Action)
 	if !ok || action == "" || !validIAMBindingName(result.Target) {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	membership := result.Action == "group.add-members" || result.Action == "group.remove-members"
 	if membership && len(result.Members) == 0 {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	if !membership && len(result.Members) != 0 {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	members, err := canonicalIAMBindings(result.Members)
 	if err != nil {
@@ -108,7 +109,7 @@ func (sys *IAMSys) mutateNativeRelationshipGroup(ctx context.Context, args iamRe
 	var result iamRelationshipGroupResult
 	action, ok := iamRelationshipGroupAction(args.Action)
 	if !ok || !validIAMBindingName(args.Target) {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	// Enforce the same body constraints for non-HTTP callers/tests.
 	encoded, _ := json.Marshal(args)
@@ -118,7 +119,7 @@ func (sys *IAMSys) mutateNativeRelationshipGroup(ctx context.Context, args iamRe
 	}
 	args = validated
 	if !sys.Initialized() {
-		return result, errServerNotInitialized
+		return result, types.ErrServerNotInitialized
 	}
 	sys.store.lock()
 	defer sys.store.unlock()
@@ -152,24 +153,24 @@ func (sys *IAMSys) mutateNativeRelationshipGroup(ctx context.Context, args iamRe
 	for _, member := range args.Members {
 		credential, ok := sys.iamUsersMap[member]
 		if !ok {
-			return result, errNoSuchUser
+			return result, types.ErrNoSuchUser
 		}
 		if credential.IsTemp() || credential.IsServiceAccount() {
-			return result, errIAMActionNotAllowed
+			return result, types.ErrIAMActionNotAllowed
 		}
 	}
 	policies := append([]string{}, sys.iamGroupPolicyMap[args.Target].toSlice()...)
 	sort.Strings(policies)
 	if args.Action == "group.delete" {
 		if len(group.Members) != 0 {
-			return result, errGroupNotEmpty
+			return result, types.ErrGroupNotEmpty
 		}
-		if err := sys.store.deleteMappedPolicy(ctx, args.Target, regularUser, true); err != nil && !errors.Is(err, errNoSuchPolicy) {
+		if err := sys.store.deleteMappedPolicy(ctx, args.Target, regularUser, true); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
 			return result, err
 		}
 		// Reflect the first persisted step even if group deletion later fails.
 		delete(sys.iamGroupPolicyMap, args.Target)
-		if err := sys.store.deleteGroupInfo(ctx, args.Target); err != nil && !errors.Is(err, errNoSuchGroup) {
+		if err := sys.store.deleteGroupInfo(ctx, args.Target); err != nil && !errors.Is(err, types.ErrNoSuchGroup) {
 			return result, errIAMRelationshipCommitted
 		}
 		delete(sys.iamGroupsMap, args.Target)
@@ -247,19 +248,19 @@ func signedGroupRelationshipCondition(r *http.Request) (string, time.Time, error
 	_, signed, ok := strings.Cut(r.Header.Get("Authorization"), "SignedHeaders=")
 	signed, _, _ = strings.Cut(signed, ",")
 	if !ok || len(values) != 1 || len(values[0]) != 64 || len(expiry) != 1 {
-		return "", time.Time{}, errInvalidArgument
+		return "", time.Time{}, types.ErrInvalidArgument
 	}
 	for _, name := range []string{iamImpactCondition, iamImpactExpires} {
 		if !strings.Contains(";"+signed+";", ";"+strings.ToLower(name)+";") {
-			return "", time.Time{}, errInvalidArgument
+			return "", time.Time{}, types.ErrInvalidArgument
 		}
 	}
 	if _, err := hex.DecodeString(values[0]); err != nil {
-		return "", time.Time{}, errInvalidArgument
+		return "", time.Time{}, types.ErrInvalidArgument
 	}
 	expires, err := time.Parse(time.RFC3339Nano, expiry[0])
 	if err != nil {
-		return "", time.Time{}, errInvalidArgument
+		return "", time.Time{}, types.ErrInvalidArgument
 	}
 	return values[0], expires, nil
 }

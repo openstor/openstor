@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
@@ -85,7 +86,7 @@ func TestSSEGateBucketEncryptionConfig(t *testing.T) {
 }
 
 func TestSSEGateRejectsBeforeObjectWrite(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		body := "must-not-write"
 		headers := map[string]string{
 			xhttp.AmzServerSideEncryption:                 "aws:kms",
@@ -112,7 +113,7 @@ func TestSSEGateRejectsBeforeObjectWrite(t *testing.T) {
 }
 
 func TestSSEGateRejectsPostFormKMSBeforeWrite(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		now := UTCNow()
 		policy := buildGenericPolicy(now, credentials.AccessKey, globalServerRegion, bucket, "kms-post", false)
 		req, err := newPostRequestV4Generic("", bucket, "kms-post", []byte("must-not-write"), credentials.AccessKey, credentials.SecretKey, globalServerRegion, now, policy, map[string]string{
@@ -138,7 +139,7 @@ func TestSSEGateRejectsPostFormKMSBeforeWrite(t *testing.T) {
 }
 
 func TestSSEGateRejectsBucketDefaultKMSBeforeMetadataWrite(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		body := `<ServerSideEncryptionConfiguration><Rule><ApplyServerSideEncryptionByDefault><SSEAlgorithm>aws:kms</SSEAlgorithm><KMSMasterKeyID>key</KMSMasterKeyID></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`
 		req, err := newTestSignedRequestV4(http.MethodPut, "/"+bucket+"?encryption=", int64(len(body)), strings.NewReader(body), credentials.AccessKey, credentials.SecretKey, nil)
 		if err != nil {

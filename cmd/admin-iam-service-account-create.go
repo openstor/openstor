@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -44,7 +45,7 @@ func (sys *IAMSys) captureNativeServiceParent(proof nativeServiceCreationProof, 
 	defer sys.store.runlock()
 	credential, ok := sys.iamUsersMap[parent]
 	if proof.epoch != sys.nativeIdentityEpoch || !ok || parent == globalActiveCred.AccessKey || !credential.IsValid() || credential.Status == auth.AccountOff || credential.IsTemp() || credential.IsServiceAccount() || credential.ParentUser != "" {
-		return proof, errIAMActionNotAllowed
+		return proof, types.ErrIAMActionNotAllowed
 	}
 	proof.parent = parent
 	proof.fingerprint = iamBindingsRevision("service-create-parent", parent, nil, credential)
@@ -62,7 +63,7 @@ func (sys *IAMSys) createNativeServiceAccount(ctx context.Context, proof nativeS
 			return auth.Credentials{}, err
 		}
 		if len(policyBuf) > 16*humanize.KiByte {
-			return auth.Credentials{}, errInvalidArgument
+			return auth.Credentials{}, types.ErrInvalidArgument
 		}
 	}
 	sys.store.lock()
@@ -87,14 +88,14 @@ func (sys *IAMSys) createNativeServiceAccount(ctx context.Context, proof nativeS
 		}
 	}
 	if proof.epoch != sys.nativeIdentityEpoch || guard.credential.AccessKey != proof.actor.AccessKey || guard.credential.SecretKey != proof.actor.SecretKey || proof.parent == "" || callerArgs.AccountName != proof.actor.AccessKey {
-		return auth.Credentials{}, errIAMActionNotAllowed
+		return auth.Credentials{}, types.ErrIAMActionNotAllowed
 	}
 	parent, ok := sys.iamUsersMap[proof.parent]
 	if !ok || proof.fingerprint != iamBindingsRevision("service-create-parent", proof.parent, nil, parent) {
-		return auth.Credentials{}, errIAMActionNotAllowed
+		return auth.Credentials{}, types.ErrIAMActionNotAllowed
 	}
 	if err := validateSubPolicyEscalationWith(callerArgs, opts.sessionPolicy, sys.nativePolicyAllowsLocked); err != nil {
-		return auth.Credentials{}, errIAMActionNotAllowed
+		return auth.Credentials{}, types.ErrIAMActionNotAllowed
 	}
 	return sys.newServiceAccountLocked(proof.parent, groups, opts, policyBuf)
 }
@@ -106,7 +107,7 @@ func signedNativeServiceCreation(r *http.Request) error {
 	_, signed, ok := strings.Cut(r.Header.Get("Authorization"), "SignedHeaders=")
 	signed, _, _ = strings.Cut(signed, ",")
 	if !ok || len(values) != 1 || values[0] != "v1" || !strings.Contains(";"+signed+";", ";"+strings.ToLower(iamServiceCreationCapability)+";") {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 	return nil
 }
@@ -114,10 +115,10 @@ func signedNativeServiceCreation(r *http.Request) error {
 func readProtectedServiceCreation(ctx context.Context, r *http.Request, secret string) ([]byte, error) {
 	sha := r.Header.Values("X-Amz-Content-Sha256")
 	if r.ContentLength <= 0 || r.ContentLength > 32*1024 || len(sha) != 1 || len(sha[0]) != 64 {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	if _, err := hex.DecodeString(sha[0]); err != nil {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -126,7 +127,7 @@ func readProtectedServiceCreation(ctx context.Context, r *http.Request, secret s
 		return nil, err
 	}
 	if int64(len(data)) != r.ContentLength {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	return madmin.DecryptData(secret, bytes.NewReader(data))
 }

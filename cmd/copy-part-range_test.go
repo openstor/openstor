@@ -16,7 +16,11 @@
 
 package cmd
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
+)
 
 // Test parseCopyPartRange()
 func TestParseCopyPartRangeSpec(t *testing.T) {
@@ -84,11 +88,11 @@ func TestParseCopyPartRangeSpec(t *testing.T) {
 		rs, err := parseCopyPartRangeSpec(rangeString)
 		if err == nil {
 			err1 := checkCopyPartRangeWithSize(rs, objectSize)
-			if err1 != errInvalidRangeSource {
-				t.Fatalf("expected: %s, got: %s", errInvalidRangeSource, err)
+			if err1 != types.ErrInvalidRangeSource {
+				t.Fatalf("expected: %s, got: %s", types.ErrInvalidRangeSource, err)
 			}
 		} else {
-			t.Fatalf("expected: %s, got: <nil>", errInvalidRangeSource)
+			t.Fatalf("expected: %s, got: <nil>", types.ErrInvalidRangeSource)
 		}
 	}
 }

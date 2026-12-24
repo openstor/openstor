@@ -24,12 +24,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 var testUUID = uuid.MustParse("f5c58c61-7175-4018-ab5e-a94fe9c2de4e")
 
 type monitorAccessDisk struct {
-	StorageAPI
+	types.StorageAPI
+
 	accesses int
 }
 
@@ -43,7 +45,7 @@ func TestMonitorAndConnectEndpointsCanceled(t *testing.T) {
 	sets := &erasureSets{
 		setCount:      1,
 		setDriveCount: 1,
-		erasureDisks:  [][]StorageAPI{{disk}},
+		erasureDisks:  [][]types.StorageAPI{{disk}},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -200,12 +202,12 @@ func TestNewErasureSets(t *testing.T) {
 
 	endpoints := mustGetNewEndpoints(erasureDisks...)
 	_, _, err := waitForFormatErasure(true, endpoints, 1, 0, 16, "", "")
-	if err != errInvalidArgument {
+	if err != types.ErrInvalidArgument {
 		t.Fatalf("Expecting error, got %s", err)
 	}
 
 	_, _, err = waitForFormatErasure(true, nil, 1, 1, 16, "", "")
-	if err != errInvalidArgument {
+	if err != types.ErrInvalidArgument {
 		t.Fatalf("Expecting error, got %s", err)
 	}
 

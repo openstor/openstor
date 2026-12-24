@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -55,16 +56,16 @@ func decodeIAMRelationshipServiceBody(data []byte) (iamRelationshipServiceReques
 	seen := map[string]bool{}
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	for decoder.More() {
 		key, err := decoder.Token()
 		if err != nil {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		name, ok := key.(string)
 		if !ok || seen[name] {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		seen[name] = true
 		switch name {
@@ -77,31 +78,31 @@ func decodeIAMRelationshipServiceBody(data []byte) (iamRelationshipServiceReques
 		case "policy":
 			err = decoder.Decode(&result.Policy)
 		default:
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		if err != nil {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 	}
 	end, err := decoder.Token()
 	if err != nil || end != json.Delim('}') || decoder.Decode(new(any)) != io.EOF || !seen["action"] || !seen["target"] || !validIAMBindingName(result.Target) {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	if _, ok := relationshipServiceAction(result.Action); !ok {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	switch result.Action {
 	case "service-account.rotate":
 		if !validSelfSecret(result.NewSecretKey) || !seen["newSecretKey"] || seen["policy"] {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 	case "service-account.policy":
 		if result.Policy == "" || len(result.Policy) > 16*1024 || !seen["policy"] || seen["newSecretKey"] {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 	default:
 		if seen["newSecretKey"] || seen["policy"] {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 	}
 	return result, nil
@@ -135,37 +136,37 @@ func serviceInfoFromCredential(credential auth.Credentials) (iamRelationshipServ
 	// inherited permissions. Neither token nor secret is returned.
 	claims, err := auth.ExtractClaims(credential.SessionToken, globalActiveCred.SecretKey)
 	if err != nil {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	parent, ok := claims.Lookup(parentClaim)
 	if !ok || parent != credential.ParentUser {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	kind, ok := claims.Lookup(iamPolicyClaimNameSA())
 	if !ok {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	if kind == "inherited-policy" {
 		return result, nil
 	}
 	if kind != "embedded-policy" {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	encoded, ok := claims.Lookup(iampolicy.SessionPolicyName)
 	if !ok {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(data) > 16*1024 {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	policy, err := iampolicy.ParseConfig(bytes.NewReader(data))
 	if err != nil || policy.Version == "" {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	canonical, err := json.Marshal(policy)
 	if err != nil {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	result.Policy = string(canonical)
 	result.ImpliedPolicy = false
@@ -180,7 +181,7 @@ func (sys *IAMSys) mutateNativeRelationshipServiceAccount(ctx context.Context, a
 	}
 	action, _ := relationshipServiceAction(args.Action)
 	if !sys.Initialized() {
-		return result, errServerNotInitialized
+		return result, types.ErrServerNotInitialized
 	}
 	sys.store.lock()
 	defer sys.store.unlock()
@@ -221,26 +222,26 @@ func (sys *IAMSys) mutateNativeRelationshipServiceAccount(ctx context.Context, a
 		// native administrators retain status/secret/delete capabilities, but cannot
 		// delegate the parent's data authority through a child policy.
 		if guard.credential.AccessKey != globalActiveCred.AccessKey && guard.credential.AccessKey != credential.ParentUser {
-			return result, errIAMActionNotAllowed
+			return result, types.ErrIAMActionNotAllowed
 		}
 		policy, err := iampolicy.ParseConfig(strings.NewReader(args.Policy))
 		if err != nil || policy.Version == "" || policy.Validate() != nil {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		callerArgs := guard.args
 		callerArgs.IsOwner = guard.credential.AccessKey == globalActiveCred.AccessKey
 		if err := validateSubPolicyEscalationWith(callerArgs, policy, sys.nativePolicyAllowsLocked); err != nil {
-			return result, errIAMActionNotAllowed
+			return result, types.ErrIAMActionNotAllowed
 		}
 		parentArgs := guard.args
 		parentArgs.AccountName = credential.ParentUser
 		parentArgs.IsOwner = false
 		if err := validateSubPolicyEscalationWith(parentArgs, policy, sys.nativePolicyAllowsLocked); err != nil {
-			return result, errIAMActionNotAllowed
+			return result, types.ErrIAMActionNotAllowed
 		}
 		policyBytes, err := json.Marshal(policy)
 		if err != nil || len(policyBytes) > 16*1024 {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		metadata := map[string]interface{}{parentClaim: credential.ParentUser, iamPolicyClaimNameSA(): "embedded-policy", iampolicy.SessionPolicyName: base64.StdEncoding.EncodeToString(policyBytes)}
 		credential.SessionToken, err = auth.JWTSignWithAccessKey(args.Target, metadata, globalActiveCred.SecretKey)
@@ -249,7 +250,7 @@ func (sys *IAMSys) mutateNativeRelationshipServiceAccount(ctx context.Context, a
 		}
 	} else if args.Action == "service-account.rotate" {
 		if args.NewSecretKey == credential.SecretKey {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		credential.SecretKey = args.NewSecretKey
 	} else if args.Action == "service-account.enable" {
@@ -260,12 +261,12 @@ func (sys *IAMSys) mutateNativeRelationshipServiceAccount(ctx context.Context, a
 	if args.Action == "service-account.delete" {
 		// Legacy PolicyDBSet persists direct service mappings in regularUser.
 		// Remove them before freeing the key for reuse by another identity.
-		if err := sys.store.deleteMappedPolicy(ctx, args.Target, regularUser, false); err != nil && !errors.Is(err, errNoSuchPolicy) {
+		if err := sys.store.deleteMappedPolicy(ctx, args.Target, regularUser, false); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
 			return result, errIAMRelationshipCommitted
 		}
 		delete(sys.iamUserPolicyMap, args.Target)
 		sys.nativeIdentityEpoch++
-		if err := sys.store.deleteUserIdentity(ctx, args.Target, srvAccUser); err != nil && !errors.Is(err, errNoSuchUser) {
+		if err := sys.store.deleteUserIdentity(ctx, args.Target, srvAccUser); err != nil && !errors.Is(err, types.ErrNoSuchUser) {
 			return result, errIAMRelationshipCommitted
 		}
 		delete(sys.iamUsersMap, args.Target)

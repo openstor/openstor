@@ -22,7 +22,7 @@ import (
 	"strings"
 	"sync"
 
-	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
@@ -34,13 +34,10 @@ const (
 	// so blockSizeV2 should be used for all future purposes.
 	// this value is kept here to calculate the max API
 	// requests based on RAM size for existing content.
-	blockSizeV1 = 10 * humanize.MiByte
 
 	// Block size used in erasure coding version 2.
-	blockSizeV2 = 1 * humanize.MiByte
 
 	// Buckets meta prefix.
-	bucketMetaPrefix = "buckets"
 
 	// ETag (hex encoded md5sum) of empty string.
 	emptyETag = "d41d8cd98f00b204e9800998ecf8427e"
@@ -50,16 +47,16 @@ const (
 var globalObjLayerMutex sync.RWMutex
 
 // Global object layer, only accessed by globalObjectAPI.
-var globalObjectAPI ObjectLayer
+var globalObjectAPI types.ObjectLayer
 
 // Checks if the object is a directory, this logic uses
 // if size == 0 and object ends with SlashSeparator then
 // returns true.
 func isObjectDir(object string, size int64) bool {
-	return HasSuffix(object, SlashSeparator) && size == 0
+	return types.HasSuffix(object, types.SlashSeparator) && size == 0
 }
 
-func newStorageAPIWithoutHealthCheck(endpoint Endpoint) (storage StorageAPI, err error) {
+func newStorageAPIWithoutHealthCheck(endpoint types.Endpoint) (storage types.StorageAPI, err error) {
 	if endpoint.IsLocal {
 		storage, err := newXLStorage(endpoint)
 		if err != nil {
@@ -72,7 +69,7 @@ func newStorageAPIWithoutHealthCheck(endpoint Endpoint) (storage StorageAPI, err
 }
 
 // Depending on the disk type network or local, initialize storage API.
-func newStorageAPI(endpoint Endpoint) (storage StorageAPI, err error) {
+func newStorageAPI(endpoint types.Endpoint) (storage types.StorageAPI, err error) {
 	if endpoint.IsLocal {
 		storage, err := newXLStorage(endpoint)
 		if err != nil {
@@ -84,13 +81,13 @@ func newStorageAPI(endpoint Endpoint) (storage StorageAPI, err error) {
 	return newStorageRESTClient(endpoint, true), nil
 }
 
-func listObjectsNonSlash(ctx context.Context, bucket, prefix, marker, delimiter string, maxKeys int, _ *TreeWalkPool, listDir ListDirFunc, isLeaf IsLeafFunc, isLeafDir IsLeafDirFunc, getObjInfo func(context.Context, string, string) (ObjectInfo, error), _ ...func(context.Context, string, string) (ObjectInfo, error)) (loi ListObjectsInfo, err error) {
+func listObjectsNonSlash(ctx context.Context, bucket, prefix, marker, delimiter string, maxKeys int, _ *TreeWalkPool, listDir ListDirFunc, isLeaf IsLeafFunc, isLeafDir IsLeafDirFunc, getObjInfo func(context.Context, string, string) (types.ObjectInfo, error), _ ...func(context.Context, string, string) (types.ObjectInfo, error)) (loi types.ListObjectsInfo, err error) {
 	endWalkCh := make(chan struct{})
 	defer close(endWalkCh)
 	recursive := true
 	walkResultCh := startTreeWalk(ctx, bucket, prefix, "", recursive, listDir, isLeaf, isLeafDir, endWalkCh)
 
-	var objInfos []ObjectInfo
+	var objInfos []types.ObjectInfo
 	var eof bool
 	var prevPrefix string
 
@@ -104,7 +101,7 @@ func listObjectsNonSlash(ctx context.Context, bucket, prefix, marker, delimiter 
 			break
 		}
 
-		var objInfo ObjectInfo
+		var objInfo types.ObjectInfo
 		var err error
 
 		index := strings.Index(strings.TrimPrefix(result.entry, prefix), delimiter)
@@ -114,13 +111,10 @@ func listObjectsNonSlash(ctx context.Context, bucket, prefix, marker, delimiter 
 				// Ignore errFileNotFound as the object might have got
 				// deleted in the interim period of listing and getObjectInfo(),
 				// ignore quorum error as it might be an entry from an outdated disk.
-				if IsErrIgnored(err, []error{
-					errFileNotFound,
-					errErasureReadQuorum,
-				}...) {
+				if IsErrIgnored(err, []error{types.ErrFileNotFound, types.ErrErasureReadQuorum}...) {
 					continue
 				}
-				return loi, toObjectErr(err, bucket, prefix)
+				return loi, types.ToObjectErr(err, bucket, prefix)
 			}
 		} else {
 			index = len(prefix) + index + len(delimiter)
@@ -130,7 +124,7 @@ func listObjectsNonSlash(ctx context.Context, bucket, prefix, marker, delimiter 
 			}
 			prevPrefix = currPrefix
 
-			objInfo = ObjectInfo{
+			objInfo = types.ObjectInfo{
 				Bucket: bucket,
 				Name:   currPrefix,
 				IsDir:  true,
@@ -148,7 +142,7 @@ func listObjectsNonSlash(ctx context.Context, bucket, prefix, marker, delimiter 
 		}
 	}
 
-	result := ListObjectsInfo{}
+	result := types.ListObjectsInfo{}
 	for _, objInfo := range objInfos {
 		if objInfo.IsDir {
 			result.Prefixes = append(result.Prefixes, objInfo.Name)
@@ -172,7 +166,7 @@ func listObjectsNonSlash(ctx context.Context, bucket, prefix, marker, delimiter 
 // to allocate a receive channel for ObjectInfo, upon any unhandled
 // error walker returns error. Optionally if context.Done() is received
 // then Walk() stops the walker.
-func fsWalk(ctx context.Context, obj ObjectLayer, bucket, prefix string, listDir ListDirFunc, isLeaf IsLeafFunc, isLeafDir IsLeafDirFunc, results chan<- ObjectInfo, getObjInfo func(context.Context, string, string) (ObjectInfo, error), getObjectInfoDirs ...func(context.Context, string, string) (ObjectInfo, error)) error {
+func fsWalk(ctx context.Context, obj types.ObjectLayer, bucket, prefix string, listDir ListDirFunc, isLeaf IsLeafFunc, isLeafDir IsLeafDirFunc, results chan<- types.ObjectInfo, getObjInfo func(context.Context, string, string) (types.ObjectInfo, error), getObjectInfoDirs ...func(context.Context, string, string) (types.ObjectInfo, error)) error {
 	if err := checkListObjsArgs(ctx, bucket, prefix, "", obj); err != nil {
 		// Upon error close the channel.
 		close(results)
@@ -190,17 +184,17 @@ func fsWalk(ctx context.Context, obj ObjectLayer, bucket, prefix string, listDir
 				break
 			}
 
-			var objInfo ObjectInfo
+			var objInfo types.ObjectInfo
 			var err error
-			if HasSuffix(walkResult.entry, SlashSeparator) {
+			if types.HasSuffix(walkResult.entry, types.SlashSeparator) {
 				for _, getObjectInfoDir := range getObjectInfoDirs {
 					objInfo, err = getObjectInfoDir(ctx, bucket, walkResult.entry)
 					if err == nil {
 						break
 					}
-					if err == errFileNotFound {
+					if err == types.ErrFileNotFound {
 						err = nil
-						objInfo = ObjectInfo{
+						objInfo = types.ObjectInfo{
 							Bucket: bucket,
 							Name:   walkResult.entry,
 							IsDir:  true,
@@ -222,8 +216,8 @@ func fsWalk(ctx context.Context, obj ObjectLayer, bucket, prefix string, listDir
 	return nil
 }
 
-func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, delimiter string, maxKeys int, tpool *TreeWalkPool, listDir ListDirFunc, isLeaf IsLeafFunc, isLeafDir IsLeafDirFunc, getObjInfo func(context.Context, string, string) (ObjectInfo, error), getObjectInfoDirs ...func(context.Context, string, string) (ObjectInfo, error)) (loi ListObjectsInfo, err error) {
-	if delimiter != SlashSeparator && delimiter != "" {
+func listObjects(ctx context.Context, obj types.ObjectLayer, bucket, prefix, marker, delimiter string, maxKeys int, tpool *TreeWalkPool, listDir ListDirFunc, isLeaf IsLeafFunc, isLeafDir IsLeafDirFunc, getObjInfo func(context.Context, string, string) (types.ObjectInfo, error), getObjectInfoDirs ...func(context.Context, string, string) (types.ObjectInfo, error)) (loi types.ListObjectsInfo, err error) {
+	if delimiter != types.SlashSeparator && delimiter != "" {
 		return listObjectsNonSlash(ctx, bucket, prefix, marker, delimiter, maxKeys, tpool, listDir, isLeaf, isLeafDir, getObjInfo, getObjectInfoDirs...)
 	}
 
@@ -234,7 +228,7 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 	// Marker is set validate pre-condition.
 	if marker != "" {
 		// Marker not common with prefix is not implemented. Send an empty response
-		if !HasPrefix(marker, prefix) {
+		if !types.HasPrefix(marker, prefix) {
 			return loi, nil
 		}
 	}
@@ -249,7 +243,7 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 	// along // with the prefix. On a flat namespace with 'prefix'
 	// as '/' we don't have any entries, since all the keys are
 	// of form 'keyName/...'
-	if delimiter == SlashSeparator && prefix == SlashSeparator {
+	if delimiter == types.SlashSeparator && prefix == types.SlashSeparator {
 		return loi, nil
 	}
 
@@ -260,7 +254,7 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 
 	// Default is recursive, if delimiter is set then list non recursive.
 	recursive := true
-	if delimiter == SlashSeparator {
+	if delimiter == types.SlashSeparator {
 		recursive = false
 	}
 
@@ -278,7 +272,7 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 	ctx, cancel := g.WithCancelOnError(ctx)
 	defer cancel()
 
-	objInfoFound := make([]*ObjectInfo, maxKeys)
+	objInfoFound := make([]*types.ObjectInfo, maxKeys)
 	var i int
 	for i = 0; i < maxKeys; i++ {
 		i := i
@@ -288,7 +282,7 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 			eof = true
 		}
 
-		if HasSuffix(walkResult.entry, SlashSeparator) {
+		if types.HasSuffix(walkResult.entry, types.SlashSeparator) {
 			g.Go(func() error {
 				for _, getObjectInfoDir := range getObjectInfoDirs {
 					objInfo, err := getObjectInfoDir(ctx, bucket, walkResult.entry)
@@ -299,15 +293,15 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 					}
 
 					// Add temp, may be overridden,
-					if err == errFileNotFound {
-						objInfoFound[i] = &ObjectInfo{
+					if err == types.ErrFileNotFound {
+						objInfoFound[i] = &types.ObjectInfo{
 							Bucket: bucket,
 							Name:   walkResult.entry,
 							IsDir:  true,
 						}
 						continue
 					}
-					return toObjectErr(err, bucket, prefix)
+					return types.ToObjectErr(err, bucket, prefix)
 				}
 				return nil
 			}, i)
@@ -318,13 +312,10 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 					// Ignore errFileNotFound as the object might have got
 					// deleted in the interim period of listing and getObjectInfo(),
 					// ignore quorum error as it might be an entry from an outdated disk.
-					if IsErrIgnored(err, []error{
-						errFileNotFound,
-						errErasureReadQuorum,
-					}...) {
+					if IsErrIgnored(err, []error{types.ErrFileNotFound, types.ErrErasureReadQuorum}...) {
 						return nil
 					}
-					return toObjectErr(err, bucket, prefix)
+					return types.ToObjectErr(err, bucket, prefix)
 				}
 				objInfoFound[i] = &objInfo
 				return nil
@@ -340,7 +331,7 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 		return loi, err
 	}
 	// Copy found objects
-	objInfos := make([]ObjectInfo, 0, i+1)
+	objInfos := make([]types.ObjectInfo, 0, i+1)
 	for _, objInfo := range objInfoFound {
 		if objInfo == nil {
 			continue
@@ -355,9 +346,9 @@ func listObjects(ctx context.Context, obj ObjectLayer, bucket, prefix, marker, d
 		tpool.Set(params, walkResultCh, endWalkCh)
 	}
 
-	result := ListObjectsInfo{}
+	result := types.ListObjectsInfo{}
 	for _, objInfo := range objInfos {
-		if objInfo.IsDir && delimiter == SlashSeparator {
+		if objInfo.IsDir && delimiter == types.SlashSeparator {
 			result.Prefixes = append(result.Prefixes, objInfo.Name)
 			continue
 		}

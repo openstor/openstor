@@ -25,6 +25,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Fixed volume name that could be used across tests
@@ -66,7 +68,7 @@ func TestFilterMatchingPrefix(t *testing.T) {
 }
 
 // Helper function that creates a volume and files in it.
-func createNamespace(disk StorageAPI, volume string, files []string) error {
+func createNamespace(disk types.StorageAPI, volume string, files []string) error {
 	// Make a volume.
 	err := disk.MakeVol(context.Background(), volume)
 	if err != nil {
@@ -85,7 +87,7 @@ func createNamespace(disk StorageAPI, volume string, files []string) error {
 
 // Returns function "listDir" of the type listDirFunc.
 // disks - used for doing disk.ListDir()
-func listDirFactory(ctx context.Context, disk StorageAPI, isLeaf IsLeafFunc) ListDirFunc {
+func listDirFactory(ctx context.Context, disk types.StorageAPI, isLeaf IsLeafFunc) ListDirFunc {
 	return func(volume, dirPath, dirEntry string) (emptyDir bool, entries []string, delayIsLeaf bool) {
 		entries, err := disk.ListDir(ctx, volume, dirPath, -1)
 		if err != nil {
@@ -109,7 +111,7 @@ func testTreeWalkPrefix(t *testing.T, listDir ListDirFunc, isLeaf IsLeafFunc, is
 
 	// Check if all entries received on the channel match the prefix.
 	for res := range twResultCh {
-		if !HasPrefix(res.entry, prefix) {
+		if !types.HasPrefix(res.entry, prefix) {
 			t.Errorf("Entry %s doesn't match prefix %s", res.entry, prefix)
 		}
 	}

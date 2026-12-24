@@ -23,6 +23,7 @@ import (
 	"sync"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/lock"
 )
 
@@ -52,7 +53,7 @@ func (fsi *fsIOPool) lookupToRead(path string) (*lock.RLockedFile, bool) {
 			// Log this as an error.
 			reqInfo := (&logger.ReqInfo{}).AppendTags("path", path)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			globalLogger.LogIf(ctx, errUnexpected)
+			globalLogger.LogIf(ctx, types.ErrUnexpected)
 
 			// Purge the cached lock path from map.
 			delete(fsi.readersMap, path)
@@ -95,15 +96,15 @@ func (fsi *fsIOPool) Open(path string) (*lock.RLockedFile, error) {
 		if err != nil {
 			switch {
 			case osIsNotExist(err):
-				return nil, errFileNotFound
+				return nil, types.ErrFileNotFound
 			case osIsPermission(err):
-				return nil, errFileAccessDenied
+				return nil, types.ErrFileAccessDenied
 			case isSysErrIsDir(err):
-				return nil, errIsNotRegular
+				return nil, types.ErrIsNotRegular
 			case isSysErrNotDir(err):
-				return nil, errFileAccessDenied
+				return nil, types.ErrFileAccessDenied
 			case isSysErrPathNotFound(err):
-				return nil, errFileNotFound
+				return nil, types.ErrFileNotFound
 			default:
 				return nil, err
 			}
@@ -152,14 +153,14 @@ func (fsi *fsIOPool) Write(path string) (wlk *lock.LockedFile, err error) {
 	if err != nil {
 		switch {
 		case osIsNotExist(err):
-			return nil, errFileNotFound
+			return nil, types.ErrFileNotFound
 		case osIsPermission(err):
-			return nil, errFileAccessDenied
+			return nil, types.ErrFileAccessDenied
 		case isSysErrIsDir(err):
-			return nil, errIsNotRegular
+			return nil, types.ErrIsNotRegular
 		default:
 			if isSysErrPathNotFound(err) {
-				return nil, errFileNotFound
+				return nil, types.ErrFileNotFound
 			}
 			return nil, err
 		}
@@ -184,11 +185,11 @@ func (fsi *fsIOPool) Create(path string) (wlk *lock.LockedFile, err error) {
 	if err != nil {
 		switch {
 		case osIsPermission(err):
-			return nil, errFileAccessDenied
+			return nil, types.ErrFileAccessDenied
 		case isSysErrIsDir(err):
-			return nil, errIsNotRegular
+			return nil, types.ErrIsNotRegular
 		case isSysErrPathNotFound(err):
-			return nil, errFileAccessDenied
+			return nil, types.ErrFileAccessDenied
 		default:
 			return nil, err
 		}

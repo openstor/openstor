@@ -18,197 +18,67 @@ package cmd
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"sort"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
-const erasureAlgorithm = "rs-vandermonde"
-
 // byObjectPartNumber is a collection satisfying sort.Interface.
-type byObjectPartNumber []ObjectPartInfo
+type byObjectPartNumber []types.ObjectPartInfo
 
 func (t byObjectPartNumber) Len() int           { return len(t) }
 func (t byObjectPartNumber) Swap(i, j int)      { t[i], t[j] = t[j], t[i] }
 func (t byObjectPartNumber) Less(i, j int) bool { return t[i].Number < t[j].Number }
 
 // AddChecksumInfo adds a checksum of a part.
-func (e *ErasureInfo) AddChecksumInfo(ckSumInfo ChecksumInfo) {
-	for i, sum := range e.Checksums {
-		if sum.PartNumber == ckSumInfo.PartNumber {
-			e.Checksums[i] = ckSumInfo
-			return
-		}
-	}
-	e.Checksums = append(e.Checksums, ckSumInfo)
-}
 
 // GetChecksumInfo - get checksum of a part.
-func (e ErasureInfo) GetChecksumInfo(partNumber int) (ckSum ChecksumInfo) {
-	for _, sum := range e.Checksums {
-		if sum.PartNumber == partNumber {
-			// Return the checksum
-			return sum
-		}
-	}
-	return ChecksumInfo{}
-}
+
+// Return the checksum
 
 // ShardFileSize - returns final erasure size from original size.
-func (e ErasureInfo) ShardFileSize(totalLength int64) int64 {
-	// -1 remains the unknown-stream sentinel; persisted part sizes are checked
-	// separately. Invalid arithmetic must never panic or wrap into a small size.
-	if totalLength < 0 || e.BlockSize <= 0 || e.DataBlocks <= 0 {
-		return -1
-	}
-	shardSize := e.ShardSize()
-	if shardSize < 0 {
-		return -1
-	}
-	numShards := totalLength / e.BlockSize
-	lastBlockSize := totalLength % e.BlockSize
-	lastShardSize := lastBlockSize / int64(e.DataBlocks)
-	if lastBlockSize%int64(e.DataBlocks) != 0 {
-		lastShardSize++
-	}
-	const maxInt64 = int64(^uint64(0) >> 1)
-	if numShards > (maxInt64-lastShardSize)/shardSize {
-		return -1
-	}
-	return numShards*shardSize + lastShardSize
-}
+
+// -1 remains the unknown-stream sentinel; persisted part sizes are checked
+// separately. Invalid arithmetic must never panic or wrap into a small size.
 
 // ShardSize returns -1 for invalid parameters rather than dividing by zero.
-func (e ErasureInfo) ShardSize() int64 {
-	if e.BlockSize <= 0 || e.DataBlocks <= 0 {
-		return -1
-	}
-	n := e.BlockSize / int64(e.DataBlocks)
-	if e.BlockSize%int64(e.DataBlocks) != 0 {
-		n++
-	}
-	return n
-}
 
 // IsValid - tells if erasure info fields are valid.
-func (fi FileInfo) IsValid() bool {
-	if !validStorageFileInfoPaths(fi) || !validStorageFileInfoData(fi) {
-		return false
-	}
-	if fi.Deleted {
-		// Delete marker has no data, no need to check
-		// for erasure coding information
-		return true
-	}
-	dataBlocks := fi.Erasure.DataBlocks
-	parityBlocks := fi.Erasure.ParityBlocks
-	correctIndexes := (fi.Erasure.Index > 0 &&
-		fi.Erasure.Index <= dataBlocks+parityBlocks &&
-		len(fi.Erasure.Distribution) == (dataBlocks+parityBlocks))
-	return ((dataBlocks >= parityBlocks) &&
-		(dataBlocks != 0) && (parityBlocks != 0) &&
-		correctIndexes)
-}
+
+// Delete marker has no data, no need to check
+// for erasure coding information
 
 // ToObjectInfo - Converts metadata to object info.
-func (fi FileInfo) ToObjectInfo(bucket, object string) ObjectInfo {
-	object = decodeDirObject(object)
-	versionID := fi.VersionID
-	if (globalBucketVersioningSys.Enabled(bucket) || globalBucketVersioningSys.Suspended(bucket)) && versionID == "" {
-		versionID = nullVersionID
-	}
 
-	objInfo := ObjectInfo{
-		IsDir:            HasSuffix(object, SlashSeparator),
-		Bucket:           bucket,
-		Name:             object,
-		VersionID:        versionID,
-		IsLatest:         fi.IsLatest,
-		DeleteMarker:     fi.Deleted,
-		Size:             fi.Size,
-		ModTime:          fi.ModTime,
-		ContentType:      fi.Metadata["content-type"],
-		ContentEncoding:  fi.Metadata["content-encoding"],
-		NumVersions:      fi.NumVersions,
-		SuccessorModTime: fi.SuccessorModTime,
-	}
+// Update expires
 
-	// Update expires
-	var (
-		t time.Time
-		e error
-	)
-	if exp, ok := fi.Metadata["expires"]; ok {
-		if t, e = time.Parse(http.TimeFormat, exp); e == nil {
-			objInfo.Expires = t.UTC()
-		}
-	}
-	objInfo.backendType = BackendErasure
+// Extract etag from metadata.
 
-	// Extract etag from metadata.
-	objInfo.ETag = extractETag(fi.Metadata)
+// Add user tags to the object info
 
-	// Add user tags to the object info
-	tags := fi.Metadata[xhttp.AmzObjectTagging]
-	if len(tags) != 0 {
-		objInfo.UserTags = tags
-	}
+// Add replication status to the object info
 
-	// Add replication status to the object info
-	objInfo.ReplicationStatus = replication.StatusType(fi.Metadata[xhttp.AmzBucketReplicationStatus])
-	if fi.Deleted {
-		objInfo.ReplicationStatus = replication.StatusType(fi.DeleteMarkerReplicationStatus)
-	}
+// etag/md5Sum has already been extracted. We need to
+// remove to avoid it from appearing as part of
+// response headers. e.g, X-OpenStor-* or X-Amz-*.
+// Tags have also been extracted, we remove that as well.
 
-	objInfo.TransitionStatus = fi.TransitionStatus
-	objInfo.TransitionedObject = parseTransitionedObject(fi.Metadata)
+// All the parts per object.
 
-	// etag/md5Sum has already been extracted. We need to
-	// remove to avoid it from appearing as part of
-	// response headers. e.g, X-OpenStor-* or X-Amz-*.
-	// Tags have also been extracted, we remove that as well.
-	objInfo.UserDefined = cleanMetadata(fi.Metadata)
+// Update storage class
 
-	// All the parts per object.
-	objInfo.Parts = fi.Parts
-	if fi.TransitionStatus == lifecycle.TransitionComplete {
-		if parts := parseTransitionRestoreParts(fi.Metadata); parts != nil {
-			objInfo.Parts = parts
-		}
-	}
+// GET readers and metadata-only callers must both use the class bound to
+// this completed transition, even after its lifecycle rule is removed.
 
-	// Update storage class
-	if sc, ok := fi.Metadata[xhttp.AmzStorageClass]; ok {
-		objInfo.StorageClass = sc
-	} else {
-		objInfo.StorageClass = globalOpenStorDefaultStorageClass
-	}
-	// GET readers and metadata-only callers must both use the class bound to
-	// this completed transition, even after its lifecycle rule is removed.
-	if !fi.Deleted && fi.TransitionStatus == lifecycle.TransitionComplete && objInfo.TransitionedObject != nil && objInfo.TransitionedObject.StorageClass != "" {
-		objInfo.StorageClass = objInfo.TransitionedObject.StorageClass
-	}
-	objInfo.VersionPurgeStatus = fi.VersionPurgeStatus
-	// set restore status for transitioned object
-	if ongoing, exp, err := parseRestoreHeaderFromMeta(fi.Metadata); err == nil {
-		objInfo.RestoreOngoing = ongoing
-		objInfo.RestoreExpires = exp
-	}
-	// Success.
-	return objInfo
-}
+// set restore status for transitioned object
+
+// Success.
 
 // objectPartIndex - returns the index of matching object part number.
-func objectPartIndex(parts []ObjectPartInfo, partNumber int) int {
+func objectPartIndex(parts []types.ObjectPartInfo, partNumber int) int {
 	for i, part := range parts {
 		if partNumber == part.Number {
 			return i
@@ -218,121 +88,37 @@ func objectPartIndex(parts []ObjectPartInfo, partNumber int) int {
 }
 
 // AddObjectPart - add a new object part in order.
-func (fi *FileInfo) AddObjectPart(partNumber int, partETag string, partSize int64, actualSize int64) {
-	partInfo := ObjectPartInfo{
-		Number:     partNumber,
-		ETag:       partETag,
-		Size:       partSize,
-		ActualSize: actualSize,
-	}
 
-	// Update part info if it already exists.
-	for i, part := range fi.Parts {
-		if partNumber == part.Number {
-			fi.Parts[i] = partInfo
-			return
-		}
-	}
+// Update part info if it already exists.
 
-	// Proceed to include new part info.
-	fi.Parts = append(fi.Parts, partInfo)
+// Proceed to include new part info.
 
-	// Parts in FileInfo should be in sorted order by part number.
-	sort.Sort(byObjectPartNumber(fi.Parts))
-}
+// Parts in FileInfo should be in sorted order by part number.
 
 // ObjectToPartOffset - translate offset of an object to offset of its individual part.
-func (fi FileInfo) ObjectToPartOffset(ctx context.Context, offset int64) (partIndex int, partOffset int64, err error) {
-	if offset == 0 {
-		// Special case - if offset is 0, then partIndex and partOffset are always 0.
-		return 0, 0, nil
-	}
-	partOffset = offset
-	// Seek until object offset maps to a particular part offset.
-	for i, part := range fi.Parts {
-		partIndex = i
-		// Offset is smaller than size we have reached the proper part offset.
-		if partOffset < part.Size {
-			return partIndex, partOffset, nil
-		}
-		// Continue to towards the next part.
-		partOffset -= part.Size
-	}
-	globalLogger.LogIf(ctx, InvalidRange{})
-	// Offset beyond the size of the object return InvalidRange.
-	return 0, 0, InvalidRange{}
-}
 
-func findFileInfoInQuorum(_ context.Context, metaArr []FileInfo, modTime time.Time, dataDir string, quorum int) (xmv FileInfo, e error) {
-	metaHashes := make([]string, len(metaArr))
-	h := sha256.New()
-	for i, meta := range metaArr {
-		if meta.IsValid() && meta.ModTime.Equal(modTime) && meta.DataDir == dataDir {
-			for _, part := range meta.Parts {
-				h.Write([]byte(fmt.Sprintf("part.%d", part.Number)))
-			}
-			h.Write([]byte(fmt.Sprintf("%v", meta.Erasure.Distribution)))
-			// Local readers require matching inline shard sizes. A completed
-			// remote version remains readable while per-disk cleanup removes
-			// those obsolete bytes at different times.
-			if transitionHasLocalData(meta) {
-				h.Write([]byte(fmt.Sprintf("%v", len(meta.Data))))
-			}
-			// Metadata-only updates retain the source modtime and data directory.
-			// Tags, encryption keys and the tier destination must nevertheless
-			// describe the same snapshot at read quorum. JSON sorts map keys and
-			// unambiguously frames their values, independent of iteration order.
-			h.Write([]byte(meta.TransitionStatus))
-			h.Write([]byte{0})
-			metadata, err := json.Marshal(meta.Metadata)
-			if err != nil {
-				h.Reset()
-				continue
-			}
-			h.Write(metadata)
-			metaHashes[i] = hex.EncodeToString(h.Sum(nil))
-			h.Reset()
-		}
-	}
+// Special case - if offset is 0, then partIndex and partOffset are always 0.
 
-	metaHashCountMap := make(map[string]int)
-	for _, hash := range metaHashes {
-		if hash == "" {
-			continue
-		}
-		metaHashCountMap[hash]++
-	}
+// Seek until object offset maps to a particular part offset.
 
-	maxHash := ""
-	maxCount := 0
-	for hash, count := range metaHashCountMap {
-		if count > maxCount {
-			maxCount = count
-			maxHash = hash
-		}
-	}
+// Offset is smaller than size we have reached the proper part offset.
 
-	if maxCount < quorum {
-		return FileInfo{}, errErasureReadQuorum
-	}
+// Continue to towards the next part.
 
-	for i, hash := range metaHashes {
-		if hash == maxHash {
-			return metaArr[i], nil
-		}
-	}
+// Offset beyond the size of the object return InvalidRange.
 
-	return FileInfo{}, errErasureReadQuorum
+func findFileInfoInQuorum(ctx context.Context, metaArr []types.FileInfo, modTime time.Time, dataDir string, quorum int) (xmv types.FileInfo, e error) {
+	return types.FindFileInfoInQuorum(ctx, metaArr, modTime, dataDir, quorum, xlmeta.TransitionHasLocalData)
 }
 
 // pickValidFileInfo - picks one valid FileInfo content and returns from a
 // slice of FileInfo.
-func pickValidFileInfo(ctx context.Context, metaArr []FileInfo, modTime time.Time, dataDir string, quorum int) (xmv FileInfo, e error) {
+func pickValidFileInfo(ctx context.Context, metaArr []types.FileInfo, modTime time.Time, dataDir string, quorum int) (xmv types.FileInfo, e error) {
 	return findFileInfoInQuorum(ctx, metaArr, modTime, dataDir, quorum)
 }
 
 // writeUniqueFileInfo - writes unique `xl.meta` content for each disk concurrently.
-func writeUniqueFileInfo(ctx context.Context, disks []StorageAPI, bucket, prefix string, files []FileInfo, quorum int) ([]StorageAPI, error) {
+func writeUniqueFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, prefix string, files []types.FileInfo, quorum int) ([]types.StorageAPI, error) {
 	g := errgroup.WithNErrs(len(disks))
 
 	// Start writing `xl.meta` to all disks in parallel.
@@ -340,7 +126,7 @@ func writeUniqueFileInfo(ctx context.Context, disks []StorageAPI, bucket, prefix
 		index := index
 		g.Go(func() error {
 			if disks[index] == nil {
-				return errDiskNotFound
+				return types.ErrDiskNotFound
 			}
 			// Pick one FileInfo for a disk at index.
 			fi := files[index]
@@ -348,7 +134,7 @@ func writeUniqueFileInfo(ctx context.Context, disks []StorageAPI, bucket, prefix
 			if fi.IsValid() {
 				return disks[index].WriteMetadata(ctx, bucket, prefix, fi)
 			}
-			return errCorruptedFormat
+			return types.ErrCorruptedFormat
 		}, index)
 	}
 
@@ -362,7 +148,7 @@ func writeUniqueFileInfo(ctx context.Context, disks []StorageAPI, bucket, prefix
 // Returns per object readQuorum and writeQuorum
 // readQuorum is the min required disks to read data.
 // writeQuorum is the min required disks to write data.
-func objectQuorumFromMeta(ctx context.Context, partsMetaData []FileInfo, errs []error, defaultParityCount int) (objectReadQuorum, objectWriteQuorum int, err error) {
+func objectQuorumFromMeta(ctx context.Context, partsMetaData []types.FileInfo, errs []error, defaultParityCount int) (objectReadQuorum, objectWriteQuorum int, err error) {
 	// get the latest updated Metadata and a count of all the latest updated FileInfo(s)
 	latestFileInfo, err := getLatestFileInfo(ctx, partsMetaData, errs)
 	if err != nil {

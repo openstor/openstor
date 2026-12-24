@@ -5,6 +5,7 @@ package cmd
 import (
 	"net/http"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
@@ -20,7 +21,7 @@ func conditionalCopyWritesSupported() bool {
 
 // Called after signature validation, before reading the source. Conditions
 // belong to the destination; the existing copy-source headers remain separate.
-func setObjectCopyWriteConditions(r *http.Request, opts *ObjectOptions) APIErrorCode {
+func setObjectCopyWriteConditions(r *http.Request, opts *types.ObjectOptions) APIErrorCode {
 	if len(r.Header.Values(xhttp.IfMatch)) != 0 {
 		return ErrNotImplemented
 	}
@@ -50,9 +51,9 @@ func setObjectCopyWriteConditions(r *http.Request, opts *ObjectOptions) APIError
 
 // Object-layer callers must not silently lose a destination condition through
 // a metadata-only copy or a backend that does not implement this contract.
-func checkConditionalCopyOptions(opts ObjectOptions) error {
+func checkConditionalCopyOptions(opts types.ObjectOptions) error {
 	if opts.IfMatch != nil || opts.RequireNewObject && (!conditionalCopyWritesSupported() || opts.VersionID != "") {
-		return NotImplemented{}
+		return types.NotImplemented{}
 	}
 	return nil
 }

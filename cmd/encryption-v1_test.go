@@ -31,6 +31,7 @@ import (
 	"github.com/openstor/openstor-kits/sio"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
@@ -85,44 +86,44 @@ func TestEncryptRequest(t *testing.T) {
 }
 
 var decryptObjectInfoTests = []struct {
-	info    ObjectInfo
+	info    types.ObjectInfo
 	request *http.Request
 	expErr  error
 }{
 	{
-		info:    ObjectInfo{Size: 100},
+		info:    types.ObjectInfo{Size: 100},
 		request: &http.Request{Header: http.Header{}},
 		expErr:  nil,
 	},
 	{
-		info:    ObjectInfo{Size: 100, UserDefined: map[string]string{crypto.MetaAlgorithm: crypto.InsecureSealAlgorithm}},
+		info:    types.ObjectInfo{Size: 100, UserDefined: map[string]string{crypto.MetaAlgorithm: crypto.InsecureSealAlgorithm}},
 		request: &http.Request{Header: http.Header{xhttp.AmzServerSideEncryption: []string{xhttp.AmzEncryptionAES}}},
 		expErr:  nil,
 	},
 	{
-		info:    ObjectInfo{Size: 0, UserDefined: map[string]string{crypto.MetaAlgorithm: crypto.InsecureSealAlgorithm}},
+		info:    types.ObjectInfo{Size: 0, UserDefined: map[string]string{crypto.MetaAlgorithm: crypto.InsecureSealAlgorithm}},
 		request: &http.Request{Header: http.Header{xhttp.AmzServerSideEncryption: []string{xhttp.AmzEncryptionAES}}},
 		expErr:  nil,
 	},
 	{
-		info:    ObjectInfo{Size: 100, UserDefined: map[string]string{crypto.MetaSealedKeySSEC: "EAAfAAAAAAD7v1hQq3PFRUHsItalxmrJqrOq6FwnbXNarxOOpb8jTWONPPKyM3Gfjkjyj6NCf+aB/VpHCLCTBA=="}},
+		info:    types.ObjectInfo{Size: 100, UserDefined: map[string]string{crypto.MetaSealedKeySSEC: "EAAfAAAAAAD7v1hQq3PFRUHsItalxmrJqrOq6FwnbXNarxOOpb8jTWONPPKyM3Gfjkjyj6NCf+aB/VpHCLCTBA=="}},
 		request: &http.Request{Header: http.Header{}},
-		expErr:  errEncryptedObject,
+		expErr:  crypto.ErrEncryptedObject,
 	},
 	{
-		info:    ObjectInfo{Size: 100, UserDefined: map[string]string{}},
+		info:    types.ObjectInfo{Size: 100, UserDefined: map[string]string{}},
 		request: &http.Request{Method: http.MethodGet, Header: http.Header{xhttp.AmzServerSideEncryptionCustomerAlgorithm: []string{xhttp.AmzEncryptionAES}}},
-		expErr:  errInvalidEncryptionParameters,
+		expErr:  crypto.ErrInvalidEncryptionParameters,
 	},
 	{
-		info:    ObjectInfo{Size: 100, UserDefined: map[string]string{}},
+		info:    types.ObjectInfo{Size: 100, UserDefined: map[string]string{}},
 		request: &http.Request{Method: http.MethodHead, Header: http.Header{xhttp.AmzServerSideEncryptionCustomerAlgorithm: []string{xhttp.AmzEncryptionAES}}},
-		expErr:  errInvalidEncryptionParameters,
+		expErr:  crypto.ErrInvalidEncryptionParameters,
 	},
 	{
-		info:    ObjectInfo{Size: 31, UserDefined: map[string]string{crypto.MetaAlgorithm: crypto.InsecureSealAlgorithm}},
+		info:    types.ObjectInfo{Size: 31, UserDefined: map[string]string{crypto.MetaAlgorithm: crypto.InsecureSealAlgorithm}},
 		request: &http.Request{Header: http.Header{xhttp.AmzServerSideEncryptionCustomerAlgorithm: []string{xhttp.AmzEncryptionAES}}},
-		expErr:  errObjectTampered,
+		expErr:  crypto.ErrObjectTampered,
 	},
 }
 
@@ -140,24 +141,24 @@ func TestDecryptObjectInfo(t *testing.T) {
 
 var decryptETagTests = []struct {
 	ObjectKey  crypto.ObjectKey
-	ObjectInfo ObjectInfo
+	ObjectInfo types.ObjectInfo
 	ShouldFail bool
 	ETag       string
 }{
 	{
 		ObjectKey:  [32]byte{},
-		ObjectInfo: ObjectInfo{ETag: "20000f00f27834c9a2654927546df57f9e998187496394d4ee80f3d9978f85f3c7d81f72600cdbe03d80dc5a13d69354"},
+		ObjectInfo: types.ObjectInfo{ETag: "20000f00f27834c9a2654927546df57f9e998187496394d4ee80f3d9978f85f3c7d81f72600cdbe03d80dc5a13d69354"},
 		ETag:       "8ad3fe6b84bf38489e95c701c84355b6",
 	},
 	{
 		ObjectKey:  [32]byte{},
-		ObjectInfo: ObjectInfo{ETag: "20000f00f27834c9a2654927546df57f9e998187496394d4ee80f3d9978f85f3c7d81f72600cdbe03d80dc5a13d6935"},
+		ObjectInfo: types.ObjectInfo{ETag: "20000f00f27834c9a2654927546df57f9e998187496394d4ee80f3d9978f85f3c7d81f72600cdbe03d80dc5a13d6935"},
 		ETag:       "",
 		ShouldFail: true, // ETag is not a valid hex value
 	},
 	{
 		ObjectKey:  [32]byte{},
-		ObjectInfo: ObjectInfo{ETag: "00000f00f27834c9a2654927546df57f9e998187496394d4ee80f3d9978f85f3c7d81f72600cdbe03d80dc5a13d69354"},
+		ObjectInfo: types.ObjectInfo{ETag: "00000f00f27834c9a2654927546df57f9e998187496394d4ee80f3d9978f85f3c7d81f72600cdbe03d80dc5a13d69354"},
 		ETag:       "",
 		ShouldFail: true, // modified ETag
 	},
@@ -165,29 +166,29 @@ var decryptETagTests = []struct {
 	// Special tests for ETags that end with a '-x'
 	{
 		ObjectKey:  [32]byte{},
-		ObjectInfo: ObjectInfo{ETag: "916516b396f0f4d4f2a0e7177557bec4-1"},
+		ObjectInfo: types.ObjectInfo{ETag: "916516b396f0f4d4f2a0e7177557bec4-1"},
 		ETag:       "916516b396f0f4d4f2a0e7177557bec4-1",
 	},
 	{
 		ObjectKey:  [32]byte{},
-		ObjectInfo: ObjectInfo{ETag: "916516b396f0f4d4f2a0e7177557bec4-738"},
+		ObjectInfo: types.ObjectInfo{ETag: "916516b396f0f4d4f2a0e7177557bec4-738"},
 		ETag:       "916516b396f0f4d4f2a0e7177557bec4-738",
 	},
 	{
 		ObjectKey:  [32]byte{},
-		ObjectInfo: ObjectInfo{ETag: "916516b396f0f4d4f2a0e7177557bec4-Q"},
+		ObjectInfo: types.ObjectInfo{ETag: "916516b396f0f4d4f2a0e7177557bec4-Q"},
 		ETag:       "",
 		ShouldFail: true, // Q is not a number
 	},
 	{
 		ObjectKey:  [32]byte{},
-		ObjectInfo: ObjectInfo{ETag: "16516b396f0f4d4f2a0e7177557bec4-1"},
+		ObjectInfo: types.ObjectInfo{ETag: "16516b396f0f4d4f2a0e7177557bec4-1"},
 		ETag:       "",
 		ShouldFail: true, // ETag prefix is not a valid hex value
 	},
 	{
 		ObjectKey:  [32]byte{},
-		ObjectInfo: ObjectInfo{ETag: "16516b396f0f4d4f2a0e7177557bec4-1-2"},
+		ObjectInfo: types.ObjectInfo{ETag: "16516b396f0f4d4f2a0e7177557bec4-1-2"},
 		ETag:       "",
 		ShouldFail: true, // ETag contains multiple: -
 	},
@@ -195,7 +196,7 @@ var decryptETagTests = []struct {
 
 func TestDecryptETag(t *testing.T) {
 	for i, test := range decryptETagTests {
-		etag, err := DecryptETag(test.ObjectKey, test.ObjectInfo)
+		etag, err := crypto.DecryptETag(test.ObjectKey, test.ObjectInfo)
 		if err != nil && !test.ShouldFail {
 			t.Fatalf("Test %d: should succeed but failed: %v", i, err)
 		}
@@ -213,25 +214,24 @@ func TestDecryptETag(t *testing.T) {
 // Tests for issue reproduced when getting the right encrypted
 // offset of the object.
 func TestGetDecryptedRange_Issue50(t *testing.T) {
-	rs, err := parseRequestRangeSpec("bytes=594870256-594870263")
+	rs, err := types.ParseRequestRangeSpec("bytes=594870256-594870263")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	objInfo := ObjectInfo{
+	objInfo := types.ObjectInfo{
 		Bucket: "bucket",
 		Name:   "object",
 		Size:   595160760,
 		UserDefined: map[string]string{
-			crypto.MetaMultipart:                   "",
-			crypto.MetaIV:                          "HTexa=",
-			crypto.MetaAlgorithm:                   "DAREv2-HMAC-SHA256",
-			crypto.MetaSealedKeySSEC:               "IAA8PGAA==",
-			ReservedMetadataPrefix + "actual-size": "594870264",
-			"content-type":                         "application/octet-stream",
-			"etag":                                 "166b1545b4c1535294ee0686678bea8c-2",
+			crypto.MetaMultipart:     "",
+			crypto.MetaIV:            "HTexa=",
+			crypto.MetaAlgorithm:     "DAREv2-HMAC-SHA256",
+			crypto.MetaSealedKeySSEC: "IAA8PGAA==", types.ReservedMetadataPrefix +
+				"actual-size": "594870264", "content-type": "application/octet-stream",
+			"etag": "166b1545b4c1535294ee0686678bea8c-2",
 		},
-		Parts: []ObjectPartInfo{
+		Parts: []types.ObjectPartInfo{
 			{
 				Number:     1,
 				Size:       297580380,
@@ -245,7 +245,7 @@ func TestGetDecryptedRange_Issue50(t *testing.T) {
 		},
 	}
 
-	encOff, encLength, skipLen, seqNumber, partStart, err := objInfo.GetDecryptedRange(rs)
+	encOff, encLength, skipLen, seqNumber, partStart, err := crypto.GetDecryptedRange(&objInfo, rs)
 	if err != nil {
 		t.Fatalf("Test: failed %s", err)
 	}
@@ -290,8 +290,8 @@ func TestGetDecryptedRange(t *testing.T) {
 
 	// Single part object tests
 	var (
-		mkSPObj = func(s int64) ObjectInfo {
-			return ObjectInfo{
+		mkSPObj = func(s int64) types.ObjectInfo {
+			return types.ObjectInfo{
 				Size:        getEncSize(s),
 				UserDefined: udMap(false),
 			}
@@ -300,7 +300,7 @@ func TestGetDecryptedRange(t *testing.T) {
 
 	testSP := []struct {
 		decSz int64
-		oi    ObjectInfo
+		oi    types.ObjectInfo
 	}{
 		{0, mkSPObj(0)},
 		{1, mkSPObj(1)},
@@ -314,7 +314,7 @@ func TestGetDecryptedRange(t *testing.T) {
 	for i, test := range testSP {
 		{
 			// nil range
-			o, l, skip, sn, ps, err := test.oi.GetDecryptedRange(nil)
+			o, l, skip, sn, ps, err := crypto.GetDecryptedRange(&test.oi, nil)
 			if err != nil {
 				t.Errorf("Case %d: unexpected err: %v", i, err)
 			}
@@ -325,7 +325,7 @@ func TestGetDecryptedRange(t *testing.T) {
 
 		if test.decSz >= 10 {
 			// first 10 bytes
-			o, l, skip, sn, ps, err := test.oi.GetDecryptedRange(&HTTPRangeSpec{false, 0, 9})
+			o, l, skip, sn, ps, err := crypto.GetDecryptedRange(&test.oi, &types.HTTPRangeSpec{IsSuffixLength: false, Start: 0, End: 9})
 			if err != nil {
 				t.Errorf("Case %d: unexpected err: %v", i, err)
 			}
@@ -341,7 +341,7 @@ func TestGetDecryptedRange(t *testing.T) {
 		kb32 := int64(32) * humanize.KiByte
 		if test.decSz >= (64+32)*humanize.KiByte {
 			// Skip the first 32Kib, and read the next 64Kib
-			o, l, skip, sn, ps, err := test.oi.GetDecryptedRange(&HTTPRangeSpec{false, kb32, 3*kb32 - 1})
+			o, l, skip, sn, ps, err := crypto.GetDecryptedRange(&test.oi, &types.HTTPRangeSpec{IsSuffixLength: false, Start: kb32, End: 3*kb32 - 1})
 			if err != nil {
 				t.Errorf("Case %d: unexpected err: %v", i, err)
 			}
@@ -356,7 +356,7 @@ func TestGetDecryptedRange(t *testing.T) {
 
 		if test.decSz >= (64*2+32)*humanize.KiByte {
 			// Skip the first 96Kib and read the next 64Kib
-			o, l, skip, sn, ps, err := test.oi.GetDecryptedRange(&HTTPRangeSpec{false, 3 * kb32, 5*kb32 - 1})
+			o, l, skip, sn, ps, err := crypto.GetDecryptedRange(&test.oi, &types.HTTPRangeSpec{IsSuffixLength: false, Start: 3 * kb32, End: 5*kb32 - 1})
 			if err != nil {
 				t.Errorf("Case %d: unexpected err: %v", i, err)
 			}
@@ -374,15 +374,15 @@ func TestGetDecryptedRange(t *testing.T) {
 	// Multipart object tests
 	var (
 		// make a multipart object-info given part sizes
-		mkMPObj = func(sizes []int64) ObjectInfo {
-			r := make([]ObjectPartInfo, len(sizes))
+		mkMPObj = func(sizes []int64) types.ObjectInfo {
+			r := make([]types.ObjectPartInfo, len(sizes))
 			sum := int64(0)
 			for i, s := range sizes {
 				r[i].Number = i
 				r[i].Size = getEncSize(s)
 				sum += r[i].Size
 			}
-			return ObjectInfo{
+			return types.ObjectInfo{
 				Size:        sum,
 				UserDefined: udMap(true),
 				Parts:       r,
@@ -406,7 +406,7 @@ func TestGetDecryptedRange(t *testing.T) {
 			}
 			return sum
 		}
-		esum = func(oi ObjectInfo) int64 {
+		esum = func(oi types.ObjectInfo) int64 {
 			sum := int64(0)
 			for _, i := range oi.Parts {
 				sum += i.Size
@@ -420,7 +420,7 @@ func TestGetDecryptedRange(t *testing.T) {
 	s3 := repeat(maxPartSz, 10000)
 	testMPs := []struct {
 		decSizes []int64
-		oi       ObjectInfo
+		oi       types.ObjectInfo
 	}{
 		{s1, mkMPObj(s1)},
 		{s2, mkMPObj(s2)},
@@ -499,7 +499,7 @@ func TestGetDecryptedRange(t *testing.T) {
 	for i, test := range testMPs {
 		{
 			// nil range
-			o, l, skip, sn, ps, err := test.oi.GetDecryptedRange(nil)
+			o, l, skip, sn, ps, err := crypto.GetDecryptedRange(&test.oi, nil)
 			if err != nil {
 				t.Errorf("Case %d: unexpected err: %v", i, err)
 			}
@@ -514,7 +514,7 @@ func TestGetDecryptedRange(t *testing.T) {
 		// for the read.
 		if lsum(test.decSizes) >= 2*humanize.MiByte {
 			skipLen, readLen := int64(1)*humanize.MiByte, int64(1)*humanize.MiByte
-			o, l, skip, sn, ps, err := test.oi.GetDecryptedRange(&HTTPRangeSpec{false, skipLen, skipLen + readLen - 1})
+			o, l, skip, sn, ps, err := crypto.GetDecryptedRange(&test.oi, &types.HTTPRangeSpec{IsSuffixLength: false, Start: skipLen, End: skipLen + readLen - 1})
 			if err != nil {
 				t.Errorf("Case %d: unexpected err: %v", i, err)
 			}
@@ -533,7 +533,7 @@ func TestGetDecryptedRange(t *testing.T) {
 		// for the read.
 		readLen := int64(6)*humanize.MiByte + 1
 		if lsum(test.decSizes) >= readLen {
-			o, l, skip, sn, ps, err := test.oi.GetDecryptedRange(&HTTPRangeSpec{true, -readLen, -1})
+			o, l, skip, sn, ps, err := crypto.GetDecryptedRange(&test.oi, &types.HTTPRangeSpec{IsSuffixLength: true, Start: -readLen, End: -1})
 			if err != nil {
 				t.Errorf("Case %d: unexpected err: %v", i, err)
 			}

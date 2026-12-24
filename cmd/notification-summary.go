@@ -18,6 +18,7 @@
 package cmd
 
 import (
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -32,7 +33,7 @@ func GetTotalCapacity(diskInfo []madmin.Disk) (capacity uint64) {
 
 // GetTotalUsableCapacity gets the total usable capacity in the cluster.
 // This value is not an accurate representation of total usable in a multi-tenant deployment.
-func GetTotalUsableCapacity(diskInfo []madmin.Disk, s StorageInfo) (capacity float64) {
+func GetTotalUsableCapacity(diskInfo []madmin.Disk, s types.StorageInfo) (capacity float64) {
 	raw := GetTotalCapacity(diskInfo)
 	var approxDataBlocks float64
 	var actualDisks float64
@@ -54,7 +55,7 @@ func GetTotalCapacityFree(diskInfo []madmin.Disk) (capacity uint64) {
 
 // GetTotalUsableCapacityFree gets the total usable capacity free in the cluster.
 // This value is not an accurate representation of total free in a multi-tenant deployment.
-func GetTotalUsableCapacityFree(diskInfo []madmin.Disk, s StorageInfo) (capacity float64) {
+func GetTotalUsableCapacityFree(diskInfo []madmin.Disk, s types.StorageInfo) (capacity float64) {
 	raw := GetTotalCapacityFree(diskInfo)
 	var approxDataBlocks float64
 	var actualDisks float64

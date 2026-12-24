@@ -23,6 +23,7 @@ import (
 	"io"
 
 	"github.com/klauspost/reedsolomon"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // getDataBlockLen - get length of data blocks from encoded blocks.
@@ -40,8 +41,8 @@ func getDataBlockLen(enBlocks [][]byte, dataBlocks int) int {
 func writeDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, dataBlocks int, offset int64, length int64) (int64, error) {
 	// Offset and out size cannot be negative.
 	if offset < 0 || length < 0 {
-		globalLogger.LogIf(ctx, errUnexpected)
-		return 0, errUnexpected
+		globalLogger.LogIf(ctx, types.ErrUnexpected)
+		return 0, types.ErrUnexpected
 	}
 
 	// Do we have enough blocks?

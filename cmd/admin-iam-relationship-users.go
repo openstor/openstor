@@ -14,6 +14,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
@@ -48,14 +49,14 @@ func decodeRelationshipUserBody(data []byte) (iamRelationshipUserRequest, error)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	token, err := decoder.Token()
 	if err != nil || token != json.Delim('{') {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	seen := map[string]bool{}
 	for decoder.More() {
 		key, err := decoder.Token()
 		name, ok := key.(string)
 		if err != nil || !ok || seen[name] {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		seen[name] = true
 		switch name {
@@ -64,16 +65,16 @@ func decodeRelationshipUserBody(data []byte) (iamRelationshipUserRequest, error)
 		case "target":
 			err = decoder.Decode(&result.Target)
 		default:
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 		if err != nil {
-			return result, errInvalidArgument
+			return result, types.ErrInvalidArgument
 		}
 	}
 	end, err := decoder.Token()
 	_, valid := relationshipUserAction(result.Action)
 	if err != nil || end != json.Delim('}') || decoder.Decode(new(any)) != io.EOF || !valid || !validIAMBindingName(result.Target) || !seen["action"] || !seen["target"] {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	return result, nil
 }
@@ -85,7 +86,7 @@ func (sys *IAMSys) mutateNativeRelationshipUser(ctx context.Context, args iamRel
 		return result, err
 	}
 	if !sys.Initialized() {
-		return result, errServerNotInitialized
+		return result, types.ErrServerNotInitialized
 	}
 	sys.store.lock()
 	defer sys.store.unlock()
@@ -117,7 +118,7 @@ func (sys *IAMSys) mutateNativeRelationshipUser(ctx context.Context, args iamRel
 	}
 	credential := sys.iamUsersMap[args.Target]
 	if credential.ParentUser != "" {
-		return result, errIAMActionNotAllowed
+		return result, types.ErrIAMActionNotAllowed
 	}
 	// Every action needs an authoritative child set, including status changes:
 	// malformed linked regular credentials do not obey service/STS parent rules.
@@ -125,7 +126,7 @@ func (sys *IAMSys) mutateNativeRelationshipUser(ctx context.Context, args iamRel
 	for key, child := range sys.iamUsersMap {
 		if child.ParentUser == args.Target {
 			if !child.IsTemp() && !child.IsServiceAccount() {
-				return result, errIAMActionNotAllowed
+				return result, types.ErrIAMActionNotAllowed
 			}
 			children = append(children, key)
 		}
@@ -171,13 +172,13 @@ func (sys *IAMSys) mutateNativeRelationshipUser(ctx context.Context, args iamRel
 				mappingKind = stsUser
 			}
 			if _, mapped := sys.iamUserPolicyMap[key]; mapped {
-				if err := sys.store.deleteMappedPolicy(ctx, key, mappingKind, false); err != nil && !errors.Is(err, errNoSuchPolicy) {
+				if err := sys.store.deleteMappedPolicy(ctx, key, mappingKind, false); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
 					return result, errIAMRelationshipCommitted
 				}
 				delete(sys.iamUserPolicyMap, key)
 				sys.nativeIdentityEpoch++
 			}
-			if err := sys.store.deleteUserIdentity(ctx, key, kind); err != nil && !errors.Is(err, errNoSuchUser) {
+			if err := sys.store.deleteUserIdentity(ctx, key, kind); err != nil && !errors.Is(err, types.ErrNoSuchUser) {
 				return result, errIAMRelationshipCommitted
 			}
 			delete(sys.iamUsersMap, key)
@@ -185,12 +186,12 @@ func (sys *IAMSys) mutateNativeRelationshipUser(ctx context.Context, args iamRel
 			delete(sys.iamUserPolicyMap, key)
 			delete(sys.iamUserGroupMemberships, key)
 		}
-		if err := sys.store.deleteMappedPolicy(ctx, args.Target, regularUser, false); err != nil && !errors.Is(err, errNoSuchPolicy) {
+		if err := sys.store.deleteMappedPolicy(ctx, args.Target, regularUser, false); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
 			return result, errIAMRelationshipCommitted
 		}
 		delete(sys.iamUserPolicyMap, args.Target)
 		sys.nativeIdentityEpoch++
-		if err := sys.store.deleteUserIdentity(ctx, args.Target, regularUser); err != nil && !errors.Is(err, errNoSuchUser) {
+		if err := sys.store.deleteUserIdentity(ctx, args.Target, regularUser); err != nil && !errors.Is(err, types.ErrNoSuchUser) {
 			return result, errIAMRelationshipCommitted
 		}
 		delete(sys.iamUsersMap, args.Target)

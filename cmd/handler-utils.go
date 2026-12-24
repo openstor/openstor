@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/handlers"
@@ -132,7 +133,7 @@ func extractMetadata(ctx context.Context, r *http.Request) (metadata map[string]
 
 	// https://github.com/google/security-research/security/advisories/GHSA-76wf-9vgp-pj7w
 	for k := range metadata {
-		if equals(k, xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5) {
+		if types.Equals(k, xhttp.AmzMetaUnencryptedContentLength, xhttp.AmzMetaUnencryptedContentMD5) {
 			delete(metadata, k)
 		}
 	}
@@ -162,8 +163,8 @@ func extractMetadata(ctx context.Context, r *http.Request) (metadata map[string]
 // extractMetadata extracts metadata from map values.
 func extractMetadataFromMime(ctx context.Context, v textproto.MIMEHeader, m map[string]string) error {
 	if v == nil {
-		globalLogger.LogIf(ctx, errInvalidArgument)
-		return errInvalidArgument
+		globalLogger.LogIf(ctx, types.ErrInvalidArgument)
+		return types.ErrInvalidArgument
 	}
 
 	nv := make(textproto.MIMEHeader, len(v))
@@ -208,7 +209,7 @@ func extractMetadataFromMime(ctx context.Context, v textproto.MIMEHeader, m map[
 
 // The Query string for the redirect URL the client is
 // redirected on successful upload.
-func getRedirectPostRawQuery(objInfo ObjectInfo) string {
+func getRedirectPostRawQuery(objInfo types.ObjectInfo) string {
 	redirectValues := make(url.Values)
 	redirectValues.Set("bucket", objInfo.Bucket)
 	redirectValues.Set("key", objInfo.Name)
@@ -293,8 +294,8 @@ func validateFormFieldSize(ctx context.Context, formValues http.Header) error {
 	for k := range formValues {
 		// Check if value's field exceeds S3 limit
 		if int64(len(formValues.Get(k))) > maxFormFieldSize {
-			globalLogger.LogIf(ctx, errSizeUnexpected)
-			return errSizeUnexpected
+			globalLogger.LogIf(ctx, types.ErrSizeUnexpected)
+			return types.ErrSizeUnexpected
 		}
 	}
 
@@ -336,8 +337,8 @@ func extractPostPolicyFormValues(ctx context.Context, form *multipart.Form) (fil
 		canonicalFormName := http.CanonicalHeaderKey(k)
 		if canonicalFormName == "File" {
 			if len(v) == 0 {
-				globalLogger.LogIf(ctx, errInvalidArgument)
-				return nil, "", 0, nil, errInvalidArgument
+				globalLogger.LogIf(ctx, types.ErrInvalidArgument)
+				return nil, "", 0, nil, types.ErrInvalidArgument
 			}
 			// Fetch fileHeader which has the uploaded file information
 			fileHeader := v[0]
@@ -435,7 +436,7 @@ func getResource(path string, host string, domains []string) (string, error) {
 			continue
 		}
 		bucket := strings.TrimSuffix(host, "."+domain)
-		return SlashSeparator + pathJoin(bucket, path), nil
+		return types.SlashSeparator + types.PathJoin(bucket, path), nil
 	}
 	return path, nil
 }
@@ -562,7 +563,7 @@ func getHostName(r *http.Request) (hostName string) {
 }
 
 // Proxy any request to an endpoint.
-func proxyRequest(_ context.Context, w http.ResponseWriter, r *http.Request, ep ProxyEndpoint) (success bool) {
+func proxyRequest(_ context.Context, w http.ResponseWriter, r *http.Request, ep types.ProxyEndpoint) (success bool) {
 	success = true
 
 	// Make sure we remove any existing headers before

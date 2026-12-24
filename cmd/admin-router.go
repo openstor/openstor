@@ -18,13 +18,14 @@
 package cmd
 
 import (
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
 	adminPathPrefix       = openstorReservedBucketPath + "/admin"
 	adminAPIVersion       = madmin.AdminAPIVersion
-	adminAPIVersionPrefix = SlashSeparator + adminAPIVersion
+	adminAPIVersionPrefix = types.SlashSeparator + adminAPIVersion
 )
 
 // adminAPIHandlers provides HTTP handlers for OpenStor admin API.

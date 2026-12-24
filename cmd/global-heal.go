@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -68,7 +69,7 @@ func newBgHealSequence() *healSequence {
 }
 
 // getBackgroundHealStatus will return the
-func getBackgroundHealStatus(ctx context.Context, o ObjectLayer) (madmin.BgHealState, bool) {
+func getBackgroundHealStatus(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, bool) {
 	if globalBackgroundHealState == nil {
 		return madmin.BgHealState{}, false
 	}
@@ -159,25 +160,25 @@ func mustGetHealSequence(ctx context.Context) *healSequence {
 }
 
 // healErasureSet lists and heals all objects in a specific erasure set
-func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketInfo, tracker *healingTracker) error {
+func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []types.BucketInfo, tracker *types.HealingTracker) error {
 	bgSeq := mustGetHealSequence(ctx)
 	if bgSeq == nil {
 		return ctx.Err()
 	}
-	buckets = append(buckets, BucketInfo{
-		Name: pathJoin(openstorMetaBucket, openstorConfigPrefix),
+	buckets = append(buckets, types.BucketInfo{
+		Name: types.PathJoin(types.OpenStorMetaBucket, openstorConfigPrefix),
 	})
 
 	// Try to pro-actively heal backend-encrypted file.
-	if _, err := er.HealObject(ctx, openstorMetaBucket, backendEncryptedFile, "", madmin.HealOpts{}); err != nil {
-		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+	if _, err := er.HealObject(ctx, types.OpenStorMetaBucket, backendEncryptedFile, "", madmin.HealOpts{}); err != nil {
+		if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 			globalLogger.LogIf(ctx, err)
 		}
 	}
 
 	// Heal all buckets with all objects
 	for _, bucket := range buckets {
-		if tracker.isHealed(bucket.Name) {
+		if tracker.IsHealed(bucket.Name) {
 			continue
 		}
 		var forwardTo string
@@ -187,14 +188,14 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 				forwardTo = tracker.Bucket
 			} else {
 				// Reset to where last bucket ended if resuming.
-				tracker.resume()
+				tracker.Resume()
 			}
 		}
 		tracker.Object = ""
 		tracker.Bucket = bucket.Name
 		// Heal current bucket
 		if _, err := er.HealBucket(ctx, bucket.Name, madmin.HealOpts{}); err != nil {
-			if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+			if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 				globalLogger.LogIf(ctx, err)
 			}
 		}
@@ -220,7 +221,7 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 			// We might land at .metacache, .trash, .multipart
 			// no need to heal them skip, only when bucket
 			// is '.openstor.sys'
-			if bucket.Name == openstorMetaBucket {
+			if bucket.Name == types.OpenStorMetaBucket {
 				if wildcard.Match("buckets/*/.metacache/*", entry.name) {
 					return
 				}
@@ -240,7 +241,7 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 			for _, version := range fivs.Versions {
 				if _, err := er.HealObject(ctx, bucket.Name, version.Name, version.VersionID, madmin.HealOpts{
 					ScanMode: madmin.HealNormalScan, Remove: healDeleteDangling}); err != nil {
-					if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+					if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 						// If not deleted, assume they failed.
 						tracker.ObjectsFailed++
 						tracker.BytesFailed += uint64(version.Size)
@@ -254,7 +255,7 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 			}
 			tracker.Object = entry.name
 			if time.Since(tracker.LastUpdate) > time.Minute {
-				globalLogger.LogIf(ctx, tracker.update(ctx))
+				globalLogger.LogIf(ctx, updateHealingTracker(ctx, tracker))
 			}
 		}
 
@@ -288,8 +289,8 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 			return ctx.Err()
 		default:
 			globalLogger.LogIf(ctx, err)
-			tracker.bucketDone(bucket.Name)
-			globalLogger.LogIf(ctx, tracker.update(ctx))
+			tracker.BucketDone(bucket.Name)
+			globalLogger.LogIf(ctx, updateHealingTracker(ctx, tracker))
 		}
 	}
 	tracker.Object = ""

@@ -4114,6 +4114,42 @@
       },
       {
         "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrEncryptedObject",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrInvalidSSEParameters",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrKMSNotConfigured",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrObjectTampered",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrInvalidEncryptionParameters",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrInvalidDecompressedSize",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
         "file": "internal/crypto/header.go",
         "name": "SSECopy",
         "reason": "immutable zero-size SSE protocol selector value"
@@ -4171,6 +4207,360 @@
         "file": "internal/logger/utils.go",
         "name": "ansiRE",
         "reason": "compiled immutable validation/rendering regexp"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/erasure_errors.go",
+        "name": "ErrErasureReadQuorum",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/erasure_errors.go",
+        "name": "ErrErasureWriteQuorum",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/erasure_errors.go",
+        "name": "ErrNoHealRequired",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/object_datatypes.go",
+        "name": "ObjectsHistogramIntervals",
+        "reason": "immutable object-size histogram interval table"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrUnexpected",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrCorruptedFormat",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrUnformattedDisk",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrInconsistentDisk",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrUnsupportedDisk",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrDiskFull",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrDiskNotDir",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrDiskNotFound",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrFaultyRemoteDisk",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrFaultyDisk",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrDiskAccessDenied",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrFileNotFound",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrFileVersionNotFound",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrTooManyOpenFiles",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrFileNameTooLong",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrVolumeExists",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrIsNotRegular",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrPathNotFound",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrVolumeNotFound",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrVolumeNotEmpty",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrVolumeAccessDenied",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrFileAccessDenied",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrFileCorrupt",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrFileParentIsFile",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrBitrotHashAlgoInvalid",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrCrossDeviceLink",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrMinDiskSize",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrLessData",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrMoreData",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrDoneForNow",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "ErrSkipFile",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "BaseErrs",
+        "reason": "static slice of storage error sentinels used for quorum matching"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/storage_errors.go",
+        "name": "BaseIgnoredErrs",
+        "reason": "static slice of storage error sentinels used for quorum matching"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrInvalidArgument",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrMethodNotAllowed",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrSignatureMismatch",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrSizeUnexpected",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrDataTooLarge",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrDataTooSmall",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrServerNotInitialized",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrRPCAPIVersionUnsupported",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrServerTimeMismatch",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrInvalidRange",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrInvalidRangeSource",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrNotFirstDisk",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrFirstDiskWait",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrInvalidDecompressedSize",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrNoSuchUser",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrNoSuchServiceAccount",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrNoSuchGroup",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrGroupNotEmpty",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrNoSuchPolicy",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrIAMActionNotAllowed",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrIAMNotInitialized",
+        "reason": "static storage error sentinel value"
+      },
+      {
+        "package": "internal/storage/types",
+        "file": "internal/storage/types/typed_errors.go",
+        "name": "ErrUploadIDNotFound",
+        "reason": "static storage error sentinel value"
       }
     ],
     "serviceLocatorAllowlist": []
@@ -4266,7 +4656,8 @@
           "internal/storage/lock",
           "pkg/hash",
           "pkg/madmin",
-          "pkg/bucket/replication"
+          "pkg/bucket/replication",
+          "pkg/bucket/lifecycle"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/",

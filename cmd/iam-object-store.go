@@ -26,6 +26,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -36,10 +37,10 @@ type IAMObjectStore struct {
 	// Protect assignment to objAPI
 	sync.RWMutex
 
-	objAPI ObjectLayer
+	objAPI types.ObjectLayer
 }
 
-func newIAMObjectStore(objAPI ObjectLayer) *IAMObjectStore {
+func newIAMObjectStore(objAPI types.ObjectLayer) *IAMObjectStore {
 	return &IAMObjectStore{objAPI: objAPI}
 }
 
@@ -96,7 +97,7 @@ func (iamOS *IAMObjectStore) loadPolicyDoc(ctx context.Context, policy string, m
 	err := iamOS.loadIAMConfig(ctx, &p, getPolicyDocPath(policy))
 	if err != nil {
 		if err == errConfigNotFound {
-			return errNoSuchPolicy
+			return types.ErrNoSuchPolicy
 		}
 		return err
 	}
@@ -111,7 +112,7 @@ func (iamOS *IAMObjectStore) loadPolicyDocs(ctx context.Context, m map[string]ia
 		}
 
 		policyName := path.Dir(item.Item)
-		if err := iamOS.loadPolicyDoc(ctx, policyName, m); err != nil && err != errNoSuchPolicy {
+		if err := iamOS.loadPolicyDoc(ctx, policyName, m); err != nil && err != types.ErrNoSuchPolicy {
 			return err
 		}
 	}
@@ -123,7 +124,7 @@ func (iamOS *IAMObjectStore) loadUser(ctx context.Context, user string, userType
 	err := iamOS.loadIAMConfig(ctx, &u, getUserIdentityPath(user, userType))
 	if err != nil {
 		if err == errConfigNotFound {
-			return errNoSuchUser
+			return types.ErrNoSuchUser
 		}
 		return err
 	}
@@ -160,7 +161,7 @@ func (iamOS *IAMObjectStore) loadUsers(ctx context.Context, userType IAMUserType
 		}
 
 		userName := path.Dir(item.Item)
-		if err := iamOS.loadUser(ctx, userName, userType, m); err != nil && err != errNoSuchUser {
+		if err := iamOS.loadUser(ctx, userName, userType, m); err != nil && err != types.ErrNoSuchUser {
 			return err
 		}
 	}
@@ -172,7 +173,7 @@ func (iamOS *IAMObjectStore) loadGroup(ctx context.Context, group string, m map[
 	err := iamOS.loadIAMConfig(ctx, &g, getGroupInfoPath(group))
 	if err != nil {
 		if err == errConfigNotFound {
-			return errNoSuchGroup
+			return types.ErrNoSuchGroup
 		}
 		return err
 	}
@@ -187,7 +188,7 @@ func (iamOS *IAMObjectStore) loadGroups(ctx context.Context, m map[string]GroupI
 		}
 
 		group := path.Dir(item.Item)
-		if err := iamOS.loadGroup(ctx, group, m); err != nil && err != errNoSuchGroup {
+		if err := iamOS.loadGroup(ctx, group, m); err != nil && err != types.ErrNoSuchGroup {
 			return err
 		}
 	}
@@ -201,7 +202,7 @@ func (iamOS *IAMObjectStore) loadMappedPolicy(ctx context.Context, name string, 
 	err := iamOS.loadIAMConfig(ctx, &p, getMappedPolicyPath(name, userType, isGroup))
 	if err != nil {
 		if err == errConfigNotFound {
-			return errNoSuchPolicy
+			return types.ErrNoSuchPolicy
 		}
 		return err
 	}
@@ -230,7 +231,7 @@ func (iamOS *IAMObjectStore) loadMappedPolicies(ctx context.Context, userType IA
 
 		policyFile := item.Item
 		userOrGroupName := strings.TrimSuffix(policyFile, ".json")
-		if err := iamOS.loadMappedPolicy(ctx, userOrGroupName, userType, isGroup, m); err != nil && err != errNoSuchPolicy {
+		if err := iamOS.loadMappedPolicy(ctx, userOrGroupName, userType, isGroup, m); err != nil && err != types.ErrNoSuchPolicy {
 			return err
 		}
 	}
@@ -261,7 +262,7 @@ func (iamOS *IAMObjectStore) saveGroupInfo(ctx context.Context, name string, gi 
 func (iamOS *IAMObjectStore) deletePolicyDoc(ctx context.Context, name string) error {
 	err := iamOS.deleteIAMConfig(ctx, getPolicyDocPath(name))
 	if err == errConfigNotFound {
-		err = errNoSuchPolicy
+		err = types.ErrNoSuchPolicy
 	}
 	return err
 }
@@ -269,7 +270,7 @@ func (iamOS *IAMObjectStore) deletePolicyDoc(ctx context.Context, name string) e
 func (iamOS *IAMObjectStore) deleteMappedPolicy(ctx context.Context, name string, userType IAMUserType, isGroup bool) error {
 	err := iamOS.deleteIAMConfig(ctx, getMappedPolicyPath(name, userType, isGroup))
 	if err == errConfigNotFound {
-		err = errNoSuchPolicy
+		err = types.ErrNoSuchPolicy
 	}
 	return err
 }
@@ -277,7 +278,7 @@ func (iamOS *IAMObjectStore) deleteMappedPolicy(ctx context.Context, name string
 func (iamOS *IAMObjectStore) deleteUserIdentity(ctx context.Context, name string, userType IAMUserType) error {
 	err := iamOS.deleteIAMConfig(ctx, getUserIdentityPath(name, userType))
 	if err == errConfigNotFound {
-		err = errNoSuchUser
+		err = types.ErrNoSuchUser
 	}
 	return err
 }
@@ -285,7 +286,7 @@ func (iamOS *IAMObjectStore) deleteUserIdentity(ctx context.Context, name string
 func (iamOS *IAMObjectStore) deleteGroupInfo(ctx context.Context, name string) error {
 	err := iamOS.deleteIAMConfig(ctx, getGroupInfoPath(name))
 	if err == errConfigNotFound {
-		err = errNoSuchGroup
+		err = types.ErrNoSuchGroup
 	}
 	return err
 }
@@ -300,16 +301,16 @@ type itemOrErr struct {
 // prefix. If dirs is true, only directories are listed, otherwise
 // only objects are listed. All returned items have the pathPrefix
 // removed from their names.
-func listIAMConfigItems(ctx context.Context, objAPI ObjectLayer, pathPrefix string) <-chan itemOrErr {
+func listIAMConfigItems(ctx context.Context, objAPI types.ObjectLayer, pathPrefix string) <-chan itemOrErr {
 	ch := make(chan itemOrErr)
 
 	go func() {
 		defer close(ch)
 
 		// Allocate new results channel to receive ObjectInfo.
-		objInfoCh := make(chan ObjectInfo)
+		objInfoCh := make(chan types.ObjectInfo)
 
-		if err := objAPI.Walk(ctx, openstorMetaBucket, pathPrefix, objInfoCh, ObjectOptions{}); err != nil {
+		if err := objAPI.Walk(ctx, types.OpenStorMetaBucket, pathPrefix, objInfoCh, types.ObjectOptions{}); err != nil {
 			select {
 			case ch <- itemOrErr{Err: err}:
 			case <-ctx.Done():
@@ -319,7 +320,7 @@ func listIAMConfigItems(ctx context.Context, objAPI ObjectLayer, pathPrefix stri
 
 		for obj := range objInfoCh {
 			item := strings.TrimPrefix(obj.Name, pathPrefix)
-			item = strings.TrimSuffix(item, SlashSeparator)
+			item = strings.TrimSuffix(item, types.SlashSeparator)
 			select {
 			case ch <- itemOrErr{Item: item}:
 			case <-ctx.Done():

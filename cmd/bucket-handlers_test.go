@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 )
 
@@ -33,9 +34,9 @@ func TestRemoveBucketHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testRemoveBucketHandler, []string{"RemoveBucket"})
 }
 
-func testRemoveBucketHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testRemoveBucketHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
-	_, err := obj.PutObject(GlobalContext, bucketName, "test-object", mustGetPutObjReader(t, bytes.NewReader([]byte{}), int64(0), "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), ObjectOptions{})
+	_, err := obj.PutObject(GlobalContext, bucketName, "test-object", mustGetPutObjReader(t, bytes.NewReader([]byte{}), int64(0), "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), types.ObjectOptions{})
 	// if object upload fails stop the test.
 	if err != nil {
 		t.Fatalf("Error uploading object: <ERROR> %v", err)
@@ -65,7 +66,7 @@ func TestGetBucketLocationHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testGetBucketLocationHandler, []string{"GetBucketLocation"})
 }
 
-func testGetBucketLocationHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testGetBucketLocationHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	// test cases with sample input and expected output.
@@ -100,7 +101,7 @@ func testGetBucketLocationHandler(obj ObjectLayer, instanceType, bucketName stri
 			expectedRespStatus: http.StatusForbidden,
 			locationResponse:   []byte(""),
 			errorResponse: APIErrorResponse{
-				Resource: SlashSeparator + bucketName + SlashSeparator,
+				Resource: types.SlashSeparator + bucketName + types.SlashSeparator,
 				Code:     "InvalidAccessKeyId",
 				Message:  "The Access Key Id you provided does not exist in our records.",
 			},
@@ -180,7 +181,7 @@ func TestHeadBucketHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testHeadBucketHandler, []string{"HeadBucket"})
 }
 
-func testHeadBucketHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testHeadBucketHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	// test cases with sample input and expected output.
@@ -272,7 +273,7 @@ func TestListMultipartUploadsHandler(t *testing.T) {
 }
 
 // testListMultipartUploadsHandler - Tests validate listing of multipart uploads.
-func testListMultipartUploadsHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testListMultipartUploadsHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	// Collection of non-exhaustive ListMultipartUploads test cases, valid errors
@@ -382,7 +383,7 @@ func testListMultipartUploadsHandler(obj ObjectLayer, instanceType, bucketName s
 			prefix:             "",
 			keyMarker:          "",
 			uploadIDMarker:     "",
-			delimiter:          SlashSeparator,
+			delimiter:          types.SlashSeparator,
 			maxUploads:         "100",
 			accessKey:          credentials.AccessKey,
 			secretKey:          credentials.SecretKey,
@@ -495,7 +496,7 @@ func TestListBucketsHandler(t *testing.T) {
 }
 
 // testListBucketsHandler - Tests validate listing of buckets.
-func testListBucketsHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testListBucketsHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	testCases := []struct {
@@ -573,7 +574,7 @@ func TestAPIDeleteMultipleObjectsHandler(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPIDeleteMultipleObjectsHandler, []string{"DeleteMultipleObjects"})
 }
 
-func testAPIDeleteMultipleObjectsHandler(obj ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+func testAPIDeleteMultipleObjectsHandler(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
 	credentials auth.Credentials, t *testing.T) {
 
 	var err error
@@ -584,7 +585,7 @@ func testAPIDeleteMultipleObjectsHandler(obj ObjectLayer, instanceType, bucketNa
 	for i := 0; i < 10; i++ {
 		objectName := "test-object-" + strconv.Itoa(i)
 		// uploading the object.
-		_, err = obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader(contentBytes), int64(len(contentBytes)), "", sha256sum), ObjectOptions{})
+		_, err = obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader(contentBytes), int64(len(contentBytes)), "", sha256sum), types.ObjectOptions{})
 		// if object upload fails stop the test.
 		if err != nil {
 			t.Fatalf("Put Object %d:  Error uploading object: <ERROR> %v", i, err)
@@ -594,9 +595,9 @@ func testAPIDeleteMultipleObjectsHandler(obj ObjectLayer, instanceType, bucketNa
 		objectNames = append(objectNames, objectName)
 	}
 
-	getObjectToDeleteList := func(objectNames []string) (objectList []ObjectToDelete) {
+	getObjectToDeleteList := func(objectNames []string) (objectList []types.ObjectToDelete) {
 		for _, objectName := range objectNames {
-			objectList = append(objectList, ObjectToDelete{
+			objectList = append(objectList, types.ObjectToDelete{
 				ObjectName: objectName,
 			})
 		}
@@ -604,7 +605,7 @@ func testAPIDeleteMultipleObjectsHandler(obj ObjectLayer, instanceType, bucketNa
 		return objectList
 	}
 
-	getDeleteErrorList := func(objects []ObjectToDelete) (deleteErrorList []DeleteError) {
+	getDeleteErrorList := func(objects []types.ObjectToDelete) (deleteErrorList []DeleteError) {
 		for _, obj := range objects {
 			deleteErrorList = append(deleteErrorList, DeleteError{
 				Code:    errorCodes[ErrAccessDenied].Code,
@@ -624,9 +625,9 @@ func testAPIDeleteMultipleObjectsHandler(obj ObjectLayer, instanceType, bucketNa
 	// generate multi objects delete response.
 	successRequest0 := encodeResponse(requestList[0])
 
-	deletedObjects := make([]DeletedObject, len(requestList[0].Objects))
+	deletedObjects := make([]types.DeletedObject, len(requestList[0].Objects))
 	for i := range requestList[0].Objects {
-		deletedObjects[i] = DeletedObject{
+		deletedObjects[i] = types.DeletedObject{
 			ObjectName: requestList[0].Objects[i].ObjectName,
 		}
 	}
@@ -636,9 +637,9 @@ func testAPIDeleteMultipleObjectsHandler(obj ObjectLayer, instanceType, bucketNa
 
 	successRequest1 := encodeResponse(requestList[1])
 
-	deletedObjects = make([]DeletedObject, len(requestList[1].Objects))
+	deletedObjects = make([]types.DeletedObject, len(requestList[1].Objects))
 	for i := range requestList[0].Objects {
-		deletedObjects[i] = DeletedObject{
+		deletedObjects[i] = types.DeletedObject{
 			ObjectName: requestList[1].Objects[i].ObjectName,
 		}
 	}

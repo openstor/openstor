@@ -22,6 +22,8 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // localMetacacheMgr is the *local* manager for this peer.
@@ -127,7 +129,7 @@ func (m *metacacheManager) updateCacheEntry(update metacache) (metacache, error)
 	}
 
 	// We should have either a trashed bucket or this
-	return metacache{}, errVolumeNotFound
+	return metacache{}, types.ErrVolumeNotFound
 }
 
 // getBucket will get a bucket metacache or load it from disk if needed.
@@ -244,7 +246,7 @@ func (o listPathOptions) checkMetacacheState(ctx context.Context, rpc *peerRESTC
 	}
 
 	if cache.status == scanStateNone || cache.fileNotFound {
-		return errFileNotFound
+		return types.ErrFileNotFound
 	}
 	if cache.status == scanStateSuccess || cache.status == scanStateStarted {
 		if time.Since(cache.lastUpdate) > metacacheMaxRunningAge {

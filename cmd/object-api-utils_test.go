@@ -28,6 +28,8 @@ import (
 	"github.com/klauspost/compress/s2"
 	"github.com/openstor/openstor/internal/config/compress"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/trie"
 )
 
@@ -154,18 +156,18 @@ func TestIsValidObjectName(t *testing.T) {
 // Tests getCompleteMultipartMD5
 func TestGetCompleteMultipartMD5(t *testing.T) {
 	testCases := []struct {
-		parts          []CompletePart
+		parts          []types.CompletePart
 		expectedResult string
 		expectedErr    string
 	}{
 		// Wrong MD5 hash string, returns md5um of hash
-		{[]CompletePart{{ETag: "wrong-md5-hash-string"}}, "0deb8cb07527b4b2669c861cb9653607-1", ""},
+		{[]types.CompletePart{{ETag: "wrong-md5-hash-string"}}, "0deb8cb07527b4b2669c861cb9653607-1", ""},
 
 		// Single CompletePart with valid MD5 hash string.
-		{[]CompletePart{{ETag: "cf1f738a5924e645913c984e0fe3d708"}}, "10dc1617fbcf0bd0858048cb96e6bd77-1", ""},
+		{[]types.CompletePart{{ETag: "cf1f738a5924e645913c984e0fe3d708"}}, "10dc1617fbcf0bd0858048cb96e6bd77-1", ""},
 
 		// Multiple CompletePart with valid MD5 hash string.
-		{[]CompletePart{{ETag: "cf1f738a5924e645913c984e0fe3d708"}, {ETag: "9ccbc9a80eee7fb6fdd22441db2aedbd"}}, "0239a86b5266bb624f0ac60ba2aed6c8-2", ""},
+		{[]types.CompletePart{{ETag: "cf1f738a5924e645913c984e0fe3d708"}, {ETag: "9ccbc9a80eee7fb6fdd22441db2aedbd"}}, "0239a86b5266bb624f0ac60ba2aed6c8-2", ""},
 	}
 
 	for i, test := range testCases {
@@ -184,17 +186,17 @@ func TestIsOpenStorMetaBucketName(t *testing.T) {
 	}{
 		// OpenStor meta bucket.
 		{
-			bucket: openstorMetaBucket,
+			bucket: types.OpenStorMetaBucket,
 			result: true,
 		},
 		// OpenStor meta bucket.
 		{
-			bucket: openstorMetaMultipartBucket,
+			bucket: types.OpenStorMetaMultipartBucket,
 			result: true,
 		},
 		// OpenStor meta bucket.
 		{
-			bucket: openstorMetaTmpBucket,
+			bucket: types.OpenStorMetaTmpBucket,
 			result: true,
 		},
 		// Normal bucket
@@ -238,7 +240,7 @@ func TestRemoveStandardStorageClass(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		if got := removeStandardStorageClass(tt.metadata); !reflect.DeepEqual(got, tt.want) {
+		if got := xlmeta.RemoveStandardStorageClass(tt.metadata); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("Test %s failed, expected %v, got %v", tt.name, tt.want, got)
 		}
 	}
@@ -269,7 +271,7 @@ func TestCleanMetadata(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		if got := cleanMetadata(tt.metadata); !reflect.DeepEqual(got, tt.want) {
+		if got := xlmeta.CleanMetadata(tt.metadata); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("Test %s failed, expected %v, got %v", tt.name, tt.want, got)
 		}
 	}
@@ -304,7 +306,7 @@ func TestCleanMetadataKeys(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		if got := cleanMetadataKeys(tt.metadata, tt.keys...); !reflect.DeepEqual(got, tt.want) {
+		if got := xlmeta.CleanMetadataKeys(tt.metadata, tt.keys...); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("Test %s failed, expected %v, got %v", tt.name, tt.want, got)
 		}
 	}
@@ -313,28 +315,28 @@ func TestCleanMetadataKeys(t *testing.T) {
 // Tests isCompressed method
 func TestIsCompressed(t *testing.T) {
 	testCases := []struct {
-		objInfo ObjectInfo
+		objInfo types.ObjectInfo
 		result  bool
 		err     bool
 	}{
 		0: {
-			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-OpenStor-Internal-compression": compressionAlgorithmV1,
+			objInfo: types.ObjectInfo{
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": types.CompressionAlgorithmV1,
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 			},
 			result: true,
 		},
 		1: {
-			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-OpenStor-Internal-compression": compressionAlgorithmV2,
+			objInfo: types.ObjectInfo{
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": types.CompressionAlgorithmV2,
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 			},
 			result: true,
 		},
 		2: {
-			objInfo: ObjectInfo{
+			objInfo: types.ObjectInfo{
 				UserDefined: map[string]string{"X-OpenStor-Internal-compression": "unknown/compression/type",
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
@@ -343,8 +345,8 @@ func TestIsCompressed(t *testing.T) {
 			err:    true,
 		},
 		3: {
-			objInfo: ObjectInfo{
-				UserDefined: map[string]string{"X-OpenStor-Internal-compression": compressionAlgorithmV2,
+			objInfo: types.ObjectInfo{
+				UserDefined: map[string]string{"X-OpenStor-Internal-compression": types.CompressionAlgorithmV2,
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2",
 					crypto.MetaIV:  "yes",
@@ -354,7 +356,7 @@ func TestIsCompressed(t *testing.T) {
 			err:    false,
 		},
 		4: {
-			objInfo: ObjectInfo{
+			objInfo: types.ObjectInfo{
 				UserDefined: map[string]string{"X-OpenStor-Internal-XYZ": "klauspost/compress/s2",
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
@@ -362,7 +364,7 @@ func TestIsCompressed(t *testing.T) {
 			result: false,
 		},
 		5: {
-			objInfo: ObjectInfo{
+			objInfo: types.ObjectInfo{
 				UserDefined: map[string]string{"content-type": "application/octet-stream",
 					"etag": "b3ff3ef3789147152fbfbc50efba4bfd-2"},
 			},
@@ -462,16 +464,16 @@ func BenchmarkGetPartFileWithTrie(b *testing.B) {
 
 func TestGetActualSize(t *testing.T) {
 	testCases := []struct {
-		objInfo ObjectInfo
+		objInfo types.ObjectInfo
 		result  int64
 	}{
 		{
-			objInfo: ObjectInfo{
+			objInfo: types.ObjectInfo{
 				UserDefined: map[string]string{"X-OpenStor-Internal-compression": "klauspost/compress/s2",
 					"X-OpenStor-Internal-actual-size": "100000001",
 					"content-type":                    "application/octet-stream",
 					"etag":                            "b3ff3ef3789147152fbfbc50efba4bfd-2"},
-				Parts: []ObjectPartInfo{
+				Parts: []types.ObjectPartInfo{
 					{
 						Size:       39235668,
 						ActualSize: 67108864,
@@ -485,27 +487,27 @@ func TestGetActualSize(t *testing.T) {
 			result: 100000001,
 		},
 		{
-			objInfo: ObjectInfo{
+			objInfo: types.ObjectInfo{
 				UserDefined: map[string]string{"X-OpenStor-Internal-compression": "klauspost/compress/s2",
 					"X-OpenStor-Internal-actual-size": "841",
 					"content-type":                    "application/octet-stream",
 					"etag":                            "b3ff3ef3789147152fbfbc50efba4bfd-2"},
-				Parts: []ObjectPartInfo{},
+				Parts: []types.ObjectPartInfo{},
 			},
 			result: 841,
 		},
 		{
-			objInfo: ObjectInfo{
+			objInfo: types.ObjectInfo{
 				UserDefined: map[string]string{"X-OpenStor-Internal-compression": "klauspost/compress/s2",
 					"content-type": "application/octet-stream",
 					"etag":         "b3ff3ef3789147152fbfbc50efba4bfd-2"},
-				Parts: []ObjectPartInfo{},
+				Parts: []types.ObjectPartInfo{},
 			},
 			result: -1,
 		},
 	}
 	for i, test := range testCases {
-		got, _ := test.objInfo.GetActualSize()
+		got, _ := crypto.GetActualSize(test.objInfo)
 		if got != test.result {
 			t.Errorf("Test %d - expected %d but received %d",
 				i+1, test.result, got)
@@ -515,15 +517,15 @@ func TestGetActualSize(t *testing.T) {
 
 func TestGetCompressedOffsets(t *testing.T) {
 	testCases := []struct {
-		objInfo           ObjectInfo
+		objInfo           types.ObjectInfo
 		offset            int64
 		startOffset       int64
 		snappyStartOffset int64
 		firstPart         int
 	}{
 		0: {
-			objInfo: ObjectInfo{
-				Parts: []ObjectPartInfo{
+			objInfo: types.ObjectInfo{
+				Parts: []types.ObjectPartInfo{
 					{
 						Size:       39235668,
 						ActualSize: 67108864,
@@ -540,8 +542,8 @@ func TestGetCompressedOffsets(t *testing.T) {
 			firstPart:         1,
 		},
 		1: {
-			objInfo: ObjectInfo{
-				Parts: []ObjectPartInfo{
+			objInfo: types.ObjectInfo{
+				Parts: []types.ObjectPartInfo{
 					{
 						Size:       39235668,
 						ActualSize: 67108864,
@@ -557,8 +559,8 @@ func TestGetCompressedOffsets(t *testing.T) {
 			snappyStartOffset: 19109865,
 		},
 		2: {
-			objInfo: ObjectInfo{
-				Parts: []ObjectPartInfo{
+			objInfo: types.ObjectInfo{
+				Parts: []types.ObjectPartInfo{
 					{
 						Size:       39235668,
 						ActualSize: 67108864,

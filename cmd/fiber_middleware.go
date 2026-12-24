@@ -25,6 +25,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // This file contains native Fiber re-implementations of the global middleware
@@ -291,7 +292,7 @@ func setRedirectHandlerFiber(c fiber.Ctx) error {
 // fiberProxyRequest proxies the current request to the given proxy endpoint,
 // streaming the body. proxyRequest clears the writer headers itself; we reset
 // the fasthttp response header too so chain-set headers do not leak.
-func fiberProxyRequest(c fiber.Ctx, ep ProxyEndpoint) error {
+func fiberProxyRequest(c fiber.Ctx, ep types.ProxyEndpoint) error {
 	r, err := fiberRequest(c)
 	if err != nil {
 		return err

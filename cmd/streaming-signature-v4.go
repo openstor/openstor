@@ -31,6 +31,7 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
@@ -360,7 +361,7 @@ func (cr *s3ChunkedReader) Read(buf []byte) (n int, err error) {
 	cr.chunkSHA256Writer.Write(cr.buffer)
 	newSignature := getChunkSignature(cr.cred, cr.seedSignature, cr.region, cr.seedDate, hex.EncodeToString(cr.chunkSHA256Writer.Sum(nil)))
 	if !compareSignatureV4(string(signature[16:]), newSignature) {
-		cr.err = errSignatureMismatch
+		cr.err = types.ErrSignatureMismatch
 		return n, cr.err
 	}
 	cr.seedSignature = newSignature

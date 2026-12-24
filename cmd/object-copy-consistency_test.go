@@ -11,16 +11,17 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
 
 func TestSelfCopySourceSnapshot(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, instance string, _ TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {
 			ctx := context.Background()
 			const bucket = "copy-source-snapshot"
-			if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			for _, metadataOnly := range []bool{true, false} {
@@ -29,21 +30,21 @@ func TestSelfCopySourceSnapshot(t *testing.T) {
 					name = "full"
 				}
 				t.Run(name, func(t *testing.T) {
-					old, err := obj.PutObject(ctx, bucket, name, ifMatchBackendReader(t, "old source"), ObjectOptions{})
+					old, err := obj.PutObject(ctx, bucket, name, ifMatchBackendReader(t, "old source"), types.ObjectOptions{})
 					if err != nil {
 						t.Fatal(err)
 					}
 					copyInfo := old.Clone()
-					copyInfo.metadataOnly = metadataOnly
+					copyInfo.MetadataOnly = metadataOnly
 					copyInfo.UserDefined = map[string]string{"custom": "copied"}
 					copyInfo.PutObjReader = ifMatchBackendReader(t, "old source")
-					fresh, err := obj.PutObject(ctx, bucket, name, ifMatchBackendReader(t, "new source"), ObjectOptions{})
+					fresh, err := obj.PutObject(ctx, bucket, name, ifMatchBackendReader(t, "new source"), types.ObjectOptions{})
 					if err != nil {
 						t.Fatal(err)
 					}
 					// This is the precise stale-read/commit interleaving: the copy
 					// carries A, while storage already contains B before it locks.
-					if _, err = obj.CopyObject(ctx, bucket, name, bucket, name, copyInfo, ObjectOptions{}, ObjectOptions{}); !isErrPreconditionFailed(err) {
+					if _, err = obj.CopyObject(ctx, bucket, name, bucket, name, copyInfo, types.ObjectOptions{}, types.ObjectOptions{}); !types.IsErrPreconditionFailed(err) {
 						t.Fatalf("stale self-copy: %v", err)
 					}
 					got := ifMatchBackendContents(t, obj, bucket, name, "new source")
@@ -51,10 +52,10 @@ func TestSelfCopySourceSnapshot(t *testing.T) {
 						t.Fatalf("stale copy changed current metadata: %+v", got)
 					}
 					copyInfo = fresh.Clone()
-					copyInfo.metadataOnly = metadataOnly
+					copyInfo.MetadataOnly = metadataOnly
 					copyInfo.UserDefined = map[string]string{"custom": "fresh-copy"}
 					copyInfo.PutObjReader = ifMatchBackendReader(t, "new source")
-					if _, err = obj.CopyObject(ctx, bucket, name, bucket, name, copyInfo, ObjectOptions{}, ObjectOptions{}); err != nil {
+					if _, err = obj.CopyObject(ctx, bucket, name, bucket, name, copyInfo, types.ObjectOptions{}, types.ObjectOptions{}); err != nil {
 						t.Fatalf("unchanged source copy: %v", err)
 					}
 					got = ifMatchBackendContents(t, obj, bucket, name, "new source")
@@ -66,23 +67,23 @@ func TestSelfCopySourceSnapshot(t *testing.T) {
 
 			t.Run("raw-snapshot-and-caller-owned-lock", func(t *testing.T) {
 				const key = "raw-snapshot"
-				source, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, "data"), ObjectOptions{})
+				source, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, "data"), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
 				copyInfo := source.Clone()
-				copyInfo.metadataOnly = true
+				copyInfo.MetadataOnly = true
 				// Source readers can translate the ETag and size. The separate
 				// raw snapshot must govern the storage comparison and validator.
 				copyInfo.ETag = "client-visible-validator"
 				copyInfo.Size = source.Size + 1
 				copyInfo.UserDefined = map[string]string{"custom": "raw-snapshot"}
-				lk := obj.NewNSLock(bucket, encodeDirObject(key))
+				lk := obj.NewNSLock(bucket, types.EncodeDirObject(key))
 				lockedCtx, err := lk.GetLock(ctx, globalOperationTimeout)
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, err = obj.CopyObject(lockedCtx, bucket, key, bucket, key, copyInfo, ObjectOptions{}, ObjectOptions{NoLock: true, CopySourceExpected: &source})
+				_, err = obj.CopyObject(lockedCtx, bucket, key, bucket, key, copyInfo, types.ObjectOptions{}, types.ObjectOptions{NoLock: true, CopySourceExpected: &source})
 				lk.Unlock()
 				if err != nil {
 					t.Fatalf("copy with a caller-owned lock and raw snapshot: %v", err)
@@ -101,7 +102,7 @@ func TestSelfCopySourceSnapshot(t *testing.T) {
 // size from the storage snapshot that must fence a self-copy.
 func TestSelfCopyHTTPRepresentation(t *testing.T) {
 	defer DetectTestLeak(t)()
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		for _, mode := range []string{"compressed", "S3"} {
 			t.Run(instance+"/"+mode, func(t *testing.T) {
 				globalCompressConfigMu.Lock()
@@ -143,7 +144,7 @@ func TestSelfCopyHTTPRepresentation(t *testing.T) {
 				if before.Body.String() != body {
 					t.Fatal("initial transformed-object GET did not round-trip")
 				}
-				raw, err := obj.GetObjectInfo(context.Background(), bucket, key, ObjectOptions{})
+				raw, err := obj.GetObjectInfo(context.Background(), bucket, key, types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -173,11 +174,11 @@ func TestSelfCopyHTTPRepresentation(t *testing.T) {
 					t.Fatalf("copy ETag %s does not identify the stored response %s", copiedInfo.ETag, afterETag)
 				}
 				if mode == "compressed" {
-					fresh, err := obj.GetObjectInfo(context.Background(), bucket, key, ObjectOptions{})
+					fresh, err := obj.GetObjectInfo(context.Background(), bucket, key, types.ObjectOptions{})
 					if err != nil {
 						t.Fatal(err)
 					}
-					for _, field := range []string{ReservedMetadataPrefix + "compression", ReservedMetadataPrefix + "actual-size"} {
+					for _, field := range []string{types.ReservedMetadataPrefix + "compression", types.ReservedMetadataPrefix + "actual-size"} {
 						if fresh.UserDefined[field] != raw.UserDefined[field] {
 							t.Fatalf("metadata-only copy changed %s: %q -> %q", field, raw.UserDefined[field], fresh.UserDefined[field])
 						}

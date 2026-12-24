@@ -30,6 +30,8 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/config/storageclass"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 )
 
 func TestCheckPathLength(t *testing.T) {
@@ -42,10 +44,10 @@ func TestCheckPathLength(t *testing.T) {
 		path        string
 		expectedErr error
 	}{
-		{".", errFileAccessDenied},
-		{"/", errFileAccessDenied},
-		{"..", errFileAccessDenied},
-		{"data/G_792/srv-tse/c/users/denis/documents/gestion!20locative/heritier/propri!E9taire/20190101_a2.03!20-!20m.!20heritier!20re!B4mi!20-!20proce!60s-verbal!20de!20livraison!20et!20de!20remise!20des!20cle!B4s!20acque!B4reurs!20-!204-!20livraison!20-!20lp!20promotion!20toulouse!20-!20encre!20et!20plume!20-!205!20de!B4c.!202019!20a!60!2012-49.pdf.ecc", errFileNameTooLong},
+		{".", types.ErrFileAccessDenied},
+		{"/", types.ErrFileAccessDenied},
+		{"..", types.ErrFileAccessDenied},
+		{"data/G_792/srv-tse/c/users/denis/documents/gestion!20locative/heritier/propri!E9taire/20190101_a2.03!20-!20m.!20heritier!20re!B4mi!20-!20proce!60s-verbal!20de!20livraison!20et!20de!20remise!20des!20cle!B4s!20acque!B4reurs!20-!204-!20livraison!20-!20lp!20promotion!20toulouse!20-!20encre!20et!20plume!20-!205!20de!B4c.!202019!20a!60!2012-49.pdf.ecc", types.ErrFileNameTooLong},
 		{"data/G_792/srv-tse/c/users/denis/documents/gestionlocative.txt", nil},
 	}
 
@@ -95,7 +97,7 @@ func TestIsValidVolname(t *testing.T) {
 		// cases for which test should fail.
 		// passing invalid bucket names.
 		{"", false},
-		{SlashSeparator, false},
+		{types.SlashSeparator, false},
 		{"a", false},
 		{"ab", false},
 		{"ab/", true},
@@ -127,7 +129,7 @@ func newXLStorageTestSetup() (*xlStorageDiskIDCheck, string, error) {
 		return nil, "", err
 	}
 	// Create a sample format.json file
-	err = storage.WriteAll(context.Background(), openstorMetaBucket, formatConfigFile, []byte(`{"version":"1","format":"xl","id":"592a41c2-b7cc-4130-b883-c4b5cb15965b","xl":{"version":"3","this":"da017d62-70e3-45f1-8a1a-587707e69ad1","sets":[["e07285a6-8c73-4962-89c6-047fb939f803","33b8d431-482d-4376-b63c-626d229f0a29","cff6513a-4439-4dc1-bcaa-56c9e880c352","da017d62-70e3-45f1-8a1a-587707e69ad1","9c9f21d5-1f15-4737-bce6-835faa0d9626","0a59b346-1424-4fc2-9fa2-a2e80541d0c1","7924a3dc-b69a-4971-9a2e-014966d6aebb","4d2b8dd9-4e48-444b-bdca-c89194b26042"]],"distributionAlgo":"CRCMOD"}}`))
+	err = storage.WriteAll(context.Background(), types.OpenStorMetaBucket, formatConfigFile, []byte(`{"version":"1","format":"xl","id":"592a41c2-b7cc-4130-b883-c4b5cb15965b","xl":{"version":"3","this":"da017d62-70e3-45f1-8a1a-587707e69ad1","sets":[["e07285a6-8c73-4962-89c6-047fb939f803","33b8d431-482d-4376-b63c-626d229f0a29","cff6513a-4439-4dc1-bcaa-56c9e880c352","da017d62-70e3-45f1-8a1a-587707e69ad1","9c9f21d5-1f15-4737-bce6-835faa0d9626","0a59b346-1424-4fc2-9fa2-a2e80541d0c1","7924a3dc-b69a-4971-9a2e-014966d6aebb","4d2b8dd9-4e48-444b-bdca-c89194b26042"]],"distributionAlgo":"CRCMOD"}}`))
 	if err != nil {
 		return nil, "", err
 	}
@@ -202,7 +204,7 @@ func TestXLStorageGetDiskInfo(t *testing.T) {
 		expectedErr error
 	}{
 		{path, nil},
-		{"/nonexistent-dir", errDiskNotFound},
+		{"/nonexistent-dir", types.ErrDiskNotFound},
 	}
 
 	// Check test cases.
@@ -261,7 +263,7 @@ func TestXLStorageReadVersion(t *testing.T) {
 
 	fi := adapterFixture(mustGetUUID())
 	fi.Data = []byte("fixture")
-	var metaFixture xlMetaV2
+	var metaFixture xlmeta.XLMetaV2
 	if err := metaFixture.AddVersion(fi); err != nil {
 		t.Fatal(err)
 	}
@@ -295,14 +297,14 @@ func TestXLStorageReadVersion(t *testing.T) {
 		{
 			volume: "i-dont-exist",
 			path:   "",
-			err:    errVolumeNotFound,
+			err:    types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 2.
 		// Validate bad condition file does not exist.
 		{
 			volume: "exists",
 			path:   "as-file-not-found",
-			err:    errFileNotFound,
+			err:    types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 3.
 		// Validate bad condition file exists as prefix/directory and
@@ -310,13 +312,13 @@ func TestXLStorageReadVersion(t *testing.T) {
 		{
 			volume: "exists",
 			path:   "as-directory",
-			err:    errFileNotFound,
+			err:    types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 4.
 		{
 			volume: "exists",
 			path:   "as-file-parent/as-file",
-			err:    errFileNotFound,
+			err:    types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 5.
 		// Validate the good condition file exists and we are able to read it.
@@ -330,7 +332,7 @@ func TestXLStorageReadVersion(t *testing.T) {
 		{
 			volume: "ab",
 			path:   "as-file",
-			err:    errVolumeNotFound,
+			err:    types.ErrVolumeNotFound,
 		},
 	}
 
@@ -378,14 +380,14 @@ func TestXLStorageReadAll(t *testing.T) {
 		{
 			volume: "i-dont-exist",
 			path:   "",
-			err:    errVolumeNotFound,
+			err:    types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 2.
 		// Validate bad condition file does not exist.
 		{
 			volume: "exists",
 			path:   "as-file-not-found",
-			err:    errFileNotFound,
+			err:    types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 3.
 		// Validate bad condition file exists as prefix/directory and
@@ -393,13 +395,13 @@ func TestXLStorageReadAll(t *testing.T) {
 		{
 			volume: "exists",
 			path:   "as-directory",
-			err:    errFileNotFound,
+			err:    types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 4.
 		{
 			volume: "exists",
 			path:   "as-file-parent/as-file",
-			err:    errFileNotFound,
+			err:    types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 5.
 		// Validate the good condition file exists and we are able to read it.
@@ -413,7 +415,7 @@ func TestXLStorageReadAll(t *testing.T) {
 		{
 			volume: "ab",
 			path:   "as-file",
-			err:    errVolumeNotFound,
+			err:    types.ErrVolumeNotFound,
 		},
 	}
 
@@ -435,9 +437,9 @@ func TestXLStorageReadAll(t *testing.T) {
 // TestNewXLStorage all the cases handled in xlStorage storage layer initialization.
 func TestNewXLStorage(t *testing.T) {
 	// Temporary dir name.
-	tmpDirName := globalTestTmpDir + SlashSeparator + "openstor-" + nextSuffix()
+	tmpDirName := globalTestTmpDir + types.SlashSeparator + "openstor-" + nextSuffix()
 	// Temporary file name.
-	tmpFileName := globalTestTmpDir + SlashSeparator + "openstor-" + nextSuffix()
+	tmpFileName := globalTestTmpDir + types.SlashSeparator + "openstor-" + nextSuffix()
 	f, _ := os.Create(tmpFileName)
 	f.Close()
 	defer os.Remove(tmpFileName)
@@ -449,8 +451,7 @@ func TestNewXLStorage(t *testing.T) {
 	}{
 		// Validates input argument cannot be empty.
 		{
-			"",
-			errInvalidArgument,
+			"", types.ErrInvalidArgument,
 		},
 		// Validates if the directory does not exist and
 		// gets automatically created.
@@ -461,8 +462,7 @@ func TestNewXLStorage(t *testing.T) {
 		// Validates if the disk exists as file and returns error
 		// not a directory.
 		{
-			tmpFileName,
-			errDiskNotDir,
+			tmpFileName, types.ErrDiskNotDir,
 		},
 	}
 
@@ -510,18 +510,18 @@ func TestXLStorageMakeVol(t *testing.T) {
 		// Case where a file exists by the name of the volume to be created.
 		{
 			volName:     "vol-as-file",
-			expectedErr: errVolumeExists,
+			expectedErr: types.ErrVolumeExists,
 		},
 		// TestXLStorage case - 3.
 		{
 			volName:     "existing-vol",
-			expectedErr: errVolumeExists,
+			expectedErr: types.ErrVolumeExists,
 		},
 		// TestXLStorage case - 5.
 		// TestXLStorage case with invalid volume name.
 		{
 			volName:     "ab",
-			expectedErr: errInvalidArgument,
+			expectedErr: types.ErrInvalidArgument,
 		},
 	}
 
@@ -544,7 +544,7 @@ func TestXLStorageMakeVol(t *testing.T) {
 
 		// Initialize xlStorage storage layer for permission denied error.
 		_, err = newLocalXLStorage(permDeniedDir)
-		if err != nil && err != errDiskAccessDenied {
+		if err != nil && err != types.ErrDiskAccessDenied {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
@@ -562,8 +562,8 @@ func TestXLStorageMakeVol(t *testing.T) {
 			t.Fatalf("Unable to change permission to temporary directory %v. %v", permDeniedDir, err)
 		}
 
-		if err := xlStorageNew.MakeVol(context.Background(), "test-vol"); err != errDiskAccessDenied {
-			t.Fatalf("expected: %s, got: %s", errDiskAccessDenied, err)
+		if err := xlStorageNew.MakeVol(context.Background(), "test-vol"); err != types.ErrDiskAccessDenied {
+			t.Fatalf("expected: %s, got: %s", types.ErrDiskAccessDenied, err)
 		}
 	}
 }
@@ -605,19 +605,19 @@ func TestXLStorageDeleteVol(t *testing.T) {
 		// volume is non-existent.
 		{
 			volName:     "nonexistent-vol",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 3.
 		// It shouldn't be possible to delete an non-empty volume, validating the same.
 		{
 			volName:     "nonempty-vol",
-			expectedErr: errVolumeNotEmpty,
+			expectedErr: types.ErrVolumeNotEmpty,
 		},
 		// TestXLStorage case - 5.
 		// Invalid volume name.
 		{
 			volName:     "ab",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 	}
 
@@ -643,7 +643,7 @@ func TestXLStorageDeleteVol(t *testing.T) {
 
 		// Initialize xlStorage storage layer for permission denied error.
 		_, err = newLocalXLStorage(permDeniedDir)
-		if err != nil && err != errDiskAccessDenied {
+		if err != nil && err != types.ErrDiskAccessDenied {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
@@ -661,7 +661,7 @@ func TestXLStorageDeleteVol(t *testing.T) {
 			t.Fatalf("Unable to change permission to temporary directory %v. %v", permDeniedDir, err)
 		}
 
-		if err = xlStorageNew.DeleteVol(context.Background(), "mybucket", false); err != errDiskAccessDenied {
+		if err = xlStorageNew.DeleteVol(context.Background(), "mybucket", false); err != types.ErrDiskAccessDenied {
 			t.Fatalf("expected: Permission error, got: %s", err)
 		}
 	}
@@ -676,7 +676,7 @@ func TestXLStorageDeleteVol(t *testing.T) {
 	// TestXLStorage for delete on an removed disk.
 	// should fail with disk not found.
 	err = xlStorageDeletedStorage.DeleteVol(context.Background(), "Del-Vol", false)
-	if err != errDiskNotFound {
+	if err != types.ErrDiskNotFound {
 		t.Errorf("Expected: \"Disk not found\", got \"%s\"", err)
 	}
 }
@@ -707,17 +707,17 @@ func TestXLStorageStatVol(t *testing.T) {
 		// TestXLStorage case - 2.
 		{
 			volName:     "nonexistent-vol",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 3.
 		{
 			volName:     "ab",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 	}
 
 	for i, testCase := range testCases {
-		var volInfo VolInfo
+		var volInfo types.VolInfo
 		volInfo, err = xlStorage.StatVol(context.Background(), testCase.volName)
 		if err != testCase.expectedErr {
 			t.Fatalf("TestXLStorage case : %d, Expected: \"%s\", got: \"%s\"", i+1, testCase.expectedErr, err)
@@ -741,7 +741,7 @@ func TestXLStorageStatVol(t *testing.T) {
 	// TestXLStorage for delete on an removed disk.
 	// should fail with disk not found.
 	_, err = xlStorageDeletedStorage.StatVol(context.Background(), "Stat vol")
-	if err != errDiskNotFound {
+	if err != types.ErrDiskNotFound {
 		t.Errorf("Expected: \"Disk not found\", got \"%s\"", err)
 	}
 }
@@ -754,7 +754,7 @@ func TestXLStorageListVols(t *testing.T) {
 		t.Fatalf("Unable to create xlStorage test setup, %s", err)
 	}
 
-	var volInfos []VolInfo
+	var volInfos []types.VolInfo
 	// TestXLStorage empty list vols.
 	if volInfos, err = xlStorage.ListVols(context.Background()); err != nil {
 		t.Fatalf("expected: <nil>, got: %s", err)
@@ -788,8 +788,8 @@ func TestXLStorageListVols(t *testing.T) {
 	// removing the path and simulating disk failure
 	os.RemoveAll(path)
 	// should fail with errDiskNotFound.
-	if _, err = xlStorage.ListVols(context.Background()); err != errDiskNotFound {
-		t.Errorf("Expected to fail with \"%s\", but instead failed with \"%s\"", errDiskNotFound, err)
+	if _, err = xlStorage.ListVols(context.Background()); err != types.ErrDiskNotFound {
+		t.Errorf("Expected to fail with \"%s\", but instead failed with \"%s\"", types.ErrDiskNotFound, err)
 	}
 }
 
@@ -855,21 +855,21 @@ func TestXLStorageListDir(t *testing.T) {
 		{
 			srcVol:      "success-vol",
 			srcPath:     "abcdef",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 3.
 		// TestXLStorage case with invalid volume name.
 		{
 			srcVol:      "ab",
 			srcPath:     "success-file",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 4.
 		// TestXLStorage case with non existent volume.
 		{
 			srcVol:      "non-existent-vol",
 			srcPath:     "success-file",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 	}
 
@@ -895,7 +895,7 @@ func TestXLStorageListDir(t *testing.T) {
 
 		// Initialize xlStorage storage layer for permission denied error.
 		_, err = newLocalXLStorage(permDeniedDir)
-		if err != nil && err != errDiskAccessDenied {
+		if err != nil && err != types.ErrDiskAccessDenied {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
@@ -908,15 +908,15 @@ func TestXLStorageListDir(t *testing.T) {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
-		if err = xlStorageNew.Delete(context.Background(), "mybucket", "myobject", false); err != errVolumeAccessDenied {
-			t.Errorf("expected: %s, got: %s", errVolumeAccessDenied, err)
+		if err = xlStorageNew.Delete(context.Background(), "mybucket", "myobject", false); err != types.ErrVolumeAccessDenied {
+			t.Errorf("expected: %s, got: %s", types.ErrVolumeAccessDenied, err)
 		}
 	}
 
 	// TestXLStorage for delete on an removed disk.
 	// should fail with disk not found.
 	err = xlStorageDeletedStorage.Delete(context.Background(), "del-vol", "my-file", false)
-	if err != errDiskNotFound {
+	if err != types.ErrDiskNotFound {
 		t.Errorf("Expected: \"Disk not found\", got \"%s\"", err)
 	}
 }
@@ -956,7 +956,7 @@ func TestXLStorageDeleteFile(t *testing.T) {
 		t.Fatalf("Unable to create file, %s", err.Error())
 	}
 	// Parent directory must have write permissions, this is read + execute.
-	if err = os.Chmod(pathJoin(path, "no-permissions"), 0555); err != nil {
+	if err = os.Chmod(types.PathJoin(path, "no-permissions"), 0555); err != nil {
 		t.Fatalf("Unable to chmod directory, %s", err.Error())
 	}
 
@@ -977,28 +977,28 @@ func TestXLStorageDeleteFile(t *testing.T) {
 		{
 			srcVol:      "success-vol",
 			srcPath:     "success-file",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 3.
 		// TestXLStorage case with segment of the volume name > 255.
 		{
 			srcVol:      "my",
 			srcPath:     "success-file",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 4.
 		// TestXLStorage case with non-existent volume.
 		{
 			srcVol:      "non-existent-vol",
 			srcPath:     "success-file",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 5.
 		// TestXLStorage case with src path segment > 255.
 		{
 			srcVol:      "success-vol",
 			srcPath:     "my-obj-del-0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// TestXLStorage case - 6.
 		// TestXLStorage case with undeletable parent directory.
@@ -1006,7 +1006,7 @@ func TestXLStorageDeleteFile(t *testing.T) {
 		{
 			srcVol:      "no-permissions",
 			srcPath:     "dir/file",
-			expectedErr: errVolumeAccessDenied,
+			expectedErr: types.ErrVolumeAccessDenied,
 		},
 	}
 
@@ -1023,7 +1023,7 @@ func TestXLStorageDeleteFile(t *testing.T) {
 
 		// Initialize xlStorage storage layer for permission denied error.
 		_, err = newLocalXLStorage(permDeniedDir)
-		if err != nil && err != errDiskAccessDenied {
+		if err != nil && err != types.ErrDiskAccessDenied {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
@@ -1036,15 +1036,15 @@ func TestXLStorageDeleteFile(t *testing.T) {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
-		if err = xlStorageNew.Delete(context.Background(), "mybucket", "myobject", false); err != errVolumeAccessDenied {
-			t.Errorf("expected: %s, got: %s", errVolumeAccessDenied, err)
+		if err = xlStorageNew.Delete(context.Background(), "mybucket", "myobject", false); err != types.ErrVolumeAccessDenied {
+			t.Errorf("expected: %s, got: %s", types.ErrVolumeAccessDenied, err)
 		}
 	}
 
 	// TestXLStorage for delete on an removed disk.
 	// should fail with disk not found.
 	err = xlStorageDeletedStorage.Delete(context.Background(), "del-vol", "my-file", false)
-	if err != errDiskNotFound {
+	if err != types.ErrDiskNotFound {
 		t.Errorf("Expected: \"Disk not found\", got \"%s\"", err)
 	}
 }
@@ -1096,15 +1096,15 @@ func TestXLStorageReadFile(t *testing.T) {
 		// Object is a directory. - 3
 		{
 			volume, "object-as-dir",
-			0, 5, nil, errIsNotRegular},
+			0, 5, nil, types.ErrIsNotRegular},
 		// One path segment length is > 255 chars long. - 4
 		{
 			volume, "path/to/my/object0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			0, 5, nil, errFileNameTooLong},
+			0, 5, nil, types.ErrFileNameTooLong},
 		// Path length is > 1024 chars long. - 5
 		{
 			volume, "level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001/level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002/level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003/object000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			0, 5, nil, errFileNameTooLong},
+			0, 5, nil, types.ErrFileNameTooLong},
 		// Buffer size greater than object size. - 6
 		{
 			volume, "myobject", 0, 16,
@@ -1129,25 +1129,25 @@ func TestXLStorageReadFile(t *testing.T) {
 		},
 		// Empty volume name. - 10
 		{
-			"", "myobject", 14, 1, nil, errVolumeNotFound,
+			"", "myobject", 14, 1, nil, types.ErrVolumeNotFound,
 		},
 		// Empty filename name. - 11
 		{
-			volume, "", 14, 1, nil, errIsNotRegular,
+			volume, "", 14, 1, nil, types.ErrIsNotRegular,
 		},
 		// Non existent volume name - 12
 		{
-			"abcd", "", 14, 1, nil, errVolumeNotFound,
+			"abcd", "", 14, 1, nil, types.ErrVolumeNotFound,
 		},
 		// Non existent filename - 13
 		{
-			volume, "abcd", 14, 1, nil, errFileNotFound,
+			volume, "abcd", 14, 1, nil, types.ErrFileNotFound,
 		},
 	}
 
 	// Create all files needed during testing.
 	appendFiles := testCases[:4]
-	v := NewBitrotVerifier(SHA256, getSHA256Sum([]byte("hello, world")))
+	v := types.NewBitrotVerifier(types.SHA256, getSHA256Sum([]byte("hello, world")))
 	// Create test files for further reading.
 	for i, appendFile := range appendFiles {
 		err = xlStorage.AppendFile(context.Background(), volume, appendFile.fileName, []byte("hello, world"))
@@ -1238,7 +1238,7 @@ func TestXLStorageReadFile(t *testing.T) {
 
 		// Initialize xlStorage storage layer for permission denied error.
 		_, err = newLocalXLStorage(permDeniedDir)
-		if err != nil && err != errDiskAccessDenied {
+		if err != nil && err != types.ErrDiskAccessDenied {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
@@ -1253,8 +1253,8 @@ func TestXLStorageReadFile(t *testing.T) {
 
 		// Common read buffer.
 		var buf = make([]byte, 10)
-		if _, err = xlStoragePermStorage.ReadFile(context.Background(), "mybucket", "myobject", 0, buf, v); err != errFileAccessDenied {
-			t.Errorf("expected: %s, got: %s", errFileAccessDenied, err)
+		if _, err = xlStoragePermStorage.ReadFile(context.Background(), "mybucket", "myobject", 0, buf, v); err != types.ErrFileAccessDenied {
+			t.Errorf("expected: %s, got: %s", types.ErrFileAccessDenied, err)
 		}
 	}
 }
@@ -1263,25 +1263,25 @@ var xlStorageReadFileWithVerifyTests = []struct {
 	file      string
 	offset    int
 	length    int
-	algorithm BitrotAlgorithm
+	algorithm types.BitrotAlgorithm
 	expError  error
 }{
-	{file: "myobject", offset: 0, length: 100, algorithm: SHA256, expError: nil},                // 0
-	{file: "myobject", offset: 25, length: 74, algorithm: SHA256, expError: nil},                // 1
-	{file: "myobject", offset: 29, length: 70, algorithm: SHA256, expError: nil},                // 2
-	{file: "myobject", offset: 100, length: 0, algorithm: SHA256, expError: nil},                // 3
-	{file: "myobject", offset: 1, length: 120, algorithm: SHA256, expError: errFileCorrupt},     // 4
-	{file: "myobject", offset: 3, length: 1100, algorithm: SHA256, expError: nil},               // 5
-	{file: "myobject", offset: 2, length: 100, algorithm: SHA256, expError: errFileCorrupt},     // 6
-	{file: "myobject", offset: 1000, length: 1001, algorithm: SHA256, expError: nil},            // 7
-	{file: "myobject", offset: 0, length: 100, algorithm: BLAKE2b512, expError: errFileCorrupt}, // 8
-	{file: "myobject", offset: 25, length: 74, algorithm: BLAKE2b512, expError: nil},            // 9
-	{file: "myobject", offset: 29, length: 70, algorithm: BLAKE2b512, expError: errFileCorrupt}, // 10
-	{file: "myobject", offset: 100, length: 0, algorithm: BLAKE2b512, expError: nil},            // 11
-	{file: "myobject", offset: 1, length: 120, algorithm: BLAKE2b512, expError: nil},            // 12
-	{file: "myobject", offset: 3, length: 1100, algorithm: BLAKE2b512, expError: nil},           // 13
-	{file: "myobject", offset: 2, length: 100, algorithm: BLAKE2b512, expError: nil},            // 14
-	{file: "myobject", offset: 1000, length: 1001, algorithm: BLAKE2b512, expError: nil},        // 15
+	{file: "myobject", offset: 0, length: 100, algorithm: types.SHA256, expError: nil},                      // 0
+	{file: "myobject", offset: 25, length: 74, algorithm: types.SHA256, expError: nil},                      // 1
+	{file: "myobject", offset: 29, length: 70, algorithm: types.SHA256, expError: nil},                      // 2
+	{file: "myobject", offset: 100, length: 0, algorithm: types.SHA256, expError: nil},                      // 3
+	{file: "myobject", offset: 1, length: 120, algorithm: types.SHA256, expError: types.ErrFileCorrupt},     // 4
+	{file: "myobject", offset: 3, length: 1100, algorithm: types.SHA256, expError: nil},                     // 5
+	{file: "myobject", offset: 2, length: 100, algorithm: types.SHA256, expError: types.ErrFileCorrupt},     // 6
+	{file: "myobject", offset: 1000, length: 1001, algorithm: types.SHA256, expError: nil},                  // 7
+	{file: "myobject", offset: 0, length: 100, algorithm: types.BLAKE2b512, expError: types.ErrFileCorrupt}, // 8
+	{file: "myobject", offset: 25, length: 74, algorithm: types.BLAKE2b512, expError: nil},                  // 9
+	{file: "myobject", offset: 29, length: 70, algorithm: types.BLAKE2b512, expError: types.ErrFileCorrupt}, // 10
+	{file: "myobject", offset: 100, length: 0, algorithm: types.BLAKE2b512, expError: nil},                  // 11
+	{file: "myobject", offset: 1, length: 120, algorithm: types.BLAKE2b512, expError: nil},                  // 12
+	{file: "myobject", offset: 3, length: 1100, algorithm: types.BLAKE2b512, expError: nil},                 // 13
+	{file: "myobject", offset: 2, length: 100, algorithm: types.BLAKE2b512, expError: nil},                  // 14
+	{file: "myobject", offset: 1000, length: 1001, algorithm: types.BLAKE2b512, expError: nil},              // 15
 }
 
 // TestXLStorageReadFile with bitrot verification - tests the xlStorage level
@@ -1317,7 +1317,7 @@ func TestXLStorageReadFileWithVerify(t *testing.T) {
 		}
 
 		buffer := make([]byte, test.length)
-		n, err := xlStorage.ReadFile(context.Background(), volume, test.file, int64(test.offset), buffer, NewBitrotVerifier(test.algorithm, h.Sum(nil)))
+		n, err := xlStorage.ReadFile(context.Background(), volume, test.file, int64(test.offset), buffer, types.NewBitrotVerifier(test.algorithm, h.Sum(nil)))
 
 		switch {
 		case err == nil && test.expError != nil:
@@ -1345,12 +1345,12 @@ func TestXLStorageFormatFileChange(t *testing.T) {
 	}
 
 	// Change the format.json such that "this" is changed to "randomid".
-	if err = os.WriteFile(pathJoin(xlStorage.String(), openstorMetaBucket, formatConfigFile), []byte(`{"version":"1","format":"xl","id":"592a41c2-b7cc-4130-b883-c4b5cb15965b","xl":{"version":"3","this":"randomid","sets":[["e07285a6-8c73-4962-89c6-047fb939f803","33b8d431-482d-4376-b63c-626d229f0a29","cff6513a-4439-4dc1-bcaa-56c9e880c352","randomid","9c9f21d5-1f15-4737-bce6-835faa0d9626","0a59b346-1424-4fc2-9fa2-a2e80541d0c1","7924a3dc-b69a-4971-9a2e-014966d6aebb","4d2b8dd9-4e48-444b-bdca-c89194b26042"]],"distributionAlgo":"CRCMOD"}}`), 0644); err != nil {
+	if err = os.WriteFile(types.PathJoin(xlStorage.String(), types.OpenStorMetaBucket, formatConfigFile), []byte(`{"version":"1","format":"xl","id":"592a41c2-b7cc-4130-b883-c4b5cb15965b","xl":{"version":"3","this":"randomid","sets":[["e07285a6-8c73-4962-89c6-047fb939f803","33b8d431-482d-4376-b63c-626d229f0a29","cff6513a-4439-4dc1-bcaa-56c9e880c352","randomid","9c9f21d5-1f15-4737-bce6-835faa0d9626","0a59b346-1424-4fc2-9fa2-a2e80541d0c1","7924a3dc-b69a-4971-9a2e-014966d6aebb","4d2b8dd9-4e48-444b-bdca-c89194b26042"]],"distributionAlgo":"CRCMOD"}}`), 0644); err != nil {
 		t.Fatalf("os.WriteFile failed with %s", err)
 	}
 
 	err = xlStorage.MakeVol(context.Background(), volume)
-	if err != errVolumeExists {
+	if err != types.ErrVolumeExists {
 		t.Fatalf("MakeVol expected to fail with errDiskNotFound but failed with %s", err)
 	}
 }
@@ -1385,13 +1385,13 @@ func TestXLStorageAppendFile(t *testing.T) {
 		// TestXLStorage to use same path of previously created file.
 		{"path/to/my/testobject", nil},
 		// TestXLStorage to use object is a directory now.
-		{"object-as-dir", errIsNotRegular},
+		{"object-as-dir", types.ErrIsNotRegular},
 		// path segment uses previously uploaded object.
-		{"myobject/testobject", errFileAccessDenied},
+		{"myobject/testobject", types.ErrFileAccessDenied},
 		// One path segment length is > 255 chars long.
-		{"path/to/my/object0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001", errFileNameTooLong},
+		{"path/to/my/object0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001", types.ErrFileNameTooLong},
 		// path length is > 1024 chars long.
-		{"level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001/level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002/level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003/object000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001", errFileNameTooLong},
+		{"level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001/level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002/level0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003/object000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001", types.ErrFileNameTooLong},
 	}
 
 	for i, testCase := range testCases {
@@ -1405,10 +1405,10 @@ func TestXLStorageAppendFile(t *testing.T) {
 		permDeniedDir := createPermDeniedFile(t)
 		defer removePermDeniedFile(permDeniedDir)
 
-		var xlStoragePermStorage StorageAPI
+		var xlStoragePermStorage types.StorageAPI
 		// Initialize xlStorage storage layer for permission denied error.
 		_, err = newLocalXLStorage(permDeniedDir)
-		if err != nil && err != errDiskAccessDenied {
+		if err != nil && err != types.ErrDiskAccessDenied {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
@@ -1421,7 +1421,7 @@ func TestXLStorageAppendFile(t *testing.T) {
 			t.Fatalf("Unable to initialize xlStorage, %s", err)
 		}
 
-		if err = xlStoragePermStorage.AppendFile(context.Background(), "mybucket", "myobject", []byte("hello, world")); err != errVolumeAccessDenied {
+		if err = xlStoragePermStorage.AppendFile(context.Background(), "mybucket", "myobject", []byte("hello, world")); err != types.ErrVolumeAccessDenied {
 			t.Fatalf("expected: errVolumeAccessDenied error, got: %s", err)
 		}
 	}
@@ -1429,7 +1429,7 @@ func TestXLStorageAppendFile(t *testing.T) {
 	// TestXLStorage case with invalid volume name.
 	// A valid volume name should be atleast of size 3.
 	err = xlStorage.AppendFile(context.Background(), "bn", "yes", []byte("hello, world"))
-	if err != errVolumeNotFound {
+	if err != types.ErrVolumeNotFound {
 		t.Fatalf("expected: \"Invalid argument error\", got: \"%s\"", err)
 	}
 }
@@ -1532,7 +1532,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol",
 			srcPath:     "non-existent-file",
 			destPath:    "file-three",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 		// TestXLStorage case - 7.
 		// TestXLStorage to check failure of source and destination are not same type.
@@ -1541,7 +1541,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol",
 			srcPath:     "path/",
 			destPath:    "file-one",
-			expectedErr: errFileAccessDenied,
+			expectedErr: types.ErrFileAccessDenied,
 		},
 		// TestXLStorage case - 8.
 		// TestXLStorage to check failure of destination directory exists.
@@ -1550,7 +1550,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol",
 			srcPath:     "path/",
 			destPath:    "new-path/",
-			expectedErr: errFileAccessDenied,
+			expectedErr: types.ErrFileAccessDenied,
 		},
 		// TestXLStorage case - 9.
 		// TestXLStorage case with source being a file and destination being a directory.
@@ -1561,7 +1561,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol",
 			srcPath:     "file4",
 			destPath:    "new-path/",
-			expectedErr: errFileAccessDenied,
+			expectedErr: types.ErrFileAccessDenied,
 		},
 		// TestXLStorage case - 10.
 		// TestXLStorage case with non-existent source volume.
@@ -1571,7 +1571,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol",
 			srcPath:     "file4",
 			destPath:    "new-path/",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 11.
 		// TestXLStorage case with non-existent destination volume.
@@ -1581,7 +1581,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol-non-existent",
 			srcPath:     "file4",
 			destPath:    "new-path/",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 12.
 		// TestXLStorage case with invalid src volume name. Length should be atleast 3.
@@ -1591,7 +1591,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol-non-existent",
 			srcPath:     "file4",
 			destPath:    "new-path/",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 13.
 		// TestXLStorage case with invalid destination volume name. Length should be atleast 3.
@@ -1601,7 +1601,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "ef",
 			srcPath:     "file4",
 			destPath:    "new-path/",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 14.
 		// TestXLStorage case with invalid destination volume name. Length should be atleast 3.
@@ -1611,7 +1611,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "ef",
 			srcPath:     "file4",
 			destPath:    "new-path/",
-			expectedErr: errVolumeNotFound,
+			expectedErr: types.ErrVolumeNotFound,
 		},
 		// TestXLStorage case - 15.
 		// TestXLStorage case with the parent of the destination being a file.
@@ -1621,7 +1621,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol",
 			srcPath:     "file5",
 			destPath:    "file-one/parent-is-file",
-			expectedErr: errFileAccessDenied,
+			expectedErr: types.ErrFileAccessDenied,
 		},
 		// TestXLStorage case - 16.
 		// TestXLStorage case with segment of source file name more than 255.
@@ -1631,7 +1631,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol",
 			srcPath:     "path/to/my/object0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
 			destPath:    "file-six",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 		// TestXLStorage case - 17.
 		// TestXLStorage case with segment of destination file name more than 255.
@@ -1641,7 +1641,7 @@ func TestXLStorageRenameFile(t *testing.T) {
 			destVol:     "dest-vol",
 			srcPath:     "file6",
 			destPath:    "path/to/my/object0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
-			expectedErr: errFileNameTooLong,
+			expectedErr: types.ErrFileNameTooLong,
 		},
 	}
 
@@ -1666,11 +1666,11 @@ func TestXLStorageCheckFile(t *testing.T) {
 		t.Fatalf("Unable to create volume, %s", err)
 	}
 
-	if err := xlStorage.AppendFile(context.Background(), "success-vol", pathJoin("success-file", xlStorageFormatFile), []byte("Hello, world")); err != nil {
+	if err := xlStorage.AppendFile(context.Background(), "success-vol", types.PathJoin("success-file", xlStorageFormatFile), []byte("Hello, world")); err != nil {
 		t.Fatalf("Unable to create file, %s", err)
 	}
 
-	if err := xlStorage.AppendFile(context.Background(), "success-vol", pathJoin("path/to/success-file", xlStorageFormatFile), []byte("Hello, world")); err != nil {
+	if err := xlStorage.AppendFile(context.Background(), "success-vol", types.PathJoin("path/to/success-file", xlStorageFormatFile), []byte("Hello, world")); err != nil {
 		t.Fatalf("Unable to create file, %s", err)
 	}
 
@@ -1702,35 +1702,35 @@ func TestXLStorageCheckFile(t *testing.T) {
 		{
 			srcVol:      "success-vol",
 			srcPath:     "nonexistent-file",
-			expectedErr: errPathNotFound,
+			expectedErr: types.ErrPathNotFound,
 		},
 		// TestXLStorage case - 4.
 		// TestXLStorage case with non-existent file path.
 		{
 			srcVol:      "success-vol",
 			srcPath:     "path/2/success-file",
-			expectedErr: errPathNotFound,
+			expectedErr: types.ErrPathNotFound,
 		},
 		// TestXLStorage case - 5.
 		// TestXLStorage case with path being a directory.
 		{
 			srcVol:      "success-vol",
 			srcPath:     "path",
-			expectedErr: errPathNotFound,
+			expectedErr: types.ErrPathNotFound,
 		},
 		// TestXLStorage case - 6.
 		// TestXLStorage case with non existent volume.
 		{
 			srcVol:      "non-existent-vol",
 			srcPath:     "success-file",
-			expectedErr: errPathNotFound,
+			expectedErr: types.ErrPathNotFound,
 		},
 		// TestXLStorage case - 7.
 		// TestXLStorage case with file with directory.
 		{
 			srcVol:      "success-vol",
 			srcPath:     "path/to",
-			expectedErr: errFileNotFound,
+			expectedErr: types.ErrFileNotFound,
 		},
 	}
 
@@ -1768,14 +1768,14 @@ func TestXLStorageVerifyFile(t *testing.T) {
 	if _, err := rand.Read(data); err != nil {
 		t.Fatal(err)
 	}
-	algo := HighwayHash256
+	algo := types.HighwayHash256
 	h := algo.New()
 	h.Write(data)
 	hashBytes := h.Sum(nil)
 	if err := storage.WriteAll(context.Background(), volName, fileName, data); err != nil {
 		t.Fatal(err)
 	}
-	if err := storage.storage.(*xlStorage).bitrotVerify(pathJoin(path, volName, fileName), size, algo, hashBytes, 0); err != nil {
+	if err := storage.storage.(*xlStorage).bitrotVerify(types.PathJoin(path, volName, fileName), size, algo, hashBytes, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1785,12 +1785,12 @@ func TestXLStorageVerifyFile(t *testing.T) {
 	}
 
 	// Check if VerifyFile reports the incorrect file length (the correct length is `size+1`)
-	if err := storage.storage.(*xlStorage).bitrotVerify(pathJoin(path, volName, fileName), size, algo, hashBytes, 0); err == nil {
+	if err := storage.storage.(*xlStorage).bitrotVerify(types.PathJoin(path, volName, fileName), size, algo, hashBytes, 0); err == nil {
 		t.Fatal("expected to fail bitrot check")
 	}
 
 	// Check if bitrot fails
-	if err := storage.storage.(*xlStorage).bitrotVerify(pathJoin(path, volName, fileName), size+1, algo, hashBytes, 0); err == nil {
+	if err := storage.storage.(*xlStorage).bitrotVerify(types.PathJoin(path, volName, fileName), size+1, algo, hashBytes, 0); err == nil {
 		t.Fatal("expected to fail bitrot check")
 	}
 
@@ -1799,7 +1799,7 @@ func TestXLStorageVerifyFile(t *testing.T) {
 	}
 
 	// 3) Streaming bitrot check on proper file
-	algo = HighwayHash256S
+	algo = types.HighwayHash256S
 	shardSize := int64(1024 * 1024)
 	shard := make([]byte, shardSize)
 	w := newStreamingBitrotWriter(storage, volName, fileName, size, algo, shardSize, false)
@@ -1819,12 +1819,12 @@ func TestXLStorageVerifyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.(io.Closer).Close()
-	if err := storage.storage.(*xlStorage).bitrotVerify(pathJoin(path, volName, fileName), size, algo, nil, shardSize); err != nil {
+	if err := storage.storage.(*xlStorage).bitrotVerify(types.PathJoin(path, volName, fileName), size, algo, nil, shardSize); err != nil {
 		t.Fatal(err)
 	}
 
 	// 4) Streaming bitrot check on corrupted file
-	filePath := pathJoin(storage.String(), volName, fileName)
+	filePath := types.PathJoin(storage.String(), volName, fileName)
 	f, err := os.OpenFile(filePath, os.O_WRONLY|os.O_SYNC, 0644)
 	if err != nil {
 		t.Fatal(err)
@@ -1834,10 +1834,10 @@ func TestXLStorageVerifyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
-	if err := storage.storage.(*xlStorage).bitrotVerify(pathJoin(path, volName, fileName), size, algo, nil, shardSize); err == nil {
+	if err := storage.storage.(*xlStorage).bitrotVerify(types.PathJoin(path, volName, fileName), size, algo, nil, shardSize); err == nil {
 		t.Fatal("expected to fail bitrot check")
 	}
-	if err := storage.storage.(*xlStorage).bitrotVerify(pathJoin(path, volName, fileName), size+1, algo, nil, shardSize); err == nil {
+	if err := storage.storage.(*xlStorage).bitrotVerify(types.PathJoin(path, volName, fileName), size+1, algo, nil, shardSize); err == nil {
 		t.Fatal("expected to fail bitrot check")
 	}
 }

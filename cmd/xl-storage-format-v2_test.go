@@ -8,21 +8,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/osxl"
 )
 
-func adapterFixture(versionID string) FileInfo {
-	return FileInfo{
+func adapterFixture(versionID string) types.FileInfo {
+	return types.FileInfo{
 		Volume:    "bucket",
 		Name:      "object",
 		VersionID: versionID,
 		DataDir:   mustGetUUID(),
 		ModTime:   time.Unix(1700000000, 0).UTC(),
 		Size:      8,
-		Parts:     []ObjectPartInfo{{Number: 1, Size: 8, ActualSize: 8, ETag: "etag"}},
-		Erasure: ErasureInfo{
-			Algorithm:    erasureAlgorithm,
+		Parts:     []types.ObjectPartInfo{{Number: 1, Size: 8, ActualSize: 8, ETag: "etag"}},
+		Erasure: types.ErasureInfo{
+			Algorithm:    types.ErasureAlgorithm,
 			DataBlocks:   2,
 			ParityBlocks: 1,
 			BlockSize:    4,
@@ -36,7 +38,7 @@ func adapterFixture(versionID string) FileInfo {
 func TestOSXLAdapterRoundTripAndInlineData(t *testing.T) {
 	fi := adapterFixture(mustGetUUID())
 	fi.Data = []byte("inline-bytes")
-	meta := xlMetaV2{}
+	meta := xlmeta.XLMetaV2{}
 	if err := meta.AddVersion(fi); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,7 @@ func TestOSXLAdapterRoundTripAndInlineData(t *testing.T) {
 	if !bytes.HasPrefix(encoded, []byte("OSXL")) {
 		t.Fatal("adapter did not emit OSXL")
 	}
-	var loaded xlMetaV2
+	var loaded xlmeta.XLMetaV2
 	if err := loaded.Load(encoded); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +63,7 @@ func TestOSXLAdapterRoundTripAndInlineData(t *testing.T) {
 	if got.Metadata["content-type"] != "application/octet-stream" {
 		t.Fatalf("metadata lost: %+v", got.Metadata)
 	}
-	inline, ok := loaded.findInlineData(osxl.VersionKey(versionIDForAdapter(t, fi.VersionID)))
+	inline, ok := loaded.FindInlineData(osxl.VersionKey(versionIDForAdapter(t, fi.VersionID)))
 	if !ok || string(inline) != "inline-bytes" {
 		t.Fatalf("inline data = %q, %v", inline, ok)
 	}
@@ -71,13 +73,8 @@ func TestOSXLAdapterRoundTripAndInlineData(t *testing.T) {
 	}
 }
 
-func versionIDForAdapter(t *testing.T, versionID string) [16]byte {
-	t.Helper()
-	_, id, err := versionIDBytes(versionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
+func versionIDForAdapter(_ *testing.T, versionID string) [16]byte {
+	return xlmeta.VersionIDBytesForKey(versionID)
 }
 
 func TestOSXLAdapterTrimData(t *testing.T) {
@@ -85,7 +82,7 @@ func TestOSXLAdapterTrimData(t *testing.T) {
 	fi.Size = 0
 	fi.Parts = nil
 	fi.Data = nil
-	meta := xlMetaV2{}
+	meta := xlmeta.XLMetaV2{}
 	if err := meta.AddVersion(fi); err != nil {
 		t.Fatal(err)
 	}
@@ -93,18 +90,18 @@ func TestOSXLAdapterTrimData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trimmed := xlMetaV2TrimData(encoded)
+	trimmed := xlmeta.TrimData(encoded)
 	if len(trimmed) >= len(encoded) {
 		t.Fatal("inline data was not trimmed")
 	}
-	var original xlMetaV2
+	var original xlmeta.XLMetaV2
 	if err := original.Load(encoded); err != nil {
 		t.Fatal(err)
 	}
-	if len(original.meta.Data) == 0 {
+	if len(original.InlineData()) == 0 {
 		t.Fatal("original inline data missing")
 	}
-	if len(trimmed) != len(encoded)-len(original.meta.Data) {
+	if len(trimmed) != len(encoded)-len(original.InlineData()) {
 		t.Fatal("unexpected trim length")
 	}
 }
@@ -137,20 +134,20 @@ func TestOSXLAdapterFailClosedWritesAndRepair(t *testing.T) {
 			t.Fatalf("corrupt metadata changed: %q / %v", got, err)
 		}
 	}
-	if _, err := s.ReadVersion(ctx, "bucket", "object", "", false); err != errFileCorrupt {
+	if _, err := s.ReadVersion(ctx, "bucket", "object", "", false); err != types.ErrFileCorrupt {
 		t.Fatalf("ReadVersion corrupt error = %v", err)
 	}
-	if err := s.WriteMetadata(ctx, "bucket", "object", fi); err != errFileCorrupt {
+	if err := s.WriteMetadata(ctx, "bucket", "object", fi); err != types.ErrFileCorrupt {
 		t.Fatalf("WriteMetadata corrupt error = %v", err)
 	}
 	assertUnchanged()
 	update := fi
 	update.Metadata = map[string]string{"content-type": "application/octet-stream"}
-	if err := s.UpdateMetadata(ctx, "bucket", "object", update); err != errFileCorrupt {
+	if err := s.UpdateMetadata(ctx, "bucket", "object", update); err != types.ErrFileCorrupt {
 		t.Fatalf("UpdateMetadata corrupt error = %v", err)
 	}
 	assertUnchanged()
-	if err := s.DeleteVersion(ctx, "bucket", "object", FileInfo{VersionID: fi.VersionID}, false); err != errFileCorrupt {
+	if err := s.DeleteVersion(ctx, "bucket", "object", types.FileInfo{VersionID: fi.VersionID}, false); err != types.ErrFileCorrupt {
 		t.Fatalf("DeleteVersion corrupt error = %v", err)
 	}
 	assertUnchanged()
@@ -168,8 +165,8 @@ func TestOSXLAdapterFailClosedWritesAndRepair(t *testing.T) {
 }
 
 func TestOSXLAdapterListEmptyAndMetadataFiltering(t *testing.T) {
-	var empty xlMetaV2
-	if _, _, err := empty.ListVersions("bucket", "object"); err != errFileNotFound {
+	var empty xlmeta.XLMetaV2
+	if _, _, err := empty.ListVersions("bucket", "object"); err != types.ErrFileNotFound {
 		t.Fatalf("empty ListVersions error = %v", err)
 	}
 	fi := adapterFixture(mustGetUUID())
@@ -178,7 +175,7 @@ func TestOSXLAdapterListEmptyAndMetadataFiltering(t *testing.T) {
 		xhttp.AmzMetaUnencryptedContentLength: "8",
 		xhttp.AmzMetaUnencryptedContentMD5:    "abc",
 	}
-	meta := xlMetaV2{}
+	meta := xlmeta.XLMetaV2{}
 	if err := meta.AddVersion(fi); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +195,7 @@ func TestOSXLAdapterTrimmedInlineMetaCache(t *testing.T) {
 	fi.Size = 0
 	fi.Parts = nil
 	fi.Data = nil
-	meta := xlMetaV2{}
+	meta := xlmeta.XLMetaV2{}
 	if err := meta.AddVersion(fi); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +203,7 @@ func TestOSXLAdapterTrimmedInlineMetaCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trimmed := xlMetaV2TrimData(encoded)
+	trimmed := xlmeta.TrimData(encoded)
 	entry := metaCacheEntry{name: "object", metadata: trimmed}
 	if entry.isLatestDeletemarker() {
 		t.Fatal("trimmed inline object misclassified as delete marker")

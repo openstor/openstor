@@ -19,69 +19,28 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
 	defaultMonitorNewDiskInterval = time.Second * 10
-	healingTrackerFilename        = ".healing.bin"
 )
 
 //go:generate msgp -file $GOFILE -unexported
 
-// healingTracker is used to persist healing information during a heal.
-type healingTracker struct {
-	disk StorageAPI `msg:"-"`
-
-	ID            string
-	PoolIndex     int
-	SetIndex      int
-	DiskIndex     int
-	Path          string
-	Endpoint      string
-	Started       time.Time
-	LastUpdate    time.Time
-	ObjectsHealed uint64
-	ObjectsFailed uint64
-	BytesDone     uint64
-	BytesFailed   uint64
-
-	// Last object scanned.
-	Bucket string `json:"-"`
-	Object string `json:"-"`
-
-	// Numbers when current bucket started healing,
-	// for resuming with correct numbers.
-	ResumeObjectsHealed uint64 `json:"-"`
-	ResumeObjectsFailed uint64 `json:"-"`
-	ResumeBytesDone     uint64 `json:"-"`
-	ResumeBytesFailed   uint64 `json:"-"`
-
-	// Filled on startup/restarts.
-	QueuedBuckets []string
-
-	// Filled during heal.
-	HealedBuckets []string
-	// Add future tracking capabilities
-	// Be sure that they are included in toHealingDisk
-}
-
 // loadHealingTracker will load the healing tracker from the supplied disk.
 // The disk ID will be validated against the loaded one.
-func loadHealingTracker(ctx context.Context, disk StorageAPI) (*healingTracker, error) {
+func loadHealingTracker(ctx context.Context, disk types.StorageAPI) (*types.HealingTracker, error) {
 	if disk == nil {
 		return nil, errors.New("loadHealingTracker: nil disk given")
 	}
@@ -89,12 +48,11 @@ func loadHealingTracker(ctx context.Context, disk StorageAPI) (*healingTracker, 
 	if err != nil {
 		return nil, err
 	}
-	b, err := disk.ReadAll(ctx, openstorMetaBucket,
-		pathJoin(bucketMetaPrefix, slashSeparator, healingTrackerFilename))
+	b, err := disk.ReadAll(ctx, types.OpenStorMetaBucket, types.PathJoin(types.BucketMetaPrefix, slashSeparator, types.HealingTrackerFilename))
 	if err != nil {
 		return nil, err
 	}
-	var h healingTracker
+	var h types.HealingTracker
 	_, err = h.UnmarshalMsg(b)
 	if err != nil {
 		return nil, err
@@ -102,16 +60,16 @@ func loadHealingTracker(ctx context.Context, disk StorageAPI) (*healingTracker, 
 	if h.ID != diskID && h.ID != "" {
 		return nil, fmt.Errorf("loadHealingTracker: disk id mismatch expected %s, got %s", h.ID, diskID)
 	}
-	h.disk = disk
+	h.Disk = disk
 	h.ID = diskID
 	return &h, nil
 }
 
 // newHealingTracker will create a new healing tracker for the disk.
-func newHealingTracker(disk StorageAPI) *healingTracker {
+func newHealingTracker(disk types.StorageAPI) *types.HealingTracker {
 	diskID, _ := disk.GetDiskID()
-	h := healingTracker{
-		disk:     disk,
+	h := types.HealingTracker{
+		Disk:     disk,
 		ID:       diskID,
 		Path:     disk.String(),
 		Endpoint: disk.Endpoint().String(),
@@ -121,23 +79,21 @@ func newHealingTracker(disk StorageAPI) *healingTracker {
 	return &h
 }
 
-// update will update the tracker on the disk.
-// If the tracker has been deleted an error is returned.
-func (h *healingTracker) update(ctx context.Context) error {
-	if h.disk.Healing() == nil {
+// updateHealingTracker updates the tracker on the disk.
+func updateHealingTracker(ctx context.Context, h *types.HealingTracker) error {
+	if h.Disk.Healing() == nil {
 		return fmt.Errorf("healingTracker: disk %q is not marked as healing", h.ID)
 	}
 	if h.ID == "" || h.PoolIndex < 0 || h.SetIndex < 0 || h.DiskIndex < 0 {
-		h.ID, _ = h.disk.GetDiskID()
-		h.PoolIndex, h.SetIndex, h.DiskIndex = h.disk.GetDiskLoc()
+		h.ID, _ = h.Disk.GetDiskID()
+		h.PoolIndex, h.SetIndex, h.DiskIndex = h.Disk.GetDiskLoc()
 	}
-	return h.save(ctx)
+	return saveHealingTracker(ctx, h)
 }
 
-// save will unconditionally save the tracker and will be created if not existing.
-func (h *healingTracker) save(ctx context.Context) error {
+// saveHealingTracker unconditionally saves the tracker.
+func saveHealingTracker(ctx context.Context, h *types.HealingTracker) error {
 	if h.PoolIndex < 0 || h.SetIndex < 0 || h.DiskIndex < 0 {
-		// Attempt to get location.
 		if api := newObjectLayerFn(); api != nil {
 			if ep, ok := api.(*erasureServerPools); ok {
 				h.PoolIndex, h.SetIndex, h.DiskIndex, _ = ep.getPoolAndSet(h.ID)
@@ -150,94 +106,12 @@ func (h *healingTracker) save(ctx context.Context) error {
 		return err
 	}
 	globalBackgroundHealState.updateHealStatus(h)
-	return h.disk.WriteAll(ctx, openstorMetaBucket,
-		pathJoin(bucketMetaPrefix, slashSeparator, healingTrackerFilename),
+	return h.Disk.WriteAll(ctx, types.OpenStorMetaBucket,
+		types.PathJoin(types.BucketMetaPrefix, types.SlashSeparator, types.HealingTrackerFilename),
 		htrackerBytes)
 }
 
-// delete the tracker on disk.
-func (h *healingTracker) delete(ctx context.Context) error {
-	return h.disk.Delete(ctx, openstorMetaBucket,
-		pathJoin(bucketMetaPrefix, slashSeparator, healingTrackerFilename),
-		false)
-}
-
-func (h *healingTracker) isHealed(bucket string) bool {
-	for _, v := range h.HealedBuckets {
-		if v == bucket {
-			return true
-		}
-	}
-	return false
-}
-
-// resume will reset progress to the numbers at the start of the bucket.
-func (h *healingTracker) resume() {
-	h.ObjectsHealed = h.ResumeObjectsHealed
-	h.ObjectsFailed = h.ResumeObjectsFailed
-	h.BytesDone = h.ResumeBytesDone
-	h.BytesFailed = h.ResumeBytesFailed
-}
-
-// bucketDone should be called when a bucket is done healing.
-// Adds the bucket to the list of healed buckets and updates resume numbers.
-func (h *healingTracker) bucketDone(bucket string) {
-	h.ResumeObjectsHealed = h.ObjectsHealed
-	h.ResumeObjectsFailed = h.ObjectsFailed
-	h.ResumeBytesDone = h.BytesDone
-	h.ResumeBytesFailed = h.BytesFailed
-	h.HealedBuckets = append(h.HealedBuckets, bucket)
-	for i, b := range h.QueuedBuckets {
-		if b == bucket {
-			// Delete...
-			h.QueuedBuckets = append(h.QueuedBuckets[:i], h.QueuedBuckets[i+1:]...)
-		}
-	}
-}
-
-// setQueuedBuckets will add buckets, but exclude any that is already in h.HealedBuckets.
-// Order is preserved.
-func (h *healingTracker) setQueuedBuckets(buckets []BucketInfo) {
-	s := set.CreateStringSet(h.HealedBuckets...)
-	h.QueuedBuckets = make([]string, 0, len(buckets))
-	for _, b := range buckets {
-		if !s.Contains(b.Name) {
-			h.QueuedBuckets = append(h.QueuedBuckets, b.Name)
-		}
-	}
-}
-
-func (h *healingTracker) printTo(writer io.Writer) {
-	b, err := json.MarshalIndent(h, "", "  ")
-	if err != nil {
-		writer.Write([]byte(err.Error()))
-	}
-	writer.Write(b)
-}
-
-// toHealingDisk converts the information to madmin.HealingDisk
-func (h *healingTracker) toHealingDisk() madmin.HealingDisk {
-	return madmin.HealingDisk{
-		ID:            h.ID,
-		Endpoint:      h.Endpoint,
-		PoolIndex:     h.PoolIndex,
-		SetIndex:      h.SetIndex,
-		DiskIndex:     h.DiskIndex,
-		Path:          h.Path,
-		Started:       h.Started.UTC(),
-		LastUpdate:    h.LastUpdate.UTC(),
-		ObjectsHealed: h.ObjectsHealed,
-		ObjectsFailed: h.ObjectsFailed,
-		BytesDone:     h.BytesDone,
-		BytesFailed:   h.BytesFailed,
-		Bucket:        h.Bucket,
-		Object:        h.Object,
-		QueuedBuckets: h.QueuedBuckets,
-		HealedBuckets: h.HealedBuckets,
-	}
-}
-
-func initAutoHeal(ctx context.Context, objAPI ObjectLayer) {
+func initAutoHeal(ctx context.Context, objAPI types.ObjectLayer) {
 	z, ok := objAPI.(*erasureServerPools)
 	if !ok {
 		return
@@ -278,7 +152,7 @@ func initAutoHeal(ctx context.Context, objAPI ObjectLayer) {
 	go monitorLocalDisksAndHeal(ctx, z, bgSeq)
 }
 
-func getLocalDisksToHeal() (disksToHeal Endpoints) {
+func getLocalDisksToHeal() (disksToHeal types.Endpoints) {
 	for _, ep := range globalEndpoints {
 		for _, endpoint := range ep.Endpoints {
 			if !endpoint.IsLocal {
@@ -287,7 +161,7 @@ func getLocalDisksToHeal() (disksToHeal Endpoints) {
 			// Try to connect to the current endpoint
 			// and reformat if the current disk is not formatted
 			disk, _, err := connectEndpoint(endpoint)
-			if errors.Is(err, errUnformattedDisk) {
+			if errors.Is(err, types.ErrUnformattedDisk) {
 				disksToHeal = append(disksToHeal, endpoint)
 			} else if err == nil && disk != nil && disk.Healing() != nil {
 				disksToHeal = append(disksToHeal, disk.Endpoint())
@@ -298,7 +172,7 @@ func getLocalDisksToHeal() (disksToHeal Endpoints) {
 
 }
 
-func initBackgroundHealing(ctx context.Context, objAPI ObjectLayer) {
+func initBackgroundHealing(ctx context.Context, objAPI types.ObjectLayer) {
 	// Run the background healer
 	globalBackgroundHealRoutine = newHealRoutine()
 	go globalBackgroundHealRoutine.run(ctx, objAPI)
@@ -322,12 +196,12 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 			// Reset to next interval.
 			diskCheckTimer.Reset(defaultMonitorNewDiskInterval)
 
-			var erasureSetInPoolDisksToHeal []map[int][]StorageAPI
+			var erasureSetInPoolDisksToHeal []map[int][]types.StorageAPI
 
 			healDisks := globalBackgroundHealState.getHealLocalDiskEndpoints()
 			if len(healDisks) > 0 {
 				// Reformat disks
-				bgSeq.sourceCh <- healSource{bucket: SlashSeparator}
+				bgSeq.sourceCh <- healSource{bucket: types.SlashSeparator}
 
 				// Ensure that reformatting disks is finished
 				bgSeq.sourceCh <- healSource{bucket: nopHeal}
@@ -335,9 +209,9 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 				globalLogger.Info(fmt.Sprintf("Found drives to heal %d, proceeding to heal content...",
 					len(healDisks)))
 
-				erasureSetInPoolDisksToHeal = make([]map[int][]StorageAPI, len(z.serverPools))
+				erasureSetInPoolDisksToHeal = make([]map[int][]types.StorageAPI, len(z.serverPools))
 				for i := range z.serverPools {
-					erasureSetInPoolDisksToHeal[i] = map[int][]StorageAPI{}
+					erasureSetInPoolDisksToHeal[i] = map[int][]types.StorageAPI{}
 				}
 			}
 
@@ -373,19 +247,19 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 
 			buckets, _ := z.ListBuckets(ctx)
 
-			buckets = append(buckets, BucketInfo{
-				Name: pathJoin(openstorMetaBucket, openstorConfigPrefix),
+			buckets = append(buckets, types.BucketInfo{
+				Name: types.PathJoin(types.OpenStorMetaBucket, openstorConfigPrefix),
 			})
 
 			// Buckets data are dispersed in multiple zones/sets, make
 			// sure to heal all bucket metadata configuration.
-			buckets = append(buckets, []BucketInfo{
-				{Name: pathJoin(openstorMetaBucket, bucketMetaPrefix)},
+			buckets = append(buckets, []types.BucketInfo{
+				{Name: types.PathJoin(types.OpenStorMetaBucket, types.BucketMetaPrefix)},
 			}...)
 
 			// Heal latest buckets first.
 			sort.Slice(buckets, func(i, j int) bool {
-				a, b := strings.HasPrefix(buckets[i].Name, openstorMetaBucket), strings.HasPrefix(buckets[j].Name, openstorMetaBucket)
+				a, b := strings.HasPrefix(buckets[i].Name, types.OpenStorMetaBucket), strings.HasPrefix(buckets[j].Name, types.OpenStorMetaBucket)
 				if a != b {
 					return a
 				}
@@ -402,7 +276,7 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 						continue
 					}
 					wg.Add(1)
-					go func(setIndex int, disks []StorageAPI) {
+					go func(setIndex int, disks []types.StorageAPI) {
 						defer wg.Done()
 						for _, disk := range disks {
 							globalLogger.Info("Healing disk '%v' on %s pool", disk, humanize.Ordinal(i+1))
@@ -415,8 +289,8 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 							}
 
 							tracker.PoolIndex, tracker.SetIndex, tracker.DiskIndex = disk.GetDiskLoc()
-							tracker.setQueuedBuckets(buckets)
-							if err := tracker.save(ctx); err != nil {
+							tracker.SetQueuedBuckets(buckets)
+							if err := saveHealingTracker(ctx, tracker); err != nil {
 								globalLogger.LogIf(ctx, err)
 								// Unable to write healing tracker, permission denied or some
 								// other unexpected error occurred. Proceed to look for new
@@ -432,9 +306,9 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 
 							globalLogger.Info("Healing disk '%s' on %s pool complete", disk, humanize.Ordinal(i+1))
 							var buf bytes.Buffer
-							tracker.printTo(&buf)
+							tracker.PrintTo(&buf)
 							globalLogger.Info("Summary:\n%s", buf.String())
-							globalLogger.LogIf(ctx, tracker.delete(ctx))
+							globalLogger.LogIf(ctx, tracker.Delete(ctx))
 
 							// Only upon success pop the healed disk.
 							globalBackgroundHealState.popHealLocalDisks(disk.Endpoint())

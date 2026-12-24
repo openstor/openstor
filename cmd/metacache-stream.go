@@ -27,6 +27,7 @@ import (
 
 	jsoniter "github.com/json-iterator/go"
 	"github.com/klauspost/compress/s2"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/tinylib/msgp/msgp"
 )
 
@@ -831,7 +832,7 @@ func (b metacacheBlock) headerKV() map[string]string {
 		globalLogger.LogIf(context.Background(), err) // Unlikely
 		return nil
 	}
-	return map[string]string{fmt.Sprintf("%s-metacache-part-%d", ReservedMetadataPrefixLower, b.n): string(v)}
+	return map[string]string{fmt.Sprintf("%s-metacache-part-%d", types.ReservedMetadataPrefixLower, b.n): string(v)}
 }
 
 // pastPrefix returns true if the given prefix is before start of the block.

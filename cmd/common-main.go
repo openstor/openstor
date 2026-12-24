@@ -36,6 +36,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/certs"
@@ -82,19 +83,17 @@ func init() {
 
 	console.SetColor("Debug", color.New())
 
-	gob.Register(StorageErr(""))
+	gob.Register(types.StorageErr(""))
 }
 
-func verifyObjectLayerFeatures(name string, objAPI ObjectLayer) {
+func verifyObjectLayerFeatures(name string, objAPI types.ObjectLayer) {
 	if (GlobalKMS != nil) && !objAPI.IsEncryptionSupported() {
-		globalLogger.Fatal(errInvalidArgument,
-			"Encryption support is requested but '%s' does not support encryption", name)
+		globalLogger.Fatal(types.ErrInvalidArgument, "Encryption support is requested but '%s' does not support encryption", name)
 	}
 
 	globalCompressConfigMu.Lock()
 	if globalCompressConfig.Enabled && !objAPI.IsCompressionSupported() {
-		globalLogger.Fatal(errInvalidArgument,
-			"Compression support is requested but '%s' does not support compression", name)
+		globalLogger.Fatal(types.ErrInvalidArgument, "Compression support is requested but '%s' does not support compression", name)
 	}
 	globalCompressConfigMu.Unlock()
 }
@@ -123,7 +122,7 @@ func newConfigDirFromCtx(ctx *cli.Command, option string, getDefaultDir func() s
 		// default directory.
 		dir = getDefaultDir()
 		if dir == "" {
-			globalLogger.FatalIf(errInvalidArgument, "%s option must be provided", option)
+			globalLogger.FatalIf(types.ErrInvalidArgument, "%s option must be provided", option)
 		}
 	}
 

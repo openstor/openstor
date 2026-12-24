@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
@@ -25,7 +27,7 @@ func TestErasurePutObjectOverwritesInconsistentLocalMetadata(t *testing.T) {
 	defer removeRoots(roots)
 	defer obj.Shutdown(ctx)
 	const bucket = "overwrite-local"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	disks := obj.(*erasureServerPools).serverPools[0].sets[0].getDisks()
@@ -51,7 +53,7 @@ func TestErasurePutObjectOverwritesInconsistentLocalMetadata(t *testing.T) {
 				if _, err := writeUniqueFileInfo(ctx, disks, bucket, key, metadata, len(disks)); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, errErasureReadQuorum) {
+				if _, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, types.ErrErasureReadQuorum) {
 					t.Fatalf("split fixture must lack read quorum: %v", err)
 				}
 
@@ -59,7 +61,7 @@ func TestErasurePutObjectOverwritesInconsistentLocalMetadata(t *testing.T) {
 				if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(replacement), int64(len(replacement)), "", ""), target.opts); err != nil {
 					t.Fatalf("healthy writes required the old metadata's read quorum: %v", err)
 				}
-				reader, err := obj.GetObjectNInfo(ctx, bucket, key, nil, http.Header{}, readLock, ObjectOptions{VersionID: target.opts.VersionID})
+				reader, err := obj.GetObjectNInfo(ctx, bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{VersionID: target.opts.VersionID})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -83,7 +85,7 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 	defer removeRoots(roots)
 	defer obj.Shutdown(ctx)
 	const bucket = "overwrite-transition"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	disks := obj.(*erasureServerPools).serverPools[0].sets[0].getDisks()
@@ -106,8 +108,8 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 						metadata[i].Metadata["split"] = fmt.Sprint(i)
 						if i < references {
 							metadata[i].TransitionStatus = status
-							metadata[i].Metadata[ReservedMetadataPrefixLower+"transition-status"] = status
-							if err := setTransitionedObject(metadata[i].Metadata, transitionStorageReference()); err != nil {
+							metadata[i].Metadata[types.ReservedMetadataPrefixLower+"transition-status"] = status
+							if err := xlmeta.SetTransitionedObject(metadata[i].Metadata, transitionStorageReference()); err != nil {
 								t.Fatal(err)
 							}
 						}
@@ -115,12 +117,12 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 					if _, err := writeUniqueFileInfo(ctx, disks, bucket, key, metadata, len(disks)); err != nil {
 						t.Fatal(err)
 					}
-					if _, err := obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, errErasureReadQuorum) {
+					if _, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, types.ErrErasureReadQuorum) {
 						t.Fatalf("partial transition fixture must lack read quorum: %v", err)
 					}
 					before := make([][]byte, len(disks))
 					for i, disk := range disks {
-						before[i], err = disk.ReadAll(ctx, bucket, pathJoin(key, xlStorageFormatFile))
+						before[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(key, xlStorageFormatFile))
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -128,12 +130,12 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 
 					replacement := []byte("must not overwrite the remote reference")
 					_, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(replacement), int64(len(replacement)), "", ""), target.opts)
-					var blocked NotImplemented
+					var blocked types.NotImplemented
 					if !errors.As(err, &blocked) {
 						t.Fatalf("partial transition overwrite must be refused: %v", err)
 					}
 					for i, disk := range disks {
-						after, err := disk.ReadAll(ctx, bucket, pathJoin(key, xlStorageFormatFile))
+						after, err := disk.ReadAll(ctx, bucket, types.PathJoin(key, xlStorageFormatFile))
 						if err != nil || !bytes.Equal(before[i], after) {
 							t.Fatalf("refused overwrite changed disk %d metadata: %v", i, err)
 						}
@@ -146,14 +148,14 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 
 func erasureOverwriteTargets() []struct {
 	name string
-	opts ObjectOptions
+	opts types.ObjectOptions
 } {
 	return []struct {
 		name string
-		opts ObjectOptions
+		opts types.ObjectOptions
 	}{
 		{name: "null"},
-		{name: "suspended-null", opts: ObjectOptions{VersionSuspended: true}},
-		{name: "named", opts: ObjectOptions{Versioned: true, VersionID: mustGetUUID()}},
+		{name: "suspended-null", opts: types.ObjectOptions{VersionSuspended: true}},
+		{name: "named", opts: types.ObjectOptions{Versioned: true, VersionID: mustGetUUID()}},
 	}
 }

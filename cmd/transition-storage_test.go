@@ -21,35 +21,37 @@ import (
 	"github.com/openstor/openstor-kits/sio"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func transitionStorageFixture() FileInfo {
-	fi := newFileInfo("object", 2, 2)
+func transitionStorageFixture() types.FileInfo {
+	fi := types.NewFileInfo("object", 2, 2)
 	fi.Volume, fi.Name = "bucket", "object"
 	fi.VersionID, fi.DataDir = mustGetUUID(), mustGetUUID()
 	fi.ModTime, fi.Size, fi.Erasure.Index = time.Unix(1700000000, 0).UTC(), 16, 1
 	fi.Metadata = map[string]string{"etag": "source-etag", "content-type": "application/octet-stream"}
-	fi.Parts = []ObjectPartInfo{{Number: 1, Size: 8, ActualSize: 8}, {Number: 2, Size: 8, ActualSize: 8}}
+	fi.Parts = []types.ObjectPartInfo{{Number: 1, Size: 8, ActualSize: 8}, {Number: 2, Size: 8, ActualSize: 8}}
 	return fi
 }
 
-func transitionStorageReference() *TransitionedObject {
-	return &TransitionedObject{ARN: "arn:openstor:ilm::storage-test:archive", Key: "unique/object", VersionID: "remote-version", StorageClass: "ARCHIVE"}
+func transitionStorageReference() *types.TransitionedObject {
+	return &types.TransitionedObject{ARN: "arn:openstor:ilm::storage-test:archive", Key: "unique/object", VersionID: "remote-version", StorageClass: "ARCHIVE"}
 }
 
 func TestTransitionStorageMetadataRoundTrip(t *testing.T) {
 	fi := transitionStorageFixture()
-	var meta xlMetaV2
+	var meta xlmeta.XLMetaV2
 	if err := meta.AddVersion(fi); err != nil {
 		t.Fatal(err)
 	}
 	ref := transitionStorageReference()
-	delta := FileInfo{VersionID: fi.VersionID, TransitionStatus: lifecycle.TransitionPending, Metadata: make(map[string]string)}
-	if err := setTransitionedObject(delta.Metadata, ref); err != nil {
+	delta := types.FileInfo{VersionID: fi.VersionID, TransitionStatus: lifecycle.TransitionPending, Metadata: make(map[string]string)}
+	if err := xlmeta.SetTransitionedObject(delta.Metadata, ref); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := meta.DeleteVersion(delta); err != nil {
@@ -59,12 +61,12 @@ func TestTransitionStorageMetadataRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var reloaded xlMetaV2
+	var reloaded xlmeta.XLMetaV2
 	if err = reloaded.Load(encoded); err != nil {
 		t.Fatal(err)
 	}
 	got, err := reloaded.ToFileInfo(fi.Volume, fi.Name, fi.VersionID)
-	if err != nil || got.TransitionStatus != lifecycle.TransitionPending || !reflect.DeepEqual(parseTransitionedObject(got.Metadata), ref) {
+	if err != nil || got.TransitionStatus != lifecycle.TransitionPending || !reflect.DeepEqual(xlmeta.ParseTransitionedObject(got.Metadata), ref) {
 		t.Fatalf("pending destination did not survive reload: %+v / %v", got, err)
 	}
 	// Adding a later version and changing rules never rewrites the old locator.
@@ -75,19 +77,19 @@ func TestTransitionStorageMetadataRoundTrip(t *testing.T) {
 	}
 	delta.TransitionStatus = lifecycle.TransitionComplete
 	ref.VersionID = "actual-remote-version"
-	if err = setTransitionedObject(delta.Metadata, ref); err != nil {
+	if err = xlmeta.SetTransitionedObject(delta.Metadata, ref); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err = reloaded.DeleteVersion(delta); err != nil {
 		t.Fatal(err)
 	}
 	got, err = reloaded.ToFileInfo(fi.Volume, fi.Name, fi.VersionID)
-	if err != nil || got.IsLatest || got.TransitionStatus != lifecycle.TransitionComplete || !reflect.DeepEqual(parseTransitionedObject(got.Metadata), ref) {
+	if err != nil || got.IsLatest || got.TransitionStatus != lifecycle.TransitionComplete || !reflect.DeepEqual(xlmeta.ParseTransitionedObject(got.Metadata), ref) {
 		t.Fatalf("noncurrent version lost its destination: %+v / %v", got, err)
 	}
-	clone := got.ToObjectInfo(fi.Volume, fi.Name).Clone()
+	clone := fileInfoToObjectInfo(got, fi.Volume, fi.Name).Clone()
 	clone.TransitionedObject.Key = "changed"
-	if parseTransitionedObject(got.Metadata).Key != ref.Key {
+	if xlmeta.ParseTransitionedObject(got.Metadata).Key != ref.Key {
 		t.Fatal("ObjectInfo.Clone shared its remote identity")
 	}
 }
@@ -123,9 +125,9 @@ func TestTransitionStorageClassFromPersistedReference(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			fi := transitionStorageFixture()
 			fi.Metadata[xhttp.AmzStorageClass] = "STANDARD"
-			fi.Metadata[transitionReferenceKey] = test.reference
+			fi.Metadata[types.TransitionReferenceKey] = test.reference
 			fi.TransitionStatus, fi.Deleted = test.status, test.deleted
-			if got := fi.ToObjectInfo(fi.Volume, fi.Name).StorageClass; got != test.want {
+			if got := fileInfoToObjectInfo(fi, fi.Volume, fi.Name).StorageClass; got != test.want {
 				t.Fatalf("storage class from persisted metadata = %q, want %q", got, test.want)
 			}
 		})
@@ -134,7 +136,7 @@ func TestTransitionStorageClassFromPersistedReference(t *testing.T) {
 
 func TestTransitionStorageSharedData(t *testing.T) {
 	fi := transitionStorageFixture()
-	var meta xlMetaV2
+	var meta xlmeta.XLMetaV2
 	if err := meta.AddVersion(fi); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +145,8 @@ func TestTransitionStorageSharedData(t *testing.T) {
 	if err := meta.AddVersion(other); err != nil {
 		t.Fatal(err)
 	}
-	delta := FileInfo{VersionID: fi.VersionID, TransitionStatus: lifecycle.TransitionComplete, Metadata: make(map[string]string)}
-	if err := setTransitionedObject(delta.Metadata, transitionStorageReference()); err != nil {
+	delta := types.FileInfo{VersionID: fi.VersionID, TransitionStatus: lifecycle.TransitionComplete, Metadata: make(map[string]string)}
+	if err := xlmeta.SetTransitionedObject(delta.Metadata, transitionStorageReference()); err != nil {
 		t.Fatal(err)
 	}
 	dir, _, err := meta.DeleteVersion(delta)
@@ -163,38 +165,38 @@ func TestTransitionStorageQuorumAndDanglingProtection(t *testing.T) {
 	pending := old
 	pending.Metadata = cloneMSS(old.Metadata)
 	pending.TransitionStatus = lifecycle.TransitionPending
-	if err := setTransitionedObject(pending.Metadata, transitionStorageReference()); err != nil {
+	if err := xlmeta.SetTransitionedObject(pending.Metadata, transitionStorageReference()); err != nil {
 		t.Fatal(err)
 	}
-	got, err := pickValidFileInfo(context.Background(), []FileInfo{old, pending, pending, pending}, old.ModTime, old.DataDir, 3)
+	got, err := pickValidFileInfo(context.Background(), []types.FileInfo{old, pending, pending, pending}, old.ModTime, old.DataDir, 3)
 	if err != nil || got.TransitionStatus != lifecycle.TransitionPending {
 		t.Fatalf("a stale first disk won over the destination quorum: %+v / %v", got, err)
 	}
-	if _, err = pickValidFileInfo(context.Background(), []FileInfo{old, old, pending, pending}, old.ModTime, old.DataDir, 3); err == nil {
+	if _, err = pickValidFileInfo(context.Background(), []types.FileInfo{old, old, pending, pending}, old.ModTime, old.DataDir, 3); err == nil {
 		t.Fatal("conflicting destination snapshots were accepted")
 	}
-	if _, dangling := isObjectDangling([]FileInfo{old, pending, {}, {}}, []error{nil, nil, errFileNotFound, errFileNotFound}, []error{errFileNotFound, errFileNotFound, errFileNotFound, errFileNotFound}); dangling {
+	if _, dangling := isObjectDangling([]types.FileInfo{old, pending, {}, {}}, []error{nil, nil, types.ErrFileNotFound, types.ErrFileNotFound}, []error{types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound, types.ErrFileNotFound}); dangling {
 		t.Fatal("partial transition metadata was treated as disposable")
 	}
 	complete := pending
 	complete.TransitionStatus = lifecycle.TransitionComplete
-	if transitionHasLocalData(complete) {
+	if xlmeta.TransitionHasLocalData(complete) {
 		t.Fatal("completed remote object incorrectly needs local shards")
 	}
 	complete.Metadata[xhttp.AmzRestore] = fmt.Sprintf("ongoing-request=false, expiry-date=%s", UTCNow().Add(time.Hour).Format(http.TimeFormat))
-	if !transitionHasLocalData(complete) {
+	if !xlmeta.TransitionHasLocalData(complete) {
 		t.Fatal("an unexpired restored copy was ignored")
 	}
 }
 
 func TestTransitionStorageInlineCleanupQuorum(t *testing.T) {
-	base := newFileInfo("object", 6, 2)
+	base := types.NewFileInfo("object", 6, 2)
 	base.Volume, base.Name = "bucket", "object"
 	base.ModTime, base.DataDir = time.Unix(1700000000, 0).UTC(), mustGetUUID()
 	base.Size = 16
-	base.Parts = []ObjectPartInfo{{Number: 1, Size: 16, ActualSize: 16}}
+	base.Parts = []types.ObjectPartInfo{{Number: 1, Size: 16, ActualSize: 16}}
 	base.Metadata = map[string]string{"etag": "same-source"}
-	if err := setTransitionedObject(base.Metadata, transitionStorageReference()); err != nil {
+	if err := xlmeta.SetTransitionedObject(base.Metadata, transitionStorageReference()); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
@@ -214,7 +216,7 @@ func TestTransitionStorageInlineCleanupQuorum(t *testing.T) {
 		{name: "remote-metadata-conflict", status: lifecycle.TransitionComplete, conflict: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			files := make([]FileInfo, 8)
+			files := make([]types.FileInfo, 8)
 			for i := range files {
 				files[i] = base
 				files[i].Erasure.Index = i + 1
@@ -235,7 +237,7 @@ func TestTransitionStorageInlineCleanupQuorum(t *testing.T) {
 				if err != nil {
 					t.Fatalf("completed remote metadata lost quorum during local cleanup: %v", err)
 				}
-			} else if !errors.Is(err, errErasureReadQuorum) {
+			} else if !errors.Is(err, types.ErrErasureReadQuorum) {
 				t.Fatalf("conflicting local data or metadata passed quorum: %v", err)
 			}
 		})
@@ -243,13 +245,14 @@ func TestTransitionStorageInlineCleanupQuorum(t *testing.T) {
 }
 
 type transitionCleanupFailDisk struct {
-	StorageAPI
+	types.StorageAPI
+
 	bucket, key string
 }
 
-func (d transitionCleanupFailDisk) DeleteVersion(ctx context.Context, bucket, key string, fi FileInfo, force bool) error {
+func (d transitionCleanupFailDisk) DeleteVersion(ctx context.Context, bucket, key string, fi types.FileInfo, force bool) error {
 	if bucket == d.bucket && key == d.key && fi.TransitionStatus == lifecycle.TransitionComplete {
-		return errFaultyDisk
+		return types.ErrFaultyDisk
 	}
 	return d.StorageAPI.DeleteVersion(ctx, bucket, key, fi, force)
 }
@@ -264,11 +267,11 @@ func TestTransitionStoragePartialInlineCleanupRealErasure(t *testing.T) {
 	defer obj.Shutdown(ctx)
 	defer removeRoots(roots)
 	const bucket, key = "transition-inline-cleanup", "small"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	data := []byte("small inline source committed before partial cleanup")
-	source, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{UserDefined: map[string]string{xhttp.AmzStorageClass: storageclass.RRS}})
+	source, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzStorageClass: storageclass.RRS}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,22 +284,22 @@ func TestTransitionStoragePartialInlineCleanupRealErasure(t *testing.T) {
 		}
 	}
 	ref := transitionStorageReference()
-	if _, err = obj.DeleteObject(ctx, bucket, key, ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: ref}); err != nil {
+	if _, err = obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: ref}); err != nil {
 		t.Fatal(err)
 	}
 	faulty := *backend
-	wrapped := append([]StorageAPI(nil), disks...)
+	wrapped := append([]types.StorageAPI(nil), disks...)
 	for i := 0; i < 5; i++ {
 		wrapped[i] = transitionCleanupFailDisk{StorageAPI: disks[i], bucket: bucket, key: key}
 	}
-	faulty.getDisks = func() []StorageAPI { return wrapped }
-	if _, err = faulty.DeleteObject(ctx, bucket, key, ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionComplete, TransitionedObject: ref}); err == nil {
+	faulty.getDisks = func() []types.StorageAPI { return wrapped }
+	if _, err = faulty.DeleteObject(ctx, bucket, key, types.ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionComplete, TransitionedObject: ref}); err == nil {
 		t.Fatal("five failed cleanup disks should report insufficient write quorum")
 	}
 	var cleaned, retained int
 	for _, disk := range disks {
 		fi, readErr := disk.ReadVersion(ctx, bucket, key, "", true)
-		if readErr != nil || fi.TransitionStatus != lifecycle.TransitionComplete || !reflect.DeepEqual(parseTransitionedObject(fi.Metadata), ref) {
+		if readErr != nil || fi.TransitionStatus != lifecycle.TransitionComplete || !reflect.DeepEqual(xlmeta.ParseTransitionedObject(fi.Metadata), ref) {
 			t.Fatalf("cleanup failure lost the already committed destination: %+v / %v", fi, readErr)
 		}
 		if len(fi.Data) == 0 {
@@ -308,13 +311,13 @@ func TestTransitionStoragePartialInlineCleanupRealErasure(t *testing.T) {
 	if cleaned != 3 || retained != 5 {
 		t.Fatalf("expected 3 cleaned and 5 retained inline disks, got %d/%d", cleaned, retained)
 	}
-	if _, err = obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{}); err != nil {
+	if _, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{}); err != nil {
 		t.Fatalf("HEAD lost completed destination metadata: %v", err)
 	}
 	// The GET path reads inline bytes before deciding to use the tier. Their
 	// partial removal must not hide an otherwise unanimous remote reference.
-	fi, _, _, err := backend.getObjectFileInfo(ctx, bucket, key, ObjectOptions{}, true)
-	if err != nil || fi.TransitionStatus != lifecycle.TransitionComplete || !reflect.DeepEqual(parseTransitionedObject(fi.Metadata), ref) {
+	fi, _, _, err := backend.getObjectFileInfo(ctx, bucket, key, types.ObjectOptions{}, true)
+	if err != nil || fi.TransitionStatus != lifecycle.TransitionComplete || !reflect.DeepEqual(xlmeta.ParseTransitionedObject(fi.Metadata), ref) {
 		t.Fatalf("GET metadata lost quorum after partial inline cleanup: %+v / %v", fi, err)
 	}
 }
@@ -327,11 +330,11 @@ func TestTransitionStorageMetadataSnapshotQuorum(t *testing.T) {
 	fresh.Metadata = cloneMSS(old.Metadata)
 	fresh.Metadata[xhttp.AmzObjectTagging] = "destination=new"
 	fresh.Metadata[crypto.MetaSealedKeySSEC] = "new-sealed-key"
-	got, err := pickValidFileInfo(context.Background(), []FileInfo{old, fresh, fresh, fresh}, old.ModTime, old.DataDir, 3)
+	got, err := pickValidFileInfo(context.Background(), []types.FileInfo{old, fresh, fresh, fresh}, old.ModTime, old.DataDir, 3)
 	if err != nil || !reflect.DeepEqual(got.Metadata, fresh.Metadata) {
 		t.Fatalf("a stale first disk displaced fresh tags/encryption metadata: %v / %v", got.Metadata, err)
 	}
-	if _, err = pickValidFileInfo(context.Background(), []FileInfo{old, old, fresh, fresh}, old.ModTime, old.DataDir, 3); err == nil {
+	if _, err = pickValidFileInfo(context.Background(), []types.FileInfo{old, old, fresh, fresh}, old.ModTime, old.DataDir, 3); err == nil {
 		t.Fatal("mixed tag/encryption snapshots were accepted without quorum")
 	}
 	// Different insertion order must still represent the same snapshot.
@@ -340,39 +343,39 @@ func TestTransitionStorageMetadataSnapshotQuorum(t *testing.T) {
 	for _, key := range []string{crypto.MetaSealedKeySSEC, xhttp.AmzObjectTagging, "content-type", "etag"} {
 		reordered.Metadata[key] = fresh.Metadata[key]
 	}
-	if _, err = pickValidFileInfo(context.Background(), []FileInfo{old, fresh, reordered, reordered}, old.ModTime, old.DataDir, 3); err != nil {
+	if _, err = pickValidFileInfo(context.Background(), []types.FileInfo{old, fresh, reordered, reordered}, old.ModTime, old.DataDir, 3); err != nil {
 		t.Fatalf("metadata map insertion order changed quorum: %v", err)
 	}
 }
 
 func TestTransitionStorageLogicalPartsKeepFileInfoWireFormat(t *testing.T) {
 	fi := transitionStorageFixture()
-	source := fi.ToObjectInfo(fi.Volume, fi.Name)
-	fi.Parts = []ObjectPartInfo{{Number: 1, Size: fi.Size, ActualSize: fi.Size}}
+	source := fileInfoToObjectInfo(fi, fi.Volume, fi.Name)
+	fi.Parts = []types.ObjectPartInfo{{Number: 1, Size: fi.Size, ActualSize: fi.Size}}
 	fi.TransitionStatus = lifecycle.TransitionComplete
-	if err := setTransitionRestoreParts(fi.Metadata, &source); err != nil {
+	if err := xlmeta.SetTransitionRestoreParts(fi.Metadata, &source); err != nil {
 		t.Fatal(err)
 	}
 	packed, err := fi.MarshalMsg(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var decoded FileInfo
+	var decoded types.FileInfo
 	rest, err := decoded.UnmarshalMsg(packed)
-	if err != nil || len(rest) != 0 || len(decoded.Parts) != 1 || !reflect.DeepEqual(decoded.ToObjectInfo(fi.Volume, fi.Name).Parts, source.Parts) {
+	if err != nil || len(rest) != 0 || len(decoded.Parts) != 1 || !reflect.DeepEqual(fileInfoToObjectInfo(decoded, fi.Volume, fi.Name).Parts, source.Parts) {
 		t.Fatalf("logical boundaries did not survive existing FileInfo tuple: %+v / %v", decoded, err)
 	}
 	for _, invalid := range []string{`[]`, `[{"number":1,"size":-1,"actualSize":1}]`, `[{"number":1,"size":1,"actualSize":1},{"number":1,"size":1,"actualSize":1}]`, `[{"number":1,"size":9223372036854775807,"actualSize":1},{"number":2,"size":1,"actualSize":1}]`} {
-		if parseTransitionRestoreParts(map[string]string{transitionRestorePartsKey: invalid}) != nil {
+		if xlmeta.ParseTransitionRestoreParts(map[string]string{types.TransitionRestorePartsKey: invalid}) != nil {
 			t.Fatalf("invalid logical boundaries accepted: %s", invalid)
 		}
 	}
 	metadata := cloneMSS(fi.Metadata)
 	metadata[crypto.MetaMultipart] = ""
-	metadata[ReservedMetadataPrefix+"compression"] = compressionAlgorithmV2
-	metadata[transitionDeleteIntentKey] = `{"arn":"old","key":"old"}`
-	clearTransitionMetadata(metadata)
-	if metadata[transitionRestorePartsKey] != "" || metadata[transitionDeleteIntentKey] != "" || metadata["etag"] != source.ETag || metadata[ReservedMetadataPrefix+"compression"] != compressionAlgorithmV2 {
+	metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
+	metadata[types.TransitionDeleteIntentKey] = `{"arn":"old","key":"old"}`
+	xlmeta.ClearTransitionMetadata(metadata)
+	if metadata[types.TransitionRestorePartsKey] != "" || metadata[types.TransitionDeleteIntentKey] != "" || metadata["etag"] != source.ETag || metadata[types.ReservedMetadataPrefix+"compression"] != types.CompressionAlgorithmV2 {
 		t.Fatal("new copy lost unrelated object metadata")
 	}
 	if _, ok := metadata[crypto.MetaMultipart]; !ok {
@@ -393,8 +396,8 @@ func TestTransitionStorageCanceledDiskCommitKeepsData(t *testing.T) {
 	}
 	fi := transitionStorageFixture()
 	fi.TransitionStatus = lifecycle.TransitionPending
-	fi.Metadata[ReservedMetadataPrefixLower+"transition-status"] = lifecycle.TransitionPending
-	if err = setTransitionedObject(fi.Metadata, transitionStorageReference()); err != nil {
+	fi.Metadata[types.ReservedMetadataPrefixLower+"transition-status"] = lifecycle.TransitionPending
+	if err = xlmeta.SetTransitionedObject(fi.Metadata, transitionStorageReference()); err != nil {
 		t.Fatal(err)
 	}
 	if err = disk.WriteMetadata(ctx, fi.Volume, fi.Name, fi); err != nil {
@@ -407,17 +410,17 @@ func TestTransitionStorageCanceledDiskCommitKeepsData(t *testing.T) {
 	if err = os.WriteFile(partPath, []byte("local source"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	before, err := disk.ReadAll(ctx, fi.Volume, pathJoin(fi.Name, xlStorageFormatFile))
+	before, err := disk.ReadAll(ctx, fi.Volume, types.PathJoin(fi.Name, xlStorageFormatFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	err = disk.DeleteVersion(canceled, fi.Volume, fi.Name, FileInfo{VersionID: fi.VersionID, TransitionStatus: lifecycle.TransitionComplete}, false)
+	err = disk.DeleteVersion(canceled, fi.Volume, fi.Name, types.FileInfo{VersionID: fi.VersionID, TransitionStatus: lifecycle.TransitionComplete}, false)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled commit returned %v", err)
 	}
-	after, err := disk.ReadAll(ctx, fi.Volume, pathJoin(fi.Name, xlStorageFormatFile))
+	after, err := disk.ReadAll(ctx, fi.Volume, types.PathJoin(fi.Name, xlStorageFormatFile))
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("failed commit changed metadata: %v", err)
 	}
@@ -433,19 +436,19 @@ func TestTransitionStorageFSRejectsTransitionWithoutDeleting(t *testing.T) {
 	obj := initFSObjects(t.TempDir(), t)
 	ctx := context.Background()
 	const bucket, object = "transition-fs", "source"
-	if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	data := []byte("keep FS data")
-	if _, err := obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{}); err != nil {
+	if _, err := obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, status := range []string{lifecycle.TransitionPending, lifecycle.TransitionComplete} {
-		if _, err := obj.DeleteObject(ctx, bucket, object, ObjectOptions{TransitionStatus: status, TransitionedObject: transitionStorageReference()}); err == nil {
+		if _, err := obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{TransitionStatus: status, TransitionedObject: transitionStorageReference()}); err == nil {
 			t.Fatalf("FS accepted %s transition", status)
 		}
 	}
-	gr, err := obj.GetObjectNInfo(ctx, bucket, object, nil, http.Header{}, readLock, ObjectOptions{})
+	gr, err := obj.GetObjectNInfo(ctx, bucket, object, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,18 +460,19 @@ func TestTransitionStorageFSRejectsTransitionWithoutDeleting(t *testing.T) {
 }
 
 type transitionFailCommitDisk struct {
-	StorageAPI
+	types.StorageAPI
+
 	deletes *atomic.Int32
 }
 
-func (d transitionFailCommitDisk) UpdateMetadata(ctx context.Context, volume, object string, fi FileInfo) error {
+func (d transitionFailCommitDisk) UpdateMetadata(ctx context.Context, volume, object string, fi types.FileInfo) error {
 	if fi.TransitionStatus == lifecycle.TransitionComplete {
-		return errFaultyDisk
+		return types.ErrFaultyDisk
 	}
 	return d.StorageAPI.UpdateMetadata(ctx, volume, object, fi)
 }
 
-func (d transitionFailCommitDisk) DeleteVersion(ctx context.Context, volume, object string, fi FileInfo, force bool) error {
+func (d transitionFailCommitDisk) DeleteVersion(ctx context.Context, volume, object string, fi types.FileInfo, force bool) error {
 	if fi.TransitionStatus == lifecycle.TransitionComplete {
 		d.deletes.Add(1)
 	}
@@ -485,7 +489,7 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 	defer removeRoots(roots)
 	defer obj.Shutdown(ctx)
 	const bucket = "transition-overwrite-quorum"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	disks := obj.(*erasureServerPools).serverPools[0].sets[0].getDisks()
@@ -498,11 +502,11 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			data := []byte("retain original inline source")
-			source, err := obj.PutObject(ctx, bucket, test.name, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{})
+			source, err := obj.PutObject(ctx, bucket, test.name, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			source, err = obj.PutObjectMetadata(ctx, bucket, test.name, ObjectOptions{TransitionStatus: test.status, TransitionedObject: transitionStorageReference()})
+			source, err = obj.PutObjectMetadata(ctx, bucket, test.name, types.ObjectOptions{TransitionStatus: test.status, TransitionedObject: transitionStorageReference()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -513,7 +517,7 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 				if errs[i] != nil {
 					t.Fatal(errs[i])
 				}
-				pristineBytes[i], err = disk.ReadAll(ctx, bucket, pathJoin(test.name, xlStorageFormatFile))
+				pristineBytes[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xlStorageFormatFile))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -525,30 +529,30 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 				if err = disk.UpdateMetadata(ctx, bucket, test.name, conflict); err != nil {
 					t.Fatal(err)
 				}
-				before[i], err = disk.ReadAll(ctx, bucket, pathJoin(test.name, xlStorageFormatFile))
+				before[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xlStorageFormatFile))
 				if err != nil {
 					t.Fatal(err)
 				}
 			}
-			if _, err = obj.GetObjectInfo(ctx, bucket, test.name, ObjectOptions{}); !errors.Is(err, errErasureReadQuorum) {
+			if _, err = obj.GetObjectInfo(ctx, bucket, test.name, types.ObjectOptions{}); !errors.Is(err, types.ErrErasureReadQuorum) {
 				t.Fatalf("conflicting fixture retained metadata quorum: %v", err)
 			}
 			replacement := []byte("replacement")
-			_, err = obj.PutObject(ctx, bucket, test.name, mustGetPutObjReader(t, bytes.NewReader(replacement), int64(len(replacement)), "", ""), ObjectOptions{})
-			var blocked NotImplemented
+			_, err = obj.PutObject(ctx, bucket, test.name, mustGetPutObjReader(t, bytes.NewReader(replacement), int64(len(replacement)), "", ""), types.ObjectOptions{})
+			var blocked types.NotImplemented
 			if !errors.As(err, &blocked) {
 				t.Fatalf("tiered overwrite without metadata quorum was not refused: %v", err)
 			}
 			for i, disk := range disks {
-				after, readErr := disk.ReadAll(ctx, bucket, pathJoin(test.name, xlStorageFormatFile))
+				after, readErr := disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xlStorageFormatFile))
 				if readErr != nil || !bytes.Equal(before[i], after) {
 					t.Fatalf("rejected overwrite changed disk %d metadata or inline data: %v", i, readErr)
 				}
-				if err = disk.WriteAll(ctx, bucket, pathJoin(test.name, xlStorageFormatFile), pristineBytes[i]); err != nil {
+				if err = disk.WriteAll(ctx, bucket, types.PathJoin(test.name, xlStorageFormatFile), pristineBytes[i]); err != nil {
 					t.Fatal(err)
 				}
 			}
-			retained, err := obj.GetObjectInfo(ctx, bucket, test.name, ObjectOptions{})
+			retained, err := obj.GetObjectInfo(ctx, bucket, test.name, types.ObjectOptions{})
 			if err != nil || retained.ETag != source.ETag || retained.TransitionStatus != source.TransitionStatus || !reflect.DeepEqual(retained.TransitionedObject, source.TransitionedObject) {
 				t.Fatalf("rejected overwrite lost the source identity or tier reference: %+v / %v", retained, err)
 			}
@@ -566,29 +570,29 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 	defer obj.Shutdown(ctx)
 	defer removeRoots(disks)
 	const bucket = "transition-storage"
-	if err = obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	reader := func(raw []byte, actual int64) *PutObjReader {
+	reader := func(raw []byte, actual int64) *types.PutObjReader {
 		h, err := hash.NewReader(bytes.NewReader(raw), int64(len(raw)), "", "", actual)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return NewPutObjReader(h)
+		return types.NewPutObjReader(h)
 	}
 	t.Run("stale-and-no-lock", func(t *testing.T) {
-		first, err := obj.PutObject(ctx, bucket, "cas", reader([]byte("first"), 5), ObjectOptions{})
+		first, err := obj.PutObject(ctx, bucket, "cas", reader([]byte("first"), 5), types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		fresh, err := obj.PutObject(ctx, bucket, "cas", reader([]byte("newer"), 5), ObjectOptions{})
+		fresh, err := obj.PutObject(ctx, bucket, "cas", reader([]byte("newer"), 5), types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = obj.DeleteObject(ctx, bucket, "cas", ObjectOptions{TransitionExpected: &first, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); !isErrPreconditionFailed(err) {
+		if _, err = obj.DeleteObject(ctx, bucket, "cas", types.ObjectOptions{TransitionExpected: &first, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); !types.IsErrPreconditionFailed(err) {
 			t.Fatalf("stale source was transitioned: %v", err)
 		}
-		if _, err = obj.PutObjectMetadata(ctx, bucket, "cas", ObjectOptions{TransitionExpected: &first, TransitionedObject: transitionStorageReference()}); !isErrPreconditionFailed(err) {
+		if _, err = obj.PutObjectMetadata(ctx, bucket, "cas", types.ObjectOptions{TransitionExpected: &first, TransitionedObject: transitionStorageReference()}); !types.IsErrPreconditionFailed(err) {
 			t.Fatalf("stale source metadata was updated: %v", err)
 		}
 		lock := obj.NewNSLock(bucket, "cas")
@@ -602,112 +606,112 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 		// A two-pool view exercises upper-layer NoLock handling as well.
 		pools := obj.(*erasureServerPools)
 		multi := &erasureServerPools{serverPools: []*erasureSets{pools.serverPools[0], pools.serverPools[0]}}
-		if _, err = multi.GetObjectInfo(shortCtx, bucket, "cas", ObjectOptions{NoLock: true}); err != nil {
+		if _, err = multi.GetObjectInfo(shortCtx, bucket, "cas", types.ObjectOptions{NoLock: true}); err != nil {
 			t.Fatalf("GetObjectInfo reacquired an owned lock: %v", err)
 		}
-		if _, err = multi.DeleteObject(shortCtx, bucket, "cas", ObjectOptions{NoLock: true, TransitionExpected: &fresh, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
+		if _, err = multi.DeleteObject(shortCtx, bucket, "cas", types.ObjectOptions{NoLock: true, TransitionExpected: &fresh, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
 			t.Fatalf("DeleteObject reacquired an owned lock: %v", err)
 		}
-		if _, err = multi.PutObjectMetadata(shortCtx, bucket, "cas", ObjectOptions{NoLock: true, TransitionExpected: &fresh, UserDefined: map[string]string{"custom": "preserved"}}); err != nil {
+		if _, err = multi.PutObjectMetadata(shortCtx, bucket, "cas", types.ObjectOptions{NoLock: true, TransitionExpected: &fresh, UserDefined: map[string]string{"custom": "preserved"}}); err != nil {
 			t.Fatalf("PutObjectMetadata reacquired an owned lock: %v", err)
 		}
 	})
 	t.Run("deleted-source-does-not-reappear", func(t *testing.T) {
 		data := []byte("deleted source")
-		source, err := obj.PutObject(ctx, bucket, "deleted", reader(data, int64(len(data))), ObjectOptions{})
+		source, err := obj.PutObject(ctx, bucket, "deleted", reader(data, int64(len(data))), types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = obj.DeleteObject(ctx, bucket, "deleted", ObjectOptions{}); err != nil {
+		if _, err = obj.DeleteObject(ctx, bucket, "deleted", types.ObjectOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = obj.DeleteObject(ctx, bucket, "deleted", ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); !isErrPreconditionFailed(err) {
+		if _, err = obj.DeleteObject(ctx, bucket, "deleted", types.ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); !types.IsErrPreconditionFailed(err) {
 			t.Fatalf("missing source did not fail its identity check: %v", err)
 		}
-		if _, err = obj.PutObjectMetadata(ctx, bucket, "deleted", ObjectOptions{TransitionExpected: &source, TransitionedObject: transitionStorageReference()}); !isErrPreconditionFailed(err) {
+		if _, err = obj.PutObjectMetadata(ctx, bucket, "deleted", types.ObjectOptions{TransitionExpected: &source, TransitionedObject: transitionStorageReference()}); !types.IsErrPreconditionFailed(err) {
 			t.Fatalf("missing source metadata did not fail its identity check: %v", err)
 		}
 		source.TransitionStatus = lifecycle.TransitionComplete
-		if _, err = obj.PutObject(ctx, bucket, "deleted", reader(data, int64(len(data))), ObjectOptions{TransitionExpected: &source, TransitionRestore: &source, TransitionedObject: transitionStorageReference()}); !isErrPreconditionFailed(err) {
+		if _, err = obj.PutObject(ctx, bucket, "deleted", reader(data, int64(len(data))), types.ObjectOptions{TransitionExpected: &source, TransitionRestore: &source, TransitionedObject: transitionStorageReference()}); !types.IsErrPreconditionFailed(err) {
 			t.Fatalf("restore resurrected a deleted source: %v", err)
 		}
-		if _, err = obj.GetObjectInfo(ctx, bucket, "deleted", ObjectOptions{}); !isErrObjectNotFound(err) {
+		if _, err = obj.GetObjectInfo(ctx, bucket, "deleted", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 			t.Fatalf("failed conditional operation recreated its source: %v", err)
 		}
 	})
 	t.Run("failed-remote-delete-preserves-reference", func(t *testing.T) {
-		bad, err := obj.PutObject(ctx, bucket, "bad-delete", reader([]byte("remote"), 6), ObjectOptions{})
+		bad, err := obj.PutObject(ctx, bucket, "bad-delete", reader([]byte("remote"), 6), types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = obj.DeleteObject(ctx, bucket, "bad-delete", ObjectOptions{TransitionExpected: &bad, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
+		if _, err = obj.DeleteObject(ctx, bucket, "bad-delete", types.ObjectOptions{TransitionExpected: &bad, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = obj.PutObject(ctx, bucket, "good-delete", reader([]byte("local"), 5), ObjectOptions{}); err != nil {
+		if _, err = obj.PutObject(ctx, bucket, "good-delete", reader([]byte("local"), 5), types.ObjectOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		_, failures := obj.DeleteObjects(ctx, bucket, []ObjectToDelete{{ObjectName: "bad-delete"}, {ObjectName: "good-delete"}}, ObjectOptions{})
+		_, failures := obj.DeleteObjects(ctx, bucket, []types.ObjectToDelete{{ObjectName: "bad-delete"}, {ObjectName: "good-delete"}}, types.ObjectOptions{})
 		if failures[0] == nil || failures[1] != nil {
 			t.Fatalf("bulk did not isolate failed remote cleanup: %v", failures)
 		}
-		remaining, err := obj.GetObjectInfo(ctx, bucket, "bad-delete", ObjectOptions{})
+		remaining, err := obj.GetObjectInfo(ctx, bucket, "bad-delete", types.ObjectOptions{})
 		if err != nil || remaining.TransitionedObject == nil || remaining.ETag != bad.ETag {
 			t.Fatalf("bulk discarded a failed object's recovery reference: %+v / %v", remaining, err)
 		}
-		if _, err = obj.DeleteObject(ctx, bucket, "bad-delete", ObjectOptions{}); err == nil {
+		if _, err = obj.DeleteObject(ctx, bucket, "bad-delete", types.ObjectOptions{}); err == nil {
 			t.Fatal("single delete ignored failed remote cleanup")
 		}
-		if _, err = obj.PutObject(ctx, bucket, "bad-delete", reader([]byte("replacement"), 11), ObjectOptions{}); err == nil {
+		if _, err = obj.PutObject(ctx, bucket, "bad-delete", reader([]byte("replacement"), 11), types.ObjectOptions{}); err == nil {
 			t.Fatal("overwrite discarded a tiered object's recovery reference")
 		}
 	})
 	t.Run("marker-keeps-remote-version", func(t *testing.T) {
 		const versionedBucket = "transition-versioned"
-		if err = obj.MakeBucketWithLocation(ctx, versionedBucket, BucketOptions{VersioningEnabled: true}); err != nil {
+		if err = obj.MakeBucketWithLocation(ctx, versionedBucket, types.BucketOptions{VersioningEnabled: true}); err != nil {
 			t.Fatal(err)
 		}
-		source, err := obj.PutObject(ctx, versionedBucket, "retained", reader([]byte("old version"), 11), ObjectOptions{Versioned: true})
+		source, err := obj.PutObject(ctx, versionedBucket, "retained", reader([]byte("old version"), 11), types.ObjectOptions{Versioned: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = obj.DeleteObject(ctx, versionedBucket, "retained", ObjectOptions{Versioned: true, VersionID: source.VersionID, TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
+		if _, err = obj.DeleteObject(ctx, versionedBucket, "retained", types.ObjectOptions{Versioned: true, VersionID: source.VersionID, TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
 			t.Fatal(err)
 		}
-		marker, err := obj.DeleteObject(ctx, versionedBucket, "retained", ObjectOptions{Versioned: true})
+		marker, err := obj.DeleteObject(ctx, versionedBucket, "retained", types.ObjectOptions{Versioned: true})
 		if err != nil {
 			t.Fatalf("source marker attempted remote cleanup: %v", err)
 		}
-		retained, err := obj.GetObjectInfo(ctx, versionedBucket, "retained", ObjectOptions{VersionID: source.VersionID})
+		retained, err := obj.GetObjectInfo(ctx, versionedBucket, "retained", types.ObjectOptions{VersionID: source.VersionID})
 		if err != nil || retained.IsLatest || retained.TransitionedObject == nil {
 			t.Fatalf("marker lost the old version: %+v / %v", retained, err)
 		}
-		_, failures := obj.DeleteObjects(ctx, versionedBucket, []ObjectToDelete{{ObjectName: "retained"}}, ObjectOptions{Versioned: true})
+		_, failures := obj.DeleteObjects(ctx, versionedBucket, []types.ObjectToDelete{{ObjectName: "retained"}}, types.ObjectOptions{Versioned: true})
 		if failures[0] != nil {
 			t.Fatalf("bulk source marker attempted remote cleanup: %v", failures[0])
 		}
 		pools := obj.(*erasureServerPools)
 		multi := &erasureServerPools{serverPools: []*erasureSets{pools.serverPools[0], pools.serverPools[0]}}
-		if _, err = multi.DeleteObject(ctx, versionedBucket, "retained", ObjectOptions{Versioned: true, VersionID: marker.VersionID}); err != nil {
+		if _, err = multi.DeleteObject(ctx, versionedBucket, "retained", types.ObjectOptions{Versioned: true, VersionID: marker.VersionID}); err != nil {
 			t.Fatalf("specific delete marker could not be located across pools: %v", err)
 		}
-		if _, err = multi.DeleteObject(ctx, versionedBucket, "retained", ObjectOptions{Versioned: true, VersionID: mustGetUUID()}); !isErrVersionNotFound(err) {
+		if _, err = multi.DeleteObject(ctx, versionedBucket, "retained", types.ObjectOptions{Versioned: true, VersionID: mustGetUUID()}); !types.IsErrVersionNotFound(err) {
 			t.Fatalf("missing specific version returned %v", err)
 		}
 	})
 	t.Run("new-copy-version-owns-independent-data", func(t *testing.T) {
 		const versionedBucket = "transition-copy"
-		if err = obj.MakeBucketWithLocation(ctx, versionedBucket, BucketOptions{VersioningEnabled: true}); err != nil {
+		if err = obj.MakeBucketWithLocation(ctx, versionedBucket, types.BucketOptions{VersioningEnabled: true}); err != nil {
 			t.Fatal(err)
 		}
 		data := []byte("independent copy")
-		source, err := obj.PutObject(ctx, versionedBucket, "copy", reader(data, int64(len(data))), ObjectOptions{Versioned: true})
+		source, err := obj.PutObject(ctx, versionedBucket, "copy", reader(data, int64(len(data))), types.ObjectOptions{Versioned: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = obj.DeleteObject(ctx, versionedBucket, "copy", ObjectOptions{Versioned: true, VersionID: source.VersionID, TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
+		if _, err = obj.DeleteObject(ctx, versionedBucket, "copy", types.ObjectOptions{Versioned: true, VersionID: source.VersionID, TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
 			t.Fatal(err)
 		}
-		source, err = obj.GetObjectInfo(ctx, versionedBucket, "copy", ObjectOptions{VersionID: source.VersionID})
+		source, err = obj.GetObjectInfo(ctx, versionedBucket, "copy", types.ObjectOptions{VersionID: source.VersionID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -715,50 +719,50 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		source, err = obj.PutObjectMetadata(ctx, versionedBucket, "copy", ObjectOptions{VersionID: source.VersionID, TransitionExpected: &source, UserDefined: map[string]string{transitionDeleteIntentKey: string(intent)}})
+		source, err = obj.PutObjectMetadata(ctx, versionedBucket, "copy", types.ObjectOptions{VersionID: source.VersionID, TransitionExpected: &source, UserDefined: map[string]string{types.TransitionDeleteIntentKey: string(intent)}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		source.metadataOnly = true
+		source.MetadataOnly = true
 		source.PutObjReader = reader(data, int64(len(data)))
-		copied, err := obj.CopyObject(ctx, versionedBucket, "copy", versionedBucket, "copy", source, ObjectOptions{VersionID: source.VersionID}, ObjectOptions{Versioned: true})
+		copied, err := obj.CopyObject(ctx, versionedBucket, "copy", versionedBucket, "copy", source, types.ObjectOptions{VersionID: source.VersionID}, types.ObjectOptions{Versioned: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if copied.VersionID == source.VersionID || copied.TransitionStatus != "" || copied.TransitionedObject != nil || copied.UserDefined[transitionReferenceKey] != "" || copied.UserDefined[transitionDeleteIntentKey] != "" {
+		if copied.VersionID == source.VersionID || copied.TransitionStatus != "" || copied.TransitionedObject != nil || copied.UserDefined[types.TransitionReferenceKey] != "" || copied.UserDefined[types.TransitionDeleteIntentKey] != "" {
 			t.Fatalf("new version shared the source's remote destination: %+v", copied)
 		}
-		if _, err = obj.DeleteObject(ctx, versionedBucket, "copy", ObjectOptions{Versioned: true, VersionID: copied.VersionID}); err != nil {
+		if _, err = obj.DeleteObject(ctx, versionedBucket, "copy", types.ObjectOptions{Versioned: true, VersionID: copied.VersionID}); err != nil {
 			t.Fatalf("independent version attempted source remote cleanup: %v", err)
 		}
-		retained, err := obj.GetObjectInfo(ctx, versionedBucket, "copy", ObjectOptions{VersionID: source.VersionID})
+		retained, err := obj.GetObjectInfo(ctx, versionedBucket, "copy", types.ObjectOptions{VersionID: source.VersionID})
 		if err != nil || retained.TransitionedObject == nil {
 			t.Fatalf("deleting copied version discarded source reference: %+v / %v", retained, err)
 		}
 	})
 	t.Run("failed-complete-keeps-local", func(t *testing.T) {
-		current, err := obj.PutObject(ctx, bucket, "commit", reader([]byte("retain-source"), 13), ObjectOptions{})
+		current, err := obj.PutObject(ctx, bucket, "commit", reader([]byte("retain-source"), 13), types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = obj.DeleteObject(ctx, bucket, "commit", ObjectOptions{TransitionExpected: &current, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
+		if _, err = obj.DeleteObject(ctx, bucket, "commit", types.ObjectOptions{TransitionExpected: &current, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: transitionStorageReference()}); err != nil {
 			t.Fatal(err)
 		}
 		original := obj.(*erasureServerPools).serverPools[0].sets[0]
 		faulty := *original
 		var deletes atomic.Int32
-		wrapped := make([]StorageAPI, len(original.getDisks()))
+		wrapped := make([]types.StorageAPI, len(original.getDisks()))
 		for i, disk := range original.getDisks() {
 			wrapped[i] = transitionFailCommitDisk{StorageAPI: disk, deletes: &deletes}
 		}
-		faulty.getDisks = func() []StorageAPI { return wrapped }
-		if _, err = faulty.DeleteObject(ctx, bucket, "commit", ObjectOptions{TransitionExpected: &current, TransitionStatus: lifecycle.TransitionComplete, TransitionedObject: transitionStorageReference()}); err == nil {
+		faulty.getDisks = func() []types.StorageAPI { return wrapped }
+		if _, err = faulty.DeleteObject(ctx, bucket, "commit", types.ObjectOptions{TransitionExpected: &current, TransitionStatus: lifecycle.TransitionComplete, TransitionedObject: transitionStorageReference()}); err == nil {
 			t.Fatal("failed quorum was reported as complete")
 		}
 		if deletes.Load() != 0 {
 			t.Fatal("local cleanup started before metadata quorum committed")
 		}
-		gr, err := obj.GetObjectNInfo(ctx, bucket, "commit", nil, http.Header{}, readLock, ObjectOptions{})
+		gr, err := obj.GetObjectNInfo(ctx, bucket, "commit", nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -787,14 +791,14 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 				digest := md5.Sum(customerKey)
 				headers.Set(xhttp.AmzServerSideEncryptionCustomerKeyMD5, base64.StdEncoding.EncodeToString(digest[:]))
 			} else {
-				metadata[ReservedMetadataPrefix+"compression"] = compressionAlgorithmV2
+				metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 			}
-			upload, err := obj.NewMultipartUpload(ctx, bucket, object, ObjectOptions{UserDefined: metadata})
+			upload, err := obj.NewMultipartUpload(ctx, bucket, object, types.ObjectOptions{UserDefined: metadata})
 			if err != nil {
 				t.Fatal(err)
 			}
 			var raw bytes.Buffer
-			completed := make([]CompletePart, len(plainParts))
+			completed := make([]types.CompletePart, len(plainParts))
 			for i, plain := range plainParts {
 				var data []byte
 				if mode == "encrypted" {
@@ -819,37 +823,37 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 					data = compressed.Bytes()
 				}
 				raw.Write(data)
-				part, err := obj.PutObjectPart(ctx, bucket, object, upload, i+1, reader(data, int64(len(plain))), ObjectOptions{})
+				part, err := obj.PutObjectPart(ctx, bucket, object, upload, i+1, reader(data, int64(len(plain))), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				completed[i] = CompletePart{PartNumber: i + 1, ETag: part.ETag}
+				completed[i] = types.CompletePart{PartNumber: i + 1, ETag: part.ETag}
 			}
-			source, err := obj.CompleteMultipartUpload(ctx, bucket, object, upload, completed, ObjectOptions{})
+			source, err := obj.CompleteMultipartUpload(ctx, bucket, object, upload, completed, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			ref := transitionStorageReference()
-			if _, err = obj.DeleteObject(ctx, bucket, object, ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: ref}); err != nil {
+			if _, err = obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionPending, TransitionedObject: ref}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = obj.DeleteObject(ctx, bucket, object, ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionComplete, TransitionedObject: ref}); err != nil {
+			if _, err = obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{TransitionExpected: &source, TransitionStatus: lifecycle.TransitionComplete, TransitionedObject: ref}); err != nil {
 				t.Fatal(err)
 			}
-			fresh, err := obj.GetObjectInfo(ctx, bucket, object, ObjectOptions{})
+			fresh, err := obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			// Healing a remote-only version must preserve its multipart reader
 			// metadata even when one source disk has lost xl.meta entirely.
 			original := obj.(*erasureServerPools).serverPools[0].sets[0]
-			if err = original.getDisks()[0].DeleteVersion(ctx, bucket, object, FileInfo{}, false); err != nil {
+			if err = original.getDisks()[0].DeleteVersion(ctx, bucket, object, types.FileInfo{}, false); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{Remove: true}); err != nil {
 				t.Fatalf("remote-only metadata could not be healed: %v", err)
 			}
-			fresh, err = obj.GetObjectInfo(ctx, bucket, object, ObjectOptions{})
+			fresh, err = obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{})
 			if err != nil || !reflect.DeepEqual(fresh.Parts, source.Parts) || fresh.TransitionedObject == nil {
 				t.Fatalf("healing lost remote multipart metadata: %+v / %v", fresh, err)
 			}
@@ -861,7 +865,7 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 			restoredMeta := cloneMSS(fresh.UserDefined)
 			restoredMeta["etag"] = fresh.ETag
 			restoredMeta[xhttp.AmzRestore] = fmt.Sprintf("ongoing-request=false, expiry-date=%s", UTCNow().Add(time.Hour).Format(http.TimeFormat))
-			restored, err := obj.PutObject(lockedCtx, bucket, object, reader(raw.Bytes(), int64(raw.Len())), ObjectOptions{NoLock: true, UserDefined: restoredMeta, TransitionExpected: &fresh, TransitionRestore: &fresh, TransitionedObject: fresh.TransitionedObject})
+			restored, err := obj.PutObject(lockedCtx, bucket, object, reader(raw.Bytes(), int64(raw.Len())), types.ObjectOptions{NoLock: true, UserDefined: restoredMeta, TransitionExpected: &fresh, TransitionRestore: &fresh, TransitionedObject: fresh.TransitionedObject})
 			lock.Unlock()
 			if err != nil {
 				t.Fatal(err)
@@ -869,13 +873,13 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 			if restored.TransitionStatus != lifecycle.TransitionComplete || !restored.ModTime.Equal(source.ModTime) || restored.ETag != source.ETag || !reflect.DeepEqual(restored.Parts, source.Parts) {
 				t.Fatalf("restore changed logical multipart identity: %+v", restored)
 			}
-			head, err := obj.GetObjectInfo(ctx, bucket, object, ObjectOptions{})
+			head, err := obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{})
 			if err != nil || head.StorageClass != ref.StorageClass {
 				t.Fatalf("restored HEAD lost its persisted storage class: %q / %v", head.StorageClass, err)
 			}
 			plain := bytes.Join(plainParts, nil)
-			for _, rs := range []*HTTPRangeSpec{nil, {Start: int64(len(plainParts[0]) - 9), End: int64(len(plainParts[0]) + 12)}, {Start: int64(len(plainParts[0]) + 5), End: int64(len(plainParts[0]) + 30)}} {
-				gr, err := obj.GetObjectNInfo(ctx, bucket, object, rs, headers, readLock, ObjectOptions{})
+			for _, rs := range []*types.HTTPRangeSpec{nil, {Start: int64(len(plainParts[0]) - 9), End: int64(len(plainParts[0]) + 12)}, {Start: int64(len(plainParts[0]) + 5), End: int64(len(plainParts[0]) + 30)}} {
+				gr, err := obj.GetObjectNInfo(ctx, bucket, object, rs, headers, types.ReadLock, types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}

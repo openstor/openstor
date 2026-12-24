@@ -18,94 +18,29 @@ package cmd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"hash"
 	"io"
 
-	"github.com/openstor/openstor-kits/highwayhash"
-	"golang.org/x/crypto/blake2b"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
-// magic HH-256 key as HH-256 hash of the first 100 decimals of π as utf-8 string with a zero key.
-var magicHighwayHash256Key = []byte("\x4b\xe7\x34\xfa\x8e\x23\x8a\xcd\x26\x3e\x83\xe6\xbb\x96\x85\x52\x04\x0f\x93\x5d\xa3\x9f\x44\x14\x97\xe0\x9d\x13\x22\xde\x36\xa0")
-
-var bitrotAlgorithms = map[BitrotAlgorithm]string{
-	SHA256:          "sha256",
-	BLAKE2b512:      "blake2b",
-	HighwayHash256:  "highwayhash256",
-	HighwayHash256S: "highwayhash256S",
+// bitrotAlgorithms maps supported algorithms to their persisted names.
+var bitrotAlgorithms = map[types.BitrotAlgorithm]string{
+	types.SHA256:          "sha256",
+	types.BLAKE2b512:      "blake2b",
+	types.HighwayHash256:  "highwayhash256",
+	types.HighwayHash256S: "highwayhash256S",
 }
 
-// New returns a new hash.Hash calculating the given bitrot algorithm.
-func (a BitrotAlgorithm) New() hash.Hash {
-	switch a {
-	case SHA256:
-		return sha256.New()
-	case BLAKE2b512:
-		b2, _ := blake2b.New512(nil) // New512 never returns an error if the key is nil
-		return b2
-	case HighwayHash256:
-		hh, _ := highwayhash.New(magicHighwayHash256Key) // New will never return error since key is 256 bit
-		return hh
-	case HighwayHash256S:
-		hh, _ := highwayhash.New(magicHighwayHash256Key) // New will never return error since key is 256 bit
-		return hh
-	default:
-		globalLogger.CriticalIf(GlobalContext, errors.New("Unsupported bitrot algorithm"))
-		return nil
-	}
-}
-
-// Available reports whether the given algorithm is available.
-func (a BitrotAlgorithm) Available() bool {
-	_, ok := bitrotAlgorithms[a]
-	return ok
-}
-
-// String returns the string identifier for a given bitrot algorithm.
-// If the algorithm is not supported String panics.
-func (a BitrotAlgorithm) String() string {
-	name, ok := bitrotAlgorithms[a]
-	if !ok {
-		globalLogger.CriticalIf(GlobalContext, errors.New("Unsupported bitrot algorithm"))
-	}
-	return name
-}
-
-// NewBitrotVerifier returns a new BitrotVerifier implementing the given algorithm.
-func NewBitrotVerifier(algorithm BitrotAlgorithm, checksum []byte) *BitrotVerifier {
-	return &BitrotVerifier{algorithm, checksum}
-}
-
-// BitrotVerifier can be used to verify protected data.
-type BitrotVerifier struct {
-	algorithm BitrotAlgorithm
-	sum       []byte
-}
-
-// BitrotAlgorithmFromString returns a bitrot algorithm from the given string representation.
-// It returns 0 if the string representation does not match any supported algorithm.
-// The zero value of a bitrot algorithm is never supported.
-func BitrotAlgorithmFromString(s string) (a BitrotAlgorithm) {
-	for alg, name := range bitrotAlgorithms {
-		if name == s {
-			return alg
-		}
-	}
-	return
-}
-
-func newBitrotWriter(disk StorageAPI, volume, filePath string, length int64, algo BitrotAlgorithm, shardSize int64, heal bool) io.Writer {
-	if algo == HighwayHash256S {
+func newBitrotWriter(disk types.StorageAPI, volume, filePath string, length int64, algo types.BitrotAlgorithm, shardSize int64, heal bool) io.Writer {
+	if algo == types.HighwayHash256S {
 		return newStreamingBitrotWriter(disk, volume, filePath, length, algo, shardSize, heal)
 	}
 	return newWholeBitrotWriter(disk, volume, filePath, algo, shardSize)
 }
 
-func newBitrotReader(disk StorageAPI, data []byte, bucket string, filePath string, tillOffset int64, algo BitrotAlgorithm, sum []byte, shardSize int64) io.ReaderAt {
-	if algo == HighwayHash256S {
+func newBitrotReader(disk types.StorageAPI, data []byte, bucket string, filePath string, tillOffset int64, algo types.BitrotAlgorithm, sum []byte, shardSize int64) io.ReaderAt {
+	if algo == types.HighwayHash256S {
 		return newStreamingBitrotReader(disk, data, bucket, filePath, tillOffset, algo, shardSize)
 	}
 	return newWholeBitrotReader(disk, bucket, filePath, algo, tillOffset, sum)
@@ -138,14 +73,14 @@ func bitrotWriterSum(w io.Writer) []byte {
 }
 
 // Returns the size of the file with bitrot protection
-func bitrotShardFileSize(size int64, shardSize int64, algo BitrotAlgorithm) int64 {
+func bitrotShardFileSize(size int64, shardSize int64, algo types.BitrotAlgorithm) int64 {
 	if size < 0 || !algo.Available() {
 		return -1
 	}
-	if algo != HighwayHash256S {
+	if algo != types.HighwayHash256S {
 		return size
 	}
-	if shardSize <= 0 || shardSize > blockSizeV1 {
+	if shardSize <= 0 || shardSize > types.BlockSizeV1 {
 		return -1
 	}
 	n := size / shardSize
@@ -160,21 +95,21 @@ func bitrotShardFileSize(size int64, shardSize int64, algo BitrotAlgorithm) int6
 }
 
 // bitrotVerify a single stream of data.
-func bitrotVerify(r io.Reader, wantSize, partSize int64, algo BitrotAlgorithm, want []byte, shardSize int64) error {
+func bitrotVerify(r io.Reader, wantSize, partSize int64, algo types.BitrotAlgorithm, want []byte, shardSize int64) error {
 	if wantSize < 0 || partSize < 0 || !algo.Available() {
-		return errFileCorrupt
+		return types.ErrFileCorrupt
 	}
-	if algo == HighwayHash256S && (shardSize <= 0 || shardSize > blockSizeV1) {
-		return errFileCorrupt
+	if algo == types.HighwayHash256S && (shardSize <= 0 || shardSize > types.BlockSizeV1) {
+		return types.ErrFileCorrupt
 	}
-	if algo != HighwayHash256S {
+	if algo != types.HighwayHash256S {
 		h := algo.New()
 		if n, err := io.Copy(h, r); err != nil || n != wantSize {
 			// Premature failure in reading the object, file is corrupt.
-			return errFileCorrupt
+			return types.ErrFileCorrupt
 		}
 		if !bytes.Equal(h.Sum(nil), want) {
-			return errFileCorrupt
+			return types.ErrFileCorrupt
 		}
 		return nil
 	}
@@ -187,7 +122,7 @@ func bitrotVerify(r io.Reader, wantSize, partSize int64, algo BitrotAlgorithm, w
 	// Calculate the size of the bitrot file and compare
 	// it with the actual file size.
 	if left != bitrotShardFileSize(partSize, shardSize, algo) {
-		return errFileCorrupt
+		return types.ErrFileCorrupt
 	}
 
 	for left > 0 {
@@ -209,11 +144,11 @@ func bitrotVerify(r io.Reader, wantSize, partSize int64, algo BitrotAlgorithm, w
 			return err
 		}
 		if read != shardSize {
-			return errFileCorrupt
+			return types.ErrFileCorrupt
 		}
 		left -= read
 		if !bytes.Equal(h.Sum(nil), hashBuf) {
-			return errFileCorrupt
+			return types.ErrFileCorrupt
 		}
 	}
 	return nil
@@ -226,11 +161,11 @@ func bitrotVerify(r io.Reader, wantSize, partSize int64, algo BitrotAlgorithm, w
 // bitrotSelfTest tries to catch any issue in the bitrot implementation
 // early instead of silently corrupting data.
 func bitrotSelfTest() {
-	var checksums = map[BitrotAlgorithm]string{
-		SHA256:          "a7677ff19e0182e4d52e3a3db727804abc82a5818749336369552e54b838b004",
-		BLAKE2b512:      "e519b7d84b1c3c917985f544773a35cf265dcab10948be3550320d156bab612124a5ae2ae5a8c73c0eea360f68b0e28136f26e858756dbfe7375a7389f26c669",
-		HighwayHash256:  "39c0407ed3f01b18d22c85db4aeff11e060ca5f43131b0126731ca197cd42313",
-		HighwayHash256S: "39c0407ed3f01b18d22c85db4aeff11e060ca5f43131b0126731ca197cd42313",
+	var checksums = map[types.BitrotAlgorithm]string{
+		types.SHA256:          "a7677ff19e0182e4d52e3a3db727804abc82a5818749336369552e54b838b004",
+		types.BLAKE2b512:      "e519b7d84b1c3c917985f544773a35cf265dcab10948be3550320d156bab612124a5ae2ae5a8c73c0eea360f68b0e28136f26e858756dbfe7375a7389f26c669",
+		types.HighwayHash256:  "39c0407ed3f01b18d22c85db4aeff11e060ca5f43131b0126731ca197cd42313",
+		types.HighwayHash256S: "39c0407ed3f01b18d22c85db4aeff11e060ca5f43131b0126731ca197cd42313",
 	}
 	for algorithm := range bitrotAlgorithms {
 		if !algorithm.Available() {

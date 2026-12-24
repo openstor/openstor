@@ -25,6 +25,7 @@ import (
 	"regexp"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/valyala/fasthttp"
 )
@@ -93,7 +94,7 @@ func registerBucketLevelFuncFiber(objectRules, bucketRules *[]routeRule, api obj
 	}
 }
 
-func registerAPIFunctionsFiber(app *fiber.App, objLayer ObjectLayer, apiFunctions ...string) {
+func registerAPIFunctionsFiber(app *fiber.App, objLayer types.ObjectLayer, apiFunctions ...string) {
 	if len(apiFunctions) == 0 {
 		registerAPIRouterFiber(app)
 		return
@@ -104,7 +105,7 @@ func registerAPIFunctionsFiber(app *fiber.App, objLayer ObjectLayer, apiFunction
 	globalObjLayerMutex.Unlock()
 
 	api := objectAPIHandlers{
-		ObjectAPI: func() ObjectLayer {
+		ObjectAPI: func() types.ObjectLayer {
 			return globalObjectAPI
 		},
 	}
@@ -236,7 +237,7 @@ func fiberTestFasthttpRequest(r *http.Request) (*fasthttp.Request, error) {
 }
 
 // initTestAPIEndPoints registers selected S3 API endpoints for unit tests.
-func initTestAPIEndPoints(objLayer ObjectLayer, apiFunctions []string) http.Handler {
+func initTestAPIEndPoints(objLayer types.ObjectLayer, apiFunctions []string) http.Handler {
 	app := newFiberApp()
 	app.Use(corsMiddlewareFiber())
 

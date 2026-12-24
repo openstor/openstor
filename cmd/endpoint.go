@@ -25,7 +25,6 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"sort"
 	"strconv"
@@ -36,60 +35,15 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/mountinfo"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 
-// EndpointType - enum for endpoint type.
-type EndpointType int
-
-const (
-	// PathEndpointType - path style endpoint type enum.
-	PathEndpointType EndpointType = iota + 1
-
-	// URLEndpointType - URL style endpoint type enum.
-	URLEndpointType
-)
-
-// ProxyEndpoint - endpoint used for proxy redirects
-// See proxyRequest() for details.
-type ProxyEndpoint struct {
-	Endpoint
-	Transport http.RoundTripper
-}
-
-// Endpoint - any type of endpoint.
-type Endpoint struct {
-	*url.URL
-	IsLocal bool
-}
-
-func (endpoint Endpoint) String() string {
-	if endpoint.Host == "" {
-		return endpoint.Path
-	}
-
-	return endpoint.URL.String()
-}
-
-// Type - returns type of endpoint.
-func (endpoint Endpoint) Type() EndpointType {
-	if endpoint.Host == "" {
-		return PathEndpointType
-	}
-
-	return URLEndpointType
-}
-
-// HTTPS - returns true if secure for URLEndpointType.
-func (endpoint Endpoint) HTTPS() bool {
-	return endpoint.Scheme == "https"
-}
-
-// UpdateIsLocal - resolves the host and updates if it is local or not.
-func (endpoint *Endpoint) UpdateIsLocal() (err error) {
+// updateEndpointIsLocal resolves the host and updates whether the endpoint is local.
+func updateEndpointIsLocal(endpoint *types.Endpoint) (err error) {
 	if !endpoint.IsLocal {
 		endpoint.IsLocal, err = isLocalHost(endpoint.Hostname(), endpoint.Port(), globalOpenStorPort)
 		if err != nil {
@@ -99,11 +53,137 @@ func (endpoint *Endpoint) UpdateIsLocal() (err error) {
 	return nil
 }
 
+func updateEndpointsIsLocal(endpoints types.Endpoints, foundPrevLocal bool) error {
+	orchestrated := IsDocker() || IsKubernetes()
+	k8sReplicaSet := IsKubernetesReplicaSet()
+	var epsResolved int
+	var foundLocal bool
+	resolvedList := make([]bool, len(endpoints))
+	startTime := time.Now()
+	keepAliveTicker := time.NewTicker(10 * time.Millisecond)
+	defer keepAliveTicker.Stop()
+	for {
+		if foundLocal || (epsResolved == len(endpoints)) {
+			break
+		}
+		select {
+		case <-globalOSSignalCh:
+			return fmt.Errorf("The endpoint resolution got interrupted")
+		default:
+			for i, resolved := range resolvedList {
+				if resolved {
+					continue
+				}
+				reqInfo := (&logger.ReqInfo{}).AppendTags("host", endpoints[i].Hostname())
+				if k8sReplicaSet && hostResolveToLocalhost(endpoints[i]) {
+					err := fmt.Errorf("host %s resolves to 127.*, DNS incorrectly configured retrying", endpoints[i])
+					timeElapsed := time.Since(startTime)
+					if timeElapsed > time.Second {
+						reqInfo.AppendTags("elapsedTime", humanize.RelTime(startTime, startTime.Add(timeElapsed), "elapsed", ""))
+						ctx := logger.SetReqInfo(GlobalContext, reqInfo)
+						globalLogger.LogIf(ctx, err, logger.Application)
+					}
+					continue
+				}
+				isLocal, err := isLocalHost(endpoints[i].Hostname(), endpoints[i].Port(), globalOpenStorPort)
+				if err != nil && !orchestrated {
+					return err
+				}
+				if err != nil {
+					timeElapsed := time.Since(startTime)
+					if timeElapsed > time.Second {
+						reqInfo.AppendTags("elapsedTime", humanize.RelTime(startTime, startTime.Add(timeElapsed), "elapsed", ""))
+						ctx := logger.SetReqInfo(GlobalContext, reqInfo)
+						globalLogger.LogIf(ctx, err, logger.Application)
+					}
+				} else {
+					resolvedList[i] = true
+					endpoints[i].IsLocal = isLocal
+					if k8sReplicaSet && !atleastOneEndpointLocal(endpoints) && !foundPrevLocal {
+						resolvedList[i] = false
+						err := fmt.Errorf("no endpoint is local to this host: %s", endpoints[i])
+						timeElapsed := time.Since(startTime)
+						if timeElapsed > time.Second {
+							reqInfo.AppendTags("elapsedTime", humanize.RelTime(startTime, startTime.Add(timeElapsed), "elapsed", ""))
+							ctx := logger.SetReqInfo(GlobalContext, reqInfo)
+							globalLogger.LogIf(ctx, err, logger.Application)
+						}
+						continue
+					}
+					epsResolved++
+					if !foundLocal {
+						foundLocal = isLocal
+					}
+				}
+			}
+			if !foundLocal && orchestrated {
+				<-keepAliveTicker.C
+			}
+		}
+	}
+	endpointLocalMap := make(map[string]bool)
+	for _, ep := range endpoints {
+		if ep.IsLocal {
+			endpointLocalMap[ep.Host] = ep.IsLocal
+		}
+	}
+	for i := range endpoints {
+		endpoints[i].IsLocal = endpointLocalMap[endpoints[i].Host]
+	}
+	return nil
+}
+
+func atleastOneEndpointLocal(endpoints types.Endpoints) bool {
+	for _, endpoint := range endpoints {
+		if endpoint.IsLocal {
+			return true
+		}
+	}
+	return false
+}
+
+func endpointServerPoolsPeers(l types.EndpointServerPools) (peers []string, local string) {
+	allSet := set.NewStringSet()
+	for _, ep := range l {
+		for _, endpoint := range ep.Endpoints {
+			if endpoint.Type() != types.URLEndpointType {
+				continue
+			}
+			peer := endpoint.Host
+			if endpoint.IsLocal {
+				if _, port := mustSplitHostPort(peer); port == globalOpenStorPort {
+					local = peer
+				}
+			}
+			allSet.Add(peer)
+		}
+	}
+	return allSet.ToSlice(), local
+}
+
+func endpointServerPoolsHostsSorted(l types.EndpointServerPools) []*xnet.Host {
+	peers, localPeer := endpointServerPoolsPeers(l)
+	sort.Strings(peers)
+	hosts := make([]*xnet.Host, len(peers))
+	for i, hostStr := range peers {
+		if hostStr == localPeer {
+			continue
+		}
+		host, err := xnet.ParseHost(hostStr)
+		if err != nil {
+			globalLogger.LogIf(GlobalContext, err)
+			continue
+		}
+		hosts[i] = host
+	}
+	return hosts
+}
+
 // NewEndpoint - returns new endpoint based on given arguments.
-func NewEndpoint(arg string) (ep Endpoint, e error) {
+func NewEndpoint(arg string) (ep types.Endpoint, e error) {
 	// isEmptyPath - check whether given path is not empty.
 	isEmptyPath := func(path string) bool {
-		return path == "" || path == SlashSeparator || path == `\`
+		return path == "" || path == types.SlashSeparator || path == `\`
 	}
 
 	if isEmptyPath(arg) {
@@ -184,13 +264,13 @@ func NewEndpoint(arg string) (ep Endpoint, e error) {
 		}
 		absArg, err := filepath.Abs(arg)
 		if err != nil {
-			return Endpoint{}, fmt.Errorf("absolute path failed %s", err)
+			return types.Endpoint{}, fmt.Errorf("absolute path failed %s", err)
 		}
 		u = &url.URL{Path: path.Clean(absArg)}
 		isLocal = true
 	}
 
-	return Endpoint{
+	return types.Endpoint{
 		URL:     u,
 		IsLocal: isLocal,
 	}, nil
@@ -198,168 +278,43 @@ func NewEndpoint(arg string) (ep Endpoint, e error) {
 
 // PoolEndpoints represent endpoints in a given pool
 // along with its setCount and setDriveCount.
-type PoolEndpoints struct {
-	SetCount     int
-	DrivesPerSet int
-	Endpoints    Endpoints
-}
 
 // EndpointServerPools - list of list of endpoints
-type EndpointServerPools []PoolEndpoints
 
 // GetLocalPoolIdx returns the pool which endpoint belongs to locally.
 // if ep is remote this code will return -1 poolIndex
-func (l EndpointServerPools) GetLocalPoolIdx(ep Endpoint) int {
-	for i, zep := range l {
-		for _, cep := range zep.Endpoints {
-			if cep.IsLocal && ep.IsLocal {
-				if reflect.DeepEqual(cep, ep) {
-					return i
-				}
-			}
-		}
-	}
-	return -1
-}
 
 // Add add pool endpoints
-func (l *EndpointServerPools) Add(zeps PoolEndpoints) error {
-	existSet := set.NewStringSet()
-	for _, zep := range *l {
-		for _, ep := range zep.Endpoints {
-			existSet.Add(ep.String())
-		}
-	}
-	// Validate if there are duplicate endpoints across serverPools
-	for _, ep := range zeps.Endpoints {
-		if existSet.Contains(ep.String()) {
-			return fmt.Errorf("duplicate endpoints found")
-		}
-	}
-	*l = append(*l, zeps)
-	return nil
-}
+
+// Validate if there are duplicate endpoints across serverPools
 
 // Localhost - returns the local hostname from list of endpoints
-func (l EndpointServerPools) Localhost() string {
-	for _, ep := range l {
-		for _, endpoint := range ep.Endpoints {
-			if endpoint.IsLocal {
-				u := &url.URL{
-					Scheme: endpoint.Scheme,
-					Host:   endpoint.Host,
-				}
-				return u.String()
-			}
-		}
-	}
-	return ""
-}
 
 // FirstLocal returns true if the first endpoint is local.
-func (l EndpointServerPools) FirstLocal() bool {
-	return l[0].Endpoints[0].IsLocal
-}
 
 // HTTPS - returns true if secure for URLEndpointType.
-func (l EndpointServerPools) HTTPS() bool {
-	return l[0].Endpoints.HTTPS()
-}
 
 // NEndpoints - returns all nodes count
-func (l EndpointServerPools) NEndpoints() (count int) {
-	for _, ep := range l {
-		count += len(ep.Endpoints)
-	}
-	return count
-}
 
 // Hostnames - returns list of unique hostnames
-func (l EndpointServerPools) Hostnames() []string {
-	foundSet := set.NewStringSet()
-	for _, ep := range l {
-		for _, endpoint := range ep.Endpoints {
-			if foundSet.Contains(endpoint.Hostname()) {
-				continue
-			}
-			foundSet.Add(endpoint.Hostname())
-		}
-	}
-	return foundSet.ToSlice()
-}
 
 // hostsSorted will return all hosts found.
 // The LOCAL host will be nil, but the indexes of all hosts should
 // remain consistent across the cluster.
-func (l EndpointServerPools) hostsSorted() []*xnet.Host {
-	peers, localPeer := l.peers()
-	sort.Strings(peers)
-	hosts := make([]*xnet.Host, len(peers))
-	for i, hostStr := range peers {
-		if hostStr == localPeer {
-			continue
-		}
-		host, err := xnet.ParseHost(hostStr)
-		if err != nil {
-			globalLogger.LogIf(GlobalContext, err)
-			continue
-		}
-		hosts[i] = host
-	}
-
-	return hosts
-}
 
 // peers will return all peers, including local.
 // The local peer is returned as a separate string.
-func (l EndpointServerPools) peers() (peers []string, local string) {
-	allSet := set.NewStringSet()
-	for _, ep := range l {
-		for _, endpoint := range ep.Endpoints {
-			if endpoint.Type() != URLEndpointType {
-				continue
-			}
-
-			peer := endpoint.Host
-			if endpoint.IsLocal {
-				if _, port := mustSplitHostPort(peer); port == globalOpenStorPort {
-					local = peer
-				}
-			}
-
-			allSet.Add(peer)
-		}
-	}
-
-	return allSet.ToSlice(), local
-}
 
 // Endpoints - list of same type of endpoint.
-type Endpoints []Endpoint
 
 // HTTPS - returns true if secure for URLEndpointType.
-func (endpoints Endpoints) HTTPS() bool {
-	return endpoints[0].HTTPS()
-}
 
 // GetString - returns endpoint string of i-th endpoint (0-based),
 // and empty string for invalid indexes.
-func (endpoints Endpoints) GetString(i int) string {
-	if i < 0 || i >= len(endpoints) {
-		return ""
-	}
-	return endpoints[i].String()
-}
 
 // GetAllStrings - returns allstring of all endpoints
-func (endpoints Endpoints) GetAllStrings() (all []string) {
-	for _, e := range endpoints {
-		all = append(all, e.String())
-	}
-	return
-}
 
-func hostResolveToLocalhost(endpoint Endpoint) bool {
+func hostResolveToLocalhost(endpoint types.Endpoint) bool {
 	hostIPs, err := getHostIP(endpoint.Hostname())
 	if err != nil {
 		// Log the message to console about the host resolving
@@ -380,167 +335,65 @@ func hostResolveToLocalhost(endpoint Endpoint) bool {
 	return loopback == len(hostIPs)
 }
 
-func (endpoints Endpoints) atleastOneEndpointLocal() bool {
-	for _, endpoint := range endpoints {
-		if endpoint.IsLocal {
-			return true
-		}
-	}
-	return false
-}
-
 // UpdateIsLocal - resolves the host and discovers the local host.
-func (endpoints Endpoints) UpdateIsLocal(foundPrevLocal bool) error {
-	orchestrated := IsDocker() || IsKubernetes()
-	k8sReplicaSet := IsKubernetesReplicaSet()
 
-	var epsResolved int
-	var foundLocal bool
-	resolvedList := make([]bool, len(endpoints))
-	// Mark the starting time
-	startTime := time.Now()
-	keepAliveTicker := time.NewTicker(10 * time.Millisecond)
-	defer keepAliveTicker.Stop()
-	for {
-		// Break if the local endpoint is found already Or all the endpoints are resolved.
-		if foundLocal || (epsResolved == len(endpoints)) {
-			break
-		}
-		// Retry infinitely on Kubernetes and Docker swarm.
-		// This is needed as the remote hosts are sometime
-		// not available immediately.
-		select {
-		case <-globalOSSignalCh:
-			return fmt.Errorf("The endpoint resolution got interrupted")
-		default:
-			for i, resolved := range resolvedList {
-				if resolved {
-					// Continue if host is already resolved.
-					continue
-				}
+// Mark the starting time
 
-				// Log the message to console about the host resolving
-				reqInfo := (&logger.ReqInfo{}).AppendTags(
-					"host",
-					endpoints[i].Hostname(),
-				)
+// Break if the local endpoint is found already Or all the endpoints are resolved.
 
-				if k8sReplicaSet && hostResolveToLocalhost(endpoints[i]) {
-					err := fmt.Errorf("host %s resolves to 127.*, DNS incorrectly configured retrying",
-						endpoints[i])
-					// time elapsed
-					timeElapsed := time.Since(startTime)
-					// log error only if more than 1s elapsed
-					if timeElapsed > time.Second {
-						reqInfo.AppendTags("elapsedTime",
-							humanize.RelTime(startTime,
-								startTime.Add(timeElapsed),
-								"elapsed",
-								""))
-						ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-						globalLogger.LogIf(ctx, err, logger.Application)
-					}
-					continue
-				}
+// Retry infinitely on Kubernetes and Docker swarm.
+// This is needed as the remote hosts are sometime
+// not available immediately.
 
-				// return err if not Docker or Kubernetes
-				// We use IsDocker() to check for Docker environment
-				// We use IsKubernetes() to check for Kubernetes environment
-				isLocal, err := isLocalHost(endpoints[i].Hostname(),
-					endpoints[i].Port(),
-					globalOpenStorPort,
-				)
-				if err != nil && !orchestrated {
-					return err
-				}
-				if err != nil {
-					// time elapsed
-					timeElapsed := time.Since(startTime)
-					// log error only if more than 1s elapsed
-					if timeElapsed > time.Second {
-						reqInfo.AppendTags("elapsedTime",
-							humanize.RelTime(startTime,
-								startTime.Add(timeElapsed),
-								"elapsed",
-								"",
-							))
-						ctx := logger.SetReqInfo(GlobalContext,
-							reqInfo)
-						globalLogger.LogIf(ctx, err, logger.Application)
-					}
-				} else {
-					resolvedList[i] = true
-					endpoints[i].IsLocal = isLocal
-					if k8sReplicaSet && !endpoints.atleastOneEndpointLocal() && !foundPrevLocal {
-						// In replicated set in k8s deployment, IPs might
-						// get resolved for older IPs, add this code
-						// to ensure that we wait for this server to
-						// participate atleast one disk and be local.
-						//
-						// In special cases for replica set with expanded
-						// pool setups we need to make sure to provide
-						// value of foundPrevLocal from pool1 if we already
-						// found a local setup. Only if we haven't found
-						// previous local we continue to wait to look for
-						// atleast one local.
-						resolvedList[i] = false
-						// time elapsed
-						err := fmt.Errorf("no endpoint is local to this host: %s", endpoints[i])
-						timeElapsed := time.Since(startTime)
-						// log error only if more than 1s elapsed
-						if timeElapsed > time.Second {
-							reqInfo.AppendTags("elapsedTime",
-								humanize.RelTime(startTime,
-									startTime.Add(timeElapsed),
-									"elapsed",
-									"",
-								))
-							ctx := logger.SetReqInfo(GlobalContext,
-								reqInfo)
-							globalLogger.LogIf(ctx, err, logger.Application)
-						}
-						continue
-					}
-					epsResolved++
-					if !foundLocal {
-						foundLocal = isLocal
-					}
-				}
-			}
+// Continue if host is already resolved.
 
-			// Wait for the tick, if the there exist a local endpoint in discovery.
-			// Non docker/kubernetes environment we do not need to wait.
-			if !foundLocal && orchestrated {
-				<-keepAliveTicker.C
-			}
-		}
-	}
+// Log the message to console about the host resolving
 
-	// On Kubernetes/Docker setups DNS resolves inappropriately sometimes
-	// where there are situations same endpoints with multiple disks
-	// come online indicating either one of them is local and some
-	// of them are not local. This situation can never happen and
-	// its only a possibility in orchestrated deployments with dynamic
-	// DNS. Following code ensures that we treat if one of the endpoint
-	// says its local for a given host - it is true for all endpoints
-	// for the same host. Following code ensures that this assumption
-	// is true and it works in all scenarios and it is safe to assume
-	// for a given host.
-	endpointLocalMap := make(map[string]bool)
-	for _, ep := range endpoints {
-		if ep.IsLocal {
-			endpointLocalMap[ep.Host] = ep.IsLocal
-		}
-	}
-	for i := range endpoints {
-		endpoints[i].IsLocal = endpointLocalMap[endpoints[i].Host]
-	}
-	return nil
-}
+// time elapsed
+
+// log error only if more than 1s elapsed
+
+// return err if not Docker or Kubernetes
+// We use IsDocker() to check for Docker environment
+// We use IsKubernetes() to check for Kubernetes environment
+
+// time elapsed
+
+// log error only if more than 1s elapsed
+
+// In replicated set in k8s deployment, IPs might
+// get resolved for older IPs, add this code
+// to ensure that we wait for this server to
+// participate atleast one disk and be local.
+//
+// In special cases for replica set with expanded
+// pool setups we need to make sure to provide
+// value of foundPrevLocal from pool1 if we already
+// found a local setup. Only if we haven't found
+// previous local we continue to wait to look for
+// atleast one local.
+
+// time elapsed
+
+// log error only if more than 1s elapsed
+
+// Wait for the tick, if the there exist a local endpoint in discovery.
+// Non docker/kubernetes environment we do not need to wait.
+
+// On Kubernetes/Docker setups DNS resolves inappropriately sometimes
+// where there are situations same endpoints with multiple disks
+// come online indicating either one of them is local and some
+// of them are not local. This situation can never happen and
+// its only a possibility in orchestrated deployments with dynamic
+// DNS. Following code ensures that we treat if one of the endpoint
+// says its local for a given host - it is true for all endpoints
+// for the same host. Following code ensures that this assumption
+// is true and it works in all scenarios and it is safe to assume
+// for a given host.
 
 // NewEndpoints - returns new endpoint list based on input args.
-func NewEndpoints(args ...string) (endpoints Endpoints, err error) {
-	var endpointType EndpointType
+func NewEndpoints(args ...string) (endpoints types.Endpoints, err error) {
+	var endpointType types.EndpointType
 	var scheme string
 
 	uniqueArgs := set.NewStringSet()
@@ -573,7 +426,7 @@ func NewEndpoints(args ...string) (endpoints Endpoints, err error) {
 }
 
 // Checks if there are any cross device mounts.
-func checkCrossDeviceMounts(endpoints Endpoints) (err error) {
+func checkCrossDeviceMounts(endpoints types.Endpoints) (err error) {
 	var absPaths []string
 	for _, endpoint := range endpoints {
 		if endpoint.IsLocal {
@@ -589,8 +442,8 @@ func checkCrossDeviceMounts(endpoints Endpoints) (err error) {
 }
 
 // CreateEndpoints - validates and creates new endpoints for given args.
-func CreateEndpoints(serverAddr string, foundLocal bool, args ...[]string) (Endpoints, SetupType, error) {
-	var endpoints Endpoints
+func CreateEndpoints(serverAddr string, foundLocal bool, args ...[]string) (types.Endpoints, SetupType, error) {
+	var endpoints types.Endpoints
 	var setupType SetupType
 	var err error
 
@@ -603,15 +456,15 @@ func CreateEndpoints(serverAddr string, foundLocal bool, args ...[]string) (Endp
 
 	// For single arg, return FS setup.
 	if len(args) == 1 && len(args[0]) == 1 {
-		var endpoint Endpoint
+		var endpoint types.Endpoint
 		endpoint, err = NewEndpoint(args[0][0])
 		if err != nil {
 			return endpoints, setupType, err
 		}
-		if err := endpoint.UpdateIsLocal(); err != nil {
+		if err := updateEndpointIsLocal(&endpoint); err != nil {
 			return endpoints, setupType, err
 		}
-		if endpoint.Type() != PathEndpointType {
+		if endpoint.Type() != types.PathEndpointType {
 			return endpoints, setupType, config.ErrInvalidFSEndpoint(nil).Msg("use path style endpoint for FS setup")
 		}
 		endpoints = append(endpoints, endpoint)
@@ -645,12 +498,12 @@ func CreateEndpoints(serverAddr string, foundLocal bool, args ...[]string) (Endp
 	}
 
 	// Return Erasure setup when all endpoints are path style.
-	if endpoints[0].Type() == PathEndpointType {
+	if endpoints[0].Type() == types.PathEndpointType {
 		setupType = ErasureSetupType
 		return endpoints, setupType, nil
 	}
 
-	if err = endpoints.UpdateIsLocal(foundLocal); err != nil {
+	if err = updateEndpointsIsLocal(endpoints, foundLocal); err != nil {
 		return endpoints, setupType, config.ErrInvalidErasureEndpoints(nil).Msg("%s", err.Error())
 	}
 
@@ -761,11 +614,11 @@ func CreateEndpoints(serverAddr string, foundLocal bool, args ...[]string) (Endp
 // the first element from the set of peers which indicate that
 // they are local. There is always one entry that is local
 // even with repeated server endpoints.
-func GetLocalPeer(endpointServerPools EndpointServerPools, host, port string) (localPeer string) {
+func GetLocalPeer(endpointServerPools types.EndpointServerPools, host, port string) (localPeer string) {
 	peerSet := set.NewStringSet()
 	for _, ep := range endpointServerPools {
 		for _, endpoint := range ep.Endpoints {
-			if endpoint.Type() != URLEndpointType {
+			if endpoint.Type() != types.URLEndpointType {
 				continue
 			}
 			if endpoint.IsLocal && endpoint.Host != "" {
@@ -786,7 +639,7 @@ func GetLocalPeer(endpointServerPools EndpointServerPools, host, port string) (l
 }
 
 // GetProxyEndpointLocalIndex returns index of the local proxy endpoint
-func GetProxyEndpointLocalIndex(proxyEps []ProxyEndpoint) int {
+func GetProxyEndpointLocalIndex(proxyEps []types.ProxyEndpoint) int {
 	for i, pep := range proxyEps {
 		if pep.IsLocal {
 			return i
@@ -824,7 +677,7 @@ func getOnlineProxyEndpointIdx() int {
 		serverURL := &url.URL{
 			Scheme: proxyEp.Scheme,
 			Host:   proxyEp.Host,
-			Path:   pathJoin(healthCheckPathPrefix, healthCheckLivenessPath),
+			Path:   types.PathJoin(healthCheckPathPrefix, healthCheckLivenessPath),
 		}
 
 		req, err := http.NewRequest(http.MethodGet, serverURL.String(), nil)
@@ -862,14 +715,14 @@ func getOnlineProxyEndpointIdx() int {
 }
 
 // GetProxyEndpoints - get all endpoints that can be used to proxy list request.
-func GetProxyEndpoints(endpointServerPools EndpointServerPools) []ProxyEndpoint {
-	var proxyEps []ProxyEndpoint
+func GetProxyEndpoints(endpointServerPools types.EndpointServerPools) []types.ProxyEndpoint {
+	var proxyEps []types.ProxyEndpoint
 
 	proxyEpSet := set.NewStringSet()
 
 	for _, ep := range endpointServerPools {
 		for _, endpoint := range ep.Endpoints {
-			if endpoint.Type() != URLEndpointType {
+			if endpoint.Type() != types.URLEndpointType {
 				continue
 			}
 
@@ -879,7 +732,7 @@ func GetProxyEndpoints(endpointServerPools EndpointServerPools) []ProxyEndpoint 
 			}
 			proxyEpSet.Add(host)
 
-			proxyEps = append(proxyEps, ProxyEndpoint{
+			proxyEps = append(proxyEps, types.ProxyEndpoint{
 				Endpoint:  endpoint,
 				Transport: globalProxyTransport,
 			})

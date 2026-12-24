@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -312,15 +313,15 @@ func TestConsoleIAMBindingsSecretRotationPreservesCurrentStatusAndExistingType(t
 	if err := sys.DeleteUser("rotate-user"); err != nil {
 		t.Fatal(err)
 	}
-	if err := sys.rotateNativeIAMSecret("rotate-user", "recreate-secret"); !errors.Is(err, errNoSuchUser) {
+	if err := sys.rotateNativeIAMSecret("rotate-user", "recreate-secret"); !errors.Is(err, types.ErrNoSuchUser) {
 		t.Fatalf("rotation recreated deleted target: %v", err)
 	}
 	sys.iamUsersMap["rotate-user"] = auth.Credentials{AccessKey: "rotate-user", SecretKey: "service-secret", ParentUser: "parent-user", SessionToken: "service-token"}
-	if err := sys.rotateNativeIAMSecret("rotate-user", "convert-service-secret"); !errors.Is(err, errIAMActionNotAllowed) {
+	if err := sys.rotateNativeIAMSecret("rotate-user", "convert-service-secret"); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("rotation converted service account: %v", err)
 	}
 	sys.iamUsersMap["rotate-user"] = auth.Credentials{AccessKey: "rotate-user", SecretKey: "sts-secret", SessionToken: "sts-token", Expiration: time.Now().Add(time.Hour)}
-	if err := sys.rotateNativeIAMSecret("rotate-user", "convert-temp-secret"); !errors.Is(err, errIAMActionNotAllowed) {
+	if err := sys.rotateNativeIAMSecret("rotate-user", "convert-temp-secret"); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("rotation converted temporary credential: %v", err)
 	}
 }
@@ -349,7 +350,7 @@ func TestConsoleIAMMutationGuardRejectsCredentialAndPolicyChanges(t *testing.T) 
 	if err := sys.PolicyDBSet("guard-user", "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := sys.createNativeIAM("user", "guard-denied", iamCreateRequest{SecretKey: "created-user-secret"}, guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if err := sys.createNativeIAM("user", "guard-denied", iamCreateRequest{SecretKey: "created-user-secret"}, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("revoked policy accepted: %v", err)
 	}
 	if _, ok := sys.iamUsersMap["guard-denied"]; ok {
@@ -361,17 +362,17 @@ func TestConsoleIAMMutationGuardRejectsCredentialAndPolicyChanges(t *testing.T) 
 	cred := sys.iamUsersMap["guard-user"]
 	cred.SecretKey = "changed-user-secret"
 	sys.iamUsersMap["guard-user"] = cred
-	if err := sys.rotateNativeIAMSecret("guard-created", "new-created-secret", guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if err := sys.rotateNativeIAMSecret("guard-created", "new-created-secret", guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("stale signed credential accepted: %v", err)
 	}
 	cred.SecretKey = guard.credential.SecretKey
 	cred.Status = auth.AccountOff
 	sys.iamUsersMap["guard-user"] = cred
-	if err := sys.createNativeIAM("user", "disabled-denied", iamCreateRequest{SecretKey: "created-user-secret"}, guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if err := sys.createNativeIAM("user", "disabled-denied", iamCreateRequest{SecretKey: "created-user-secret"}, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("disabled caller accepted: %v", err)
 	}
 	guard.credential.SessionToken = "temporary-token"
-	if err := sys.createNativeIAM("user", "temporary-denied", iamCreateRequest{SecretKey: "created-user-secret"}, guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if err := sys.createNativeIAM("user", "temporary-denied", iamCreateRequest{SecretKey: "created-user-secret"}, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("temporary caller accepted: %v", err)
 	}
 }
@@ -405,7 +406,7 @@ func TestConsoleIAMMutationGuardGroupDenyAndRoot(t *testing.T) {
 	if err := sys.PolicyDBSet("group-guard-user", "group-deny", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := sys.validateIAMMutationGuard(guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if err := sys.validateIAMMutationGuard(guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("direct Deny lost to group Allow: %v", err)
 	}
 	oldRoot := globalActiveCred

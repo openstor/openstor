@@ -30,6 +30,7 @@ import (
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/config/storageclass"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/color"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
@@ -181,7 +182,7 @@ func formatGetBackendErasureVersion(formatPath string) (string, error) {
 // this code calls migration in sequence, such as V1 is migrated to V2
 // first before it V2 migrates to V3.n
 func formatErasureMigrate(export string) error {
-	formatPath := pathJoin(export, openstorMetaBucket, formatConfigFile)
+	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, formatConfigFile)
 	version, err := formatGetBackendErasureVersion(formatPath)
 	if err != nil {
 		return fmt.Errorf("Disk %s: %w", export, err)
@@ -215,7 +216,7 @@ func formatErasureMigrateV1ToV2(export, version string) error {
 		return fmt.Errorf(`format version expected %s, found %s`, formatErasureVersionV1, version)
 	}
 
-	formatPath := pathJoin(export, openstorMetaBucket, formatConfigFile)
+	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, formatConfigFile)
 
 	formatV1 := &formatErasureV1{}
 	b, err := xioutil.ReadFile(formatPath)
@@ -249,7 +250,7 @@ func formatErasureMigrateV2ToV3(export, version string) error {
 		return fmt.Errorf(`format version expected %s, found %s`, formatErasureVersionV2, version)
 	}
 
-	formatPath := pathJoin(export, openstorMetaBucket, formatConfigFile)
+	formatPath := types.PathJoin(export, types.OpenStorMetaBucket, formatConfigFile)
 	formatV2 := &formatErasureV2{}
 	b, err := xioutil.ReadFile(formatPath)
 	if err != nil {
@@ -260,11 +261,11 @@ func formatErasureMigrateV2ToV3(export, version string) error {
 		return err
 	}
 
-	if err = removeAll(pathJoin(export, openstorMetaMultipartBucket)); err != nil {
+	if err = removeAll(types.PathJoin(export, types.OpenStorMetaMultipartBucket)); err != nil {
 		return err
 	}
 
-	if err = mkdirAll(pathJoin(export, openstorMetaMultipartBucket), 0755); err != nil {
+	if err = mkdirAll(types.PathJoin(export, types.OpenStorMetaMultipartBucket), 0755); err != nil {
 		return err
 	}
 
@@ -298,16 +299,16 @@ func countErrs(errs []error, err error) int {
 
 // Does all errors indicate we need to initialize all disks?.
 func shouldInitErasureDisks(errs []error) bool {
-	return countErrs(errs, errUnformattedDisk) == len(errs)
+	return countErrs(errs, types.ErrUnformattedDisk) == len(errs)
 }
 
 // Check if unformatted disks are equal to write quorum.
 func quorumUnformattedDisks(errs []error) bool {
-	return countErrs(errs, errUnformattedDisk) >= (len(errs)/2)+1
+	return countErrs(errs, types.ErrUnformattedDisk) >= (len(errs)/2)+1
 }
 
 // loadFormatErasureAll - load all format config from all input disks in parallel.
-func loadFormatErasureAll(storageDisks []StorageAPI, heal bool) ([]*formatErasureV3, []error) {
+func loadFormatErasureAll(storageDisks []types.StorageAPI, heal bool) ([]*formatErasureV3, []error) {
 	// Initialize list of errors.
 	g := errgroup.WithNErrs(len(storageDisks))
 
@@ -319,7 +320,7 @@ func loadFormatErasureAll(storageDisks []StorageAPI, heal bool) ([]*formatErasur
 		index := index
 		g.Go(func() error {
 			if storageDisks[index] == nil {
-				return errDiskNotFound
+				return types.ErrDiskNotFound
 			}
 			format, err := loadFormatErasure(storageDisks[index])
 			if err != nil {
@@ -339,9 +340,9 @@ func loadFormatErasureAll(storageDisks []StorageAPI, heal bool) ([]*formatErasur
 	return formats, g.Wait()
 }
 
-func saveFormatErasure(disk StorageAPI, format *formatErasureV3, heal bool) error {
+func saveFormatErasure(disk types.StorageAPI, format *formatErasureV3, heal bool) error {
 	if disk == nil || format == nil {
-		return errDiskNotFound
+		return types.ErrDiskNotFound
 	}
 
 	diskID := format.Erasure.This
@@ -359,15 +360,15 @@ func saveFormatErasure(disk StorageAPI, format *formatErasureV3, heal bool) erro
 	tmpFormat := mustGetUUID()
 
 	// Purge any existing temporary file, okay to ignore errors here.
-	defer disk.Delete(context.TODO(), openstorMetaBucket, tmpFormat, false)
+	defer disk.Delete(context.TODO(), types.OpenStorMetaBucket, tmpFormat, false)
 
 	// write to unique file.
-	if err = disk.WriteAll(context.TODO(), openstorMetaBucket, tmpFormat, formatBytes); err != nil {
+	if err = disk.WriteAll(context.TODO(), types.OpenStorMetaBucket, tmpFormat, formatBytes); err != nil {
 		return err
 	}
 
 	// Rename file `uuid.json` --> `format.json`.
-	if err = disk.RenameFile(context.TODO(), openstorMetaBucket, tmpFormat, openstorMetaBucket, formatConfigFile); err != nil {
+	if err = disk.RenameFile(context.TODO(), types.OpenStorMetaBucket, tmpFormat, types.OpenStorMetaBucket, formatConfigFile); err != nil {
 		return err
 	}
 
@@ -375,13 +376,13 @@ func saveFormatErasure(disk StorageAPI, format *formatErasureV3, heal bool) erro
 	if heal {
 		ctx := context.Background()
 		ht := newHealingTracker(disk)
-		return ht.save(ctx)
+		return saveHealingTracker(ctx, ht)
 	}
 	return nil
 }
 
 var ignoredHiddenDirectories = map[string]struct{}{
-	openstorMetaBucket:          {}, // metabucket '.openstor.sys'
+	types.OpenStorMetaBucket:    {}, // metabucket '.openstor.sys'
 	".openstor":                 {}, // users may choose to double down the backend as the config folder for certs
 	".snapshot":                 {}, // .snapshot for ignoring NetApp based persistent volumes WAFL snapshot
 	"lost+found":                {}, // 'lost+found' directory default on ext4 filesystems
@@ -389,7 +390,7 @@ var ignoredHiddenDirectories = map[string]struct{}{
 	"System Volume Information": {}, // windows specific directory for each drive (hidden)
 }
 
-func isHiddenDirectories(vols ...VolInfo) bool {
+func isHiddenDirectories(vols ...types.VolInfo) bool {
 	for _, vol := range vols {
 		if _, ok := ignoredHiddenDirectories[vol.Name]; ok {
 			continue
@@ -400,13 +401,13 @@ func isHiddenDirectories(vols ...VolInfo) bool {
 }
 
 // loadFormatErasure - loads format.json from disk.
-func loadFormatErasure(disk StorageAPI) (format *formatErasureV3, err error) {
-	buf, err := disk.ReadAll(context.TODO(), openstorMetaBucket, formatConfigFile)
+func loadFormatErasure(disk types.StorageAPI) (format *formatErasureV3, err error) {
+	buf, err := disk.ReadAll(context.TODO(), types.OpenStorMetaBucket, formatConfigFile)
 	if err != nil {
 		// 'file not found' and 'volume not found' as
 		// same. 'volume not found' usually means its a fresh disk.
-		if err == errFileNotFound || err == errVolumeNotFound {
-			var vols []VolInfo
+		if err == types.ErrFileNotFound || err == types.ErrVolumeNotFound {
+			var vols []types.VolInfo
 			vols, err = disk.ListVols(context.TODO())
 			if err != nil {
 				return nil, err
@@ -414,10 +415,10 @@ func loadFormatErasure(disk StorageAPI) (format *formatErasureV3, err error) {
 			if !isHiddenDirectories(vols...) {
 				// 'format.json' not found, but we found user data, reject such disks.
 				return nil, fmt.Errorf("some unexpected files '%v' found on %s: %w",
-					vols, disk, errCorruptedFormat)
+					vols, disk, types.ErrCorruptedFormat)
 			}
 			// No other data found, its a fresh disk.
-			return nil, errUnformattedDisk
+			return nil, types.ErrUnformattedDisk
 		}
 		return nil, err
 	}
@@ -433,7 +434,7 @@ func loadFormatErasure(disk StorageAPI) (format *formatErasureV3, err error) {
 }
 
 // Valid formatErasure basic versions.
-func checkFormatErasureValue(formatErasure *formatErasureV3, disk StorageAPI) error {
+func checkFormatErasureValue(formatErasure *formatErasureV3, disk types.StorageAPI) error {
 	// Validate format version and format type.
 	if formatErasure.Version != formatMetaVersionV1 {
 		return fmt.Errorf("Unsupported version of backend format [%s] found on %s", formatErasure.Version, disk)
@@ -448,7 +449,7 @@ func checkFormatErasureValue(formatErasure *formatErasureV3, disk StorageAPI) er
 }
 
 // Check all format values.
-func checkFormatErasureValues(formats []*formatErasureV3, disks []StorageAPI, setDriveCount int) error {
+func checkFormatErasureValues(formats []*formatErasureV3, disks []types.StorageAPI, setDriveCount int) error {
 	for i, formatErasure := range formats {
 		if formatErasure == nil {
 			continue
@@ -490,7 +491,7 @@ func formatErasureGetDeploymentID(refFormat *formatErasureV3, formats []*formatE
 				// DeploymentID found earlier doesn't match with the
 				// current format.json's ID.
 				return "", fmt.Errorf("Deployment IDs do not match expected %s, got %s: %w",
-					deploymentID, format.ID, errCorruptedFormat)
+					deploymentID, format.ID, types.ErrCorruptedFormat)
 			}
 		}
 	}
@@ -498,7 +499,7 @@ func formatErasureGetDeploymentID(refFormat *formatErasureV3, formats []*formatE
 }
 
 // formatErasureFixDeploymentID - Add deployment id if it is not present.
-func formatErasureFixDeploymentID(_ Endpoints, storageDisks []StorageAPI, refFormat *formatErasureV3) (err error) {
+func formatErasureFixDeploymentID(_ types.Endpoints, storageDisks []types.StorageAPI, refFormat *formatErasureV3) (err error) {
 	// Attempt to load all `format.json` from all disks.
 	formats, _ := loadFormatErasureAll(storageDisks, false)
 	for index := range formats {
@@ -536,7 +537,7 @@ func formatErasureFixDeploymentID(_ Endpoints, storageDisks []StorageAPI, refFor
 }
 
 // Update only the valid local disks which have not been updated before.
-func formatErasureFixLocalDeploymentID(endpoints Endpoints, storageDisks []StorageAPI, refFormat *formatErasureV3) error {
+func formatErasureFixLocalDeploymentID(endpoints types.Endpoints, storageDisks []types.StorageAPI, refFormat *formatErasureV3) error {
 	// If this server was down when the deploymentID was updated
 	// then we make sure that we update the local disks with the deploymentID.
 
@@ -611,7 +612,7 @@ func getFormatErasureInQuorum(formats []*formatErasureV3) (*formatErasureV3, err
 	}
 
 	if maxCount < len(formats)/2 {
-		return nil, errErasureReadQuorum
+		return nil, types.ErrErasureReadQuorum
 	}
 
 	for i, hash := range formatHashes {
@@ -622,7 +623,7 @@ func getFormatErasureInQuorum(formats []*formatErasureV3) (*formatErasureV3, err
 		}
 	}
 
-	return nil, errErasureReadQuorum
+	return nil, types.ErrErasureReadQuorum
 }
 
 func formatErasureV3Check(reference *formatErasureV3, format *formatErasureV3) error {
@@ -642,7 +643,7 @@ func formatErasureV3Check(reference *formatErasureV3, format *formatErasureV3) e
 		for j := range reference.Erasure.Sets[i] {
 			if reference.Erasure.Sets[i][j] != format.Erasure.Sets[i][j] {
 				return fmt.Errorf("UUID on positions %d:%d do not match with, expected %s got %s: (%w)",
-					i, j, reference.Erasure.Sets[i][j], format.Erasure.Sets[i][j], errInconsistentDisk)
+					i, j, reference.Erasure.Sets[i][j], format.Erasure.Sets[i][j], types.ErrInconsistentDisk)
 			}
 		}
 	}
@@ -659,10 +660,10 @@ func formatErasureV3Check(reference *formatErasureV3, format *formatErasureV3) e
 }
 
 // Initializes meta volume only on local storage disks.
-func initErasureMetaVolumesInLocalDisks(storageDisks []StorageAPI, formats []*formatErasureV3) error {
+func initErasureMetaVolumesInLocalDisks(storageDisks []types.StorageAPI, formats []*formatErasureV3) error {
 
 	// Compute the local disks eligible for meta volumes (re)initialization
-	disksToInit := make([]StorageAPI, 0, len(storageDisks))
+	disksToInit := make([]types.StorageAPI, 0, len(storageDisks))
 	for index := range storageDisks {
 		if formats[index] == nil || storageDisks[index] == nil || !storageDisks[index].IsLocal() {
 			// Ignore create meta volume on disks which are not found or not local.
@@ -689,7 +690,7 @@ func initErasureMetaVolumesInLocalDisks(storageDisks []StorageAPI, formats []*fo
 		if err == nil {
 			continue
 		}
-		return toObjectErr(err, openstorMetaBucket)
+		return types.ToObjectErr(err, types.OpenStorMetaBucket)
 	}
 
 	// Return success here.
@@ -698,7 +699,7 @@ func initErasureMetaVolumesInLocalDisks(storageDisks []StorageAPI, formats []*fo
 
 // saveUnformattedFormat - populates `format.json` on unformatted disks.
 // also adds `.healing.bin` on the disks which are being actively healed.
-func saveUnformattedFormat(_ context.Context, storageDisks []StorageAPI, formats []*formatErasureV3) error {
+func saveUnformattedFormat(_ context.Context, storageDisks []types.StorageAPI, formats []*formatErasureV3) error {
 	for index, format := range formats {
 		if format == nil {
 			continue
@@ -711,7 +712,7 @@ func saveUnformattedFormat(_ context.Context, storageDisks []StorageAPI, formats
 }
 
 // saveFormatErasureAll - populates `format.json` on disks in its order.
-func saveFormatErasureAll(ctx context.Context, storageDisks []StorageAPI, formats []*formatErasureV3) error {
+func saveFormatErasureAll(ctx context.Context, storageDisks []types.StorageAPI, formats []*formatErasureV3) error {
 	g := errgroup.WithNErrs(len(storageDisks))
 
 	// Write `format.json` to all disks.
@@ -719,7 +720,7 @@ func saveFormatErasureAll(ctx context.Context, storageDisks []StorageAPI, format
 		index := index
 		g.Go(func() error {
 			if formats[index] == nil {
-				return errDiskNotFound
+				return types.ErrDiskNotFound
 			}
 			return saveFormatErasure(storageDisks[index], formats[index], false)
 		}, index)
@@ -731,7 +732,7 @@ func saveFormatErasureAll(ctx context.Context, storageDisks []StorageAPI, format
 }
 
 // relinquishes the underlying connection for all storage disks.
-func closeStorageDisks(storageDisks []StorageAPI) {
+func closeStorageDisks(storageDisks []types.StorageAPI) {
 	for _, disk := range storageDisks {
 		if disk == nil {
 			continue
@@ -740,9 +741,9 @@ func closeStorageDisks(storageDisks []StorageAPI) {
 	}
 }
 
-func initStorageDisksWithErrorsWithoutHealthCheck(endpoints Endpoints) ([]StorageAPI, []error) {
+func initStorageDisksWithErrorsWithoutHealthCheck(endpoints types.Endpoints) ([]types.StorageAPI, []error) {
 	// Bootstrap disks.
-	storageDisks := make([]StorageAPI, len(endpoints))
+	storageDisks := make([]types.StorageAPI, len(endpoints))
 	g := errgroup.WithNErrs(len(endpoints))
 	for index := range endpoints {
 		index := index
@@ -756,9 +757,9 @@ func initStorageDisksWithErrorsWithoutHealthCheck(endpoints Endpoints) ([]Storag
 
 // Initialize storage disks for each endpoint.
 // Errors are returned for each endpoint with matching index.
-func initStorageDisksWithErrors(endpoints Endpoints) ([]StorageAPI, []error) {
+func initStorageDisksWithErrors(endpoints types.Endpoints) ([]types.StorageAPI, []error) {
 	// Bootstrap disks.
-	storageDisks := make([]StorageAPI, len(endpoints))
+	storageDisks := make([]types.StorageAPI, len(endpoints))
 	g := errgroup.WithNErrs(len(endpoints))
 	for index := range endpoints {
 		index := index
@@ -792,7 +793,7 @@ func formatErasureV3ThisEmpty(formats []*formatErasureV3) bool {
 }
 
 // fixFormatErasureV3 - fix format Erasure configuration on all disks.
-func fixFormatErasureV3(storageDisks []StorageAPI, endpoints Endpoints, formats []*formatErasureV3) error {
+func fixFormatErasureV3(storageDisks []types.StorageAPI, endpoints types.Endpoints, formats []*formatErasureV3) error {
 	g := errgroup.WithNErrs(len(formats))
 	for i := range formats {
 		i := i
@@ -827,7 +828,7 @@ func fixFormatErasureV3(storageDisks []StorageAPI, endpoints Endpoints, formats 
 }
 
 // initFormatErasure - save Erasure format configuration on all disks.
-func initFormatErasure(ctx context.Context, storageDisks []StorageAPI, setCount, setDriveCount int, deploymentID, distributionAlgo string, sErrs []error) (*formatErasureV3, error) {
+func initFormatErasure(ctx context.Context, storageDisks []types.StorageAPI, setCount, setDriveCount int, deploymentID, distributionAlgo string, sErrs []error) (*formatErasureV3, error) {
 	format := newFormatErasureV3(setCount, setDriveCount)
 	formats := make([]*formatErasureV3, len(storageDisks))
 	wantAtMost := ecDrivesNoConfig(setDriveCount)
@@ -907,12 +908,12 @@ func ecDrivesNoConfig(setDriveCount int) int {
 }
 
 // Make Erasure backend meta volumes.
-func makeFormatErasureMetaVolumes(disk StorageAPI) error {
+func makeFormatErasureMetaVolumes(disk types.StorageAPI) error {
 	if disk == nil {
-		return errDiskNotFound
+		return types.ErrDiskNotFound
 	}
 	// Attempt to create OpenStor internal buckets.
-	return disk.MakeVolBulk(context.TODO(), openstorMetaBucket, openstorMetaTmpBucket, openstorMetaMultipartBucket, openstorMetaTmpDeletedBucket, dataUsageBucket, openstorMetaTmpBucket+"-old")
+	return disk.MakeVolBulk(context.TODO(), types.OpenStorMetaBucket, types.OpenStorMetaTmpBucket, types.OpenStorMetaMultipartBucket, types.OpenStorMetaTmpDeletedBucket, types.DataUsageBucket, types.OpenStorMetaTmpBucket+"-old")
 }
 
 // Initialize a new set of set formats which will be written to all disks.
@@ -923,7 +924,7 @@ func newHealFormatSets(refFormat *formatErasureV3, setCount, setDriveCount int, 
 	}
 	for i := range refFormat.Erasure.Sets {
 		for j := range refFormat.Erasure.Sets[i] {
-			if errors.Is(errs[i*setDriveCount+j], errUnformattedDisk) {
+			if errors.Is(errs[i*setDriveCount+j], types.ErrUnformattedDisk) {
 				newFormats[i][j] = &formatErasureV3{}
 				newFormats[i][j].ID = refFormat.ID
 				newFormats[i][j].Format = refFormat.Format

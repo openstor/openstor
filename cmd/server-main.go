@@ -31,6 +31,9 @@ import (
 	"syscall"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/rest"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -169,7 +172,7 @@ func serverHandleCmdArgs(ctx *cli.Command) {
 
 	globalLocalNodeName = GetLocalPeer(globalEndpoints, globalOpenStorHost, globalOpenStorPort)
 
-	globalRemoteEndpoints = make(map[string]Endpoint)
+	globalRemoteEndpoints = make(map[string]types.Endpoint)
 	for _, z := range globalEndpoints {
 		for _, ep := range z.Endpoints {
 			if ep.IsLocal {
@@ -302,22 +305,21 @@ func configRetriableErrors(err error) bool {
 	//    of the object layer.
 	//  - Write quorum not met when upgrading configuration
 	//    version is needed, migration is needed etc.
-	rquorum := InsufficientReadQuorum{}
-	wquorum := InsufficientWriteQuorum{}
+	rquorum := types.InsufficientReadQuorum{}
+	wquorum := types.InsufficientWriteQuorum{}
 
 	// One of these retriable errors shall be retried.
-	return errors.Is(err, errDiskNotFound) ||
+	return errors.Is(err, types.ErrDiskNotFound) ||
 		errors.Is(err, errConfigNotFound) ||
 		errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, errErasureWriteQuorum) ||
-		errors.Is(err, errErasureReadQuorum) ||
+		errors.Is(err, types.ErrErasureWriteQuorum) ||
+		errors.Is(err, types.ErrErasureReadQuorum) ||
 		errors.As(err, &rquorum) ||
-		errors.As(err, &wquorum) ||
-		isErrBucketNotFound(err) ||
+		errors.As(err, &wquorum) || types.IsErrBucketNotFound(err) ||
 		errors.Is(err, os.ErrDeadlineExceeded)
 }
 
-func initServer(ctx context.Context, newObject ObjectLayer) error {
+func initServer(ctx context.Context, newObject types.ObjectLayer) error {
 	// Once the config is fully loaded, initialize the new object layer.
 	setObjectLayer(newObject)
 
@@ -326,7 +328,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 	// at a given time, this big transaction lock ensures this
 	// appropriately. This is also true for rotation of encrypted
 	// content.
-	txnLk := newObject.NewNSLock(openstorMetaBucket, openstorConfigPrefix+"/transaction.lock")
+	txnLk := newObject.NewNSLock(types.OpenStorMetaBucket, openstorConfigPrefix+"/transaction.lock")
 
 	// ****  WARNING ****
 	// Migrating to encrypted backend should happen before initialization of any
@@ -334,7 +336,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 
-	lockTimeout := newDynamicTimeout(5*time.Second, 3*time.Second)
+	lockTimeout := storagelock.NewDynamicTimeout(5*time.Second, 3*time.Second)
 
 	var err error
 	for {
@@ -389,7 +391,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 	}
 }
 
-func initAllSubsystems(ctx context.Context, newObject ObjectLayer) (err error) {
+func initAllSubsystems(ctx context.Context, newObject types.ObjectLayer) (err error) {
 	// %w is used by all error returns here to make sure
 	// we wrap the underlying error, make sure when you
 	// are modifying this code that you do so, if and when
@@ -576,7 +578,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 
 	newObject, err := newObjectLayer(GlobalContext, globalEndpoints)
 	if err != nil {
-		logFatalErrs(err, Endpoint{}, true)
+		logFatalErrs(err, types.Endpoint{}, true)
 	}
 
 	globalLogger.SetDeploymentID(globalDeploymentID)
@@ -624,7 +626,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 }
 
 // Initialize object layer with the supplied disks, objectLayer is nil upon any error.
-func newObjectLayer(ctx context.Context, endpointServerPools EndpointServerPools) (newObject ObjectLayer, err error) {
+func newObjectLayer(ctx context.Context, endpointServerPools types.EndpointServerPools) (newObject types.ObjectLayer, err error) {
 	// For FS only, directly use the disk.
 	if endpointServerPools.NEndpoints() == 1 {
 		// Initialize new FS object layer.

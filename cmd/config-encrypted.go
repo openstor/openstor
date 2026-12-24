@@ -23,11 +23,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func handleEncryptedConfigBackend(objAPI ObjectLayer) error {
+func handleEncryptedConfigBackend(objAPI types.ObjectLayer) error {
 	encrypted, err := checkBackendEncrypted(objAPI)
 	if err != nil {
 		return fmt.Errorf("Unable to check config encryption: %w", err)
@@ -46,7 +47,7 @@ func handleEncryptedConfigBackend(objAPI ObjectLayer) error {
 	}
 	// Fresh backends have no server config yet. An existing unencrypted config
 	// is legacy data; OpenStor does not migrate it automatically.
-	if data, err := readConfig(GlobalContext, objAPI, openstorConfigPrefix+SlashSeparator+openstorConfigFile); err == nil {
+	if data, err := readConfig(GlobalContext, objAPI, openstorConfigPrefix+types.SlashSeparator+openstorConfigFile); err == nil {
 		if utf8.Valid(data) {
 			return fmt.Errorf("unencrypted legacy configuration cannot be migrated; start with a new backend")
 		}
@@ -66,7 +67,7 @@ var (
 	backendEncryptedMigrationComplete   = []byte("encrypted")
 )
 
-func checkBackendEncrypted(objAPI ObjectLayer) (bool, error) {
+func checkBackendEncrypted(objAPI types.ObjectLayer) (bool, error) {
 	data, err := readConfig(GlobalContext, objAPI, backendEncryptedFile)
 	if err != nil && err != errConfigNotFound {
 		return false, err

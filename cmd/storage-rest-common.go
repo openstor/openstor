@@ -16,9 +16,11 @@
 
 package cmd
 
+import "github.com/openstor/openstor/internal/storage/types"
+
 const (
 	storageRESTVersion       = "v32" // Added RepairMetadata()
-	storageRESTVersionPrefix = SlashSeparator + storageRESTVersion
+	storageRESTVersionPrefix = types.SlashSeparator + storageRESTVersion
 	storageRESTPrefix        = openstorReservedBucketPath + "/storage"
 )
 

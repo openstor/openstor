@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -24,10 +25,11 @@ import (
 )
 
 type transitionRestoreEventLayer struct {
-	ObjectLayer
+	types.ObjectLayer
+
 	mu        sync.Mutex
 	puts      int
-	committed ObjectInfo
+	committed types.ObjectInfo
 	putErr    error
 }
 
@@ -43,12 +45,11 @@ func TestTransitionEventRedactionKeepsCallerMetadata(t *testing.T) {
 		t.Run(name.String(), func(t *testing.T) {
 			metadata := map[string]string{
 				"x-amz-meta-owner": "keep-public", xhttp.AmzServerSideEncryptionCustomerKey: "keep-caller-sensitive",
-				transitionReferenceKey: "keep-destination", transitionDeleteIntentKey: "keep-delete-intent",
-				transitionRestorePartsKey: "keep-part-layout", ReservedMetadataPrefixLower + "transition-status": lifecycle.TransitionComplete,
-				strings.ToUpper(ReservedMetadataPrefixLower) + "CUSTOM-PRIVATE": "keep-private",
+				types.TransitionReferenceKey: "keep-destination", types.TransitionDeleteIntentKey: "keep-delete-intent",
+				types.TransitionRestorePartsKey: "keep-part-layout", types.ReservedMetadataPrefixLower + "transition-status": lifecycle.TransitionComplete, strings.ToUpper(types.ReservedMetadataPrefixLower) + "CUSTOM-PRIVATE": "keep-private",
 			}
 			before := cloneMSS(metadata)
-			oi := ObjectInfo{Bucket: "restore-events", Name: "item", VersionID: "version", ETag: "etag", Size: 17, UserDefined: metadata}
+			oi := types.ObjectInfo{Bucket: "restore-events", Name: "item", VersionID: "version", ETag: "etag", Size: 17, UserDefined: metadata}
 			sendEvent(eventArgs{EventName: name, BucketName: oi.Bucket, Object: oi})
 			if !reflect.DeepEqual(metadata, before) {
 				t.Fatalf("event redaction modified the caller's metadata: got=%v want=%v", metadata, before)
@@ -61,7 +62,7 @@ func TestTransitionEventRedactionKeepsCallerMetadata(t *testing.T) {
 				t.Fatal("notification event was not published")
 			}
 			for key := range received.S3.Object.UserMetadata {
-				if strings.HasPrefix(strings.ToLower(key), ReservedMetadataPrefixLower) || key == xhttp.AmzServerSideEncryptionCustomerKey {
+				if strings.HasPrefix(strings.ToLower(key), types.ReservedMetadataPrefixLower) || key == xhttp.AmzServerSideEncryptionCustomerKey {
 					t.Fatalf("notification exposed private metadata %q", key)
 				}
 			}
@@ -72,9 +73,9 @@ func TestTransitionEventRedactionKeepsCallerMetadata(t *testing.T) {
 	}
 }
 
-func (o *transitionRestoreEventLayer) PutObject(ctx context.Context, bucket, object string, reader *PutObjReader, opts ObjectOptions) (ObjectInfo, error) {
+func (o *transitionRestoreEventLayer) PutObject(ctx context.Context, bucket, object string, reader *types.PutObjReader, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	if o.putErr != nil {
-		return ObjectInfo{}, o.putErr
+		return types.ObjectInfo{}, o.putErr
 	}
 	oi, err := o.ObjectLayer.PutObject(ctx, bucket, object, reader, opts)
 	if err == nil {
@@ -120,15 +121,15 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 	for _, mode := range []string{"scanner-recovery", "request-snapshot", "api-scanner-race", "put-failure"} {
 		t.Run(mode, func(t *testing.T) {
 			key := "restore/" + mode
-			oi, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), ObjectOptions{Versioned: true, MTime: time.Now().Add(-30 * 24 * time.Hour), UserDefined: map[string]string{"x-amz-meta-owner": "restore-owner", xhttp.AmzServerSideEncryptionCustomerKey: "test-sensitive-metadata"}})
+			oi, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{Versioned: true, MTime: time.Now().Add(-30 * 24 * time.Hour), UserDefined: map[string]string{"x-amz-meta-owner": "restore-owner", xhttp.AmzServerSideEncryptionCustomerKey: "test-sensitive-metadata"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			ref := &TransitionedObject{ARN: target.Arn, Key: "remote/" + mode, VersionID: "remote-version", StorageClass: target.Label}
-			if _, err := obj.DeleteObject(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionComplete, TransitionExpected: &oi, TransitionedObject: ref}); err != nil {
+			ref := &types.TransitionedObject{ARN: target.Arn, Key: "remote/" + mode, VersionID: "remote-version", StorageClass: target.Label}
+			if _, err := obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionComplete, TransitionExpected: &oi, TransitionedObject: ref}); err != nil {
 				t.Fatal(err)
 			}
-			complete, err := obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID})
+			complete, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +156,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 				if err := restoreTransitionedObject(requestContext, bucket, key, layer, reserved, &RestoreObjectRequest{Days: 1}, expiry); !errors.Is(err, layer.putErr) {
 					t.Fatalf("restore failure was not retained: %v", err)
 				}
-				fresh, err := obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID})
+				fresh, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID})
 				if err != nil || !fresh.RestoreOngoing || layer.puts != 0 {
 					t.Fatalf("failed restore lost its retry reservation: %+v / %v", fresh, err)
 				}
@@ -181,7 +182,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 						}
 					}
 				}
-				if layer.puts != 1 || layer.committed.RestoreOngoing || layer.committed.UserDefined[transitionReferenceKey] == "" || layer.committed.UserDefined[xhttp.AmzServerSideEncryptionCustomerKey] != "test-sensitive-metadata" {
+				if layer.puts != 1 || layer.committed.RestoreOngoing || layer.committed.UserDefined[types.TransitionReferenceKey] == "" || layer.committed.UserDefined[xhttp.AmzServerSideEncryptionCustomerKey] != "test-sensitive-metadata" {
 					t.Fatalf("completion repeated a commit or notification mutated its metadata: puts=%d committed=%+v", layer.puts, layer.committed)
 				}
 				var received event.Event
@@ -191,7 +192,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 				default:
 					t.Fatal("successful restore did not emit its completion event")
 				}
-				if received.S3.Object.VersionID != oi.VersionID || received.S3.Object.ETag != oi.ETag || received.S3.Object.Size != int64(len(data)) || received.S3.Object.UserMetadata["x-amz-meta-owner"] != "restore-owner" || received.S3.Object.UserMetadata[transitionReferenceKey] != "" || received.S3.Object.UserMetadata[xhttp.AmzServerSideEncryptionCustomerKey] != "" {
+				if received.S3.Object.VersionID != oi.VersionID || received.S3.Object.ETag != oi.ETag || received.S3.Object.Size != int64(len(data)) || received.S3.Object.UserMetadata["x-amz-meta-owner"] != "restore-owner" || received.S3.Object.UserMetadata[types.TransitionReferenceKey] != "" || received.S3.Object.UserMetadata[xhttp.AmzServerSideEncryptionCustomerKey] != "" {
 					t.Fatalf("event does not describe the actual committed version: %+v", received)
 				}
 				if mode == "request-snapshot" && (received.UserIdentity.PrincipalID != "original-user" || received.ResponseElements["x-amz-request-id"] != "original-request" || received.Source.UserAgent != "original-agent") {

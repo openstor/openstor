@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -132,9 +133,9 @@ func (a adminAPIHandlers) SelfCredentials(w http.ResponseWriter, r *http.Request
 	if err = globalIAMSys.RotateSelfSecret(ctx, cred.AccessKey, cred.SecretKey, secret, args); err != nil {
 		if errors.Is(err, errSelfSecretConflict) {
 			writeErrorResponseJSON(ctx, w, APIError{Code: "CredentialConflict", Description: "The credential changed before this request completed.", HTTPStatusCode: http.StatusConflict}, r.URL)
-		} else if errors.Is(err, errInvalidArgument) {
+		} else if errors.Is(err, types.ErrInvalidArgument) {
 			writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrInvalidRequest), r.URL)
-		} else if errors.Is(err, errIAMActionNotAllowed) {
+		} else if errors.Is(err, types.ErrIAMActionNotAllowed) {
 			writeErrorResponseJSON(ctx, w, errorCodes.ToAPIErr(ErrAccessDenied), r.URL)
 		} else {
 			writeErrorResponseJSON(ctx, w, toAdminAPIErr(ctx, err), r.URL)
@@ -158,24 +159,24 @@ func validSelfSecret(secret string) bool {
 
 func decodeSelfCredentialSecret(data []byte) (string, error) {
 	if len(data) > 1024 || !validConfigurationJSONEncoding(data) {
-		return "", errInvalidArgument
+		return "", types.ErrInvalidArgument
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') || !decoder.More() {
-		return "", errInvalidArgument
+		return "", types.ErrInvalidArgument
 	}
 	key, err := decoder.Token()
 	if err != nil || key != "newSecretKey" {
-		return "", errInvalidArgument
+		return "", types.ErrInvalidArgument
 	}
 	var secret string
 	if decoder.Decode(&secret) != nil || decoder.More() {
-		return "", errInvalidArgument
+		return "", types.ErrInvalidArgument
 	}
 	end, err := decoder.Token()
 	if err != nil || end != json.Delim('}') || decoder.Decode(new(interface{})) != io.EOF || !validSelfSecret(secret) {
-		return "", errInvalidArgument
+		return "", types.ErrInvalidArgument
 	}
 	return secret, nil
 }
@@ -184,14 +185,14 @@ func decodeSelfCredentialSecret(data []byte) (string, error) {
 // protects disable/delete and persistence. Only the secret field is replaced.
 func (sys *IAMSys) RotateSelfSecret(ctx context.Context, accessKey, expected, secret string, args iampolicy.Args) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 	if !selfCredentialsRotationSupported() || accessKey == globalActiveCred.AccessKey || !validSelfSecret(secret) {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 	store, ok := sys.store.(*IAMObjectStore)
 	if !ok {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
@@ -208,10 +209,10 @@ func (sys *IAMSys) RotateSelfSecret(ctx context.Context, accessKey, expected, se
 	}
 	cred, ok := sys.iamUsersMap[accessKey]
 	if !ok {
-		return errNoSuchUser
+		return types.ErrNoSuchUser
 	}
 	if cred.IsTemp() || cred.IsServiceAccount() || cred.Status == auth.AccountOff || !cred.IsValid() {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 	if subtle.ConstantTimeCompare([]byte(cred.SecretKey), []byte(expected)) != 1 {
 		return errSelfSecretConflict
@@ -221,10 +222,10 @@ func (sys *IAMSys) RotateSelfSecret(ctx context.Context, accessKey, expected, se
 	args.AccountName, args.Groups = accessKey, cred.Groups
 	args.Action, args.IsOwner, args.DenyOnly = iampolicy.CreateUserAdminAction, false, true
 	if !sys.selfSecretAllowedLocked(args) {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 	if subtle.ConstantTimeCompare([]byte(secret), []byte(expected)) == 1 {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 	cred.SecretKey = secret
 	if err := sys.store.saveUserIdentity(ctx, accessKey, regularUser, newUserIdentity(cred)); err != nil {

@@ -32,6 +32,7 @@ import (
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/versioning"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -87,20 +88,20 @@ func (sys *BucketTargetSys) ListBucketTargets(_ context.Context, bucket string) 
 		}
 		return result, nil
 	}
-	return nil, BucketRemoteTargetNotFound{Bucket: bucket}
+	return nil, types.BucketRemoteTargetNotFound{Bucket: bucket}
 }
 
 // SetTarget validates and persists a target before publishing its client.
 func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *madmin.BucketTarget, update bool) error {
 	if tgt == nil || !tgt.Type.IsValid() || tgt.Credentials == nil {
-		return BucketRemoteArnTypeInvalid{Bucket: bucket}
+		return types.BucketRemoteArnTypeInvalid{Bucket: bucket}
 	}
 	obj := newObjectLayerFn()
 	if obj == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 	if tgt.Type == madmin.ILMService && !lifecycleTransitionSupported(obj) {
-		return NotImplemented{Message: "Lifecycle transition requires native single-pool local erasure storage"}
+		return types.NotImplemented{Message: "Lifecycle transition requires native single-pool local erasure storage"}
 	}
 	ctx, release, err := lifecycleTargetMutationContext(ctx, obj, bucket)
 	if err != nil {
@@ -114,35 +115,35 @@ func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *m
 	candidate := cloneBucketTarget(*tgt)
 	candidate.SourceBucket = bucket
 	if candidate.Type == madmin.ILMService && strings.TrimSpace(candidate.Label) == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 	if !update {
 		candidate.Arn = remoteARNFromTargets(bucket, &candidate, targets)
 	}
 	parsedARN, arnErr := madmin.ParseARN(candidate.Arn)
 	if arnErr != nil || parsedARN.Type != candidate.Type || parsedARN.Bucket != candidate.TargetBucket {
-		return BucketRemoteArnInvalid{Bucket: bucket}
+		return types.BucketRemoteArnInvalid{Bucket: bucket}
 	}
 	if candidate.Arn == "" {
-		return BucketRemoteArnInvalid{Bucket: bucket}
+		return types.BucketRemoteArnInvalid{Bucket: bucket}
 	}
 	index := -1
 	for i, target := range targets.Targets {
 		if target.Arn == candidate.Arn {
 			if index != -1 {
-				return BucketRemoteArnInvalid{Bucket: bucket}
+				return types.BucketRemoteArnInvalid{Bucket: bucket}
 			}
 			index = i
 		}
 		if strings.EqualFold(target.Label, candidate.Label) && target.Arn != candidate.Arn {
-			return BucketRemoteLabelInUse{Bucket: target.TargetBucket}
+			return types.BucketRemoteLabelInUse{Bucket: target.TargetBucket}
 		}
 	}
 	if update && index == -1 {
-		return BucketRemoteTargetNotFound{Bucket: bucket}
+		return types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
 	if !update && index != -1 {
-		return BucketRemoteAlreadyExists{Bucket: targets.Targets[index].TargetBucket}
+		return types.BucketRemoteAlreadyExists{Bucket: targets.Targets[index].TargetBucket}
 	}
 	registry, exists, err := readLifecycleTargetRegistry(ctx, obj, bucket, targets)
 	if err != nil {
@@ -157,18 +158,18 @@ func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *m
 		previous := targets.Targets[index]
 		if candidate.Credentials.SecretKey == "" {
 			if candidate.Credentials.AccessKey != previous.Credentials.AccessKey {
-				return errInvalidArgument
+				return types.ErrInvalidArgument
 			}
 			candidate.Credentials = cloneBucketTarget(previous).Credentials
 		}
 		if previous.Type != candidate.Type {
-			return BucketRemoteArnTypeInvalid{Bucket: bucket}
+			return types.BucketRemoteArnTypeInvalid{Bucket: bucket}
 		}
 		physicalChanged := targetDestinationIdentity(previous) != targetDestinationIdentity(candidate)
 		labelChanged := !strings.EqualFold(previous.Label, candidate.Label)
 		if physicalChanged || labelChanged {
 			if targetConfigured(meta, previous) {
-				return BucketRemoteRemoveDisallowed{Bucket: bucket}
+				return types.BucketRemoteRemoveDisallowed{Bucket: bucket}
 			}
 			if previous.Type == madmin.ILMService {
 				used, err := lifecycleTargetReferenced(ctx, obj, bucket, previous.Arn, &registry)
@@ -176,13 +177,13 @@ func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *m
 					return err
 				}
 				if used {
-					return BucketRemoteRemoveDisallowed{Bucket: bucket}
+					return types.BucketRemoteRemoveDisallowed{Bucket: bucket}
 				}
 			}
 		}
 	}
 	if candidate.Credentials.AccessKey == "" || candidate.Credentials.SecretKey == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 	if err = sys.validateTarget(ctx, bucket, &candidate); err != nil {
 		return err
@@ -210,31 +211,31 @@ func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *m
 func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, tgt *madmin.BucketTarget) error {
 	clnt, err := sys.getRemoteTargetClient(tgt)
 	if err != nil {
-		return BucketRemoteTargetNotFound{Bucket: tgt.TargetBucket}
+		return types.BucketRemoteTargetNotFound{Bucket: tgt.TargetBucket}
 	}
 	if found, err := clnt.BucketExists(ctx, tgt.TargetBucket); err != nil || !found {
 		if !found && err == nil || openstor.ToErrorResponse(err).Code == "NoSuchBucket" {
-			return BucketRemoteTargetNotFound{Bucket: tgt.TargetBucket}
+			return types.BucketRemoteTargetNotFound{Bucket: tgt.TargetBucket}
 		}
-		return BucketRemoteConnectionErr{Bucket: tgt.TargetBucket, Err: err}
+		return types.BucketRemoteConnectionErr{Bucket: tgt.TargetBucket, Err: err}
 	}
 	if tgt.Type == madmin.ReplicationService && !globalIsErasure {
-		return NotImplemented{Message: "Replication requires erasure storage"}
+		return types.NotImplemented{Message: "Replication requires erasure storage"}
 	}
 	if tgt.Type == madmin.ReplicationService && !globalBucketVersioningSys.Enabled(bucket) {
-		return BucketReplicationSourceNotVersioned{Bucket: bucket}
+		return types.BucketReplicationSourceNotVersioned{Bucket: bucket}
 	}
 	if tgt.Type == madmin.ReplicationService || globalBucketVersioningSys.Enabled(bucket) {
 		vcfg, err := clnt.GetBucketVersioning(ctx, tgt.TargetBucket)
 		if err != nil {
-			return BucketRemoteConnectionErr{Bucket: tgt.TargetBucket, Err: err}
+			return types.BucketRemoteConnectionErr{Bucket: tgt.TargetBucket, Err: err}
 		}
 		if vcfg.Status != string(versioning.Enabled) {
-			return BucketRemoteTargetNotVersioned{Bucket: tgt.TargetBucket}
+			return types.BucketRemoteTargetNotVersioned{Bucket: tgt.TargetBucket}
 		}
 	}
 	if tgt.Type == madmin.ReplicationService && tgt.ReplicationSync && tgt.BandwidthLimit > 0 {
-		return NotImplemented{Message: "Synchronous replication does not support bandwidth limits"}
+		return types.NotImplemented{Message: "Synchronous replication does not support bandwidth limits"}
 	}
 	return nil
 }
@@ -243,11 +244,11 @@ func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, t
 func (sys *BucketTargetSys) RemoveTarget(ctx context.Context, bucket, arnStr string) error {
 	arn, err := madmin.ParseARN(arnStr)
 	if err != nil || !arn.Type.IsValid() {
-		return BucketRemoteArnInvalid{Bucket: bucket}
+		return types.BucketRemoteArnInvalid{Bucket: bucket}
 	}
 	obj := newObjectLayerFn()
 	if obj == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 	ctx, release, err := lifecycleTargetMutationContext(ctx, obj, bucket)
 	if err != nil {
@@ -262,17 +263,17 @@ func (sys *BucketTargetSys) RemoveTarget(ctx context.Context, bucket, arnStr str
 	for i, target := range targets.Targets {
 		if target.Arn == arnStr {
 			if index != -1 {
-				return BucketRemoteArnInvalid{Bucket: bucket}
+				return types.BucketRemoteArnInvalid{Bucket: bucket}
 			}
 			index = i
 		}
 	}
 	if index == -1 {
-		return BucketRemoteTargetNotFound{Bucket: bucket}
+		return types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
 	previous := targets.Targets[index]
 	if targetConfigured(meta, previous) {
-		return BucketRemoteRemoveDisallowed{Bucket: bucket}
+		return types.BucketRemoteRemoveDisallowed{Bucket: bucket}
 	}
 	registry, exists, err := readLifecycleTargetRegistry(ctx, obj, bucket, targets)
 	if err != nil {
@@ -289,7 +290,7 @@ func (sys *BucketTargetSys) RemoveTarget(ctx context.Context, bucket, arnStr str
 			return err
 		}
 		if used {
-			return BucketRemoteRemoveDisallowed{Bucket: bucket}
+			return types.BucketRemoteRemoveDisallowed{Bucket: bucket}
 		}
 	}
 	targets.Targets = append(targets.Targets[:index], targets.Targets[index+1:]...)
@@ -409,9 +410,9 @@ func NewBucketTargetSys() *BucketTargetSys {
 }
 
 // Init initializes the bucket targets subsystem for buckets which have targets configured.
-func (sys *BucketTargetSys) Init(ctx context.Context, buckets []BucketInfo, objAPI ObjectLayer) error {
+func (sys *BucketTargetSys) Init(ctx context.Context, buckets []types.BucketInfo, objAPI types.ObjectLayer) error {
 	if objAPI == nil {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	// Load bucket targets once during boot in background.
@@ -501,7 +502,7 @@ func (sys *BucketTargetSys) GetRemoteTargetClientForBucket(ctx context.Context, 
 }
 
 // create clients for buckets having remote targets without racing map access.
-func (sys *BucketTargetSys) load(ctx context.Context, buckets []BucketInfo, _ ObjectLayer) {
+func (sys *BucketTargetSys) load(ctx context.Context, buckets []types.BucketInfo, _ types.ObjectLayer) {
 	for _, bucket := range buckets {
 		cfg, err := globalBucketMetadataSys.GetBucketTargetsConfig(bucket.Name)
 		if err != nil {
@@ -519,7 +520,7 @@ var getRemoteTargetInstanceTransportOnce sync.Once
 // Returns a openstor-go Client configured to access remote host described in replication target config.
 func (sys *BucketTargetSys) getRemoteTargetClient(tcfg *madmin.BucketTarget) (*TargetClient, error) {
 	if tcfg == nil || tcfg.Credentials == nil {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	config := tcfg.Credentials
 	creds := credentials.NewStaticV4(config.AccessKey, config.SecretKey, config.SessionToken)

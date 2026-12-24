@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -26,7 +28,8 @@ import (
 // backed by a separate real erasure object layer. Bucket metadata is explicitly
 // read from that backend because the test process has one source global layer.
 type lifecycleDestinationFixture struct {
-	ObjectLayer
+	types.ObjectLayer
+
 	server               *httptest.Server
 	mu                   sync.Mutex
 	failPut, failDelete  bool
@@ -35,7 +38,7 @@ type lifecycleDestinationFixture struct {
 	puts, gets, deletes  int
 }
 
-func (f *lifecycleDestinationFixture) PutObject(ctx context.Context, bucket, key string, r *PutObjReader, opts ObjectOptions) (ObjectInfo, error) {
+func (f *lifecycleDestinationFixture) PutObject(ctx context.Context, bucket, key string, r *types.PutObjReader, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	f.mu.Lock()
 	allocate := f.allocateVersionID
 	f.mu.Unlock()
@@ -46,26 +49,27 @@ func (f *lifecycleDestinationFixture) PutObject(ctx context.Context, bucket, key
 }
 
 type lifecycleCommitFailDisk struct {
-	StorageAPI
+	types.StorageAPI
+
 	bucket, key string
 	fail        *atomic.Bool
 }
 
-func (f lifecycleCommitFailDisk) UpdateMetadata(ctx context.Context, bucket, key string, fi FileInfo) error {
+func (f lifecycleCommitFailDisk) UpdateMetadata(ctx context.Context, bucket, key string, fi types.FileInfo) error {
 	if f.fail.Load() && bucket == f.bucket && key == f.key && fi.TransitionStatus == lifecycle.TransitionComplete {
 		return errors.New("injected source commit failure after remote ACK")
 	}
 	return f.StorageAPI.UpdateMetadata(ctx, bucket, key, fi)
 }
 
-func lifecycleFailCompletion(source ObjectLayer, bucket, key string) (*atomic.Bool, func()) {
+func lifecycleFailCompletion(source types.ObjectLayer, bucket, key string) (*atomic.Bool, func()) {
 	backend := source.(*erasureServerPools).serverPools[0]
 	fail := &atomic.Bool{}
 	fail.Store(true)
 	backend.erasureDisksMu.Lock()
-	original := make([][]StorageAPI, len(backend.erasureDisks))
+	original := make([][]types.StorageAPI, len(backend.erasureDisks))
 	for set, disks := range backend.erasureDisks {
-		original[set] = append([]StorageAPI(nil), disks...)
+		original[set] = append([]types.StorageAPI(nil), disks...)
 		for disk, storage := range disks {
 			backend.erasureDisks[set][disk] = lifecycleCommitFailDisk{StorageAPI: storage, bucket: bucket, key: key, fail: fail}
 		}
@@ -81,12 +85,13 @@ func lifecycleFailCompletion(source ObjectLayer, bucket, key string) (*atomic.Bo
 }
 
 type lifecycleObservedReadLayer struct {
-	ObjectLayer
+	types.ObjectLayer
+
 	key     string
 	entered chan struct{}
 }
 
-func (o *lifecycleObservedReadLayer) GetObjectInfo(ctx context.Context, bucket, key string, opts ObjectOptions) (ObjectInfo, error) {
+func (o *lifecycleObservedReadLayer) GetObjectInfo(ctx context.Context, bucket, key string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	if key == o.key {
 		select {
 		case o.entered <- struct{}{}:
@@ -96,9 +101,9 @@ func (o *lifecycleObservedReadLayer) GetObjectInfo(ctx context.Context, bucket, 
 	return o.ObjectLayer.GetObjectInfo(ctx, bucket, key, opts)
 }
 
-func lifecycleNativeDestination(_ TestErrHandler, dest ObjectLayer) *lifecycleDestinationFixture {
+func lifecycleNativeDestination(_ TestErrHandler, dest types.ObjectLayer) *lifecycleDestinationFixture {
 	fixture := &lifecycleDestinationFixture{ObjectLayer: dest}
-	api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return fixture }}
+	api := objectAPIHandlers{ObjectAPI: func() types.ObjectLayer { return fixture }}
 	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/"), "/", 2)
 		bucket := parts[0]
@@ -177,12 +182,12 @@ func lifecycleNativeDestination(_ TestErrHandler, dest ObjectLayer) *lifecycleDe
 	return fixture
 }
 
-func lifecycleTestPut(t TestErrHandler, obj ObjectLayer, bucket, key string, data []byte, mtime time.Time) ObjectInfo {
+func lifecycleTestPut(t TestErrHandler, obj types.ObjectLayer, bucket, key string, data []byte, mtime time.Time) types.ObjectInfo {
 	reader, err := hash.NewReader(bytes.NewReader(data), int64(len(data)), "", "", int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	oi, err := obj.PutObject(context.Background(), bucket, key, NewPutObjReader(reader), ObjectOptions{
+	oi, err := obj.PutObject(context.Background(), bucket, key, types.NewPutObjReader(reader), types.ObjectOptions{
 		Versioned: true, MTime: mtime, UserDefined: map[string]string{
 			"content-type": "text/plain", "content-encoding": "identity", "x-amz-meta-owner": "test-owner", xhttp.AmzObjectTagging: "team=%E4%B8%AD%E6%96%87+%2B",
 		},
@@ -193,8 +198,8 @@ func lifecycleTestPut(t TestErrHandler, obj ObjectLayer, bucket, key string, dat
 	return oi
 }
 
-func lifecycleTestRead(t TestErrHandler, obj ObjectLayer, bucket, key, version string, want []byte) {
-	reader, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, readLock, ObjectOptions{VersionID: version})
+func lifecycleTestRead(t TestErrHandler, obj types.ObjectLayer, bucket, key, version string, want []byte) {
+	reader, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{VersionID: version})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +211,7 @@ func lifecycleTestRead(t TestErrHandler, obj ObjectLayer, bucket, key, version s
 }
 
 func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
-	ExecObjectLayerTest(t, func(source ObjectLayer, instance string, t TestErrHandler) {
+	ExecObjectLayerTest(t, func(source types.ObjectLayer, instance string, t TestErrHandler) {
 		if instance != ErasureTestStr {
 			return
 		}
@@ -219,7 +224,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		const bucket = "tier-source"
 		const currentBucket = "tier-current"
 		const oldBucket = "tier-noncurrent"
-		if err := source.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+		if err := source.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		enabled := []byte(`<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>`)
@@ -227,7 +232,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range []string{currentBucket, oldBucket} {
-			if err := dest.MakeBucketWithLocation(ctx, name, BucketOptions{}); err != nil {
+			if err := dest.MakeBucketWithLocation(ctx, name, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			meta := newBucketMetadata(name)
@@ -263,12 +268,12 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		if err := transitionObject(ctx, source, oi); err != nil {
 			t.Fatal("current transition", err)
 		}
-		complete, err := source.GetObjectInfo(ctx, bucket, oi.Name, ObjectOptions{VersionID: oi.VersionID})
+		complete, err := source.GetObjectInfo(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID})
 		if err != nil || complete.TransitionStatus != lifecycle.TransitionComplete || complete.TransitionedObject == nil || complete.TransitionedObject.ARN != current.Arn {
 			t.Fatalf("current commit missing reference: %+v / %v", complete, err)
 		}
 		ref := *complete.TransitionedObject
-		remoteInfo, err := dest.GetObjectInfo(ctx, currentBucket, ref.Key, ObjectOptions{VersionID: ref.VersionID})
+		remoteInfo, err := dest.GetObjectInfo(ctx, currentBucket, ref.Key, types.ObjectOptions{VersionID: ref.VersionID})
 		if err != nil || ref.VersionID == "" || remoteInfo.VersionID != ref.VersionID {
 			t.Fatal("remote ACK version not persisted", err)
 		}
@@ -279,7 +284,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		oldData := []byte("body selected by noncurrent action")
 		oldOI := lifecycleTestPut(t, source, bucket, "data/noncurrent", oldData, time.Now().Add(-30*24*time.Hour).UTC())
 		lifecycleTestPut(t, source, bucket, oldOI.Name, []byte("new latest old key"), time.Now().Add(-10*24*time.Hour).UTC())
-		oldOI, err = source.GetObjectInfo(ctx, bucket, oldOI.Name, ObjectOptions{VersionID: oldOI.VersionID})
+		oldOI, err = source.GetObjectInfo(ctx, bucket, oldOI.Name, types.ObjectOptions{VersionID: oldOI.VersionID})
 		if err != nil || oldOI.IsLatest {
 			t.Fatal("noncurrent fixture is latest", err)
 		}
@@ -289,7 +294,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		if err := transitionObject(ctx, source, oldOI); err != nil {
 			t.Fatal("noncurrent transition", err)
 		}
-		oldComplete, err := source.GetObjectInfo(ctx, bucket, oldOI.Name, ObjectOptions{VersionID: oldOI.VersionID})
+		oldComplete, err := source.GetObjectInfo(ctx, bucket, oldOI.Name, types.ObjectOptions{VersionID: oldOI.VersionID})
 		if err != nil || oldComplete.TransitionedObject == nil || oldComplete.TransitionedObject.ARN != old.Arn {
 			t.Fatal("noncurrent transition selected current tier", err)
 		}
@@ -301,11 +306,11 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 			t.Fatal("empty transition", err)
 		}
 		lifecycleTestRead(t, source, bucket, empty.Name, empty.VersionID, nil)
-		rs, err := parseRequestRangeSpec("bytes=2-6")
+		rs, err := types.ParseRequestRangeSpec("bytes=2-6")
 		if err != nil {
 			t.Fatal(err)
 		}
-		ranged, err := source.GetObjectNInfo(ctx, bucket, oi.Name, rs, http.Header{}, readLock, ObjectOptions{VersionID: oi.VersionID})
+		ranged, err := source.GetObjectNInfo(ctx, bucket, oi.Name, rs, http.Header{}, types.ReadLock, types.ObjectOptions{VersionID: oi.VersionID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +328,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		if err := transitionObject(ctx, source, retryOI); err == nil {
 			t.Fatal("injected completion failure succeeded")
 		}
-		pending, err := source.GetObjectInfo(ctx, bucket, retryOI.Name, ObjectOptions{VersionID: retryOI.VersionID})
+		pending, err := source.GetObjectInfo(ctx, bucket, retryOI.Name, types.ObjectOptions{VersionID: retryOI.VersionID})
 		if err != nil || pending.TransitionStatus != lifecycle.TransitionPending || pending.TransitionedObject == nil {
 			t.Fatal("uncertain completion lost durable pending source", err)
 		}
@@ -360,7 +365,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		remote.mu.Lock()
 		remote.allocateVersionID = false
 		remote.mu.Unlock()
-		assignedComplete, err := source.GetObjectInfo(ctx, bucket, assignedOI.Name, ObjectOptions{VersionID: assignedOI.VersionID})
+		assignedComplete, err := source.GetObjectInfo(ctx, bucket, assignedOI.Name, types.ObjectOptions{VersionID: assignedOI.VersionID})
 		if err != nil || assignedComplete.TransitionedObject == nil || assignedComplete.TransitionedObject.VersionID == "" || assignedComplete.TransitionedObject.VersionID == planned {
 			t.Fatal("remote-assigned ACK not persisted", err)
 		}
@@ -369,12 +374,12 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		// A null version replacement can preserve ModTime. ETag/size must fence both
 		// worker and stale deletion so the replacement cannot be uploaded/deleted.
 		nullTime := time.Now().Add(-20 * 24 * time.Hour).UTC()
-		nullPut := func(data string) ObjectInfo {
+		nullPut := func(data string) types.ObjectInfo {
 			hr, err := hash.NewReader(strings.NewReader(data), int64(len(data)), "", "", int64(len(data)))
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := source.PutObject(ctx, bucket, "data/null", NewPutObjReader(hr), ObjectOptions{MTime: nullTime})
+			result, err := source.PutObject(ctx, bucket, "data/null", types.NewPutObjReader(hr), types.ObjectOptions{MTime: nullTime})
 			if err != nil {
 				t.Fatalf("null PUT %q: %T %#v", data, err, err)
 			}
@@ -383,13 +388,13 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		nullOld := nullPut("null-before")
 		nullPending := nullOld // snapshot precedes prepare; pending overwrites are rejected by storage
 		nullNew := nullPut("null-after!")
-		if nullNew.VersionID != "" && nullNew.VersionID != nullVersionID || !nullNew.ModTime.Equal(nullOld.ModTime) || nullNew.ETag == nullOld.ETag {
+		if nullNew.VersionID != "" && nullNew.VersionID != types.NullVersionID || !nullNew.ModTime.Equal(nullOld.ModTime) || nullNew.ETag == nullOld.ETag {
 			t.Fatalf("invalid null replacement fixture: old=%+v new=%+v", nullOld, nullNew)
 		}
-		if err := transitionObject(ctx, source, nullPending); !isErrPreconditionFailed(err) {
+		if err := transitionObject(ctx, source, nullPending); !types.IsErrPreconditionFailed(err) {
 			t.Fatal("stale null worker was not fenced", err)
 		}
-		if err := deleteTransitionedObject(ctx, source, bucket, nullOld.Name, lifecycleObjectOpts(nullPending), false, false, nullPending); !isErrPreconditionFailed(err) {
+		if err := deleteTransitionedObject(ctx, source, bucket, nullOld.Name, lifecycleObjectOpts(nullPending), false, false, nullPending); !types.IsErrPreconditionFailed(err) {
 			t.Fatal("stale null delete was not fenced", err)
 		}
 		lifecycleTestRead(t, source, bucket, nullNew.Name, "", []byte("null-after!"))
@@ -398,7 +403,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		// mutation can acquire its namespace lock, then waits on a fresh object read
 		// and rejects the completed/pending reference without blocking completion.
 		const busyBucket = "tier-busy"
-		if err := dest.MakeBucketWithLocation(ctx, busyBucket, BucketOptions{}); err != nil {
+		if err := dest.MakeBucketWithLocation(ctx, busyBucket, types.BucketOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		busyMeta := newBucketMetadata(busyBucket)
@@ -504,7 +509,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 			t.Fatal("noncurrent destination removed after rule deletion")
 		}
 
-		api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return source }}
+		api := objectAPIHandlers{ObjectAPI: func() types.ObjectLayer { return source }}
 		goodBody := []byte(`<RestoreRequest><Days>1</Days></RestoreRequest>`)
 		badBody := []byte(`<RestoreRequest><Days>2</Days></RestoreRequest>`)
 		badRestore, err := newTestSignedRequestV4(http.MethodPost, "http://source.invalid/"+bucket+"/"+oi.Name+"?restore&versionId="+oi.VersionID, int64(len(goodBody)), bytes.NewReader(goodBody), globalActiveCred.AccessKey, globalActiveCred.SecretKey, nil)
@@ -518,7 +523,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("bad signed restore digest got %d: %s", rec.Code, rec.Body.String())
 		}
-		unchanged, err := source.GetObjectInfo(ctx, bucket, oi.Name, ObjectOptions{VersionID: oi.VersionID})
+		unchanged, err := source.GetObjectInfo(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID})
 		if err != nil || unchanged.RestoreOngoing || !unchanged.RestoreExpires.IsZero() {
 			t.Fatal("bad digest created restore reservation", err)
 		}
@@ -526,7 +531,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		if err := restoreTransitionedObject(ctx, bucket, oi.Name, source, complete, &RestoreObjectRequest{Days: 1}, expiry); err != nil {
 			t.Fatal("restore", err)
 		}
-		restored, err := source.GetObjectInfo(ctx, bucket, oi.Name, ObjectOptions{VersionID: oi.VersionID})
+		restored, err := source.GetObjectInfo(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID})
 		if err != nil || restored.VersionID != oi.VersionID || restored.ETag != oi.ETag || !restored.ModTime.Equal(oi.ModTime) || restored.UserDefined["x-amz-meta-owner"] != "test-owner" || restored.UserTags != oi.UserTags || restored.TransitionedObject == nil || *restored.TransitionedObject != ref {
 			t.Fatalf("restore changed identity or metadata: %+v / %v", restored, err)
 		}
@@ -553,20 +558,20 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 				restoreKey = k
 			}
 		}
-		removeRestoreHeader(meta)
+		xlmeta.RemoveRestoreHeader(meta)
 		meta[restoreKey] = "ongoing-request=false, expiry-date=" + time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)
-		expired, err := source.PutObjectMetadata(ctx, bucket, oi.Name, ObjectOptions{VersionID: oi.VersionID, MTime: oi.ModTime, UserDefined: meta, TransitionExpected: &restored})
+		expired, err := source.PutObjectMetadata(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID, MTime: oi.ModTime, UserDefined: meta, TransitionExpected: &restored})
 		if err != nil {
 			t.Fatal("expire restored metadata", err)
 		}
 		if err := deleteTransitionedObject(ctx, source, bucket, oi.Name, lifecycleObjectOpts(expired), true, false, expired); err != nil {
 			t.Fatalf("expire local restored copy: %v expired=%+v", err, expired)
 		}
-		retained, err := source.GetObjectInfo(ctx, bucket, oi.Name, ObjectOptions{VersionID: oi.VersionID})
+		retained, err := source.GetObjectInfo(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID})
 		if err != nil || retained.TransitionedObject == nil || *retained.TransitionedObject != ref {
 			t.Fatal("temporary-copy expiration removed remote identity", err)
 		}
-		if _, err := dest.GetObjectInfo(ctx, currentBucket, ref.Key, ObjectOptions{VersionID: ref.VersionID}); err != nil {
+		if _, err := dest.GetObjectInfo(ctx, currentBucket, ref.Key, types.ObjectOptions{VersionID: ref.VersionID}); err != nil {
 			t.Fatal("temporary expiration deleted remote", err)
 		}
 		remote.mu.Lock()
@@ -584,17 +589,17 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		remote.mu.Lock()
 		remote.failDelete = true
 		remote.mu.Unlock()
-		if _, err := source.DeleteObject(ctx, bucket, oldOI.Name, ObjectOptions{VersionID: oldOI.VersionID, Versioned: true}); err == nil {
+		if _, err := source.DeleteObject(ctx, bucket, oldOI.Name, types.ObjectOptions{VersionID: oldOI.VersionID, Versioned: true}); err == nil {
 			t.Fatal("remote delete failure discarded source")
 		}
 		lifecycleTestRead(t, source, bucket, oldOI.Name, oldOI.VersionID, oldData)
 		remote.mu.Lock()
 		remote.failDelete = false
 		remote.mu.Unlock()
-		if _, err := source.DeleteObject(ctx, bucket, oldOI.Name, ObjectOptions{VersionID: oldOI.VersionID, Versioned: true}); err != nil {
+		if _, err := source.DeleteObject(ctx, bucket, oldOI.Name, types.ObjectOptions{VersionID: oldOI.VersionID, Versioned: true}); err != nil {
 			t.Fatal("remote delete retry", err)
 		}
-		if _, err := dest.GetObjectInfo(ctx, oldBucket, oldComplete.TransitionedObject.Key, ObjectOptions{VersionID: oldComplete.TransitionedObject.VersionID}); !isErrVersionNotFound(err) && !isErrObjectNotFound(err) {
+		if _, err := dest.GetObjectInfo(ctx, oldBucket, oldComplete.TransitionedObject.Key, types.ObjectOptions{VersionID: oldComplete.TransitionedObject.VersionID}); !types.IsErrVersionNotFound(err) && !types.IsErrObjectNotFound(err) {
 			t.Fatal("remote version survived source delete", err)
 		}
 		if err := globalBucketTargetSys.RemoveTarget(ctx, bucket, old.Arn); err != nil {

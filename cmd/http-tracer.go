@@ -30,6 +30,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/handlers"
 	trace "github.com/openstor/openstor/pkg/trace"
 )
@@ -253,7 +254,7 @@ func TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) trace.Info {
 		Time:     now,
 		Proto:    c.Protocol(),
 		Method:   c.Method(),
-		Path:     SlashSeparator + pathJoin(bucket, object),
+		Path:     types.SlashSeparator + types.PathJoin(bucket, object),
 		RawQuery: string(c.Request().URI().QueryString()),
 		Client:   handlers.GetSourceIPFiber(c),
 		Headers:  reqHeaders,

@@ -21,6 +21,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -93,7 +94,7 @@ func waitForLowHTTPReq(maxIO int, maxWait time.Duration) {
 }
 
 // Wait for heal requests and process them
-func (h *healRoutine) run(ctx context.Context, objAPI ObjectLayer) {
+func (h *healRoutine) run(ctx context.Context, objAPI types.ObjectLayer) {
 	for {
 		select {
 		case task, ok := <-h.tasks:
@@ -106,7 +107,7 @@ func (h *healRoutine) run(ctx context.Context, objAPI ObjectLayer) {
 			switch task.bucket {
 			case nopHeal:
 				continue
-			case SlashSeparator:
+			case types.SlashSeparator:
 				res, err = healDiskFormat(ctx, objAPI, task.opts)
 			default:
 				if task.object == "" {
@@ -135,12 +136,12 @@ func newHealRoutine() *healRoutine {
 
 // healDiskFormat - heals format.json, return value indicates if a
 // failure error occurred.
-func healDiskFormat(ctx context.Context, objAPI ObjectLayer, opts madmin.HealOpts) (madmin.HealResultItem, error) {
+func healDiskFormat(ctx context.Context, objAPI types.ObjectLayer, opts madmin.HealOpts) (madmin.HealResultItem, error) {
 	res, err := objAPI.HealFormat(ctx, opts.DryRun)
 
 	// return any error, ignore error returned when disks have
 	// already healed.
-	if err != nil && err != errNoHealRequired {
+	if err != nil && err != types.ErrNoHealRequired {
 		return madmin.HealResultItem{}, err
 	}
 

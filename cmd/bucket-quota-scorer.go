@@ -18,6 +18,8 @@ import (
 	"container/list"
 	"errors"
 	"math"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // quotaObjectScorer selects the oldest objects needed to bring a bucket back
@@ -55,7 +57,7 @@ func newQuotaObjectScorer(saveBytes uint64, now int64, maxHits int) (*quotaObjec
 	return &f, nil
 }
 
-func (f *quotaObjectScorer) addFileWithObjInfo(objInfo ObjectInfo, hits int) {
+func (f *quotaObjectScorer) addFileWithObjInfo(objInfo types.ObjectInfo, hits int) {
 	file := queuedQuotaObject{
 		name:      objInfo.Name,
 		versionID: objInfo.VersionID,
@@ -138,12 +140,12 @@ func (f *quotaObjectScorer) trimQueue() {
 	}
 }
 
-func (f *quotaObjectScorer) fileObjInfos() []ObjectInfo {
-	res := make([]ObjectInfo, 0, f.queue.Len())
+func (f *quotaObjectScorer) fileObjInfos() []types.ObjectInfo {
+	res := make([]types.ObjectInfo, 0, f.queue.Len())
 	e := f.queue.Front()
 	for e != nil {
 		qfile := e.Value.(queuedQuotaObject)
-		res = append(res, ObjectInfo{
+		res = append(res, types.ObjectInfo{
 			Name:      qfile.name,
 			Size:      int64(qfile.size),
 			VersionID: qfile.versionID,

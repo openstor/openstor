@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -21,10 +22,10 @@ import (
 func (sys *IAMSys) rotateNativeRelationshipUserSecret(ctx context.Context, target, bindingRevision, impactRevision string, expires time.Time, secret string, guard iamMutationGuard) (iamRelationshipMutationResult, error) {
 	var result iamRelationshipMutationResult
 	if !sys.Initialized() {
-		return result, errServerNotInitialized
+		return result, types.ErrServerNotInitialized
 	}
 	if !validIAMBindingName(target) || !validSelfSecret(secret) {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	sys.store.lock()
 	defer sys.store.unlock()
@@ -62,7 +63,7 @@ func (sys *IAMSys) rotateNativeRelationshipUserSecret(ctx context.Context, targe
 	}
 	credential := sys.iamUsersMap[target]
 	if credential.SecretKey == secret {
-		return result, errInvalidArgument
+		return result, types.ErrInvalidArgument
 	}
 	credential.SecretKey = secret
 	if err := sys.store.saveUserIdentity(ctx, target, regularUser, newUserIdentity(credential)); err != nil {

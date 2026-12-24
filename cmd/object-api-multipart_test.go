@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
@@ -34,11 +35,11 @@ func TestObjectNewMultipartUpload(t *testing.T) {
 }
 
 // Tests validate creation of new multipart upload instance.
-func testObjectNewMultipartUpload(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testObjectNewMultipartUpload(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 
 	bucket := "openstor-bucket"
 	object := "openstor-object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	_, err := obj.NewMultipartUpload(context.Background(), "--", object, opts)
 	if err == nil {
 		t.Fatalf("%s: Expected to fail since bucket name is invalid.", instanceType)
@@ -55,7 +56,7 @@ func testObjectNewMultipartUpload(obj ObjectLayer, instanceType string, t TestEr
 	}
 
 	// Create bucket before initiating NewMultipartUpload.
-	err = obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 	if err != nil {
 		// failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -69,7 +70,7 @@ func testObjectNewMultipartUpload(obj ObjectLayer, instanceType string, t TestEr
 	err = obj.AbortMultipartUpload(context.Background(), bucket, "\\", uploadID, opts)
 	if err != nil {
 		switch err.(type) {
-		case InvalidUploadID:
+		case types.InvalidUploadID:
 			t.Fatalf("%s: New Multipart upload failed to create uuid file.", instanceType)
 		default:
 			t.Fatalf("%s", err.Error())
@@ -83,13 +84,13 @@ func TestObjectAbortMultipartUpload(t *testing.T) {
 }
 
 // Tests validate creation of abort multipart upload instance.
-func testObjectAbortMultipartUpload(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testObjectAbortMultipartUpload(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 
 	bucket := "openstor-bucket"
 	object := "openstor-object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// Create bucket before initiating NewMultipartUpload.
-	err := obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 	if err != nil {
 		// failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -106,10 +107,10 @@ func testObjectAbortMultipartUpload(obj ObjectLayer, instanceType string, t Test
 		uploadID        string
 		expectedErrType error
 	}{
-		{"--", object, uploadID, BucketNotFound{}},
-		{"foo", object, uploadID, BucketNotFound{}},
-		{bucket, object, "foo-foo", InvalidUploadID{}},
-		{bucket, "\\", uploadID, InvalidUploadID{}},
+		{"--", object, uploadID, types.BucketNotFound{}},
+		{"foo", object, uploadID, types.BucketNotFound{}},
+		{bucket, object, "foo-foo", types.InvalidUploadID{}},
+		{bucket, "\\", uploadID, types.InvalidUploadID{}},
 		{bucket, object, uploadID, nil},
 	}
 	// Iterating over creatPartCases to generate multipart chunks.
@@ -130,26 +131,26 @@ func TestObjectAPIIsUploadIDExists(t *testing.T) {
 }
 
 // Tests validates the validator for existence of uploadID.
-func testObjectAPIIsUploadIDExists(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testObjectAPIIsUploadIDExists(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	bucket := "openstor-bucket"
 	object := "openstor-object"
 
 	// Create bucket before initiating NewMultipartUpload.
-	err := obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 
-	_, err = obj.NewMultipartUpload(context.Background(), bucket, object, ObjectOptions{})
+	_, err = obj.NewMultipartUpload(context.Background(), bucket, object, types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	err = obj.AbortMultipartUpload(context.Background(), bucket, object, "abc", opts)
 	switch err.(type) {
-	case InvalidUploadID:
+	case types.InvalidUploadID:
 	default:
 		t.Fatalf("%s: Expected uploadIDPath to exist.", instanceType)
 	}
@@ -161,13 +162,13 @@ func TestObjectAPIPutObjectPart(t *testing.T) {
 }
 
 // Tests validate correctness of PutObjectPart.
-func testObjectAPIPutObjectPart(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testObjectAPIPutObjectPart(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	// Generating cases for which the PutObjectPart fails.
 	bucket := "openstor-bucket"
 	object := "openstor-object"
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// Create bucket before initiating NewMultipartUpload.
-	err := obj.MakeBucketWithLocation(context.Background(), bucket, BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucket, types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -179,7 +180,7 @@ func testObjectAPIPutObjectPart(obj ObjectLayer, instanceType string, t TestErrH
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 	// Creating a dummy bucket for tests.
-	err = obj.MakeBucketWithLocation(context.Background(), "unused-bucket", BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), "unused-bucket", types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -293,17 +294,17 @@ func TestListMultipartUploads(t *testing.T) {
 }
 
 // testListMultipartUploads - Tests validate listing of multipart uploads.
-func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testListMultipartUploads(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 
 	bucketNames := []string{"openstor-bucket", "openstor-2-bucket", "openstor-3-bucket"}
 	objectNames := []string{"openstor-object-1.txt", "openstor-object.txt", "neymar-1.jpeg", "neymar.jpeg", "parrot-1.png", "parrot.png"}
 	uploadIDs := []string{}
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// bucketnames[0].
 	// objectNames[0].
 	// uploadIds [0].
 	// Create bucket before initiating NewMultipartUpload.
-	err := obj.MakeBucketWithLocation(context.Background(), bucketNames[0], BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucketNames[0], types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -321,7 +322,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 	// objectNames[0].
 	// uploadIds [1-3].
 	// Bucket to test for multiple upload Id's for a given object.
-	err = obj.MakeBucketWithLocation(context.Background(), bucketNames[1], BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), bucketNames[1], types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -342,7 +343,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 	// bucketnames[2].
 	// objectNames[0-2].
 	// uploadIds [4-9].
-	err = obj.MakeBucketWithLocation(context.Background(), bucketNames[2], BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), bucketNames[2], types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -405,13 +406,13 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 	}
 
 	// Expected Results set for asserting ListObjectMultipart test.
-	listMultipartResults := []ListMultipartsInfo{
+	listMultipartResults := []types.ListMultipartsInfo{
 		// listMultipartResults - 1.
 		// Used to check that the result produces only one output for the 4 parts uploaded in cases 1-4 of createPartCases above.
 		// ListMultipartUploads doesn't list the parts.
 		{
 			MaxUploads: 100,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[0],
@@ -448,7 +449,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  10,
 			KeyMarker:   "min",
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[0],
@@ -463,7 +464,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  1,
 			KeyMarker:   "min",
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[0],
@@ -498,7 +499,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  2,
 			KeyMarker:   "openstor-object",
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[0],
@@ -513,7 +514,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  2,
 			Prefix:      "openstor-object-1.txt",
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[0],
@@ -528,7 +529,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  2,
 			Prefix:      "min",
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[0],
@@ -543,7 +544,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  1,
 			Prefix:      "min",
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[0],
@@ -574,10 +575,10 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 		// Expecting the result to contain one MultipartInfo entry and IsTruncated to be false.
 		{
 			MaxUploads:  2,
-			Delimiter:   SlashSeparator,
+			Delimiter:   types.SlashSeparator,
 			Prefix:      "",
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[0],
@@ -589,7 +590,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 		// Will be used to list on bucketNames[1].
 		{
 			MaxUploads: 100,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[1],
@@ -615,7 +616,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			KeyMarker:      "openstor-object-1.txt",
 			UploadIDMarker: uploadIDs[1],
 			IsTruncated:    false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[2],
@@ -637,7 +638,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			KeyMarker:      "openstor-object-1.txt",
 			UploadIDMarker: uploadIDs[2],
 			IsTruncated:    false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[3],
@@ -655,7 +656,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			IsTruncated:        true,
 			NextKeyMarker:      objectNames[0],
 			NextUploadIDMarker: uploadIDs[2],
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[1],
@@ -676,7 +677,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			IsTruncated:        true,
 			NextKeyMarker:      objectNames[0],
 			NextUploadIDMarker: uploadIDs[1],
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[1],
@@ -691,7 +692,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 		{
 			MaxUploads:  3,
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[1],
@@ -713,7 +714,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  10,
 			IsTruncated: false,
 			Prefix:      "min",
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[1],
@@ -756,7 +757,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			IsTruncated:    false,
 			Prefix:         "openstor",
 			UploadIDMarker: uploadIDs[1],
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[2],
@@ -775,7 +776,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  100,
 			IsTruncated: false,
 
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[4],
@@ -808,7 +809,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  100,
 			IsTruncated: false,
 			Prefix:      "min",
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[4],
@@ -825,7 +826,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  100,
 			IsTruncated: false,
 			Prefix:      "ney",
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[2],
 					UploadID: uploadIDs[6],
@@ -842,7 +843,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  100,
 			IsTruncated: false,
 			Prefix:      "parrot",
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[4],
 					UploadID: uploadIDs[8],
@@ -860,7 +861,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  100,
 			IsTruncated: false,
 			Prefix:      "neymar.jpeg",
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[3],
 					UploadID: uploadIDs[7],
@@ -877,7 +878,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			IsTruncated:        true,
 			NextUploadIDMarker: uploadIDs[6],
 			NextKeyMarker:      objectNames[2],
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[4],
@@ -899,7 +900,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 		{
 			MaxUploads:  6,
 			IsTruncated: false,
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[0],
 					UploadID: uploadIDs[4],
@@ -932,7 +933,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:     10,
 			IsTruncated:    false,
 			UploadIDMarker: uploadIDs[6],
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[3],
 					UploadID: uploadIDs[7],
@@ -953,7 +954,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			MaxUploads:  10,
 			IsTruncated: false,
 			KeyMarker:   objectNames[3],
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[4],
 					UploadID: uploadIDs[8],
@@ -980,7 +981,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 			IsTruncated:    false,
 			Prefix:         "openstor",
 			UploadIDMarker: uploadIDs[4],
-			Uploads: []MultipartInfo{
+			Uploads: []types.MultipartInfo{
 				{
 					Object:   objectNames[1],
 					UploadID: uploadIDs[5],
@@ -1008,32 +1009,29 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 		delimiter      string
 		maxUploads     int
 		// Expected output of ListMultipartUploads.
-		expectedResult ListMultipartsInfo
+		expectedResult types.ListMultipartsInfo
 		expectedErr    error
 		// Flag indicating whether the test is expected to pass or not.
 		shouldPass bool
 	}{
 		// Test cases with invalid bucket names ( Test number 1-4 ).
-		{".test", "", "", "", "", 0, ListMultipartsInfo{}, BucketNotFound{Bucket: ".test"}, false},
-		{"Test", "", "", "", "", 0, ListMultipartsInfo{}, BucketNotFound{Bucket: "Test"}, false},
-		{"---", "", "", "", "", 0, ListMultipartsInfo{}, BucketNotFound{Bucket: "---"}, false},
-		{"ad", "", "", "", "", 0, ListMultipartsInfo{}, BucketNotFound{Bucket: "ad"}, false},
+		{".test", "", "", "", "", 0, types.ListMultipartsInfo{}, types.BucketNotFound{Bucket: ".test"}, false},
+		{"Test", "", "", "", "", 0, types.ListMultipartsInfo{}, types.BucketNotFound{Bucket: "Test"}, false},
+		{"---", "", "", "", "", 0, types.ListMultipartsInfo{}, types.BucketNotFound{Bucket: "---"}, false},
+		{"ad", "", "", "", "", 0, types.ListMultipartsInfo{}, types.BucketNotFound{Bucket: "ad"}, false},
 		// Valid bucket names, but they donot exist (Test number 5-7).
-		{"volatile-bucket-1", "", "", "", "", 0, ListMultipartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-1"}, false},
-		{"volatile-bucket-2", "", "", "", "", 0, ListMultipartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-2"}, false},
-		{"volatile-bucket-3", "", "", "", "", 0, ListMultipartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-3"}, false},
+		{"volatile-bucket-1", "", "", "", "", 0, types.ListMultipartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-1"}, false},
+		{"volatile-bucket-2", "", "", "", "", 0, types.ListMultipartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-2"}, false},
+		{"volatile-bucket-3", "", "", "", "", 0, types.ListMultipartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-3"}, false},
 		// Valid, existing bucket, delimiter not supported, returns empty values (Test number 8-9).
-		{bucketNames[0], "", "", "", "*", 0, ListMultipartsInfo{Delimiter: "*"}, nil, true},
-		{bucketNames[0], "", "", "", "-", 0, ListMultipartsInfo{Delimiter: "-"}, nil, true},
+		{bucketNames[0], "", "", "", "*", 0, types.ListMultipartsInfo{Delimiter: "*"}, nil, true},
+		{bucketNames[0], "", "", "", "-", 0, types.ListMultipartsInfo{Delimiter: "-"}, nil, true},
 		// Testing for failure cases with both prefix and marker (Test number 10).
 		// The prefix and marker combination to be valid it should satisfy strings.HasPrefix(marker, prefix).
-		{bucketNames[0], "asia", "europe-object", "", "", 0, ListMultipartsInfo{},
-			fmt.Errorf("Invalid combination of marker '%s' and prefix '%s'", "europe-object", "asia"), false},
+		{bucketNames[0], "asia", "europe-object", "", "", 0, types.ListMultipartsInfo{}, fmt.Errorf("Invalid combination of marker '%s' and prefix '%s'", "europe-object", "asia"), false},
 		// Setting an invalid combination of uploadIDMarker and Marker (Test number 11-12).
-		{bucketNames[0], "asia", "asia/europe/", "abc", "", 0, ListMultipartsInfo{},
-			fmt.Errorf("Invalid combination of uploadID marker '%s' and marker '%s'", "abc", "asia/europe/"), false},
-		{bucketNames[0], "asia", "asia/europe", "abc", "", 0, ListMultipartsInfo{},
-			fmt.Errorf("Malformed upload id %s", "abc"), false},
+		{bucketNames[0], "asia", "asia/europe/", "abc", "", 0, types.ListMultipartsInfo{}, fmt.Errorf("Invalid combination of uploadID marker '%s' and marker '%s'", "abc", "asia/europe/"), false},
+		{bucketNames[0], "asia", "asia/europe", "abc", "", 0, types.ListMultipartsInfo{}, fmt.Errorf("Malformed upload id %s", "abc"), false},
 
 		// Setting up valid case of ListMultiPartUploads.
 		// Test case with multiple parts for a single uploadID (Test number 13).
@@ -1063,7 +1061,7 @@ func testListMultipartUploads(obj ObjectLayer, instanceType string, t TestErrHan
 		{bucketNames[0], "orange", "", "", "", 2, listMultipartResults[12], nil, true},
 		{bucketNames[0], "Asia", "", "", "", 2, listMultipartResults[13], nil, true},
 		// setting delimiter (Test number 27).
-		{bucketNames[0], "", "", "", SlashSeparator, 2, listMultipartResults[14], nil, true},
+		{bucketNames[0], "", "", "", types.SlashSeparator, 2, listMultipartResults[14], nil, true},
 		//Test case with multiple uploadID listing for given object (Test number 28).
 		{bucketNames[1], "", "", "", "", 100, listMultipartResults[15], nil, true},
 		// Test case with multiple uploadID listing for given object, but uploadID marker set.
@@ -1157,7 +1155,7 @@ func TestListObjectPartsDiskNotFound(t *testing.T) {
 }
 
 // testListObjectParts - Tests validate listing of object parts when disks go offline.
-func testListObjectPartsDiskNotFound(obj ObjectLayer, instanceType string, disks []string, t *testing.T) {
+func testListObjectPartsDiskNotFound(obj types.ObjectLayer, instanceType string, disks []string, t *testing.T) {
 
 	bucketNames := []string{"openstor-bucket", "openstor-2-bucket"}
 	objectNames := []string{"openstor-object-1.txt"}
@@ -1167,12 +1165,12 @@ func testListObjectPartsDiskNotFound(obj ObjectLayer, instanceType string, disks
 	// objectNames[0].
 	// uploadIds [0].
 	// Create bucket before initiating NewMultipartUpload.
-	err := obj.MakeBucketWithLocation(context.Background(), bucketNames[0], BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucketNames[0], types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// Initiate Multipart Upload on the above created bucket.
 	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], opts)
 	if err != nil {
@@ -1217,14 +1215,14 @@ func testListObjectPartsDiskNotFound(obj ObjectLayer, instanceType string, disks
 	// Remove one disk.
 	removeDiskN(disks, 1)
 
-	partInfos := []ListPartsInfo{
+	partInfos := []types.ListPartsInfo{
 		// partinfos - 0.
 		{
 			Bucket:   bucketNames[0],
 			Object:   objectNames[0],
 			MaxParts: 10,
 			UploadID: uploadIDs[0],
-			Parts: []PartInfo{
+			Parts: []types.PartInfo{
 				{
 					PartNumber: 1,
 					Size:       4,
@@ -1255,7 +1253,7 @@ func testListObjectPartsDiskNotFound(obj ObjectLayer, instanceType string, disks
 			NextPartNumberMarker: 3,
 			IsTruncated:          true,
 			UploadID:             uploadIDs[0],
-			Parts: []PartInfo{
+			Parts: []types.PartInfo{
 				{
 					PartNumber: 1,
 					Size:       4,
@@ -1281,7 +1279,7 @@ func testListObjectPartsDiskNotFound(obj ObjectLayer, instanceType string, disks
 			IsTruncated:      false,
 			UploadID:         uploadIDs[0],
 			PartNumberMarker: 3,
-			Parts: []PartInfo{
+			Parts: []types.PartInfo{
 				{
 					PartNumber: 4,
 					Size:       4,
@@ -1300,25 +1298,25 @@ func testListObjectPartsDiskNotFound(obj ObjectLayer, instanceType string, disks
 		partNumberMarker int
 		maxParts         int
 		// Expected output of ListPartsInfo.
-		expectedResult ListPartsInfo
+		expectedResult types.ListPartsInfo
 		expectedErr    error
 		// Flag indicating whether the test is expected to pass or not.
 		shouldPass bool
 	}{
 		// Test cases with invalid bucket names (Test number 1-4).
-		{".test", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: ".test"}, false},
-		{"Test", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "Test"}, false},
-		{"---", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "---"}, false},
-		{"ad", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "ad"}, false},
+		{".test", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: ".test"}, false},
+		{"Test", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "Test"}, false},
+		{"---", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "---"}, false},
+		{"ad", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "ad"}, false},
 		// Test cases for listing uploadID with single part.
 		// Valid bucket names, but they donot exist (Test number 5-7).
-		{"volatile-bucket-1", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-1"}, false},
-		{"volatile-bucket-2", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-2"}, false},
-		{"volatile-bucket-3", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-3"}, false},
+		{"volatile-bucket-1", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-1"}, false},
+		{"volatile-bucket-2", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-2"}, false},
+		{"volatile-bucket-3", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-3"}, false},
 		// Test case for Asserting for invalid objectName (Test number 8).
-		{bucketNames[0], "", "", 0, 0, ListPartsInfo{}, ObjectNameInvalid{Bucket: bucketNames[0]}, false},
+		{bucketNames[0], "", "", 0, 0, types.ListPartsInfo{}, types.ObjectNameInvalid{Bucket: bucketNames[0]}, false},
 		// Asserting for Invalid UploadID (Test number 9).
-		{bucketNames[0], objectNames[0], "abc", 0, 0, ListPartsInfo{}, InvalidUploadID{UploadID: "abc"}, false},
+		{bucketNames[0], objectNames[0], "abc", 0, 0, types.ListPartsInfo{}, types.InvalidUploadID{UploadID: "abc"}, false},
 		// Test case for uploadID with multiple parts (Test number 12).
 		{bucketNames[0], objectNames[0], uploadIDs[0], 0, 10, partInfos[0], nil, true},
 		// Test case with maxParts set to less than number of parts (Test number 13).
@@ -1328,7 +1326,7 @@ func testListObjectPartsDiskNotFound(obj ObjectLayer, instanceType string, disks
 	}
 
 	for i, testCase := range testCases {
-		actualResult, actualErr := obj.ListObjectParts(context.Background(), testCase.bucket, testCase.object, testCase.uploadID, testCase.partNumberMarker, testCase.maxParts, ObjectOptions{})
+		actualResult, actualErr := obj.ListObjectParts(context.Background(), testCase.bucket, testCase.object, testCase.uploadID, testCase.partNumberMarker, testCase.maxParts, types.ObjectOptions{})
 		if actualErr != nil && testCase.shouldPass {
 			t.Errorf("Test %d: %s: Expected to pass, but failed with: <ERROR> %s", i+1, instanceType, actualErr.Error())
 		}
@@ -1402,17 +1400,17 @@ func TestListObjectParts(t *testing.T) {
 }
 
 // testListObjectParts - test validate listing of object parts.
-func testListObjectParts(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testListObjectParts(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 
 	bucketNames := []string{"openstor-bucket", "openstor-2-bucket"}
 	objectNames := []string{"openstor-object-1.txt"}
 	uploadIDs := []string{}
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	// bucketnames[0].
 	// objectNames[0].
 	// uploadIds [0].
 	// Create bucket before initiating NewMultipartUpload.
-	err := obj.MakeBucketWithLocation(context.Background(), bucketNames[0], BucketOptions{})
+	err := obj.MakeBucketWithLocation(context.Background(), bucketNames[0], types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -1455,14 +1453,14 @@ func testListObjectParts(obj ObjectLayer, instanceType string, t TestErrHandler)
 		}
 	}
 
-	partInfos := []ListPartsInfo{
+	partInfos := []types.ListPartsInfo{
 		// partinfos - 0.
 		{
 			Bucket:   bucketNames[0],
 			Object:   objectNames[0],
 			MaxParts: 10,
 			UploadID: uploadIDs[0],
-			Parts: []PartInfo{
+			Parts: []types.PartInfo{
 				{
 					PartNumber: 1,
 					Size:       4,
@@ -1493,7 +1491,7 @@ func testListObjectParts(obj ObjectLayer, instanceType string, t TestErrHandler)
 			NextPartNumberMarker: 3,
 			IsTruncated:          true,
 			UploadID:             uploadIDs[0],
-			Parts: []PartInfo{
+			Parts: []types.PartInfo{
 				{
 					PartNumber: 1,
 					Size:       4,
@@ -1519,7 +1517,7 @@ func testListObjectParts(obj ObjectLayer, instanceType string, t TestErrHandler)
 			IsTruncated:      false,
 			UploadID:         uploadIDs[0],
 			PartNumberMarker: 3,
-			Parts: []PartInfo{
+			Parts: []types.PartInfo{
 				{
 					PartNumber: 4,
 					Size:       4,
@@ -1538,25 +1536,25 @@ func testListObjectParts(obj ObjectLayer, instanceType string, t TestErrHandler)
 		partNumberMarker int
 		maxParts         int
 		// Expected output of ListPartsInfo.
-		expectedResult ListPartsInfo
+		expectedResult types.ListPartsInfo
 		expectedErr    error
 		// Flag indicating whether the test is expected to pass or not.
 		shouldPass bool
 	}{
 		// Test cases with invalid bucket names (Test number 1-4).
-		{".test", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: ".test"}, false},
-		{"Test", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "Test"}, false},
-		{"---", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "---"}, false},
-		{"ad", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "ad"}, false},
+		{".test", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: ".test"}, false},
+		{"Test", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "Test"}, false},
+		{"---", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "---"}, false},
+		{"ad", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "ad"}, false},
 		// Test cases for listing uploadID with single part.
 		// Valid bucket names, but they donot exist (Test number 5-7).
-		{"volatile-bucket-1", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-1"}, false},
-		{"volatile-bucket-2", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-2"}, false},
-		{"volatile-bucket-3", "", "", 0, 0, ListPartsInfo{}, BucketNotFound{Bucket: "volatile-bucket-3"}, false},
+		{"volatile-bucket-1", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-1"}, false},
+		{"volatile-bucket-2", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-2"}, false},
+		{"volatile-bucket-3", "", "", 0, 0, types.ListPartsInfo{}, types.BucketNotFound{Bucket: "volatile-bucket-3"}, false},
 		// Test case for Asserting for invalid objectName (Test number 8).
-		{bucketNames[0], "", "", 0, 0, ListPartsInfo{}, ObjectNameInvalid{Bucket: bucketNames[0]}, false},
+		{bucketNames[0], "", "", 0, 0, types.ListPartsInfo{}, types.ObjectNameInvalid{Bucket: bucketNames[0]}, false},
 		// Asserting for Invalid UploadID (Test number 9).
-		{bucketNames[0], objectNames[0], "abc", 0, 0, ListPartsInfo{}, InvalidUploadID{UploadID: "abc"}, false},
+		{bucketNames[0], objectNames[0], "abc", 0, 0, types.ListPartsInfo{}, types.InvalidUploadID{UploadID: "abc"}, false},
 		// Test case for uploadID with multiple parts (Test number 12).
 		{bucketNames[0], objectNames[0], uploadIDs[0], 0, 10, partInfos[0], nil, true},
 		// Test case with maxParts set to less than number of parts (Test number 13).
@@ -1647,7 +1645,7 @@ func TestObjectCompleteMultipartUpload(t *testing.T) {
 }
 
 // Tests validate CompleteMultipart functionality.
-func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t TestErrHandler) {
+func testObjectCompleteMultipartUpload(obj types.ObjectLayer, instanceType string, t TestErrHandler) {
 	var err error
 	var uploadID string
 	bucketNames := []string{"openstor-bucket", "openstor-2-bucket"}
@@ -1658,13 +1656,13 @@ func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t T
 	// objectNames[0].
 	// uploadIds [0].
 	// Create bucket before initiating NewMultipartUpload.
-	err = obj.MakeBucketWithLocation(context.Background(), bucketNames[0], BucketOptions{})
+	err = obj.MakeBucketWithLocation(context.Background(), bucketNames[0], types.BucketOptions{})
 	if err != nil {
 		// Failed to create newbucket, abort.
 		t.Fatalf("%s : %s", instanceType, err)
 	}
 	// Initiate Multipart Upload on the above created bucket.
-	uploadID, err = obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], ObjectOptions{UserDefined: map[string]string{"X-Amz-Meta-Id": "id"}})
+	uploadID, err = obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], types.ObjectOptions{UserDefined: map[string]string{"X-Amz-Meta-Id": "id"}})
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("%s : %s", instanceType, err)
@@ -1698,7 +1696,7 @@ func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t T
 		{bucketNames[0], objectNames[0], uploadIDs[0], 7, string(validPart), validPartMD5, int64(len(string(validPart)))},
 	}
 	sha256sum := ""
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	// Iterating over creatPartCases to generate multipart chunks.
 	for _, part := range parts {
 		_, err = obj.PutObjectPart(context.Background(), part.bucketName, part.objName, part.uploadID, part.PartID, mustGetPutObjReader(t, bytes.NewBufferString(part.inputReaderData), part.inputDataSize, part.inputMd5, sha256sum), opts)
@@ -1708,19 +1706,19 @@ func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t T
 	}
 	// Parts to be sent as input for CompleteMultipartUpload.
 	inputParts := []struct {
-		parts []CompletePart
+		parts []types.CompletePart
 	}{
 		// inputParts - 0.
 		// Case for replicating ETag mismatch.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: "abcd", PartNumber: 1},
 			},
 		},
 		// inputParts - 1.
 		// should error out with part too small.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: "e2fc714c4727ee9395f324cd2e7f331f", PartNumber: 1},
 				{ETag: "1f7690ebdd9b4caf8fab49ca1757bf27", PartNumber: 2},
 			},
@@ -1728,7 +1726,7 @@ func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t T
 		// inputParts - 2.
 		// Case with invalid Part number.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: "e2fc714c4727ee9395f324cd2e7f331f", PartNumber: 10},
 			},
 		},
@@ -1736,7 +1734,7 @@ func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t T
 		// Case with valid part.
 		// Part size greater than 5MB.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: fmt.Sprintf("\"\"\"\"\"%s\"\"\"", validPartMD5), PartNumber: 5},
 			},
 		},
@@ -1744,7 +1742,7 @@ func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t T
 		// Used to verify that the other remaining parts are deleted after
 		// a successful call to CompleteMultipartUpload.
 		{
-			[]CompletePart{
+			[]types.CompletePart{
 				{ETag: validPartMD5, PartNumber: 6},
 			},
 		},
@@ -1756,7 +1754,7 @@ func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t T
 		bucket   string
 		object   string
 		uploadID string
-		parts    []CompletePart
+		parts    []types.CompletePart
 		// Expected output of CompleteMultipartUpload.
 		expectedS3MD5 string
 		expectedErr   error
@@ -1764,46 +1762,46 @@ func testObjectCompleteMultipartUpload(obj ObjectLayer, instanceType string, t T
 		shouldPass bool
 	}{
 		// Test cases with invalid bucket names (Test number 1-4).
-		{".test", "", "", []CompletePart{}, "", BucketNotFound{Bucket: ".test"}, false},
-		{"Test", "", "", []CompletePart{}, "", BucketNotFound{Bucket: "Test"}, false},
-		{"---", "", "", []CompletePart{}, "", BucketNotFound{Bucket: "---"}, false},
-		{"ad", "", "", []CompletePart{}, "", BucketNotFound{Bucket: "ad"}, false},
+		{".test", "", "", []types.CompletePart{}, "", types.BucketNotFound{Bucket: ".test"}, false},
+		{"Test", "", "", []types.CompletePart{}, "", types.BucketNotFound{Bucket: "Test"}, false},
+		{"---", "", "", []types.CompletePart{}, "", types.BucketNotFound{Bucket: "---"}, false},
+		{"ad", "", "", []types.CompletePart{}, "", types.BucketNotFound{Bucket: "ad"}, false},
 		// Test cases for listing uploadID with single part.
 		// Valid bucket names, but they donot exist (Test number 5-7).
-		{"volatile-bucket-1", "", "", []CompletePart{}, "", BucketNotFound{Bucket: "volatile-bucket-1"}, false},
-		{"volatile-bucket-2", "", "", []CompletePart{}, "", BucketNotFound{Bucket: "volatile-bucket-2"}, false},
-		{"volatile-bucket-3", "", "", []CompletePart{}, "", BucketNotFound{Bucket: "volatile-bucket-3"}, false},
+		{"volatile-bucket-1", "", "", []types.CompletePart{}, "", types.BucketNotFound{Bucket: "volatile-bucket-1"}, false},
+		{"volatile-bucket-2", "", "", []types.CompletePart{}, "", types.BucketNotFound{Bucket: "volatile-bucket-2"}, false},
+		{"volatile-bucket-3", "", "", []types.CompletePart{}, "", types.BucketNotFound{Bucket: "volatile-bucket-3"}, false},
 		// Test case for Asserting for invalid objectName (Test number 8).
-		{bucketNames[0], "", "", []CompletePart{}, "", ObjectNameInvalid{Bucket: bucketNames[0]}, false},
+		{bucketNames[0], "", "", []types.CompletePart{}, "", types.ObjectNameInvalid{Bucket: bucketNames[0]}, false},
 		// Asserting for Invalid UploadID (Test number 9).
-		{bucketNames[0], objectNames[0], "abc", []CompletePart{}, "", InvalidUploadID{UploadID: "abc"}, false},
+		{bucketNames[0], objectNames[0], "abc", []types.CompletePart{}, "", types.InvalidUploadID{UploadID: "abc"}, false},
 		// Test case with invalid Part Etag (Test number 10-11).
-		{bucketNames[0], objectNames[0], uploadIDs[0], []CompletePart{{ETag: "abc"}}, "", InvalidPart{}, false},
-		{bucketNames[0], objectNames[0], uploadIDs[0], []CompletePart{{ETag: "abcz"}}, "", InvalidPart{}, false},
+		{bucketNames[0], objectNames[0], uploadIDs[0], []types.CompletePart{{ETag: "abc"}}, "", types.InvalidPart{}, false},
+		{bucketNames[0], objectNames[0], uploadIDs[0], []types.CompletePart{{ETag: "abcz"}}, "", types.InvalidPart{}, false},
 		// Part number 0 doesn't exist, expecting InvalidPart error (Test number 12).
-		{bucketNames[0], objectNames[0], uploadIDs[0], []CompletePart{{ETag: "abcd", PartNumber: 0}}, "", InvalidPart{}, false},
+		{bucketNames[0], objectNames[0], uploadIDs[0], []types.CompletePart{{ETag: "abcd", PartNumber: 0}}, "", types.InvalidPart{}, false},
 		// // Upload and PartNumber exists, But a deliberate ETag mismatch is introduced (Test number 13).
-		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[0].parts, "", InvalidPart{}, false},
+		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[0].parts, "", types.InvalidPart{}, false},
 		// Test case with non existent object name (Test number 14).
-		{bucketNames[0], "my-object", uploadIDs[0], []CompletePart{{ETag: "abcd", PartNumber: 1}}, "", InvalidUploadID{UploadID: uploadIDs[0]}, false},
+		{bucketNames[0], "my-object", uploadIDs[0], []types.CompletePart{{ETag: "abcd", PartNumber: 1}}, "", types.InvalidUploadID{UploadID: uploadIDs[0]}, false},
 		// Testing for Part being too small (Test number 15).
-		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[1].parts, "", PartTooSmall{PartNumber: 1}, false},
+		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[1].parts, "", types.PartTooSmall{PartNumber: 1}, false},
 		// TestCase with invalid Part Number (Test number 16).
 		// Should error with Invalid Part .
-		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[2].parts, "", InvalidPart{}, false},
+		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[2].parts, "", types.InvalidPart{}, false},
 		// Test case with unsorted parts (Test number 17).
 		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[3].parts, s3MD5, nil, true},
 		// The other parts will be flushed after a successful CompletePart (Test number 18).
 		// the case above successfully completes CompleteMultipartUpload, the remaining Parts will be flushed.
 		// Expecting to fail with Invalid UploadID.
-		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[4].parts, "", InvalidUploadID{UploadID: uploadIDs[0]}, false},
+		{bucketNames[0], objectNames[0], uploadIDs[0], inputParts[4].parts, "", types.InvalidUploadID{UploadID: uploadIDs[0]}, false},
 	}
 
 	for _, testCase := range testCases {
 		testCase := testCase
 		t.(*testing.T).Run("", func(t *testing.T) {
-			opts = ObjectOptions{}
-			actualResult, actualErr := obj.CompleteMultipartUpload(context.Background(), testCase.bucket, testCase.object, testCase.uploadID, testCase.parts, ObjectOptions{})
+			opts = types.ObjectOptions{}
+			actualResult, actualErr := obj.CompleteMultipartUpload(context.Background(), testCase.bucket, testCase.object, testCase.uploadID, testCase.parts, types.ObjectOptions{})
 			if actualErr != nil && testCase.shouldPass {
 				t.Errorf("%s: Expected to pass, but failed with: <ERROR> %s", instanceType, actualErr)
 			}

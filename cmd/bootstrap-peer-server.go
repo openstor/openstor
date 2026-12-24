@@ -29,12 +29,13 @@ import (
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/rest"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 const (
 	bootstrapRESTVersion       = "v1"
-	bootstrapRESTVersionPrefix = SlashSeparator + bootstrapRESTVersion
+	bootstrapRESTVersionPrefix = types.SlashSeparator + bootstrapRESTVersion
 	bootstrapRESTPrefix        = openstorReservedBucketPath + "/bootstrap"
 	bootstrapRESTPath          = bootstrapRESTPrefix + bootstrapRESTVersionPrefix
 )
@@ -51,7 +52,7 @@ type bootstrapRESTServer struct{}
 type ServerSystemConfig struct {
 	OpenStorPlatform  string
 	OpenStorRuntime   string
-	OpenStorEndpoints EndpointServerPools
+	OpenStorEndpoints types.EndpointServerPools
 }
 
 // Diff - returns error on first difference found in two configs.
@@ -118,7 +119,7 @@ func (b *bootstrapRESTServer) VerifyHandler(w http.ResponseWriter, r *http.Reque
 
 // client to talk to bootstrap NEndpoints.
 type bootstrapRESTClient struct {
-	endpoint   Endpoint
+	endpoint   types.Endpoint
 	restClient *rest.Client
 }
 
@@ -160,7 +161,7 @@ func (client *bootstrapRESTClient) Verify(ctx context.Context, srcCfg ServerSyst
 	return srcCfg.Diff(recvCfg)
 }
 
-func verifyServerSystemConfig(ctx context.Context, endpointServerPools EndpointServerPools) error {
+func verifyServerSystemConfig(ctx context.Context, endpointServerPools types.EndpointServerPools) error {
 	srcCfg := getServerSystemCfg()
 	clnts := newBootstrapRESTClients(endpointServerPools)
 	var onlineServers int
@@ -197,7 +198,7 @@ func verifyServerSystemConfig(ctx context.Context, endpointServerPools EndpointS
 	return nil
 }
 
-func newBootstrapRESTClients(endpointServerPools EndpointServerPools) []*bootstrapRESTClient {
+func newBootstrapRESTClients(endpointServerPools types.EndpointServerPools) []*bootstrapRESTClient {
 	seenHosts := set.NewStringSet()
 	var clnts []*bootstrapRESTClient
 	for _, ep := range endpointServerPools {
@@ -217,7 +218,7 @@ func newBootstrapRESTClients(endpointServerPools EndpointServerPools) []*bootstr
 }
 
 // Returns a new bootstrap client.
-func newBootstrapRESTClient(endpoint Endpoint) *bootstrapRESTClient {
+func newBootstrapRESTClient(endpoint types.Endpoint) *bootstrapRESTClient {
 	serverURL := &url.URL{
 		Scheme: endpoint.Scheme,
 		Host:   endpoint.Host,

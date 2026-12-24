@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -65,13 +66,13 @@ func TestConsoleIAMRelationshipsNativeGraphAndKnownEmpty(t *testing.T) {
 		}
 	}
 	sys.iamUsersMap["unknown-service"] = auth.Credentials{AccessKey: "unknown-service", ParentUser: "external-subject", SecretKey: "unknown-service-secret"}
-	if _, err := sys.nativeRelationshipsLocked("service-account", "unknown-service", now); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.nativeRelationshipsLocked("service-account", "unknown-service", now); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("unknown external parent inferred native")
 	}
 	for i := 0; i < 4097; i++ {
 		sys.iamGroupsMap[time.Unix(int64(i), 0).String()] = GroupInfo{}
 	}
-	if _, err := sys.nativeRelationshipsLocked("user", "relation-parent", now); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.nativeRelationshipsLocked("user", "relation-parent", now); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("oversized graph accepted")
 	}
 }

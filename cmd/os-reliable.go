@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"os"
 	"path"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Wrapper functions to os.RemoveAll, which calls reliableRemoveAll
@@ -27,7 +29,7 @@ import (
 // create in between we can simply retry the operation.
 func removeAll(dirPath string) (err error) {
 	if dirPath == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	if err = checkPathLength(dirPath); err != nil {
@@ -39,13 +41,13 @@ func removeAll(dirPath string) (err error) {
 		case isSysErrNotDir(err):
 			// File path cannot be verified since one of
 			// the parents is a file.
-			return errFileAccessDenied
+			return types.ErrFileAccessDenied
 		case isSysErrPathNotFound(err):
 			// This is a special case should be handled only for
 			// windows, because windows API does not return "not a
 			// directory" error message. Handle this specifically
 			// here.
-			return errFileAccessDenied
+			return types.ErrFileAccessDenied
 		}
 	}
 	return err
@@ -74,7 +76,7 @@ func reliableRemoveAll(dirPath string) (err error) {
 // delete in between we can simply retry the operation.
 func mkdirAll(dirPath string, mode os.FileMode) (err error) {
 	if dirPath == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	if err = checkPathLength(dirPath); err != nil {
@@ -84,12 +86,12 @@ func mkdirAll(dirPath string, mode os.FileMode) (err error) {
 	if err = reliableMkdirAll(dirPath, mode); err != nil {
 		// File path cannot be verified since one of the parents is a file.
 		if isSysErrNotDir(err) {
-			return errFileAccessDenied
+			return types.ErrFileAccessDenied
 		} else if isSysErrPathNotFound(err) {
 			// This is a special case should be handled only for
 			// windows, because windows API does not return "not a
 			// directory" error message. Handle this specifically here.
-			return errFileAccessDenied
+			return types.ErrFileAccessDenied
 		}
 	}
 	return err
@@ -119,7 +121,7 @@ func reliableMkdirAll(dirPath string, mode os.FileMode) (err error) {
 // the operation.
 func renameAll(srcFilePath, dstFilePath string) (err error) {
 	if srcFilePath == "" || dstFilePath == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	if err = checkPathLength(srcFilePath); err != nil {
@@ -136,20 +138,20 @@ func renameAll(srcFilePath, dstFilePath string) (err error) {
 			// true if the source file path contains an inexistent directory. In that case,
 			// we want to return errFileNotFound instead, which will honored in subsequent
 			// switch cases
-			return errFileAccessDenied
+			return types.ErrFileAccessDenied
 		case isSysErrPathNotFound(err):
 			// This is a special case should be handled only for
 			// windows, because windows API does not return "not a
 			// directory" error message. Handle this specifically here.
-			return errFileAccessDenied
+			return types.ErrFileAccessDenied
 		case isSysErrCrossDevice(err):
-			return fmt.Errorf("%w (%s)->(%s)", errCrossDeviceLink, srcFilePath, dstFilePath)
+			return fmt.Errorf("%w (%s)->(%s)", types.ErrCrossDeviceLink, srcFilePath, dstFilePath)
 		case osIsNotExist(err):
-			return errFileNotFound
+			return types.ErrFileNotFound
 		case osIsExist(err):
 			// This is returned only when destination is a directory and we
 			// are attempting a rename from file to directory.
-			return errIsNotRegular
+			return types.ErrIsNotRegular
 		default:
 			return err
 		}

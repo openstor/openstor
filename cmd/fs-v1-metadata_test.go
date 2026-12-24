@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Tests ToObjectInfo function.
@@ -53,16 +55,16 @@ func TestReadFSMetadata(t *testing.T) {
 	bucketName := "bucket"
 	objectName := "object"
 
-	if err := obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{}); err != nil {
 		t.Fatal("Unexpected err: ", err)
 	}
-	if _, err := obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), ObjectOptions{}); err != nil {
+	if _, err := obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{}); err != nil {
 		t.Fatal("Unexpected err: ", err)
 	}
 
 	// Construct the full path of fs.json
-	fsPath := pathJoin(bucketMetaPrefix, bucketName, objectName, "fs.json")
-	fsPath = pathJoin(fs.fsPath, openstorMetaBucket, fsPath)
+	fsPath := types.PathJoin(types.BucketMetaPrefix, bucketName, objectName, "fs.json")
+	fsPath = types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, fsPath)
 
 	rlk, err := fs.rwPool.Open(fsPath)
 	if err != nil {
@@ -88,16 +90,16 @@ func TestWriteFSMetadata(t *testing.T) {
 	bucketName := "bucket"
 	objectName := "object"
 
-	if err := obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{}); err != nil {
 		t.Fatal("Unexpected err: ", err)
 	}
-	if _, err := obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), ObjectOptions{}); err != nil {
+	if _, err := obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{}); err != nil {
 		t.Fatal("Unexpected err: ", err)
 	}
 
 	// Construct the full path of fs.json
-	fsPath := pathJoin(bucketMetaPrefix, bucketName, objectName, "fs.json")
-	fsPath = pathJoin(fs.fsPath, openstorMetaBucket, fsPath)
+	fsPath := types.PathJoin(types.BucketMetaPrefix, bucketName, objectName, "fs.json")
+	fsPath = types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, fsPath)
 
 	rlk, err := fs.rwPool.Open(fsPath)
 	if err != nil {

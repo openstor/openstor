@@ -14,32 +14,34 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
 type transitionIntentFaultDisk struct {
-	StorageAPI
+	types.StorageAPI
+
 	key        string
 	failIntent bool
 }
 
-func (d transitionIntentFaultDisk) UpdateMetadata(ctx context.Context, bucket, key string, fi FileInfo) error {
-	if d.failIntent && key == d.key && fi.Metadata[transitionDeleteIntentKey] != "" {
-		return errFaultyDisk
+func (d transitionIntentFaultDisk) UpdateMetadata(ctx context.Context, bucket, key string, fi types.FileInfo) error {
+	if d.failIntent && key == d.key && fi.Metadata[types.TransitionDeleteIntentKey] != "" {
+		return types.ErrFaultyDisk
 	}
 	return d.StorageAPI.UpdateMetadata(ctx, bucket, key, fi)
 }
 
-func (d transitionIntentFaultDisk) DeleteVersion(ctx context.Context, bucket, key string, fi FileInfo, force bool) error {
+func (d transitionIntentFaultDisk) DeleteVersion(ctx context.Context, bucket, key string, fi types.FileInfo, force bool) error {
 	if !d.failIntent && key == d.key && fi.TransitionStatus == "" {
-		return errFaultyDisk
+		return types.ErrFaultyDisk
 	}
 	return d.StorageAPI.DeleteVersion(ctx, bucket, key, fi, force)
 }
 
-func (d transitionIntentFaultDisk) DeleteVersions(ctx context.Context, bucket string, versions []FileInfo) []error {
+func (d transitionIntentFaultDisk) DeleteVersions(ctx context.Context, bucket string, versions []types.FileInfo) []error {
 	errs := make([]error, len(versions))
 	for i, fi := range versions {
 		errs[i] = d.DeleteVersion(ctx, bucket, fi.Name, fi, false)
@@ -48,22 +50,23 @@ func (d transitionIntentFaultDisk) DeleteVersions(ctx context.Context, bucket st
 }
 
 type transitionIntentFaultLayer struct {
-	ObjectLayer
+	types.ObjectLayer
+
 	backend *erasureObjects
 }
 
-func (o transitionIntentFaultLayer) PutObjectMetadata(ctx context.Context, bucket, key string, opts ObjectOptions) (ObjectInfo, error) {
+func (o transitionIntentFaultLayer) PutObjectMetadata(ctx context.Context, bucket, key string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	return o.backend.PutObjectMetadata(ctx, bucket, key, opts)
 }
 
-func (o transitionIntentFaultLayer) DeleteObject(ctx context.Context, bucket, key string, opts ObjectOptions) (ObjectInfo, error) {
+func (o transitionIntentFaultLayer) DeleteObject(ctx context.Context, bucket, key string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	return o.backend.DeleteObject(ctx, bucket, key, opts)
 }
 
-func (o transitionIntentFaultLayer) DeleteObjects(ctx context.Context, bucket string, objects []ObjectToDelete, opts ObjectOptions) ([]DeletedObject, []error) {
+func (o transitionIntentFaultLayer) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
 	names := make([]string, len(objects))
 	for i, object := range objects {
-		names[i] = encodeDirObject(object.ObjectName)
+		names[i] = types.EncodeDirObject(object.ObjectName)
 	}
 	lock := o.NewNSLock(bucket, names...)
 	ctx, err := lock.GetLock(ctx, globalOperationTimeout)
@@ -123,13 +126,13 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			opts := ObjectOptions{Versioned: mode != "expiry-null", MTime: time.Now().Add(-30 * 24 * time.Hour)}
+			opts := types.ObjectOptions{Versioned: mode != "expiry-null", MTime: time.Now().Add(-30 * 24 * time.Hour)}
 			oi, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), opts)
 			if err != nil {
 				t.Fatal(err)
 			}
-			ref := &TransitionedObject{ARN: target.Arn, Key: "remote-key", VersionID: "remote-version", StorageClass: "Delete"}
-			if _, err = obj.DeleteObject(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionPending, TransitionExpected: &oi, TransitionedObject: ref}); err != nil {
+			ref := &types.TransitionedObject{ARN: target.Arn, Key: "remote-key", VersionID: "remote-version", StorageClass: "Delete"}
+			if _, err = obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionPending, TransitionExpected: &oi, TransitionedObject: ref}); err != nil {
 				t.Fatal(err)
 			}
 			// Failed intent persistence must keep the inline source intact and
@@ -138,22 +141,22 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 			faulty := *original
 			wrap := func(failIntent bool) {
 				disks := original.getDisks()
-				wrapped := append([]StorageAPI(nil), disks...)
+				wrapped := append([]types.StorageAPI(nil), disks...)
 				for i := 0; i < 3; i++ {
 					wrapped[i] = transitionIntentFaultDisk{StorageAPI: disks[i], key: key, failIntent: failIntent}
 				}
-				faulty.getDisks = func() []StorageAPI { return wrapped }
+				faulty.getDisks = func() []types.StorageAPI { return wrapped }
 			}
 			wrap(true)
 			faultLayer := transitionIntentFaultLayer{ObjectLayer: obj, backend: &faulty}
 			setObjectLayer(faultLayer)
 			short, cancel := context.WithTimeout(ctx, 3*time.Second)
-			_, err = faultLayer.DeleteObject(short, bucket, key, ObjectOptions{VersionID: oi.VersionID})
+			_, err = faultLayer.DeleteObject(short, bucket, key, types.ObjectOptions{VersionID: oi.VersionID})
 			cancel()
-			if _, failedQuorum := err.(InsufficientWriteQuorum); !failedQuorum || deletes.Load() != 0 {
+			if _, failedQuorum := err.(types.InsufficientWriteQuorum); !failedQuorum || deletes.Load() != 0 {
 				t.Fatalf("intent quorum failed after remote mutation: err=%v deletes=%d", err, deletes.Load())
 			}
-			reader, err := obj.GetObjectNInfo(ctx, bucket, key, nil, http.Header{}, readLock, ObjectOptions{TransitionStatus: lifecycle.TransitionPending, VersionID: oi.VersionID})
+			reader, err := obj.GetObjectNInfo(ctx, bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{TransitionStatus: lifecycle.TransitionPending, VersionID: oi.VersionID})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,22 +167,22 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 			}
 			setObjectLayer(obj)
 			// Commit complete, demote the source, and queue an exact expiry.
-			if _, err = obj.DeleteObject(ctx, bucket, key, ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionComplete, TransitionExpected: &oi, TransitionedObject: ref}); err != nil {
+			if _, err = obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{VersionID: oi.VersionID, TransitionStatus: lifecycle.TransitionComplete, TransitionExpected: &oi, TransitionedObject: ref}); err != nil {
 				t.Fatal(err)
 			}
 			if err = globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, enabledBucketVersioningConfig); err != nil {
 				t.Fatal(err)
 			}
 			newData := []byte("newer version must survive")
-			newer, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(newData), int64(len(newData)), "", ""), ObjectOptions{Versioned: true, MTime: time.Now().Add(-10 * 24 * time.Hour)})
+			newer, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(newData), int64(len(newData)), "", ""), types.ObjectOptions{Versioned: true, MTime: time.Now().Add(-10 * 24 * time.Hour)})
 			if err != nil {
 				t.Fatal(err)
 			}
 			version := oi.VersionID
 			if version == "" {
-				version = nullVersionID
+				version = types.NullVersionID
 			}
-			fresh, err := obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: version})
+			fresh, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: version})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -190,7 +193,7 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 			setObjectLayer(faultLayer)
 			short, cancel = context.WithTimeout(ctx, 3*time.Second)
 			if mode == "bulk-named" {
-				_, errs := faultLayer.DeleteObjects(short, bucket, []ObjectToDelete{{ObjectName: key, VersionID: version}}, ObjectOptions{Versioned: true})
+				_, errs := faultLayer.DeleteObjects(short, bucket, []types.ObjectToDelete{{ObjectName: key, VersionID: version}}, types.ObjectOptions{Versioned: true})
 				err = errs[0]
 			} else {
 				if applyExpiryRule(short, faultLayer, fresh, false, true) {
@@ -206,7 +209,7 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 				t.Fatalf("real remote DELETE was not acknowledged exactly once: %d", deletes.Load())
 			}
 			setObjectLayer(obj)
-			fresh, err = obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: version})
+			fresh, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: version})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,9 +218,9 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 			}
 			// Metadata REPLACE on the same version must preserve the operation.
 			copyInfo := fresh.Clone()
-			copyInfo.metadataOnly = true
+			copyInfo.MetadataOnly = true
 			copyInfo.UserDefined = map[string]string{"description": "replacement metadata"}
-			copied, err := obj.CopyObject(ctx, bucket, key, bucket, key, copyInfo, ObjectOptions{VersionID: version}, ObjectOptions{Versioned: true, VersionID: version})
+			copied, err := obj.CopyObject(ctx, bucket, key, bucket, key, copyInfo, types.ObjectOptions{VersionID: version}, types.ObjectOptions{Versioned: true, VersionID: version})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -230,7 +233,7 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 			savedTargets := globalBucketTargetSys
 			globalBucketTargetSys = NewBucketTargetSys()
 			defer func() { globalBucketTargetSys = savedTargets }()
-			fresh, err = obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: version})
+			fresh, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: version})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -252,10 +255,10 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 			if !applyExpiryRule(ctx, obj, task.objInfo, false, task.versionExpiry) {
 				t.Fatal("durable deletion did not finish without its removed rule")
 			}
-			if _, err = obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: version}); !isErrVersionNotFound(err) {
+			if _, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: version}); !types.IsErrVersionNotFound(err) {
 				t.Fatalf("exact deleted version survived recovery: %v", err)
 			}
-			if _, err = obj.GetObjectInfo(ctx, bucket, key, ObjectOptions{VersionID: newer.VersionID}); err != nil {
+			if _, err = obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: newer.VersionID}); err != nil {
 				t.Fatalf("recovery deleted newer source version: %v", err)
 			}
 		})

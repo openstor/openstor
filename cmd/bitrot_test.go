@@ -21,9 +21,11 @@ import (
 	"io"
 	"os"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
-func testBitrotReaderWriterAlgo(t *testing.T, bitrotAlgo BitrotAlgorithm) {
+func testBitrotReaderWriterAlgo(t *testing.T, bitrotAlgo types.BitrotAlgorithm) {
 	tmpDir, err := os.MkdirTemp("", "")
 	if err != nil {
 		t.Fatal(err)

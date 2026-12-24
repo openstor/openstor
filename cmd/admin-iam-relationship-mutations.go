@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -37,7 +38,7 @@ func (sys *IAMSys) replaceNativeRelationshipBindings(kind, target, bindingRevisi
 		return result, err
 	}
 	if !sys.Initialized() {
-		return result, errServerNotInitialized
+		return result, types.ErrServerNotInitialized
 	}
 	sys.store.lock()
 	defer sys.store.unlock()
@@ -105,16 +106,16 @@ func signedRelationshipCondition(r *http.Request) (string, string, time.Time, er
 	for _, name := range []string{iamBindingCondition, iamImpactCondition, iamImpactExpires} {
 		header := r.Header.Values(name)
 		if !ok || len(header) != 1 || !strings.Contains(";"+signed+";", ";"+strings.ToLower(name)+";") {
-			return "", "", expires, errInvalidArgument
+			return "", "", expires, types.ErrInvalidArgument
 		}
 		values = append(values, header[0])
 	}
 	if len(values[0]) != 64 || len(values[1]) != 64 {
-		return "", "", expires, errInvalidArgument
+		return "", "", expires, types.ErrInvalidArgument
 	}
 	expires, err := time.Parse(time.RFC3339Nano, values[2])
 	if err != nil {
-		return "", "", expires, errInvalidArgument
+		return "", "", expires, types.ErrInvalidArgument
 	}
 	return values[0], values[1], expires, nil
 }

@@ -41,6 +41,7 @@ import (
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -67,8 +68,6 @@ var supportedHeadGetReqParams = map[string]string{
 }
 
 const (
-	compressionAlgorithmV1 = "golang/snappy/LZ77"
-	compressionAlgorithmV2 = "klauspost/compress/s2"
 
 	// When an upload exceeds encryptBufferThreshold ...
 	encryptBufferThreshold = 1 << 20
@@ -134,15 +133,15 @@ func (api objectAPIHandlers) GetObjectHandler(w http.ResponseWriter, r *http.Req
 	getObjectNInfo := objectAPI.GetObjectNInfo
 
 	// Get request range.
-	var rs *HTTPRangeSpec
+	var rs *types.HTTPRangeSpec
 	var rangeErr error
 	rangeHeader := r.Header.Get(xhttp.Range)
 	if rangeHeader != "" {
-		rs, rangeErr = parseRequestRangeSpec(rangeHeader)
+		rs, rangeErr = types.ParseRequestRangeSpec(rangeHeader)
 		// Handle only errInvalidRange. Ignore other
 		// parse error and treat it as regular Get
 		// request like Amazon S3.
-		if rangeErr == errInvalidRange {
+		if rangeErr == types.ErrInvalidRange {
 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidRange), r.URL)
 			return
 		}
@@ -158,7 +157,7 @@ func (api objectAPIHandlers) GetObjectHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	objectAuthorizationChecked := false
-	authorizeObject := func(oi ObjectInfo, lookupErr error) bool {
+	authorizeObject := func(oi types.ObjectInfo, lookupErr error) bool {
 		if s3Error := checkObjectReadAuthType(ctx, r, bucket, object, oi.UserTags, lookupErr); s3Error != ErrNone {
 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(s3Error), r.URL)
 			return false
@@ -167,11 +166,11 @@ func (api objectAPIHandlers) GetObjectHandler(w http.ResponseWriter, r *http.Req
 	}
 	// Authorize the stored version before decryption errors, conditional
 	// responses, or any other object metadata can be returned to the caller.
-	opts.AuthorizeReadFn = func(oi ObjectInfo) bool {
+	opts.AuthorizeReadFn = func(oi types.ObjectInfo) bool {
 		objectAuthorizationChecked = true
 		return !authorizeObject(oi, nil)
 	}
-	opts.CheckPrecondFn = func(oi ObjectInfo) bool {
+	opts.CheckPrecondFn = func(oi types.ObjectInfo) bool {
 		// Keep this guard for object layers that only implement the older
 		// precondition callback. Native readers authorize before range setup.
 		if !objectAuthorizationChecked && opts.AuthorizeReadFn(oi) {
@@ -186,18 +185,18 @@ func (api objectAPIHandlers) GetObjectHandler(w http.ResponseWriter, r *http.Req
 		return checkPreconditions(ctx, w, r, oi, opts)
 	}
 
-	gr, err := getObjectNInfo(ctx, bucket, object, rs, r.Header, readLock, opts)
+	gr, err := getObjectNInfo(ctx, bucket, object, rs, r.Header, types.ReadLock, opts)
 	if err != nil {
 		// Authorization and precondition callbacks already wrote the response.
 		// A replica must not be consulted after that response is finalized.
-		if isErrPreconditionFailed(err) {
+		if types.IsErrPreconditionFailed(err) {
 			if gr != nil {
 				gr.Close()
 			}
 			return
 		}
 		var (
-			reader *GetObjectReader
+			reader *types.GetObjectReader
 			proxy  bool
 		)
 		if isProxyable(ctx, bucket) {
@@ -209,7 +208,7 @@ func (api objectAPIHandlers) GetObjectHandler(w http.ResponseWriter, r *http.Req
 		}
 		if reader == nil || !proxy {
 			if !objectAuthorizationChecked {
-				var oi ObjectInfo
+				var oi types.ObjectInfo
 				if gr != nil {
 					oi = gr.ObjInfo
 				}
@@ -220,7 +219,7 @@ func (api objectAPIHandlers) GetObjectHandler(w http.ResponseWriter, r *http.Req
 					return
 				}
 			}
-			if isErrPreconditionFailed(err) {
+			if types.IsErrPreconditionFailed(err) {
 				return
 			}
 			if globalBucketVersioningSys.Enabled(bucket) && gr != nil {
@@ -388,7 +387,7 @@ func (api objectAPIHandlers) HeadObjectHandler(w http.ResponseWriter, r *http.Re
 		var (
 			proxy bool
 			perr  error
-			oi    ObjectInfo
+			oi    types.ObjectInfo
 		)
 		// proxy HEAD to replication target if active-active replication configured on bucket
 		if isProxyable(ctx, bucket) {
@@ -459,14 +458,14 @@ func (api objectAPIHandlers) HeadObjectHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	// Get request range.
-	var rs *HTTPRangeSpec
+	var rs *types.HTTPRangeSpec
 	rangeHeader := r.Header.Get(xhttp.Range)
 	if rangeHeader != "" {
-		if rs, err = parseRequestRangeSpec(rangeHeader); err != nil {
+		if rs, err = types.ParseRequestRangeSpec(rangeHeader); err != nil {
 			// Handle only errInvalidRange. Ignore other
 			// parse error and treat it as regular Get
 			// request like Amazon S3.
-			if err == errInvalidRange {
+			if err == types.ErrInvalidRange {
 				writeErrorResponseHeadersOnly(w, errorCodes.ToAPIErr(ErrInvalidRange))
 				return
 			}
@@ -629,10 +628,10 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if vid != "" && vid != nullVersionID {
+	if vid != "" && vid != types.NullVersionID {
 		_, err := uuid.Parse(vid)
 		if err != nil {
-			writeErrorResponse(ctx, w, toAPIError(ctx, VersionNotFound{
+			writeErrorResponse(ctx, w, toAPIError(ctx, types.VersionNotFound{
 				Bucket:    srcBucket,
 				Object:    srcObject,
 				VersionID: vid,
@@ -665,7 +664,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 		}
 		requestedCopyTags = parsed.String()
 	}
-	effectiveCopyTags := func(oi ObjectInfo) string {
+	effectiveCopyTags := func(oi types.ObjectInfo) string {
 		if replaceTags {
 			return requestedCopyTags
 		}
@@ -686,7 +685,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 		r.Header.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
 	}
 
-	var srcOpts, dstOpts ObjectOptions
+	var srcOpts, dstOpts types.ObjectOptions
 	srcOpts, err = copySrcOpts(ctx, r, srcBucket, srcObject)
 	if err != nil {
 		globalLogger.LogIf(ctx, err)
@@ -696,7 +695,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	srcOpts.VersionID = vid
 
 	// convert copy src encryption options for GET calls
-	var getOpts = ObjectOptions{VersionID: srcOpts.VersionID, Versioned: srcOpts.Versioned}
+	var getOpts = types.ObjectOptions{VersionID: srcOpts.VersionID, Versioned: srcOpts.Versioned}
 	getSSE := encrypt.SSE(srcOpts.ServerSideEncryption)
 	if getSSE != srcOpts.ServerSideEncryption {
 		getOpts.ServerSideEncryption = getSSE
@@ -715,7 +714,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	if dstOpts.RequireNewObject {
 		dstOpts.VersionSuspended = globalBucketVersioningSys.Suspended(dstBucket)
 	}
-	cpSrcDstSame := isStringEqual(pathJoin(srcBucket, srcObject), pathJoin(dstBucket, dstObject))
+	cpSrcDstSame := types.IsStringEqual(types.PathJoin(srcBucket, srcObject), types.PathJoin(dstBucket, dstObject))
 
 	getObjectNInfo := objectAPI.GetObjectNInfo
 	// A self-copy must capture origin metadata before any cache reader can
@@ -727,7 +726,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	// defer source policy evaluation until metadata is available rather than
 	// rejecting valid tag-restricted reads against empty or client-supplied tags.
 	sourceAuthorizationChecked := false
-	authorizeCopyMetadata := func(o ObjectInfo) bool {
+	authorizeCopyMetadata := func(o types.ObjectInfo) bool {
 		sourceAuthorizationChecked = true
 		if s3Error := checkCopySourceAuthType(ctx, r, srcBucket, srcObject, vid, o.UserTags); s3Error != ErrNone {
 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(s3Error), r.URL)
@@ -748,7 +747,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 		}
 		return false
 	}
-	checkCopyPrecondFn := func(o ObjectInfo) bool {
+	checkCopyPrecondFn := func(o types.ObjectInfo) bool {
 		if !sourceAuthorizationChecked && authorizeCopyMetadata(o) {
 			return true
 		}
@@ -766,17 +765,17 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	// Self-copy reads without retaining a source lock. Native destination
 	// writers recheck the raw source snapshot under their write lock before
 	// committing, including when a read transforms the ETag or object size.
-	lock := noLock
+	lock := types.NoLock
 	if !cpSrcDstSame {
-		lock = readLock
+		lock = types.ReadLock
 	}
 
-	var rs *HTTPRangeSpec
+	var rs *types.HTTPRangeSpec
 	gr, err := getObjectNInfo(ctx, srcBucket, srcObject, rs, r.Header, lock, getOpts)
 	// A missing version, delete marker, or backend without a precondition
 	// callback must not expose source errors/metadata before authorization.
 	if !sourceAuthorizationChecked {
-		var actual ObjectInfo
+		var actual types.ObjectInfo
 		if gr != nil {
 			actual = gr.ObjInfo
 		}
@@ -788,7 +787,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 		}
 	}
 	if err != nil {
-		if isErrPreconditionFailed(err) {
+		if types.IsErrPreconditionFailed(err) {
 			return
 		}
 		if globalBucketVersioningSys.Enabled(srcBucket) && gr != nil {
@@ -814,19 +813,19 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	// We have to copy metadata only if source and destination are same.
 	// this changes for encryption which can be observed below.
 	if cpSrcDstSame {
-		srcInfo.metadataOnly = true
+		srcInfo.MetadataOnly = true
 	}
 
 	var chStorageClass bool
 	if dstSc != "" {
 		chStorageClass = true
-		srcInfo.metadataOnly = false
+		srcInfo.MetadataOnly = false
 	}
 
 	var reader io.Reader = gr
 
 	// Set the actual size to the compressed/decrypted size if encrypted.
-	actualSize, err := srcInfo.GetActualSize()
+	actualSize, err := crypto.GetActualSize(srcInfo)
 	if err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 		return
@@ -851,16 +850,16 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	if isDstCompressed {
 		compressMetadata = make(map[string]string, 2)
 		// Preserving the compression metadata.
-		compressMetadata[ReservedMetadataPrefix+"compression"] = compressionAlgorithmV2
-		compressMetadata[ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(actualSize, 10)
+		compressMetadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
+		compressMetadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(actualSize, 10)
 
 		s2c := newS2CompressReader(reader, actualSize)
 		defer s2c.Close()
 		reader = etag.Wrap(s2c, reader)
 		length = -1
 	} else {
-		delete(srcInfo.UserDefined, ReservedMetadataPrefix+"compression")
-		delete(srcInfo.UserDefined, ReservedMetadataPrefix+"actual-size")
+		delete(srcInfo.UserDefined, types.ReservedMetadataPrefix+"compression")
+		delete(srcInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size")
 		reader = gr
 	}
 
@@ -870,14 +869,14 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	pReader := NewPutObjReader(srcInfo.Reader)
+	pReader := types.NewPutObjReader(srcInfo.Reader)
 
 	// Handle encryption
 	var encMetadata = make(map[string]string)
 	if objectAPI.IsEncryptionSupported() {
 		// Encryption parameters not applicable for this object.
 		if _, ok := crypto.IsEncrypted(srcInfo.UserDefined); !ok && crypto.SSECopy.IsRequested(r.Header) {
-			writeErrorResponse(ctx, w, toAPIError(ctx, errInvalidEncryptionParameters), r.URL)
+			writeErrorResponse(ctx, w, toAPIError(ctx, crypto.ErrInvalidEncryptionParameters), r.URL)
 			return
 		}
 		// Encryption parameters not present for this object.
@@ -917,7 +916,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 			}
 
 			for k, v := range srcInfo.UserDefined {
-				if strings.HasPrefix(strings.ToLower(k), ReservedMetadataPrefixLower) {
+				if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
 					encMetadata[k] = v
 				}
 			}
@@ -929,15 +928,15 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 			}
 
 			// Since we are rotating the keys, make sure to update the metadata.
-			srcInfo.metadataOnly = true
-			srcInfo.keyRotation = true
+			srcInfo.MetadataOnly = true
+			srcInfo.KeyRotation = true
 		} else {
 			if isSourceEncrypted || isTargetEncrypted {
 				// We are not only copying just metadata instead
 				// we are creating a new object at this point, even
 				// if source and destination are same objects.
-				if !srcInfo.keyRotation {
-					srcInfo.metadataOnly = false
+				if !srcInfo.KeyRotation {
+					srcInfo.MetadataOnly = false
 				}
 			}
 
@@ -948,14 +947,14 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 			case isDstCompressed:
 				targetSize = -1
 			case !isSourceEncrypted && !isTargetEncrypted:
-				targetSize, _ = srcInfo.GetActualSize()
+				targetSize, _ = crypto.GetActualSize(srcInfo)
 			case isSourceEncrypted && isTargetEncrypted:
-				objInfo := ObjectInfo{Size: actualSize}
-				targetSize = objInfo.EncryptedSize()
+				objInfo := types.ObjectInfo{Size: actualSize}
+				targetSize = crypto.EncryptedSize(objInfo)
 			case !isSourceEncrypted && isTargetEncrypted:
-				targetSize = srcInfo.EncryptedSize()
+				targetSize = crypto.EncryptedSize(srcInfo)
 			case isSourceEncrypted && !isTargetEncrypted:
-				targetSize, _ = srcInfo.DecryptedSize()
+				targetSize, _ = crypto.DecryptedSize(&srcInfo)
 			}
 
 			if isTargetEncrypted {
@@ -982,7 +981,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 			}
 
 			if isTargetEncrypted {
-				pReader, err = pReader.WithEncryption(srcInfo.Reader, &objEncKey)
+				pReader, err = crypto.WithEncryption(pReader, srcInfo.Reader, &objEncKey)
 				if err != nil {
 					writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 					return
@@ -1051,14 +1050,14 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	// if encryption is enabled we do not need explicit "REPLACE" metadata to
 	// be enabled as well - this is to allow for key-rotation.
 	if !isDirectiveReplace(r.Header.Get(xhttp.AmzMetadataDirective)) && !isDirectiveReplace(r.Header.Get(xhttp.AmzTagDirective)) &&
-		srcInfo.metadataOnly && srcOpts.VersionID == "" && !objectEncryption {
+		srcInfo.MetadataOnly && srcOpts.VersionID == "" && !objectEncryption {
 		// If x-amz-metadata-directive is not set to REPLACE then we need
 		// to error out if source and destination are same.
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidCopyDest), r.URL)
 		return
 	}
 
-	var objInfo ObjectInfo
+	var objInfo types.ObjectInfo
 
 	copyObjectFn := objectAPI.CopyObject
 
@@ -1069,7 +1068,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 		return
 	}
-	objInfo.ETag = getDecryptedETag(r.Header, objInfo, false)
+	objInfo.ETag = crypto.GetDecryptedETag(r.Header, objInfo, false, GlobalKMS)
 	response := generateCopyObjectResponse(objInfo.ETag, objInfo.ModTime)
 	encodedSuccessResponse := encodeResponse(response)
 	if replicate, sync := mustReplicate(ctx, r, dstBucket, dstObject, objInfo.UserDefined, objInfo.ReplicationStatus.String()); replicate {
@@ -1258,8 +1257,8 @@ func (api objectAPIHandlers) PutObjectHandler(w http.ResponseWriter, r *http.Req
 	actualSize := size
 	if objectAPI.IsCompressionSupported() && isCompressible(r.Header, object) && size > 0 {
 		// Storing the compression metadata.
-		metadata[ReservedMetadataPrefix+"compression"] = compressionAlgorithmV2
-		metadata[ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(size, 10)
+		metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
+		metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(size, 10)
 
 		actualReader, err := hash.NewReader(reader, size, md5hex, sha256hex, actualSize)
 		if err != nil {
@@ -1283,9 +1282,9 @@ func (api objectAPIHandlers) PutObjectHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	rawReader := hashReader
-	pReader := NewPutObjReader(rawReader)
+	pReader := types.NewPutObjReader(rawReader)
 
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	opts, err = putOpts(ctx, r, bucket, object, metadata)
 	if err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
@@ -1324,9 +1323,9 @@ func (api objectAPIHandlers) PutObjectHandler(w http.ResponseWriter, r *http.Req
 	}
 	var objectEncryptionKey crypto.ObjectKey
 	if objectAPI.IsEncryptionSupported() {
-		if _, ok := crypto.IsRequested(r.Header); ok && !HasSuffix(object, SlashSeparator) { // handle SSE requests
+		if _, ok := crypto.IsRequested(r.Header); ok && !types.HasSuffix(object, types.SlashSeparator) { // handle SSE requests
 			if crypto.SSECopy.IsRequested(r.Header) {
-				writeErrorResponse(ctx, w, toAPIError(ctx, errInvalidEncryptionParameters), r.URL)
+				writeErrorResponse(ctx, w, toAPIError(ctx, crypto.ErrInvalidEncryptionParameters), r.URL)
 				return
 			}
 
@@ -1338,8 +1337,8 @@ func (api objectAPIHandlers) PutObjectHandler(w http.ResponseWriter, r *http.Req
 
 			wantSize := int64(-1)
 			if size >= 0 {
-				info := ObjectInfo{Size: size}
-				wantSize = info.EncryptedSize()
+				info := types.ObjectInfo{Size: size}
+				wantSize = crypto.EncryptedSize(info)
 			}
 
 			// do not try to verify encrypted content
@@ -1348,7 +1347,7 @@ func (api objectAPIHandlers) PutObjectHandler(w http.ResponseWriter, r *http.Req
 				writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 				return
 			}
-			pReader, err = pReader.WithEncryption(hashReader, &objectEncryptionKey)
+			pReader, err = crypto.WithEncryption(pReader, hashReader, &objectEncryptionKey)
 			if err != nil {
 				writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 				return
@@ -1371,7 +1370,7 @@ func (api objectAPIHandlers) PutObjectHandler(w http.ResponseWriter, r *http.Req
 		switch kind {
 		case crypto.S3:
 			w.Header().Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
-			objInfo.ETag, _ = DecryptETag(objectEncryptionKey, ObjectInfo{ETag: objInfo.ETag})
+			objInfo.ETag, _ = crypto.DecryptETag(objectEncryptionKey, types.ObjectInfo{ETag: objInfo.ETag})
 		case crypto.SSEC:
 			w.Header().Set(xhttp.AmzServerSideEncryptionCustomerAlgorithm, r.Header.Get(xhttp.AmzServerSideEncryptionCustomerAlgorithm))
 			w.Header().Set(xhttp.AmzServerSideEncryptionCustomerKeyMD5, r.Header.Get(xhttp.AmzServerSideEncryptionCustomerKeyMD5))
@@ -1547,8 +1546,8 @@ func (api objectAPIHandlers) PutObjectExtractHandler(w http.ResponseWriter, r *h
 		actualSize := size
 		if objectAPI.IsCompressionSupported() && isCompressible(r.Header, object) && size > 0 {
 			// Storing the compression metadata.
-			metadata[ReservedMetadataPrefix+"compression"] = compressionAlgorithmV2
-			metadata[ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(size, 10)
+			metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
+			metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(size, 10)
 
 			actualReader, err := hash.NewReader(reader, size, "", "", actualSize)
 			if err != nil {
@@ -1570,7 +1569,7 @@ func (api objectAPIHandlers) PutObjectExtractHandler(w http.ResponseWriter, r *h
 		}
 
 		rawReader := hashReader
-		pReader := NewPutObjReader(rawReader)
+		pReader := types.NewPutObjReader(rawReader)
 
 		// get encryption options
 		opts, err := putOpts(ctx, r, bucket, object, metadata)
@@ -1608,9 +1607,9 @@ func (api objectAPIHandlers) PutObjectExtractHandler(w http.ResponseWriter, r *h
 
 		var objectEncryptionKey crypto.ObjectKey
 		if objectAPI.IsEncryptionSupported() {
-			if _, ok := crypto.IsRequested(r.Header); ok && !HasSuffix(object, SlashSeparator) { // handle SSE requests
+			if _, ok := crypto.IsRequested(r.Header); ok && !types.HasSuffix(object, types.SlashSeparator) { // handle SSE requests
 				if crypto.SSECopy.IsRequested(r.Header) {
-					writeErrorResponse(ctx, w, toAPIError(ctx, errInvalidEncryptionParameters), r.URL)
+					writeErrorResponse(ctx, w, toAPIError(ctx, crypto.ErrInvalidEncryptionParameters), r.URL)
 					return
 				}
 
@@ -1622,8 +1621,8 @@ func (api objectAPIHandlers) PutObjectExtractHandler(w http.ResponseWriter, r *h
 
 				wantSize := int64(-1)
 				if size >= 0 {
-					info := ObjectInfo{Size: size}
-					wantSize = info.EncryptedSize()
+					info := types.ObjectInfo{Size: size}
+					wantSize = crypto.EncryptedSize(info)
 				}
 
 				// do not try to verify encrypted content
@@ -1633,7 +1632,7 @@ func (api objectAPIHandlers) PutObjectExtractHandler(w http.ResponseWriter, r *h
 					return
 				}
 
-				pReader, err = pReader.WithEncryption(hashReader, &objectEncryptionKey)
+				pReader, err = crypto.WithEncryption(pReader, hashReader, &objectEncryptionKey)
 				if err != nil {
 					writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 					return
@@ -1728,7 +1727,7 @@ func (api objectAPIHandlers) NewMultipartUploadHandler(w http.ResponseWriter, r 
 			}
 			// Set this for multipart only operations, we need to differentiate during
 			// decryption if the file was actually multipart or not.
-			encMetadata[ReservedMetadataPrefix+"Encrypted-Multipart"] = ""
+			encMetadata[types.ReservedMetadataPrefix+"Encrypted-Multipart"] = ""
 		}
 	}
 
@@ -1770,7 +1769,7 @@ func (api objectAPIHandlers) NewMultipartUploadHandler(w http.ResponseWriter, r 
 
 	if objectAPI.IsCompressionSupported() && isCompressible(r.Header, object) {
 		// Storing the compression metadata.
-		metadata[ReservedMetadataPrefix+"compression"] = compressionAlgorithmV2
+		metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 	}
 
 	opts, err := putOpts(ctx, r, bucket, object, metadata)
@@ -1837,10 +1836,10 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	if vid != "" && vid != nullVersionID {
+	if vid != "" && vid != types.NullVersionID {
 		_, err := uuid.Parse(vid)
 		if err != nil {
-			writeErrorResponse(ctx, w, toAPIError(ctx, VersionNotFound{
+			writeErrorResponse(ctx, w, toAPIError(ctx, types.VersionNotFound{
 				Bucket:    srcBucket,
 				Object:    srcObject,
 				VersionID: vid,
@@ -1864,7 +1863,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	var srcOpts, dstOpts ObjectOptions
+	var srcOpts, dstOpts types.ObjectOptions
 	srcOpts, err = copySrcOpts(ctx, r, srcBucket, srcObject)
 	if err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
@@ -1873,7 +1872,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 	srcOpts.VersionID = vid
 
 	// convert copy src and dst encryption options for GET/PUT calls
-	var getOpts = ObjectOptions{VersionID: srcOpts.VersionID}
+	var getOpts = types.ObjectOptions{VersionID: srcOpts.VersionID}
 	if srcOpts.ServerSideEncryption != nil {
 		getOpts.ServerSideEncryption = encrypt.SSE(srcOpts.ServerSideEncryption)
 	}
@@ -1887,7 +1886,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 	getObjectNInfo := objectAPI.GetObjectNInfo
 
 	// Get request range.
-	var rs *HTTPRangeSpec
+	var rs *types.HTTPRangeSpec
 	var parseRangeErr error
 	if rangeHeader := r.Header.Get(xhttp.AmzCopySourceRange); rangeHeader != "" {
 		rs, parseRangeErr = parseCopyPartRangeSpec(rangeHeader)
@@ -1898,7 +1897,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 	// defer source policy evaluation until metadata is available rather than
 	// rejecting valid tag-restricted reads against empty or client-supplied tags.
 	sourceAuthorizationChecked := false
-	getOpts.AuthorizeReadFn = func(o ObjectInfo) bool {
+	getOpts.AuthorizeReadFn = func(o types.ObjectInfo) bool {
 		sourceAuthorizationChecked = true
 		if s3Error := checkCopySourceAuthType(ctx, r, srcBucket, srcObject, vid, o.UserTags); s3Error != ErrNone {
 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(s3Error), r.URL)
@@ -1906,7 +1905,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 		}
 		return false
 	}
-	checkCopyPartPrecondFn := func(o ObjectInfo) bool {
+	checkCopyPartPrecondFn := func(o types.ObjectInfo) bool {
 		if !sourceAuthorizationChecked && getOpts.AuthorizeReadFn(o) {
 			return true
 		}
@@ -1929,7 +1928,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 		return false
 	}
 	getOpts.CheckPrecondFn = checkCopyPartPrecondFn
-	gr, err := getObjectNInfo(ctx, srcBucket, srcObject, rs, r.Header, readLock, getOpts)
+	gr, err := getObjectNInfo(ctx, srcBucket, srcObject, rs, r.Header, types.ReadLock, getOpts)
 	// A missing version, delete marker, or backend without a precondition
 	// callback must not expose source errors/metadata before authorization.
 	if !sourceAuthorizationChecked {
@@ -1946,7 +1945,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 		}
 	}
 	if err != nil {
-		if isErrPreconditionFailed(err) {
+		if types.IsErrPreconditionFailed(err) {
 			return
 		}
 		if globalBucketVersioningSys.Enabled(srcBucket) && gr != nil {
@@ -1965,7 +1964,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 
 	actualPartSize := srcInfo.Size
 	if _, ok := crypto.IsEncrypted(srcInfo.UserDefined); ok {
-		actualPartSize, err = srcInfo.GetActualSize()
+		actualPartSize, err = crypto.GetActualSize(srcInfo)
 		if err != nil {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
@@ -2006,7 +2005,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 	}
 
 	// Read compression metadata preserved in the init multipart for the decision.
-	_, isCompressed := mi.UserDefined[ReservedMetadataPrefix+"compression"]
+	_, isCompressed := mi.UserDefined[types.ReservedMetadataPrefix+"compression"]
 	// Compress only if the compression is enabled during initial multipart.
 	if isCompressed {
 		s2c := newS2CompressReader(reader, actualPartSize)
@@ -2028,7 +2027,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 	}
 
 	rawReader := srcInfo.Reader
-	pReader := NewPutObjReader(rawReader)
+	pReader := types.NewPutObjReader(rawReader)
 
 	_, isEncrypted := crypto.IsEncrypted(mi.UserDefined)
 	var objectEncryptionKey crypto.ObjectKey
@@ -2066,8 +2065,8 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 
 		wantSize := int64(-1)
 		if length >= 0 {
-			info := ObjectInfo{Size: length}
-			wantSize = info.EncryptedSize()
+			info := types.ObjectInfo{Size: length}
+			wantSize = crypto.EncryptedSize(info)
 		}
 
 		srcInfo.Reader, err = hash.NewReader(reader, wantSize, "", "", actualPartSize)
@@ -2075,7 +2074,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
 		}
-		pReader, err = pReader.WithEncryption(srcInfo.Reader, &objectEncryptionKey)
+		pReader, err = crypto.WithEncryption(pReader, srcInfo.Reader, &objectEncryptionKey)
 		if err != nil {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
@@ -2093,7 +2092,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 	}
 
 	if isEncrypted {
-		partInfo.ETag = tryDecryptETag(objectEncryptionKey[:], partInfo.ETag, crypto.SSEC.IsRequested(r.Header))
+		partInfo.ETag = crypto.TryDecryptETag(objectEncryptionKey[:], partInfo.ETag, crypto.SSEC.IsRequested(r.Header))
 	}
 
 	response := generateCopyObjectPartResponse(partInfo.ETag, partInfo.LastModified)
@@ -2225,7 +2224,7 @@ func (api objectAPIHandlers) PutObjectPartHandler(w http.ResponseWriter, r *http
 	actualSize := size
 
 	// get encryption options
-	var opts ObjectOptions
+	var opts types.ObjectOptions
 	if crypto.SSEC.IsRequested(r.Header) {
 		opts, err = getOpts(ctx, r, bucket, object)
 		if err != nil {
@@ -2241,7 +2240,7 @@ func (api objectAPIHandlers) PutObjectPartHandler(w http.ResponseWriter, r *http
 	}
 
 	// Read compression metadata preserved in the init multipart for the decision.
-	_, isCompressed := mi.UserDefined[ReservedMetadataPrefix+"compression"]
+	_, isCompressed := mi.UserDefined[types.ReservedMetadataPrefix+"compression"]
 
 	if objectAPI.IsCompressionSupported() && isCompressed {
 		actualReader, err := hash.NewReader(reader, size, md5hex, sha256hex, actualSize)
@@ -2265,7 +2264,7 @@ func (api objectAPIHandlers) PutObjectPartHandler(w http.ResponseWriter, r *http
 		return
 	}
 	rawReader := hashReader
-	pReader := NewPutObjReader(rawReader)
+	pReader := types.NewPutObjReader(rawReader)
 
 	_, isEncrypted := crypto.IsEncrypted(mi.UserDefined)
 	var objectEncryptionKey crypto.ObjectKey
@@ -2312,8 +2311,8 @@ func (api objectAPIHandlers) PutObjectPartHandler(w http.ResponseWriter, r *http
 		}
 		wantSize := int64(-1)
 		if size >= 0 {
-			info := ObjectInfo{Size: size}
-			wantSize = info.EncryptedSize()
+			info := types.ObjectInfo{Size: size}
+			wantSize = crypto.EncryptedSize(info)
 		}
 		// do not try to verify encrypted content
 		hashReader, err = hash.NewReader(etag.Wrap(reader, hashReader), wantSize, "", "", actualSize)
@@ -2321,7 +2320,7 @@ func (api objectAPIHandlers) PutObjectPartHandler(w http.ResponseWriter, r *http
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
 		}
-		pReader, err = pReader.WithEncryption(hashReader, &objectEncryptionKey)
+		pReader, err = crypto.WithEncryption(pReader, hashReader, &objectEncryptionKey)
 		if err != nil {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
@@ -2343,7 +2342,7 @@ func (api objectAPIHandlers) PutObjectPartHandler(w http.ResponseWriter, r *http
 		switch kind {
 		case crypto.S3:
 			w.Header().Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
-			etag = tryDecryptETag(objectEncryptionKey[:], etag, false)
+			etag = crypto.TryDecryptETag(objectEncryptionKey[:], etag, false)
 		case crypto.SSEC:
 			w.Header().Set(xhttp.AmzServerSideEncryptionCustomerAlgorithm, r.Header.Get(xhttp.AmzServerSideEncryptionCustomerAlgorithm))
 			w.Header().Set(xhttp.AmzServerSideEncryptionCustomerKeyMD5, r.Header.Get(xhttp.AmzServerSideEncryptionCustomerKeyMD5))
@@ -2392,7 +2391,7 @@ func (api objectAPIHandlers) AbortMultipartUploadHandler(w http.ResponseWriter, 
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(s3Error), r.URL)
 		return
 	}
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	if err := abortMultipartUpload(ctx, bucket, object, uploadID, opts); err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 		return
@@ -2439,7 +2438,7 @@ func (api objectAPIHandlers) ListObjectPartsHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	opts := ObjectOptions{}
+	opts := types.ObjectOptions{}
 	listPartsInfo, err := objectAPI.ListObjectParts(ctx, bucket, object, uploadID, partNumberMarker, maxParts, opts)
 	if err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
@@ -2463,7 +2462,7 @@ func (api objectAPIHandlers) ListObjectPartsHandler(w http.ResponseWriter, r *ht
 		}
 		for i := range listPartsInfo.Parts {
 			curp := listPartsInfo.Parts[i]
-			curp.ETag = tryDecryptETag(objectEncryptionKey, curp.ETag, ssec)
+			curp.ETag = crypto.TryDecryptETag(objectEncryptionKey, curp.ETag, ssec)
 			if !ssec {
 				var partSize uint64
 				partSize, err = sio.DecryptedSize(uint64(curp.Size))
@@ -2593,7 +2592,7 @@ func (api objectAPIHandlers) CompleteMultipartUploadHandler(w http.ResponseWrite
 		return
 	}
 
-	complMultipartUpload := &CompleteMultipartUpload{}
+	complMultipartUpload := &types.CompleteMultipartUpload{}
 	if err = xmlDecoder(r.Body, complMultipartUpload, r.ContentLength); err != nil {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 		return
@@ -2602,7 +2601,7 @@ func (api objectAPIHandlers) CompleteMultipartUploadHandler(w http.ResponseWrite
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrMalformedXML), r.URL)
 		return
 	}
-	if !sort.IsSorted(CompletedParts(complMultipartUpload.Parts)) {
+	if !sort.IsSorted(types.CompletedParts(complMultipartUpload.Parts)) {
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidPartOrder), r.URL)
 		return
 	}
@@ -2622,7 +2621,7 @@ func (api objectAPIHandlers) CompleteMultipartUploadHandler(w http.ResponseWrite
 	var objectEncryptionKey []byte
 	var isEncrypted, ssec bool
 	if objectAPI.IsEncryptionSupported() {
-		mi, err := objectAPI.GetMultipartInfo(ctx, bucket, object, uploadID, ObjectOptions{})
+		mi, err := objectAPI.GetMultipartInfo(ctx, bucket, object, uploadID, types.ObjectOptions{})
 		if err != nil {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
@@ -2642,10 +2641,10 @@ func (api objectAPIHandlers) CompleteMultipartUploadHandler(w http.ResponseWrite
 		}
 	}
 
-	partsMap := make(map[string]PartInfo)
+	partsMap := make(map[string]types.PartInfo)
 	if isEncrypted {
 		maxParts := 10000
-		listPartsInfo, err := objectAPI.ListObjectParts(ctx, bucket, object, uploadID, 0, maxParts, ObjectOptions{})
+		listPartsInfo, err := objectAPI.ListObjectParts(ctx, bucket, object, uploadID, 0, maxParts, types.ObjectOptions{})
 		if err != nil {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
@@ -2656,14 +2655,14 @@ func (api objectAPIHandlers) CompleteMultipartUploadHandler(w http.ResponseWrite
 	}
 
 	// Complete parts.
-	completeParts := make([]CompletePart, 0, len(complMultipartUpload.Parts))
+	completeParts := make([]types.CompletePart, 0, len(complMultipartUpload.Parts))
 	for _, part := range complMultipartUpload.Parts {
 		part.ETag = canonicalizeETag(part.ETag)
 		if isEncrypted {
 			// ETag is stored in the backend in encrypted form. Validate client sent ETag with
 			// decrypted ETag.
 			if bkPartInfo, ok := partsMap[strconv.Itoa(part.PartNumber)]; ok {
-				bkETag := tryDecryptETag(objectEncryptionKey, bkPartInfo.ETag, ssec)
+				bkETag := crypto.TryDecryptETag(objectEncryptionKey, bkPartInfo.ETag, ssec)
 				if bkETag != part.ETag {
 					writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidPart), r.URL)
 					return
@@ -2675,7 +2674,7 @@ func (api objectAPIHandlers) CompleteMultipartUploadHandler(w http.ResponseWrite
 	}
 
 	completeMultiPartUpload := objectAPI.CompleteMultipartUpload
-	completeOpts := ObjectOptions{
+	completeOpts := types.ObjectOptions{
 		Versioned:        globalBucketVersioningSys.Enabled(bucket),
 		VersionSuspended: globalBucketVersioningSys.Suspended(bucket),
 	}
@@ -2777,7 +2776,7 @@ func (api objectAPIHandlers) DeleteObjectHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	var condition *ObjectIfMatchCondition
+	var condition *types.ObjectIfMatchCondition
 	if len(r.Header.Values(xhttp.IfMatch)) != 0 {
 		var code APIErrorCode
 		condition, code = prepareObjectIfMatchDelete(ctx, r, bucket, object, objectAPI.GetObjectInfo)
@@ -2806,16 +2805,16 @@ func (api objectAPIHandlers) DeleteObjectHandler(w http.ResponseWriter, r *http.
 	opts.IfMatch = condition
 	var (
 		hasLockEnabled, hasLifecycleConfig bool
-		goi                                ObjectInfo
+		goi                                types.ObjectInfo
 		gerr                               error
 	)
-	replicateDeletes := hasReplicationRules(ctx, bucket, []ObjectToDelete{{ObjectName: object, VersionID: opts.VersionID}})
+	replicateDeletes := hasReplicationRules(ctx, bucket, []types.ObjectToDelete{{ObjectName: object, VersionID: opts.VersionID}})
 	// Replication derives an event from a metadata snapshot outside the final
 	// delete lock. Do not claim a conditional contract for that path yet,
 	// including a configuration whose rules do not currently select this key.
 	if condition != nil {
 		replicationConfig, configErr := getReplicationConfig(ctx, bucket)
-		if _, absent := configErr.(BucketReplicationConfigNotFound); configErr != nil && !absent {
+		if _, absent := configErr.(types.BucketReplicationConfigNotFound); configErr != nil && !absent {
 			writeErrorResponse(ctx, w, toAPIError(ctx, configErr), r.URL)
 			return
 		}
@@ -2831,15 +2830,15 @@ func (api objectAPIHandlers) DeleteObjectHandler(w http.ResponseWriter, r *http.
 		hasLifecycleConfig = true
 	}
 	if replicateDeletes || hasLockEnabled || hasLifecycleConfig {
-		goi, gerr = getObjectInfo(ctx, bucket, object, ObjectOptions{
+		goi, gerr = getObjectInfo(ctx, bucket, object, types.ObjectOptions{
 			VersionID: opts.VersionID,
 		})
 	}
 
-	replicateDel, replicateSync := checkReplicateDelete(ctx, bucket, ObjectToDelete{ObjectName: object, VersionID: opts.VersionID}, goi, gerr)
+	replicateDel, replicateSync := checkReplicateDelete(ctx, bucket, types.ObjectToDelete{ObjectName: object, VersionID: opts.VersionID}, goi, gerr)
 	if replicateDel {
 		if opts.VersionID != "" {
-			opts.VersionPurgeStatus = Pending
+			opts.VersionPurgeStatus = types.Pending
 		} else {
 			opts.DeleteMarkerReplicationStatus = string(replication.Pending)
 		}
@@ -2862,7 +2861,7 @@ func (api objectAPIHandlers) DeleteObjectHandler(w http.ResponseWriter, r *http.
 	apiErr := ErrNone
 	if rcfg, _ := globalBucketObjectLockSys.Get(bucket); rcfg.LockEnabled {
 		if vID != "" {
-			apiErr = enforceRetentionBypassForDelete(ctx, r, bucket, ObjectToDelete{
+			apiErr = enforceRetentionBypassForDelete(ctx, r, bucket, types.ObjectToDelete{
 				ObjectName: object,
 				VersionID:  vID,
 			}, goi, gerr)
@@ -2883,7 +2882,7 @@ func (api objectAPIHandlers) DeleteObjectHandler(w http.ResponseWriter, r *http.
 	// The backend removes remote data before releasing its durable source
 	// reference. Propagate remote failures so clients can retry safely.
 	objInfo, err := deleteObject(ctx, bucket, object, opts)
-	if err != nil && (condition != nil || !isErrObjectNotFound(err) && !isErrVersionNotFound(err)) {
+	if err != nil && (condition != nil || !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err)) {
 		writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 		return
 	}
@@ -2921,12 +2920,12 @@ func (api objectAPIHandlers) DeleteObjectHandler(w http.ResponseWriter, r *http.
 			versionID = objInfo.VersionID
 		}
 		dobj := DeletedObjectVersionInfo{
-			DeletedObject: DeletedObject{
+			DeletedObject: types.DeletedObject{
 				ObjectName:                    object,
 				VersionID:                     versionID,
 				DeleteMarkerVersionID:         dmVersionID,
 				DeleteMarkerReplicationStatus: string(objInfo.ReplicationStatus),
-				DeleteMarkerMTime:             DeleteMarkerMTime{objInfo.ModTime},
+				DeleteMarkerMTime:             types.DeleteMarkerMTime{Time: objInfo.ModTime},
 				DeleteMarker:                  objInfo.DeleteMarker,
 				VersionPurgeStatus:            objInfo.VersionPurgeStatus,
 			},
@@ -3008,7 +3007,7 @@ func (api objectAPIHandlers) PutObjectLegalHoldHandler(w http.ResponseWriter, r 
 	if opts.VersionID == "" {
 		opts.VersionID = objInfo.VersionID
 	}
-	popts := ObjectOptions{
+	popts := types.ObjectOptions{
 		MTime:       opts.MTime,
 		VersionID:   opts.VersionID,
 		UserDefined: make(map[string]string, len(objInfo.UserDefined)),
@@ -3179,7 +3178,7 @@ func (api objectAPIHandlers) PutObjectRetentionHandler(w http.ResponseWriter, r 
 	if opts.VersionID == "" {
 		opts.VersionID = objInfo.VersionID
 	}
-	popts := ObjectOptions{
+	popts := types.ObjectOptions{
 		MTime:       opts.MTime,
 		VersionID:   opts.VersionID,
 		UserDefined: make(map[string]string, len(objInfo.UserDefined)),
@@ -3379,7 +3378,7 @@ func (api objectAPIHandlers) PutObjectTaggingHandler(w http.ResponseWriter, r *h
 	}
 	// Storage rechecks the selected object's tags while holding its write lock.
 	authCode := ErrNone
-	opts.CheckPrecondFn = func(actual ObjectInfo) bool {
+	opts.CheckPrecondFn = func(actual types.ObjectInfo) bool {
 		authCode = checkRequestAuthType(ctx, withObjectTags(r, actual.UserTags), policy.PutObjectTaggingAction, bucket, object)
 		return authCode != ErrNone
 	}
@@ -3475,7 +3474,7 @@ func (api objectAPIHandlers) DeleteObjectTaggingHandler(w http.ResponseWriter, r
 	}
 
 	authCode := ErrNone
-	opts.CheckPrecondFn = func(actual ObjectInfo) bool {
+	opts.CheckPrecondFn = func(actual types.ObjectInfo) bool {
 		authCode = checkRequestAuthType(ctx, withObjectTags(r, actual.UserTags), policy.DeleteObjectTaggingAction, bucket, object)
 		return authCode != ErrNone
 	}

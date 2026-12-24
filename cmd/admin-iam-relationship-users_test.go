@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -159,7 +160,7 @@ func TestConsoleIAMRelationshipUserCASAndFreshActor(t *testing.T) {
 			sys.AddUsersToGroup("status-deny", []string{"status-manager"})
 			sys.PolicyDBSet("status-deny", "status-manager-deny", true)
 		}
-		if _, err := sys.mutateNativeRelationshipUser(context.Background(), iamRelationshipUserRequest{Action: "user.disable", Target: "group-parent"}, r.Revision, r.ExpiresAt, manager); !errors.Is(err, errIAMActionNotAllowed) {
+		if _, err := sys.mutateNativeRelationshipUser(context.Background(), iamRelationshipUserRequest{Action: "user.disable", Target: "group-parent"}, r.Revision, r.ExpiresAt, manager); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatalf("stale %s actor authorized: %v", change, err)
 		}
 		sys.iamUsersMap[old.AccessKey] = old
@@ -215,7 +216,7 @@ func TestConsoleIAMRelationshipUserRejectsUnknownCascadeAndNonNative(t *testing.
 	sys.iamUsersMap[child.AccessKey] = child
 	r := userRelation(t, sys)
 	for _, action := range []string{"user.enable", "user.disable", "user.delete"} {
-		if _, err := sys.mutateNativeRelationshipUser(context.Background(), iamRelationshipUserRequest{Action: action, Target: "group-parent"}, r.Revision, r.ExpiresAt, guard); !errors.Is(err, errIAMActionNotAllowed) {
+		if _, err := sys.mutateNativeRelationshipUser(context.Background(), iamRelationshipUserRequest{Action: action, Target: "group-parent"}, r.Revision, r.ExpiresAt, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatalf("unknown linked credential changed by %s", action)
 		}
 	}
@@ -236,7 +237,7 @@ func TestConsoleIAMRelationshipUserRejectsUnknownCascadeAndNonNative(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := sys.mutateNativeRelationshipUser(context.Background(), iamRelationshipUserRequest{Action: "user.disable", Target: target}, token, expiry, guard); !errors.Is(err, errIAMActionNotAllowed) {
+		if _, err := sys.mutateNativeRelationshipUser(context.Background(), iamRelationshipUserRequest{Action: "user.disable", Target: target}, token, expiry, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatalf("non-native/root target accepted: %s %v", target, err)
 		}
 	}
@@ -268,7 +269,7 @@ func TestConsoleIAMRelationshipUserEnableDisablePermissions(t *testing.T) {
 				if allowed && err != nil {
 					t.Fatalf("matching permission denied: %v", err)
 				}
-				if !allowed && (!errors.Is(err, errIAMActionNotAllowed) || sys.iamUsersMap["group-parent"].Status != before) {
+				if !allowed && (!errors.Is(err, types.ErrIAMActionNotAllowed) || sys.iamUsersMap["group-parent"].Status != before) {
 					t.Fatalf("wrong permission changed status: %v", err)
 				}
 			})

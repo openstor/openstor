@@ -31,6 +31,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor/internal/crypto"
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/bits-and-blooms/bloom/v3"
 	"github.com/openstor/openstor/internal/config/heal"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -55,14 +59,14 @@ var (
 	globalHealConfig   heal.Config
 	globalHealConfigMu sync.Mutex
 
-	dataScannerLeaderLockTimeout = newDynamicTimeout(30*time.Second, 10*time.Second)
+	dataScannerLeaderLockTimeout = storagelock.NewDynamicTimeout(30*time.Second, 10*time.Second)
 	// Sleeper values are updated when config is loaded.
 	scannerSleeper = newDynamicSleeper(10, 10*time.Second)
 	scannerCycle   = &safeDuration{}
 )
 
 // initDataScanner will start the scanner in the background.
-func initDataScanner(ctx context.Context, objAPI ObjectLayer) {
+func initDataScanner(ctx context.Context, objAPI types.ObjectLayer) {
 	go runDataScanner(ctx, objAPI)
 }
 
@@ -86,10 +90,10 @@ func (s *safeDuration) Get() time.Duration {
 // runDataScanner will start a data scanner.
 // The function will block until the context is canceled.
 // There should only ever be one scanner running per cluster.
-func runDataScanner(ctx context.Context, objAPI ObjectLayer) {
+func runDataScanner(ctx context.Context, objAPI types.ObjectLayer) {
 	var err error
 	// Make sure only 1 scanner is running on the cluster.
-	locker := objAPI.NewNSLock(openstorMetaBucket, "runDataScanner.lock")
+	locker := objAPI.NewNSLock(types.OpenStorMetaBucket, "runDataScanner.lock")
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	for {
 		ctx, err = locker.GetLock(ctx, dataScannerLeaderLockTimeout)
@@ -104,9 +108,9 @@ func runDataScanner(ctx context.Context, objAPI ObjectLayer) {
 	// Load current bloom cycle
 	nextBloomCycle := intDataUpdateTracker.current() + 1
 
-	br, err := objAPI.GetObjectNInfo(ctx, dataUsageBucket, dataUsageBloomName, nil, http.Header{}, readLock, ObjectOptions{})
+	br, err := objAPI.GetObjectNInfo(ctx, types.DataUsageBucket, dataUsageBloomName, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
-		if !isErrObjectNotFound(err) && !isErrBucketNotFound(err) {
+		if !types.IsErrObjectNotFound(err) && !types.IsErrBucketNotFound(err) {
 			globalLogger.LogIf(ctx, err)
 		}
 	} else {
@@ -152,8 +156,8 @@ func runDataScanner(ctx context.Context, objAPI ObjectLayer) {
 					continue
 				}
 
-				_, err = objAPI.PutObject(ctx, dataUsageBucket, dataUsageBloomName, NewPutObjReader(r), ObjectOptions{})
-				if !isErrBucketNotFound(err) {
+				_, err = objAPI.PutObject(ctx, types.DataUsageBucket, dataUsageBloomName, types.NewPutObjReader(r), types.ObjectOptions{})
+				if !types.IsErrBucketNotFound(err) {
 					globalLogger.LogIf(ctx, err)
 				}
 			}
@@ -163,16 +167,16 @@ func runDataScanner(ctx context.Context, objAPI ObjectLayer) {
 
 type cachedFolder struct {
 	name              string
-	parent            *dataUsageHash
+	parent            *types.DataUsageHash
 	objectHealProbDiv uint32
 }
 
 type folderScanner struct {
 	root       string
 	getSize    getSizeFn
-	oldCache   dataUsageCache
-	newCache   dataUsageCache
-	withFilter *bloomFilter
+	oldCache   types.DataUsageCache
+	newCache   types.DataUsageCache
+	withFilter *types.BloomFilter
 
 	dataUsageScannerDebug bool
 	healFolderInclude     uint32 // Include a clean folder one in n cycles.
@@ -180,14 +184,14 @@ type folderScanner struct {
 
 	newFolders      []cachedFolder
 	existingFolders []cachedFolder
-	disks           []StorageAPI
+	disks           []types.StorageAPI
 }
 
 // scanDataFolder will scanner the basepath+cache.Info.Name and return an updated cache.
 // The returned cache will always be valid, but may not be updated from the existing.
 // Before each operation sleepDuration is called which can be used to temporarily halt the scanner.
 // If the supplied context is canceled the function will return at the first chance.
-func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, getSize getSizeFn) (dataUsageCache, error) {
+func scanDataFolder(ctx context.Context, basePath string, cache types.DataUsageCache, getSize getSizeFn) (types.DataUsageCache, error) {
 	t := UTCNow()
 
 	logPrefix := color.Green("data-usage: ")
@@ -200,7 +204,7 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 	}
 
 	switch cache.Info.Name {
-	case "", dataUsageRoot:
+	case "", types.DataUsageRoot:
 		return cache, errors.New("internal error: root scan attempted")
 	}
 
@@ -210,7 +214,7 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 		root:                  basePath,
 		getSize:               getSize,
 		oldCache:              cache,
-		newCache:              dataUsageCache{Info: cache.Info},
+		newCache:              types.DataUsageCache{Info: cache.Info},
 		newFolders:            nil,
 		existingFolders:       nil,
 		dataUsageScannerDebug: intDataUpdateTracker.debug,
@@ -238,7 +242,7 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 		s.healObjectSelect = healObjectSelectProb
 	}
 	if len(cache.Info.BloomFilter) > 0 {
-		s.withFilter = &bloomFilter{BloomFilter: &bloom.BloomFilter{}}
+		s.withFilter = &types.BloomFilter{BloomFilter: &bloom.BloomFilter{}}
 		_, err := s.withFilter.ReadFrom(bytes.NewReader(cache.Info.BloomFilter))
 		if err != nil {
 			globalLogger.LogIf(ctx, err, logPrefix+"Error reading bloom filter")
@@ -296,11 +300,11 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 			continue
 		}
 
-		s.newCache.replace(folder.name, "", *du)
+		s.newCache.Replace(folder.name, "", *du)
 		// Add to parent manually
 		if folder.parent != nil {
 			parent := s.newCache.Cache[folder.parent.Key()]
-			parent.addChildString(folder.name)
+			parent.AddChildString(folder.name)
 		}
 	}
 
@@ -315,10 +319,10 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 			return s.newCache, ctx.Err()
 		default:
 		}
-		h := hashPath(folder.name)
-		if !h.mod(s.oldCache.Info.NextCycle, dataUsageUpdateDirCycles) {
-			if !h.mod(s.oldCache.Info.NextCycle, s.healFolderInclude/folder.objectHealProbDiv) {
-				s.newCache.replaceHashed(h, folder.parent, s.oldCache.Cache[h.Key()])
+		h := types.HashPath(folder.name)
+		if !h.Mod(s.oldCache.Info.NextCycle, dataUsageUpdateDirCycles) {
+			if !h.Mod(s.oldCache.Info.NextCycle, s.healFolderInclude/folder.objectHealProbDiv) {
+				s.newCache.ReplaceHashed(h, folder.parent, s.oldCache.Cache[h.Key()])
 				continue
 			}
 			folder.objectHealProbDiv = s.healFolderInclude
@@ -326,14 +330,14 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 		}
 		if s.withFilter != nil {
 			_, prefix := path2BucketObjectWithBasePath(basePath, folder.name)
-			if s.oldCache.Info.lifeCycle == nil || !s.oldCache.Info.lifeCycle.HasActiveRules(prefix, true) {
+			if s.oldCache.Info.LifeCycle == nil || !s.oldCache.Info.LifeCycle.HasActiveRules(prefix, true) {
 				// If folder isn't in filter, skip it completely.
-				if !s.withFilter.containsDir(folder.name) {
-					if !h.mod(s.oldCache.Info.NextCycle, s.healFolderInclude/folder.objectHealProbDiv) {
+				if !s.withFilter.ContainsDir(folder.name) {
+					if !h.Mod(s.oldCache.Info.NextCycle, s.healFolderInclude/folder.objectHealProbDiv) {
 						if s.dataUsageScannerDebug {
 							console.Debugf(logPrefix+"Skipping non-updated folder: %v %s\n", folder, logSuffix)
 						}
-						s.newCache.replaceHashed(h, folder.parent, s.oldCache.Cache[h.Key()])
+						s.newCache.ReplaceHashed(h, folder.parent, s.oldCache.Cache[h.Key()])
 						continue
 					}
 					if s.dataUsageScannerDebug {
@@ -355,7 +359,7 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 			globalLogger.LogIf(ctx, errors.New("data-usage: no disk usage provided"))
 			continue
 		}
-		s.newCache.replaceHashed(h, folder.parent, *du)
+		s.newCache.ReplaceHashed(h, folder.parent, *du)
 	}
 	if s.dataUsageScannerDebug {
 		console.Debugf(logPrefix+"Finished scanner, %v entries %s\n", len(s.newCache.Cache), logSuffix)
@@ -379,25 +383,25 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 			return nil, ctx.Err()
 		default:
 		}
-		thisHash := hashPath(folder.name)
-		existing := f.oldCache.findChildrenCopy(thisHash)
+		thisHash := types.HashPath(folder.name)
+		existing := f.oldCache.FindChildrenCopy(thisHash)
 
 		// If there are lifecycle rules for the prefix, remove the filter.
 		filter := f.withFilter
 		_, prefix := path2BucketObjectWithBasePath(f.root, folder.name)
 		var activeLifeCycle *lifecycle.Lifecycle
-		if f.oldCache.Info.lifeCycle != nil && f.oldCache.Info.lifeCycle.HasActiveRules(prefix, true) {
+		if f.oldCache.Info.LifeCycle != nil && f.oldCache.Info.LifeCycle.HasActiveRules(prefix, true) {
 			if f.dataUsageScannerDebug {
 				console.Debugf(scannerLogPrefix+" Prefix %q has active rules\n", prefix)
 			}
-			activeLifeCycle = f.oldCache.Info.lifeCycle
+			activeLifeCycle = f.oldCache.Info.LifeCycle
 			filter = nil
 		}
 		if _, ok := f.oldCache.Cache[thisHash.Key()]; filter != nil && ok {
 			// If folder isn't in filter and we have data, skip it completely.
-			if folder.name != dataUsageRoot && !filter.containsDir(folder.name) {
-				if !thisHash.mod(f.oldCache.Info.NextCycle, f.healFolderInclude/folder.objectHealProbDiv) {
-					f.newCache.copyWithChildren(&f.oldCache, thisHash, folder.parent)
+			if folder.name != types.DataUsageRoot && !filter.ContainsDir(folder.name) {
+				if !thisHash.Mod(f.oldCache.Info.NextCycle, f.healFolderInclude/folder.objectHealProbDiv) {
+					f.newCache.CopyWithChildren(&f.oldCache, thisHash, folder.parent)
 					if f.dataUsageScannerDebug {
 						console.Debugf(scannerLogPrefix+" Skipping non-updated folder: %v\n", folder.name)
 					}
@@ -412,7 +416,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 		}
 		scannerSleeper.Sleep(ctx, dataScannerSleepPerFolder)
 
-		cache := dataUsageEntry{}
+		cache := types.DataUsageEntry{}
 
 		err := readDirFn(path.Join(f.root, folder.name), func(entName string, typ os.FileMode) error {
 			// Parse
@@ -421,39 +425,39 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 				if f.dataUsageScannerDebug {
 					console.Debugf(scannerLogPrefix+" no bucket (%s,%s)\n", f.root, entName)
 				}
-				return errDoneForNow
+				return types.ErrDoneForNow
 			}
 			bucket, prefix := path2BucketObjectWithBasePath(f.root, entName)
 			if bucket == "" {
 				if f.dataUsageScannerDebug {
 					console.Debugf(scannerLogPrefix+" no bucket (%s,%s)\n", f.root, entName)
 				}
-				return errDoneForNow
+				return types.ErrDoneForNow
 			}
 
 			if isReservedOrInvalidBucket(bucket, false) {
 				if f.dataUsageScannerDebug {
 					console.Debugf(scannerLogPrefix+" invalid bucket: %v, entry: %v\n", bucket, entName)
 				}
-				return errDoneForNow
+				return types.ErrDoneForNow
 			}
 
 			select {
 			case <-done:
-				return errDoneForNow
+				return types.ErrDoneForNow
 			default:
 			}
 
 			if typ&os.ModeDir != 0 {
-				h := hashPath(entName)
+				h := types.HashPath(entName)
 				_, exists := f.oldCache.Cache[h.Key()]
-				cache.addChildString(entName)
+				cache.AddChildString(entName)
 
 				this := cachedFolder{name: entName, parent: &thisHash, objectHealProbDiv: folder.objectHealProbDiv}
 
 				delete(existing, h.Key()) // h.Key() already accounted for.
 
-				cache.addChild(h)
+				cache.AddChild(h)
 
 				if final {
 					if exists {
@@ -479,7 +483,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 				objectName: path.Base(entName),
 				debug:      f.dataUsageScannerDebug,
 				lifeCycle:  activeLifeCycle,
-				heal:       thisHash.mod(f.oldCache.Info.NextCycle, f.healObjectSelect/folder.objectHealProbDiv) && globalIsErasure,
+				heal:       thisHash.Mod(f.oldCache.Info.NextCycle, f.healObjectSelect/folder.objectHealProbDiv) && globalIsErasure,
 			}
 
 			// if the drive belongs to an erasure set
@@ -487,8 +491,8 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 			// healing attempt on this drive.
 			item.heal = item.heal && !skipHeal
 
-			sizeSummary, err := f.getSize(item)
-			if err == errSkipFile {
+			summary, err := f.getSize(item)
+			if err == types.ErrSkipFile {
 				wait() // wait to proceed to next entry.
 
 				return nil
@@ -504,9 +508,9 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 			// object.
 			delete(existing, path.Join(item.bucket, item.objectPath()))
 
-			cache.addSizes(sizeSummary)
+			cache.AddSizes(summary)
 			cache.Objects++
-			cache.ObjSizes.add(sizeSummary.totalSize)
+			cache.ObjSizes.Add(summary.TotalSize)
 
 			wait() // wait to proceed to next entry.
 
@@ -518,7 +522,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 
 		if f.healObjectSelect == 0 {
 			// If we are not scanning, return now.
-			f.newCache.replaceHashed(thisHash, folder.parent, cache)
+			f.newCache.ReplaceHashed(thisHash, folder.parent, cache)
 			continue
 		}
 
@@ -617,7 +621,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 							object:    entry.name,
 							versionID: "",
 						}, madmin.HealItemObject)
-						if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+						if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 							globalLogger.LogIf(ctx, err)
 						}
 						foundObjs = foundObjs || err == nil
@@ -632,7 +636,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 							object:    fiv.Name,
 							versionID: ver.VersionID,
 						}, madmin.HealItemObject)
-						if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+						if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 							globalLogger.LogIf(ctx, err)
 						}
 						foundObjs = foundObjs || err == nil
@@ -647,7 +651,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 				},
 			})
 
-			if f.dataUsageScannerDebug && err != nil && err != errFileNotFound {
+			if f.dataUsageScannerDebug && err != nil && err != types.ErrFileNotFound {
 				console.Debugf(healObjectsPrefix+" checking returned value %v (%T)\n", err, err)
 			}
 
@@ -678,7 +682,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 			// Add unless healing returned an error.
 			if foundObjs {
 				this := cachedFolder{name: k, parent: &thisHash, objectHealProbDiv: folder.objectHealProbDiv}
-				cache.addChild(hashPath(k))
+				cache.AddChild(types.HashPath(k))
 				if final {
 					f.existingFolders = append(f.existingFolders, this)
 				} else {
@@ -686,14 +690,14 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 				}
 			}
 		}
-		f.newCache.replaceHashed(thisHash, folder.parent, cache)
+		f.newCache.ReplaceHashed(thisHash, folder.parent, cache)
 	}
 	return nextFolders, nil
 }
 
 // deepScanFolder will deep scan a folder and return the size if no error occurs.
-func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder, skipHeal bool) (*dataUsageEntry, error) {
-	var cache dataUsageEntry
+func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder, skipHeal bool) (*types.DataUsageEntry, error) {
+	var cache types.DataUsageEntry
 
 	done := ctx.Done()
 
@@ -704,7 +708,7 @@ func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder,
 	addDir = func(entName string, typ os.FileMode) error {
 		select {
 		case <-done:
-			return errDoneForNow
+			return types.ErrDoneForNow
 		default:
 		}
 
@@ -726,11 +730,11 @@ func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder,
 
 		bucket, prefix := path2BucketObjectWithBasePath(f.root, fileName)
 		var activeLifeCycle *lifecycle.Lifecycle
-		if f.oldCache.Info.lifeCycle != nil && f.oldCache.Info.lifeCycle.HasActiveRules(prefix, false) {
+		if f.oldCache.Info.LifeCycle != nil && f.oldCache.Info.LifeCycle.HasActiveRules(prefix, false) {
 			if f.dataUsageScannerDebug {
 				console.Debugf(deepScannerLogPrefix+" Prefix %q has active rules\n", prefix)
 			}
-			activeLifeCycle = f.oldCache.Info.lifeCycle
+			activeLifeCycle = f.oldCache.Info.LifeCycle
 		}
 
 		item := scannerItem{
@@ -741,7 +745,7 @@ func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder,
 			objectName: path.Base(entName),
 			debug:      f.dataUsageScannerDebug,
 			lifeCycle:  activeLifeCycle,
-			heal:       hashPath(path.Join(prefix, entName)).mod(f.oldCache.Info.NextCycle, f.healObjectSelect/folder.objectHealProbDiv) && globalIsErasure,
+			heal:       types.HashPath(path.Join(prefix, entName)).Mod(f.oldCache.Info.NextCycle, f.healObjectSelect/folder.objectHealProbDiv) && globalIsErasure,
 		}
 
 		// if the drive belongs to an erasure set
@@ -749,8 +753,8 @@ func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder,
 		// healing attempt on this drive.
 		item.heal = item.heal && !skipHeal
 
-		sizeSummary, err := f.getSize(item)
-		if err == errSkipFile {
+		summary, err := f.getSize(item)
+		if err == types.ErrSkipFile {
 			// Wait to throttle IO
 			wait()
 
@@ -758,9 +762,9 @@ func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder,
 		}
 
 		globalLogger.LogIf(ctx, err)
-		cache.addSizes(sizeSummary)
+		cache.AddSizes(summary)
 		cache.Objects++
-		cache.ObjSizes.add(sizeSummary.totalSize)
+		cache.ObjSizes.Add(summary.TotalSize)
 
 		// Wait to throttle IO
 		wait()
@@ -787,21 +791,11 @@ type scannerItem struct {
 	debug      bool
 }
 
-type sizeSummary struct {
-	totalSize      int64
-	replicatedSize int64
-	pendingSize    int64
-	failedSize     int64
-	replicaSize    int64
-	pendingCount   uint64
-	failedCount    uint64
-}
-
-type getSizeFn func(item scannerItem) (sizeSummary, error)
+type getSizeFn func(item scannerItem) (types.SizeSummary, error)
 
 // transformMetaDir will transform a directory to prefix/file.ext
 func (i *scannerItem) transformMetaDir() {
-	split := strings.Split(i.prefix, SlashSeparator)
+	split := strings.Split(i.prefix, types.SlashSeparator)
 	if len(split) > 1 {
 		i.prefix = path.Join(split[:len(split)-1]...)
 	} else {
@@ -813,13 +807,13 @@ func (i *scannerItem) transformMetaDir() {
 
 // actionMeta contains information used to apply actions.
 type actionMeta struct {
-	oi         ObjectInfo
+	oi         types.ObjectInfo
 	bitRotScan bool // indicates if bitrot check was requested.
 }
 
 var applyActionsLogPrefix = color.Green("applyActions:")
 
-func (i *scannerItem) applyHealing(ctx context.Context, o ObjectLayer, meta actionMeta) (size int64) {
+func (i *scannerItem) applyHealing(ctx context.Context, o types.ObjectLayer, meta actionMeta) (size int64) {
 	if i.debug {
 		if meta.oi.VersionID != "" {
 			console.Debugf(applyActionsLogPrefix+" heal checking: %v/%v v(%s)\n", i.bucket, i.objectPath(), meta.oi.VersionID)
@@ -832,18 +826,18 @@ func (i *scannerItem) applyHealing(ctx context.Context, o ObjectLayer, meta acti
 		healOpts.ScanMode = madmin.HealDeepScan
 	}
 	res, err := o.HealObject(ctx, i.bucket, i.objectPath(), meta.oi.VersionID, healOpts)
-	if isErrObjectNotFound(err) || isErrVersionNotFound(err) {
+	if types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err) {
 		return 0
 	}
-	if err != nil && !errors.Is(err, NotImplemented{}) {
+	if err != nil && !errors.Is(err, types.NotImplemented{}) {
 		globalLogger.LogIf(ctx, err)
 		return 0
 	}
 	return res.ObjectSize
 }
 
-func (i *scannerItem) applyLifecycle(ctx context.Context, o ObjectLayer, meta actionMeta) (applied bool, size int64) {
-	size, err := meta.oi.GetActualSize()
+func (i *scannerItem) applyLifecycle(ctx context.Context, o types.ObjectLayer, meta actionMeta) (applied bool, size int64) {
+	size, err := crypto.GetActualSize(meta.oi)
 	if i.debug {
 		globalLogger.LogIf(ctx, err)
 	}
@@ -868,7 +862,7 @@ func (i *scannerItem) applyLifecycle(ctx context.Context, o ObjectLayer, meta ac
 		// Retry its exact source even when no current lifecycle rule applies.
 		action = lifecycle.DeleteVersionAction
 		if versionID == "" {
-			versionID = nullVersionID
+			versionID = types.NullVersionID
 		}
 	}
 	if i.debug {
@@ -890,18 +884,18 @@ func (i *scannerItem) applyLifecycle(ctx context.Context, o ObjectLayer, meta ac
 		return false, size
 	}
 
-	obj, err := o.GetObjectInfo(ctx, i.bucket, i.objectPath(), ObjectOptions{
+	obj, err := o.GetObjectInfo(ctx, i.bucket, i.objectPath(), types.ObjectOptions{
 		VersionID: versionID,
 	})
 	if err != nil {
 		switch err.(type) {
-		case MethodNotAllowed: // This happens usually for a delete marker
+		case types.MethodNotAllowed: // This happens usually for a delete marker
 			if !obj.DeleteMarker { // if this is not a delete marker log and return
 				// Do nothing - heal in the future.
 				globalLogger.LogIf(ctx, err)
 				return false, size
 			}
-		case ObjectNotFound, VersionNotFound:
+		case types.ObjectNotFound, types.VersionNotFound:
 			// object not found or version not found return 0
 			return false, 0
 		default:
@@ -943,7 +937,7 @@ func (i *scannerItem) applyLifecycle(ctx context.Context, o ObjectLayer, meta ac
 // The resulting size on disk will always be returned.
 // The metadata will be compared to consensus on the object layer before any changes are applied.
 // If no metadata is supplied, -1 is returned if no action is taken.
-func (i *scannerItem) applyActions(ctx context.Context, o ObjectLayer, meta actionMeta) int64 {
+func (i *scannerItem) applyActions(ctx context.Context, o types.ObjectLayer, meta actionMeta) int64 {
 	applied, size := i.applyLifecycle(ctx, o, meta)
 	// For instance, an applied lifecycle means we remove/transitioned an object
 	// from the current deployment, which means we don't have to call healing
@@ -954,7 +948,7 @@ func (i *scannerItem) applyActions(ctx context.Context, o ObjectLayer, meta acti
 	return size
 }
 
-func lifecycleActionForObject(lc lifecycle.Lifecycle, obj ObjectInfo) lifecycle.Action {
+func lifecycleActionForObject(lc lifecycle.Lifecycle, obj types.ObjectInfo) lifecycle.Action {
 	lcOpts := lifecycle.ObjectOpts{
 		Name:             obj.Name,
 		UserTags:         obj.UserTags,
@@ -982,7 +976,7 @@ func lifecycleActionForObject(lc lifecycle.Lifecycle, obj ObjectInfo) lifecycle.
 	return action
 }
 
-func evalActionFromLifecycle(ctx context.Context, lc lifecycle.Lifecycle, obj ObjectInfo, debug bool) (action lifecycle.Action) {
+func evalActionFromLifecycle(ctx context.Context, lc lifecycle.Lifecycle, obj types.ObjectInfo, debug bool) (action lifecycle.Action) {
 	action = lifecycleActionForObject(lc, obj)
 	if debug {
 		console.Debugf(applyActionsLogPrefix+" lifecycle: Secondary scan: %v\n", action)
@@ -1016,7 +1010,7 @@ func evalActionFromLifecycle(ctx context.Context, lc lifecycle.Lifecycle, obj Ob
 	return action
 }
 
-func applyTransitionAction(ctx context.Context, _ lifecycle.Action, objLayer ObjectLayer, obj ObjectInfo) bool {
+func applyTransitionAction(ctx context.Context, _ lifecycle.Action, objLayer types.ObjectLayer, obj types.ObjectInfo) bool {
 	if obj.TransitionStatus == lifecycle.TransitionComplete && obj.RestoreOngoing && !obj.DeleteMarker {
 		// The persisted restore request also survives rule removal and process
 		// restart. The worker rechecks the request under the object lock.
@@ -1025,7 +1019,7 @@ func applyTransitionAction(ctx context.Context, _ lifecycle.Action, objLayer Obj
 	}
 	queued, err := prepareTransition(ctx, objLayer, obj)
 	if err != nil {
-		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
+		if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 			globalLogger.LogIf(ctx, err)
 		}
 		return false
@@ -1041,7 +1035,7 @@ func applyTransitionAction(ctx context.Context, _ lifecycle.Action, objLayer Obj
 // executeExpiry serializes rule selection with lifecycle edits, then fences the
 // exact source under its write lock through remote cleanup and local commit.
 // Restored-copy expiry follows its persisted deadline even after rule removal.
-func executeExpiry(ctx context.Context, objLayer ObjectLayer, queued ObjectInfo, restoredObject, applyOnVersion bool, expected *ObjectInfo) (bool, error) {
+func executeExpiry(ctx context.Context, objLayer types.ObjectLayer, queued types.ObjectInfo, restoredObject, applyOnVersion bool, expected *types.ObjectInfo) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	targetLock := lifecycleTargetLock(objLayer, queued.Bucket)
@@ -1050,19 +1044,19 @@ func executeExpiry(ctx context.Context, objLayer ObjectLayer, queued ObjectInfo,
 		return false, err
 	}
 	defer targetLock.RUnlock()
-	objectLock := objLayer.NewNSLock(queued.Bucket, encodeDirObject(queued.Name))
+	objectLock := objLayer.NewNSLock(queued.Bucket, types.EncodeDirObject(queued.Name))
 	ctx, err = objectLock.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
 		return false, err
 	}
 	defer objectLock.Unlock()
 	versionID := queued.VersionID
-	if versionID == "" && queued.UserDefined[transitionDeleteIntentKey] != "" {
-		versionID = nullVersionID
+	if versionID == "" && queued.UserDefined[types.TransitionDeleteIntentKey] != "" {
+		versionID = types.NullVersionID
 	}
-	fresh, err := objLayer.GetObjectInfo(ctx, queued.Bucket, queued.Name, ObjectOptions{VersionID: versionID, NoLock: true})
+	fresh, err := objLayer.GetObjectInfo(ctx, queued.Bucket, queued.Name, types.ObjectOptions{VersionID: versionID, NoLock: true})
 	if err != nil {
-		if _, marker := err.(MethodNotAllowed); !marker || !fresh.DeleteMarker {
+		if _, marker := err.(types.MethodNotAllowed); !marker || !fresh.DeleteMarker {
 			return false, err
 		}
 	}
@@ -1070,26 +1064,26 @@ func executeExpiry(ctx context.Context, objLayer ObjectLayer, queued ObjectInfo,
 		!fresh.ModTime.Equal(expected.ModTime) || fresh.ETag != expected.ETag || fresh.Size != expected.Size ||
 		normalizeTransitionVersion(fresh.VersionID) != normalizeTransitionVersion(expected.VersionID)) ||
 		!queued.ModTime.IsZero() && !fresh.ModTime.Equal(queued.ModTime) {
-		return false, PreConditionFailed{}
+		return false, types.PreConditionFailed{}
 	}
 	deletionPending, err := transitionDeletionPending(fresh)
 	if err != nil {
 		return false, err
 	}
-	opts := ObjectOptions{NoLock: true}
+	opts := types.ObjectOptions{NoLock: true}
 	if deletionPending {
 		// The remote delete may already have committed. Finish the original
 		// permanent deletion rather than applying a newly edited rule, creating
 		// a marker or treating the source as a recoverable restored cache.
 		opts.VersionID, opts.TransitionExpected = fresh.VersionID, &fresh
 		if opts.VersionID == "" {
-			opts.VersionID = nullVersionID
+			opts.VersionID = types.NullVersionID
 		}
 		restoredObject = false
 	} else if restoredObject {
 		if fresh.DeleteMarker || fresh.TransitionStatus != lifecycle.TransitionComplete || fresh.RestoreOngoing ||
 			fresh.RestoreExpires.IsZero() || time.Now().Before(fresh.RestoreExpires) {
-			return false, PreConditionFailed{}
+			return false, types.PreConditionFailed{}
 		}
 		opts.VersionID, opts.TransitionStatus = fresh.VersionID, lifecycle.TransitionComplete
 		opts.TransitionedObject, opts.TransitionExpected = fresh.TransitionedObject, &fresh
@@ -1099,18 +1093,18 @@ func executeExpiry(ctx context.Context, objLayer ObjectLayer, queued ObjectInfo,
 			return false, lerr
 		}
 		if meta.lifecycleConfig == nil {
-			return false, BucketLifecycleNotFound{Bucket: queued.Bucket}
+			return false, types.BucketLifecycleNotFound{Bucket: queued.Bucket}
 		}
 		want := lifecycle.DeleteAction
 		if applyOnVersion {
 			want = lifecycle.DeleteVersionAction
 		}
 		if meta.lifecycleConfig.Select(lifecycleObjectOpts(fresh)).Action != want {
-			return false, PreConditionFailed{}
+			return false, types.PreConditionFailed{}
 		}
 		if applyOnVersion {
 			if fresh.VersionID == "" {
-				return false, PreConditionFailed{}
+				return false, types.PreConditionFailed{}
 			}
 			opts.VersionID = fresh.VersionID
 		} else {
@@ -1120,7 +1114,7 @@ func executeExpiry(ctx context.Context, objLayer ObjectLayer, queued ObjectInfo,
 		// buckets retain named versions but replace their null version.
 		permanent := applyOnVersion || !opts.Versioned && (!opts.VersionSuspended || normalizeTransitionVersion(fresh.VersionID) == "")
 		if permanent && !fresh.DeleteMarker && enforceRetentionForDeletion(ctx, fresh) {
-			return false, PreConditionFailed{}
+			return false, types.PreConditionFailed{}
 		}
 	}
 	deleted, err := objLayer.DeleteObject(ctx, queued.Bucket, queued.Name, opts)
@@ -1138,17 +1132,17 @@ func executeExpiry(ctx context.Context, objLayer ObjectLayer, queued ObjectInfo,
 }
 
 func normalizeTransitionVersion(version string) string {
-	if version == nullVersionID {
+	if version == types.NullVersionID {
 		return ""
 	}
 	return version
 }
 
 // Apply a queued expiration only while its fresh source and rule still agree.
-func applyExpiryRule(ctx context.Context, objLayer ObjectLayer, obj ObjectInfo, restoredObject, applyOnVersion bool) bool {
+func applyExpiryRule(ctx context.Context, objLayer types.ObjectLayer, obj types.ObjectInfo, restoredObject, applyOnVersion bool) bool {
 	applied, err := executeExpiry(ctx, objLayer, obj, restoredObject, applyOnVersion, &obj)
-	if err != nil && !isErrObjectNotFound(err) && !isErrVersionNotFound(err) && !isErrPreconditionFailed(err) {
-		if _, missing := err.(BucketLifecycleNotFound); !missing {
+	if err != nil && !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) && !types.IsErrPreconditionFailed(err) {
+		if _, missing := err.(types.BucketLifecycleNotFound); !missing {
 			globalLogger.LogIf(ctx, err)
 		}
 	}
@@ -1156,7 +1150,7 @@ func applyExpiryRule(ctx context.Context, objLayer ObjectLayer, obj ObjectInfo, 
 }
 
 // Perform actions (removal or transitioning of objects), return true the action is successfully performed
-func applyLifecycleAction(ctx context.Context, action lifecycle.Action, objLayer ObjectLayer, obj ObjectInfo) (success bool) {
+func applyLifecycleAction(ctx context.Context, action lifecycle.Action, objLayer types.ObjectLayer, obj types.ObjectInfo) (success bool) {
 	switch action {
 	case lifecycle.DeleteVersionAction, lifecycle.DeleteAction:
 		success = applyExpiryRule(ctx, objLayer, obj, false, action == lifecycle.DeleteVersionAction)
@@ -1174,34 +1168,34 @@ func (i *scannerItem) objectPath() string {
 }
 
 // healReplication will heal a scanned item that has failed replication.
-func (i *scannerItem) healReplication(ctx context.Context, o ObjectLayer, oi ObjectInfo, sizeS *sizeSummary) {
+func (i *scannerItem) healReplication(ctx context.Context, o types.ObjectLayer, oi types.ObjectInfo, sizeS *types.SizeSummary) {
 	if oi.DeleteMarker || !oi.VersionPurgeStatus.Empty() {
 		// heal delete marker replication failure or versioned delete replication failure
 		if oi.ReplicationStatus == replication.Pending ||
 			oi.ReplicationStatus == replication.Failed ||
-			oi.VersionPurgeStatus == Failed || oi.VersionPurgeStatus == Pending {
+			oi.VersionPurgeStatus == types.Failed || oi.VersionPurgeStatus == types.Pending {
 			i.healReplicationDeletes(ctx, o, oi)
 			return
 		}
 	}
 	switch oi.ReplicationStatus {
 	case replication.Pending:
-		sizeS.pendingCount++
-		sizeS.pendingSize += oi.Size
-		globalReplicationPool.queueReplicaTask(ctx, ReplicateObjectInfo{ObjectInfo: oi, OpType: replication.HealReplicationType})
+		sizeS.PendingCount++
+		sizeS.PendingSize += oi.Size
+		globalReplicationPool.queueReplicaTask(ctx, types.ReplicateObjectInfo{ObjectInfo: oi, OpType: replication.HealReplicationType})
 	case replication.Failed:
-		sizeS.failedSize += oi.Size
-		sizeS.failedCount++
-		globalReplicationPool.queueReplicaTask(ctx, ReplicateObjectInfo{ObjectInfo: oi, OpType: replication.HealReplicationType})
+		sizeS.FailedSize += oi.Size
+		sizeS.FailedCount++
+		globalReplicationPool.queueReplicaTask(ctx, types.ReplicateObjectInfo{ObjectInfo: oi, OpType: replication.HealReplicationType})
 	case replication.Completed, "COMPLETE":
-		sizeS.replicatedSize += oi.Size
+		sizeS.ReplicatedSize += oi.Size
 	case replication.Replica:
-		sizeS.replicaSize += oi.Size
+		sizeS.ReplicaSize += oi.Size
 	}
 }
 
 // healReplicationDeletes will heal a scanned deleted item that failed to replicate deletes.
-func (i *scannerItem) healReplicationDeletes(ctx context.Context, _ ObjectLayer, oi ObjectInfo) {
+func (i *scannerItem) healReplicationDeletes(ctx context.Context, _ types.ObjectLayer, oi types.ObjectInfo) {
 	// handle soft delete and permanent delete failures here.
 	if oi.DeleteMarker || !oi.VersionPurgeStatus.Empty() {
 		versionID := ""
@@ -1212,12 +1206,12 @@ func (i *scannerItem) healReplicationDeletes(ctx context.Context, _ ObjectLayer,
 			versionID = oi.VersionID
 		}
 		globalReplicationPool.queueReplicaDeleteTask(ctx, DeletedObjectVersionInfo{
-			DeletedObject: DeletedObject{
+			DeletedObject: types.DeletedObject{
 				ObjectName:                    oi.Name,
 				DeleteMarkerVersionID:         dmVersionID,
 				VersionID:                     versionID,
 				DeleteMarkerReplicationStatus: string(oi.ReplicationStatus),
-				DeleteMarkerMTime:             DeleteMarkerMTime{oi.ModTime},
+				DeleteMarkerMTime:             types.DeleteMarkerMTime{Time: oi.ModTime},
 				DeleteMarker:                  oi.DeleteMarker,
 				VersionPurgeStatus:            oi.VersionPurgeStatus,
 			},

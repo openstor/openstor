@@ -29,6 +29,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Inject enumeration order so count/filter tests do not depend on NTFS ordering.
@@ -155,7 +157,7 @@ func TestWindowsReadDirEntriesEarlyStop(t *testing.T) {
 	calls := 0
 	err := readDirEntriesWindows(t.TempDir(), reader, -1, func(string, os.FileMode) error {
 		calls++
-		return errDoneForNow
+		return types.ErrDoneForNow
 	})
 	if err != nil || calls != 1 || len(reader.limits) != 1 || len(reader.entries) == 0 {
 		t.Fatalf("got callbacks=%d, reads=%v, remaining=%d, error=%v", calls, reader.limits, len(reader.entries), err)
@@ -172,7 +174,7 @@ func TestWindowsReadDirEntriesMultipleBatches(t *testing.T) {
 	err := readDirEntriesWindows(t.TempDir(), reader, -1, func(string, os.FileMode) error {
 		calls++
 		// errSkipFile must continue enumeration, as it does on the other platforms.
-		return errSkipFile
+		return types.ErrSkipFile
 	})
 	if err != nil || calls != len(entries) || len(reader.limits) < 2 {
 		t.Fatalf("got callbacks=%d, reads=%v, error=%v; want %d callbacks", calls, reader.limits, err, len(entries))
@@ -185,8 +187,8 @@ func TestWindowsReadDirEntriesReadError(t *testing.T) {
 		finalErr: &os.PathError{Op: "readdir", Path: t.TempDir(), Err: os.ErrPermission},
 	}
 	err := readDirEntriesWindows(t.TempDir(), reader, -1, func(string, os.FileMode) error { return nil })
-	if err != errFileAccessDenied {
-		t.Fatalf("expected %v, got %v", errFileAccessDenied, err)
+	if err != types.ErrFileAccessDenied {
+		t.Fatalf("expected %v, got %v", types.ErrFileAccessDenied, err)
 	}
 }
 
@@ -203,12 +205,12 @@ func TestWindowsReadDirFnPaths(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := readDirFn(file, func(string, os.FileMode) error { return nil }); err != errFileNotFound {
-		t.Fatalf("file path: expected %v, got %v", errFileNotFound, err)
+	if err := readDirFn(file, func(string, os.FileMode) error { return nil }); err != types.ErrFileNotFound {
+		t.Fatalf("file path: expected %v, got %v", types.ErrFileNotFound, err)
 	}
 	for _, p := range []string{missing, file} {
-		if _, err := readDirN(p, 0); err != errFileNotFound {
-			t.Fatalf("zero count with invalid directory %q: expected %v, got %v", p, errFileNotFound, err)
+		if _, err := readDirN(p, 0); err != types.ErrFileNotFound {
+			t.Fatalf("zero count with invalid directory %q: expected %v, got %v", p, types.ErrFileNotFound, err)
 		}
 	}
 }

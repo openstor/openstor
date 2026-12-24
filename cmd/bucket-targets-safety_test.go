@@ -17,13 +17,16 @@ import (
 	"testing"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func targetTestSetup(t *testing.T) (ObjectLayer, *BucketTargetSys, string) {
+func targetTestSetup(t *testing.T) (types.ObjectLayer, *BucketTargetSys, string) {
 	t.Helper()
 	savedObj, savedMeta, savedNotify, savedTargets := newObjectLayerFn(), globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys
 	savedVersioning := globalBucketVersioningSys
@@ -59,7 +62,7 @@ func targetTestSetup(t *testing.T) (ObjectLayer, *BucketTargetSys, string) {
 	globalBucketMetadataSys, globalNotificationSys, globalBucketTargetSys = NewBucketMetadataSys(), nil, sys
 	globalBucketVersioningSys = NewBucketVersioningSys()
 	const bucket = "target-safety"
-	if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	return obj, sys, bucket
@@ -167,12 +170,13 @@ func TestBucketTargetMultipleDestinationsAndImmutableClients(t *testing.T) {
 }
 
 type targetFailSaveDisk struct {
-	StorageAPI
+	types.StorageAPI
+
 	fail *atomic.Bool
 }
 
-func (d targetFailSaveDisk) RenameData(ctx context.Context, sv, sp string, fi FileInfo, dv, dp string) error {
-	if d.fail.Load() && dv == openstorMetaBucket && strings.HasSuffix(dp, "/"+bucketMetadataFile) {
+func (d targetFailSaveDisk) RenameData(ctx context.Context, sv, sp string, fi types.FileInfo, dv, dp string) error {
+	if d.fail.Load() && dv == types.OpenStorMetaBucket && strings.HasSuffix(dp, "/"+bucketMetadataFile) {
 		return errors.New("injected metadata commit failure")
 	}
 	return d.StorageAPI.RenameData(ctx, sv, sp, fi, dv, dp)
@@ -228,12 +232,12 @@ func TestBucketTargetDurableReferencesAndLegacyProtection(t *testing.T) {
 	if err := sys.SetTarget(ctx, bucket, &target, false); err != nil {
 		t.Fatal(err)
 	}
-	ref := &TransitionedObject{ARN: target.Arn, Key: "tier/job", VersionID: mustGetUUID(), StorageClass: target.Label}
+	ref := &types.TransitionedObject{ARN: target.Arn, Key: "tier/job", VersionID: mustGetUUID(), StorageClass: target.Label}
 	hr, err := hash.NewReader(strings.NewReader("body"), 4, "", "", 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	oi, err := obj.PutObject(ctx, bucket, "data/key", NewPutObjReader(hr), ObjectOptions{Versioned: true, MTime: time.Now().UTC()})
+	oi, err := obj.PutObject(ctx, bucket, "data/key", types.NewPutObjReader(hr), types.ObjectOptions{Versioned: true, MTime: time.Now().UTC()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +246,7 @@ func TestBucketTargetDurableReferencesAndLegacyProtection(t *testing.T) {
 	}
 
 	for _, status := range []string{lifecycle.TransitionPending, lifecycle.TransitionComplete} {
-		if _, err := obj.PutObjectMetadata(ctx, bucket, oi.Name, ObjectOptions{VersionID: oi.VersionID, TransitionStatus: status, TransitionedObject: ref}); err != nil {
+		if _, err := obj.PutObjectMetadata(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID, TransitionStatus: status, TransitionedObject: ref}); err != nil {
 			t.Fatal(err)
 		}
 		if err := sys.RemoveTarget(ctx, bucket, target.Arn); err == nil {
@@ -259,7 +263,7 @@ func TestBucketTargetDurableReferencesAndLegacyProtection(t *testing.T) {
 			t.Fatal("credential rotation blocked", err)
 		}
 	}
-	if _, err := obj.DeleteObject(ctx, bucket, oi.Name, ObjectOptions{VersionID: oi.VersionID, Versioned: true}); err != nil {
+	if _, err := obj.DeleteObject(ctx, bucket, oi.Name, types.ObjectOptions{VersionID: oi.VersionID, Versioned: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := sys.RemoveTarget(ctx, bucket, target.Arn); err != nil {
@@ -275,7 +279,7 @@ func TestBucketTargetDurableReferencesAndLegacyProtection(t *testing.T) {
 	if err := globalBucketMetadataSys.Update(bucket, bucketTargetsFile, data); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := obj.DeleteObject(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), ObjectOptions{}); err != nil {
+	if _, err := obj.DeleteObject(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), types.ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := sys.RemoveTarget(ctx, bucket, legacy.Arn); err == nil {
@@ -315,7 +319,7 @@ func TestBucketTargetRegistryCorruptionAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := obj.PutObject(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), NewPutObjReader(reader), ObjectOptions{}); err != nil {
+	if _, err := obj.PutObject(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), types.NewPutObjReader(reader), types.ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil); err == nil {
@@ -327,7 +331,7 @@ func TestBucketTargetLegacyARNCollisionUsesSourceBucket(t *testing.T) {
 	obj, sys, bucket := targetTestSetup(t)
 	const other = "other-target-source"
 	ctx := context.Background()
-	if err := obj.MakeBucketWithLocation(ctx, other, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(ctx, other, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	first, second := targetTestDestination(t, "Cold"), targetTestDestination(t, "Cold")
@@ -362,30 +366,31 @@ func TestBucketTargetLegacyARNCollisionUsesSourceBucket(t *testing.T) {
 }
 
 type targetGCReadLayer struct {
-	ObjectLayer
+	types.ObjectLayer
+
 	heldKey                  string
 	reads                    int
 	ownNoLock, otherReadLock bool
 	failure                  error
 }
 
-func (o *targetGCReadLayer) GetObjectInfo(_ context.Context, bucket, key string, opts ObjectOptions) (ObjectInfo, error) {
+func (o *targetGCReadLayer) GetObjectInfo(_ context.Context, bucket, key string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	o.reads++
 	if key == o.heldKey {
 		if !opts.NoLock {
-			return ObjectInfo{}, errors.New("recursive object lock")
+			return types.ObjectInfo{}, errors.New("recursive object lock")
 		}
 		o.ownNoLock = true
 	} else {
 		if opts.NoLock {
-			return ObjectInfo{}, errors.New("other object read is unlocked")
+			return types.ObjectInfo{}, errors.New("other object read is unlocked")
 		}
 		o.otherReadLock = true
 	}
 	if o.failure != nil {
-		return ObjectInfo{}, o.failure
+		return types.ObjectInfo{}, o.failure
 	}
-	return ObjectInfo{}, VersionNotFound{Bucket: bucket, Object: key, VersionID: opts.VersionID}
+	return types.ObjectInfo{}, types.VersionNotFound{Bucket: bucket, Object: key, VersionID: opts.VersionID}
 }
 
 func targetRegistryTestIdentity(pin lifecycleTargetPin) string {
@@ -401,8 +406,8 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 	if err := sys.SetTarget(ctx, bucket, &target, false); err != nil {
 		t.Fatal(err)
 	}
-	oi := ObjectInfo{Bucket: bucket, Name: "held-key", VersionID: mustGetUUID(), ETag: "current-etag", ModTime: time.Now().UTC()}
-	ref := &TransitionedObject{ARN: target.Arn, Key: "new-job", VersionID: mustGetUUID()}
+	oi := types.ObjectInfo{Bucket: bucket, Name: "held-key", VersionID: mustGetUUID(), ETag: "current-etag", ModTime: time.Now().UTC()}
+	ref := &types.TransitionedObject{ARN: target.Arn, Key: "new-job", VersionID: mustGetUUID()}
 	registry := lifecycleTargetRegistry{Version: 1, Jobs: make(map[string]lifecycleTargetPin)}
 	for i := 0; i < lifecycleTargetRegistryMaxJobs*3/4; i++ {
 		pin := lifecycleTargetPin{SourceKey: "deleted/" + strconv.Itoa(i), SourceVersionID: mustGetUUID(), ModTime: oi.ModTime, ETag: "old", ARN: target.Arn, RemoteKey: "old/" + strconv.Itoa(i)}
@@ -412,18 +417,18 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := readLifecycleTargetRegistry(ctx, obj, bucket, nil); err != nil {
-		r, rerr := obj.GetObjectNInfo(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), nil, http.Header{}, readLock, ObjectOptions{})
+		r, rerr := obj.GetObjectNInfo(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 		if rerr != nil {
 			t.Fatal("raw registry open", rerr)
 		}
 		raw, rerr := io.ReadAll(r)
 		r.Close()
-		fi, ferr := obj.(*erasureServerPools).serverPools[0].GetDisks(0)()[0].ReadVersion(ctx, openstorMetaBucket, lifecycleRegistryKey(bucket), "", true)
+		fi, ferr := obj.(*erasureServerPools).serverPools[0].GetDisks(0)()[0].ReadVersion(ctx, types.OpenStorMetaBucket, lifecycleRegistryKey(bucket), "", true)
 		t.Fatalf("historical index: err=%T %#v rawlen=%d size=%d rawerr=%v fi=%+v ferr=%v", err, err, len(raw), r.ObjInfo.Size, rerr, fi, ferr)
 	}
 	wrapped := &targetGCReadLayer{ObjectLayer: obj, heldKey: oi.Name}
 	lock := obj.NewNSLock(bucket, oi.Name)
-	locked, err := lock.GetLock(ctx, newDynamicTimeout(time.Second, time.Second))
+	locked, err := lock.GetLock(ctx, storagelock.NewDynamicTimeout(time.Second, time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +495,7 @@ func TestBucketTargetLifecycleCapabilityFilesystem(t *testing.T) {
 func TestBucketTargetUnsupportedTopologyAndCanceledMutation(t *testing.T) {
 	obj, sys, bucket := targetTestSetup(t)
 	target := targetTestDestination(t, "Cold")
-	for _, unsupported := range []ObjectLayer{&FSObjects{}, &struct{ ObjectLayer }{ObjectLayer: obj}, &erasureServerPools{serverPools: []*erasureSets{{}, {}}}} {
+	for _, unsupported := range []types.ObjectLayer{&FSObjects{}, &struct{ types.ObjectLayer }{ObjectLayer: obj}, &erasureServerPools{serverPools: []*erasureSets{{}, {}}}} {
 		setObjectLayer(unsupported)
 		if err := sys.SetTarget(context.Background(), bucket, &target, false); err == nil {
 			t.Fatal("unsupported ILM topology accepted")

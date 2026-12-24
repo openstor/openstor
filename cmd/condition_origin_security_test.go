@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
@@ -132,9 +133,9 @@ func TestListBucketRejectsSpoofedSourceIPHeader(t *testing.T) {
 	ExecObjectLayerAPITest(t, testListBucketRejectsSpoofedSourceIPHeader, nil)
 }
 
-func testListBucketRejectsSpoofedSourceIPHeader(obj ObjectLayer, instanceType, bucket string, router stdhttp.Handler, _ auth.Credentials, t *testing.T) {
+func testListBucketRejectsSpoofedSourceIPHeader(obj types.ObjectLayer, instanceType, bucket string, router stdhttp.Handler, _ auth.Credentials, t *testing.T) {
 	ctx := context.Background()
-	if _, err := obj.PutObject(ctx, bucket, "probe-object", mustGetPutObjReader(t, strings.NewReader("probe"), 5, "", ""), ObjectOptions{}); err != nil {
+	if _, err := obj.PutObject(ctx, bucket, "probe-object", mustGetPutObjReader(t, strings.NewReader("probe"), 5, "", ""), types.ObjectOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -181,7 +182,7 @@ func testListBucketRejectsSpoofedSourceIPHeader(obj ObjectLayer, instanceType, b
 	}
 }
 
-func setSourceIPPolicy(t *testing.T, obj ObjectLayer, bucket, accessKey, sourceIP string) auth.Credentials {
+func setSourceIPPolicy(t *testing.T, obj types.ObjectLayer, bucket, accessKey, sourceIP string) auth.Credentials {
 	t.Helper()
 	globalIAMSys.InitStore(obj)
 	user := auth.Credentials{AccessKey: accessKey, SecretKey: accessKey + "-secret"}

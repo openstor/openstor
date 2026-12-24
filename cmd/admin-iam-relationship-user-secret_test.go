@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -66,7 +67,7 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 	caller := sys.iamUsersMap["secret-manager"]
 	caller.SecretKey = "manager-changed-secret"
 	sys.iamUsersMap[caller.AccessKey] = caller
-	if _, err := sys.rotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "rejected-secret", guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.rotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "rejected-secret", guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("stale caller accepted")
 	}
 	guard.credential = caller
@@ -116,12 +117,12 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 	sys.AddUsersToGroup("secret-deny-group", []string{"secret-manager"})
 	sys.PolicyDBSet("secret-deny-group", "secret-deny", true)
 	binding, relation = snapshots("secret-target")
-	if _, err := sys.rotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "deny-secret", guard); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.rotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "deny-secret", guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("group deny lost to direct allow")
 	}
 	service := guard
 	service.credential = sys.iamUsersMap["secret-child"]
-	if _, err := sys.rotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "service-secret", service); !errors.Is(err, errIAMActionNotAllowed) {
+	if _, err := sys.rotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "service-secret", service); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("service child inherited manager capability")
 	}
 }

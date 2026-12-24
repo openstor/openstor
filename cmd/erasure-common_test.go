@@ -21,6 +21,8 @@ import (
 	"context"
 	"os"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Tests for if parent directory is object
@@ -43,13 +45,13 @@ func TestErasureParentDirIsObject(t *testing.T) {
 	bucketName := "testbucket"
 	objectName := "object"
 
-	if err = obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
 	objectContent := "12345"
 	_, err = obj.PutObject(GlobalContext, bucketName, objectName,
-		mustGetPutObjReader(t, bytes.NewReader([]byte(objectContent)), int64(len(objectContent)), "", ""), ObjectOptions{})
+		mustGetPutObjReader(t, bytes.NewReader([]byte(objectContent)), int64(len(objectContent)), "", ""), types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,18 +62,18 @@ func TestErasureParentDirIsObject(t *testing.T) {
 	}{
 		{
 			expectedErr: true,
-			objectName:  pathJoin(objectName, "parent-is-object"),
+			objectName:  types.PathJoin(objectName, "parent-is-object"),
 		},
 		{
 			expectedErr: false,
-			objectName:  pathJoin("no-parent", "object"),
+			objectName:  types.PathJoin("no-parent", "object"),
 		},
 	}
 
 	for _, testCase := range testCases {
 		t.Run("", func(t *testing.T) {
 			_, err = obj.PutObject(GlobalContext, bucketName, testCase.objectName,
-				mustGetPutObjReader(t, bytes.NewReader([]byte(objectContent)), int64(len(objectContent)), "", ""), ObjectOptions{})
+				mustGetPutObjReader(t, bytes.NewReader([]byte(objectContent)), int64(len(objectContent)), "", ""), types.ObjectOptions{})
 			if testCase.expectedErr && err == nil {
 				t.Error("Expected error but got nil")
 			}

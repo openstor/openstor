@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/replication"
@@ -53,11 +54,11 @@ func TestConditionalDeleteCapabilities(t *testing.T) {
 }
 
 func TestConditionalDeleteHTTP(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		ctx := context.Background()
-		put := func(key, body, tags string) ObjectInfo {
+		put := func(key, body, tags string) types.ObjectInfo {
 			t.Helper()
-			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: tags}})
+			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: tags}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -165,7 +166,7 @@ func TestConditionalDeleteHTTP(t *testing.T) {
 }
 
 func TestConditionalDeleteAuthenticatesBeforeLookup(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, _ http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, _ http.Handler, credentials auth.Credentials, t *testing.T) {
 		for _, mode := range []string{"signature", "unsigned-condition", "unknown-user", "invalid-token", "anonymous", "unsupported-backend"} {
 			t.Run(backend+"/"+mode, func(t *testing.T) {
 				want := http.StatusForbidden
@@ -176,7 +177,7 @@ func TestConditionalDeleteAuthenticatesBeforeLookup(t *testing.T) {
 					want = http.StatusNotImplemented
 				}
 				layer := &ifMatchReviewLookupLayer{ObjectLayer: obj}
-				api := objectAPIHandlers{ObjectAPI: func() ObjectLayer { return layer }}
+				api := objectAPIHandlers{ObjectAPI: func() types.ObjectLayer { return layer }}
 				headers := http.Header{xhttp.IfMatch: {`"old"`}}
 				user, signature := credentials, "v4"
 				switch mode {
@@ -208,14 +209,14 @@ func TestConditionalDeleteAuthenticatesBeforeLookup(t *testing.T) {
 }
 
 func TestConditionalDeleteBackend(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, backend string, _ TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, backend string, _ TestErrHandler) {
 		t.Run(backend, func(t *testing.T) {
 			ctx := context.Background()
 			const bucket = "conditional-delete-backend"
-			if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			put := func(key, body string, opts ObjectOptions) ObjectInfo {
+			put := func(key, body string, opts types.ObjectOptions) types.ObjectInfo {
 				t.Helper()
 				info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), opts)
 				if err != nil {
@@ -224,26 +225,26 @@ func TestConditionalDeleteBackend(t *testing.T) {
 				return info
 			}
 			t.Run("stale-source-is-preserved", func(t *testing.T) {
-				old := put("source", "copied source", ObjectOptions{})
-				fresh := put("source", "concurrent update", ObjectOptions{})
-				if _, err := obj.DeleteObject(ctx, bucket, "source", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: old.ETag}}); !isErrPreconditionFailed(err) {
+				old := put("source", "copied source", types.ObjectOptions{})
+				fresh := put("source", "concurrent update", types.ObjectOptions{})
+				if _, err := obj.DeleteObject(ctx, bucket, "source", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: old.ETag}}); !types.IsErrPreconditionFailed(err) {
 					t.Fatalf("stale source deletion: %v", err)
 				}
 				ifMatchBackendContents(t, obj, bucket, "source", "concurrent update")
-				if _, err := obj.DeleteObject(ctx, bucket, "source", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: fresh.ETag}}); err != nil {
+				if _, err := obj.DeleteObject(ctx, bucket, "source", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: fresh.ETag}}); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := obj.DeleteObject(ctx, bucket, "source", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: fresh.ETag}}); !isErrObjectNotFound(err) {
+				if _, err := obj.DeleteObject(ctx, bucket, "source", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: fresh.ETag}}); !types.IsErrObjectNotFound(err) {
 					t.Fatalf("missing source acknowledged as conditionally deleted: %v", err)
 				}
 			})
 			t.Run("authorization-rechecks-current-tags", func(t *testing.T) {
-				old := put("tags", "unchanged data", ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
-				if _, err := obj.PutObjectTags(ctx, bucket, "tags", "environment=dev", ObjectOptions{}); err != nil {
+				old := put("tags", "unchanged data", types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"}})
+				if _, err := obj.PutObjectTags(ctx, bucket, "tags", "environment=dev", types.ObjectOptions{}); err != nil {
 					t.Fatal(err)
 				}
 				called := false
-				_, err := obj.DeleteObject(ctx, bucket, "tags", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: old.ETag, Authorize: func(actual ObjectInfo) error {
+				_, err := obj.DeleteObject(ctx, bucket, "tags", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: old.ETag, Authorize: func(actual types.ObjectInfo) error {
 					called = true
 					if actual.UserTags != "environment=dev" {
 						t.Fatalf("stale authorization metadata: %q", actual.UserTags)
@@ -256,14 +257,14 @@ func TestConditionalDeleteBackend(t *testing.T) {
 				ifMatchBackendContents(t, obj, bucket, "tags", "unchanged data")
 			})
 			t.Run("condition-and-delete-share-lock", func(t *testing.T) {
-				old := put("locked", "old", ObjectOptions{})
+				old := put("locked", "old", types.ObjectOptions{})
 				checked, release := make(chan struct{}), make(chan struct{})
 				var once sync.Once
 				unblock := func() { once.Do(func() { close(release) }) }
 				defer unblock()
 				deleted, updated := make(chan error, 1), make(chan error, 1)
 				go func() {
-					_, err := obj.DeleteObject(ctx, bucket, "locked", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: old.ETag, Authorize: func(ObjectInfo) error {
+					_, err := obj.DeleteObject(ctx, bucket, "locked", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: old.ETag, Authorize: func(types.ObjectInfo) error {
 						close(checked)
 						<-release
 						return nil
@@ -279,7 +280,7 @@ func TestConditionalDeleteBackend(t *testing.T) {
 				}
 				reader := ifMatchBackendReader(t, "new after delete")
 				go func() {
-					_, err := obj.PutObject(ctx, bucket, "locked", reader, ObjectOptions{})
+					_, err := obj.PutObject(ctx, bucket, "locked", reader, types.ObjectOptions{})
 					updated <- err
 				}()
 				select {
@@ -301,22 +302,22 @@ func TestConditionalDeleteBackend(t *testing.T) {
 			if backend == ErasureTestStr {
 				t.Run("versioned-delete-retains-history", func(t *testing.T) {
 					const versioned = "conditional-delete-versioned"
-					if err := obj.MakeBucketWithLocation(ctx, versioned, BucketOptions{VersioningEnabled: true}); err != nil {
+					if err := obj.MakeBucketWithLocation(ctx, versioned, types.BucketOptions{VersioningEnabled: true}); err != nil {
 						t.Fatal(err)
 					}
-					old, err := obj.PutObject(ctx, versioned, "source", ifMatchBackendReader(t, "retained history"), ObjectOptions{Versioned: true})
+					old, err := obj.PutObject(ctx, versioned, "source", ifMatchBackendReader(t, "retained history"), types.ObjectOptions{Versioned: true})
 					if err != nil {
 						t.Fatal(err)
 					}
-					marker, err := obj.DeleteObject(ctx, versioned, "source", ObjectOptions{Versioned: true, IfMatch: &ObjectIfMatchCondition{ETag: old.ETag}})
+					marker, err := obj.DeleteObject(ctx, versioned, "source", types.ObjectOptions{Versioned: true, IfMatch: &types.ObjectIfMatchCondition{ETag: old.ETag}})
 					if err != nil || !marker.DeleteMarker || marker.VersionID == "" {
 						t.Fatalf("current conditional deletion did not create a marker: %+v %v", marker, err)
 					}
-					retained, err := obj.GetObjectInfo(ctx, versioned, "source", ObjectOptions{VersionID: old.VersionID})
+					retained, err := obj.GetObjectInfo(ctx, versioned, "source", types.ObjectOptions{VersionID: old.VersionID})
 					if err != nil || retained.ETag != old.ETag {
 						t.Fatalf("conditional deletion purged history: %+v %v", retained, err)
 					}
-					if _, err := obj.DeleteObject(ctx, versioned, "source", ObjectOptions{Versioned: true, VersionID: old.VersionID, IfMatch: &ObjectIfMatchCondition{ETag: old.ETag}}); err == nil {
+					if _, err := obj.DeleteObject(ctx, versioned, "source", types.ObjectOptions{Versioned: true, VersionID: old.VersionID, IfMatch: &types.ObjectIfMatchCondition{ETag: old.ETag}}); err == nil {
 						t.Fatal("conditional deletion accepted an explicit historical version")
 					}
 				})
@@ -328,23 +329,23 @@ func TestConditionalDeleteBackend(t *testing.T) {
 func TestConditionalDeleteLockedScope(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		opts ObjectOptions
+		opts types.ObjectOptions
 	}{
-		{"wildcard", ObjectOptions{IfMatch: &ObjectIfMatchCondition{Any: true}}},
-		{"create-only", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: "etag"}, RequireNewObject: true}},
-		{"create-only-without-match", ObjectOptions{RequireNewObject: true}},
-		{"explicit-version", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: "etag"}, VersionID: "null"}},
-		{"import-marker", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: "etag"}, DeleteMarker: true}},
-		{"replica", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: "etag"}, DeleteMarkerReplicationStatus: "REPLICA"}},
-		{"transition", ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: "etag"}, TransitionStatus: "complete"}},
+		{"wildcard", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{Any: true}}},
+		{"create-only", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "etag"}, RequireNewObject: true}},
+		{"create-only-without-match", types.ObjectOptions{RequireNewObject: true}},
+		{"explicit-version", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "etag"}, VersionID: "null"}},
+		{"import-marker", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "etag"}, DeleteMarker: true}},
+		{"replica", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "etag"}, DeleteMarkerReplicationStatus: "REPLICA"}},
+		{"transition", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "etag"}, TransitionStatus: "complete"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			called := false
-			err := checkObjectDeletePreconditions(context.Background(), "bucket", "object", tc.opts, func(context.Context, string, string, ObjectOptions) (ObjectInfo, error) {
+			err := checkObjectDeletePreconditions(context.Background(), "bucket", "object", tc.opts, func(context.Context, string, string, types.ObjectOptions) (types.ObjectInfo, error) {
 				called = true
-				return ObjectInfo{ETag: "etag"}, nil
+				return types.ObjectInfo{ETag: "etag"}, nil
 			})
-			if _, ok := err.(NotImplemented); !ok || called {
+			if _, ok := err.(types.NotImplemented); !ok || called {
 				t.Fatalf("unsupported delete inspected storage: %v called=%v", err, called)
 			}
 		})
@@ -352,10 +353,10 @@ func TestConditionalDeleteLockedScope(t *testing.T) {
 }
 
 func TestConditionalDeleteProtectedObjects(t *testing.T) {
-	ExecObjectLayerAPITest(t, func(obj ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		ctx := context.Background()
 		t.Run(backend+"/replication-configuration-refused", func(t *testing.T) {
-			info, err := obj.PutObject(ctx, bucket, "replicated", ifMatchBackendReader(t, "preserve"), ObjectOptions{})
+			info, err := obj.PutObject(ctx, bucket, "replicated", ifMatchBackendReader(t, "preserve"), types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -404,7 +405,7 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 		if backend == ErasureTestStr {
 			t.Run(backend+"/locked-history-retained", func(t *testing.T) {
 				const locked = "conditional-delete-locked"
-				if err := obj.MakeBucketWithLocation(ctx, locked, BucketOptions{LockEnabled: true, VersioningEnabled: true}); err != nil {
+				if err := obj.MakeBucketWithLocation(ctx, locked, types.BucketOptions{LockEnabled: true, VersioningEnabled: true}); err != nil {
 					t.Fatal(err)
 				}
 				if err := globalBucketMetadataSys.Update(locked, bucketVersioningConfig, []byte(`<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>`)); err != nil {
@@ -415,7 +416,7 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 					strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): UTCNow().Add(24 * time.Hour).Format(iso8601TimeFormat),
 					strings.ToLower(xhttp.AmzObjectLockLegalHold):       "ON",
 				}
-				info, err := obj.PutObject(ctx, locked, "source", ifMatchBackendReader(t, "protected history"), ObjectOptions{Versioned: true, UserDefined: metadata})
+				info, err := obj.PutObject(ctx, locked, "source", ifMatchBackendReader(t, "protected history"), types.ObjectOptions{Versioned: true, UserDefined: metadata})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -425,7 +426,7 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 				if response.Code != http.StatusNoContent || conditionalMatchResponseHeader(response.Header(), xhttp.AmzDeleteMarker) != "true" {
 					t.Fatalf("versioned delete did not create a marker: %d %v %s", response.Code, response.Header(), response.Body.String())
 				}
-				retained, err := obj.GetObjectInfo(ctx, locked, "source", ObjectOptions{VersionID: info.VersionID})
+				retained, err := obj.GetObjectInfo(ctx, locked, "source", types.ObjectOptions{VersionID: info.VersionID})
 				if err != nil || retained.ETag != info.ETag {
 					t.Fatalf("delete removed locked history: %+v %v", retained, err)
 				}

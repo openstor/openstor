@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -36,12 +37,12 @@ func TestFSParentDirIsObject(t *testing.T) {
 	bucketName := "testbucket"
 	objectName := "object"
 
-	if err = obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{}); err != nil {
+	if err = obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	objectContent := "12345"
 	objInfo, err := obj.PutObject(GlobalContext, bucketName, objectName,
-		mustGetPutObjReader(t, bytes.NewReader([]byte(objectContent)), int64(len(objectContent)), "", ""), ObjectOptions{})
+		mustGetPutObjReader(t, bytes.NewReader([]byte(objectContent)), int64(len(objectContent)), "", ""), types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestFSParentDirIsObject(t *testing.T) {
 		// Should not cause infinite loop.
 		{
 			parentIsObject: false,
-			objectName:     SlashSeparator,
+			objectName:     types.SlashSeparator,
 		},
 		{
 			parentIsObject: false,
@@ -100,7 +101,7 @@ func TestNewFS(t *testing.T) {
 	defer os.RemoveAll(disk)
 
 	_, err := NewFSObjectLayer(GlobalContext, "")
-	if err != errInvalidArgument {
+	if err != types.ErrInvalidArgument {
 		t.Errorf("Expecting error invalid argument, got %s", err)
 	}
 	_, err = NewFSObjectLayer(GlobalContext, disk)
@@ -124,8 +125,8 @@ func TestFSShutdown(t *testing.T) {
 		fs := obj.(*FSObjects)
 
 		objectContent := "12345"
-		obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{})
-		obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte(objectContent)), int64(len(objectContent)), "", ""), ObjectOptions{})
+		obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{})
+		obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte(objectContent)), int64(len(objectContent)), "", ""), types.ObjectOptions{})
 		return fs, disk
 	}
 
@@ -138,7 +139,7 @@ func TestFSShutdown(t *testing.T) {
 
 	// Test Shutdown with faulty disk
 	fs, disk = prepareTest()
-	fs.DeleteObject(GlobalContext, bucketName, objectName, ObjectOptions{})
+	fs.DeleteObject(GlobalContext, bucketName, objectName, types.ObjectOptions{})
 	os.RemoveAll(disk)
 	if err := fs.Shutdown(GlobalContext); err != nil {
 		t.Fatal("Got unexpected fs shutdown error: ", err)
@@ -155,12 +156,12 @@ func TestFSGetBucketInfo(t *testing.T) {
 	fs := obj.(*FSObjects)
 	bucketName := "bucket"
 
-	err := obj.MakeBucketWithLocation(GlobalContext, "a", BucketOptions{})
-	if !isSameType(err, BucketNameInvalid{}) {
+	err := obj.MakeBucketWithLocation(GlobalContext, "a", types.BucketOptions{})
+	if !isSameType(err, types.BucketNameInvalid{}) {
 		t.Fatal("BucketNameInvalid error not returned")
 	}
 
-	err = obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{})
+	err = obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +177,7 @@ func TestFSGetBucketInfo(t *testing.T) {
 
 	// Test with non-existent bucket
 	_, err = fs.GetBucketInfo(GlobalContext, "a")
-	if !isSameType(err, BucketNotFound{}) {
+	if !isSameType(err, types.BucketNotFound{}) {
 		t.Fatal("BucketNotFound error not returned")
 	}
 
@@ -184,7 +185,7 @@ func TestFSGetBucketInfo(t *testing.T) {
 	os.RemoveAll(disk)
 
 	if _, err = fs.GetBucketInfo(GlobalContext, bucketName); err != nil {
-		if !isSameType(err, BucketNotFound{}) {
+		if !isSameType(err, types.BucketNotFound{}) {
 			t.Fatal("BucketNotFound error not returned")
 		}
 	}
@@ -199,37 +200,37 @@ func TestFSPutObject(t *testing.T) {
 	bucketName := "bucket"
 	objectName := "1/2/3/4/object"
 
-	if err := obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
 	// With a regular object.
-	_, err := obj.PutObject(GlobalContext, bucketName+"non-existent", objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), ObjectOptions{})
+	_, err := obj.PutObject(GlobalContext, bucketName+"non-existent", objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
 	if err == nil {
 		t.Fatal("Unexpected should fail here, bucket doesn't exist")
 	}
-	if _, ok := err.(BucketNotFound); !ok {
+	if _, ok := err.(types.BucketNotFound); !ok {
 		t.Fatalf("Expected error type BucketNotFound, got %#v", err)
 	}
 
 	// With a directory object.
-	_, err = obj.PutObject(GlobalContext, bucketName+"non-existent", objectName+SlashSeparator, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), 0, "", ""), ObjectOptions{})
+	_, err = obj.PutObject(GlobalContext, bucketName+"non-existent", objectName+types.SlashSeparator, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), 0, "", ""), types.ObjectOptions{})
 	if err == nil {
 		t.Fatal("Unexpected should fail here, bucket doesn't exist")
 	}
-	if _, ok := err.(BucketNotFound); !ok {
+	if _, ok := err.(types.BucketNotFound); !ok {
 		t.Fatalf("Expected error type BucketNotFound, got %#v", err)
 	}
 
-	_, err = obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), ObjectOptions{})
+	_, err = obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = obj.PutObject(GlobalContext, bucketName, objectName+"/1", mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), ObjectOptions{})
+	_, err = obj.PutObject(GlobalContext, bucketName, objectName+"/1", mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
 	if err == nil {
 		t.Fatal("Unexpected should fail here, backend corruption occurred")
 	}
-	if nerr, ok := err.(ParentIsObject); !ok {
+	if nerr, ok := err.(types.ParentIsObject); !ok {
 		t.Fatalf("Expected ParentIsObject, got %#v", err)
 	} else {
 		if nerr.Bucket != "bucket" {
@@ -240,11 +241,11 @@ func TestFSPutObject(t *testing.T) {
 		}
 	}
 
-	_, err = obj.PutObject(GlobalContext, bucketName, objectName+"/1/", mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), 0, "", ""), ObjectOptions{})
+	_, err = obj.PutObject(GlobalContext, bucketName, objectName+"/1/", mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), 0, "", ""), types.ObjectOptions{})
 	if err == nil {
 		t.Fatal("Unexpected should fail here, backend corruption occurred")
 	}
-	if nerr, ok := err.(ParentIsObject); !ok {
+	if nerr, ok := err.(types.ParentIsObject); !ok {
 		t.Fatalf("Expected ParentIsObject, got %#v", err)
 	} else {
 		if nerr.Bucket != "bucket" {
@@ -267,34 +268,34 @@ func TestFSDeleteObject(t *testing.T) {
 	bucketName := "bucket"
 	objectName := "object"
 
-	obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{})
-	obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), ObjectOptions{})
+	obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{})
+	obj.PutObject(GlobalContext, bucketName, objectName, mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), int64(len("abcd")), "", ""), types.ObjectOptions{})
 
 	// Test with invalid bucket name
-	if _, err := fs.DeleteObject(GlobalContext, "fo", objectName, ObjectOptions{}); !isSameType(err, BucketNameInvalid{}) {
+	if _, err := fs.DeleteObject(GlobalContext, "fo", objectName, types.ObjectOptions{}); !isSameType(err, types.BucketNameInvalid{}) {
 		t.Fatal("Unexpected error: ", err)
 	}
 	// Test with bucket does not exist
-	if _, err := fs.DeleteObject(GlobalContext, "foobucket", "fooobject", ObjectOptions{}); !isSameType(err, BucketNotFound{}) {
+	if _, err := fs.DeleteObject(GlobalContext, "foobucket", "fooobject", types.ObjectOptions{}); !isSameType(err, types.BucketNotFound{}) {
 		t.Fatal("Unexpected error: ", err)
 	}
 	// Test with invalid object name
-	if _, err := fs.DeleteObject(GlobalContext, bucketName, "\\", ObjectOptions{}); !(isSameType(err, ObjectNotFound{}) || isSameType(err, ObjectNameInvalid{})) {
+	if _, err := fs.DeleteObject(GlobalContext, bucketName, "\\", types.ObjectOptions{}); !(isSameType(err, types.ObjectNotFound{}) || isSameType(err, types.ObjectNameInvalid{})) {
 		t.Fatal("Unexpected error: ", err)
 	}
 	// Test with object does not exist.
-	if _, err := fs.DeleteObject(GlobalContext, bucketName, "foooobject", ObjectOptions{}); !isSameType(err, ObjectNotFound{}) {
+	if _, err := fs.DeleteObject(GlobalContext, bucketName, "foooobject", types.ObjectOptions{}); !isSameType(err, types.ObjectNotFound{}) {
 		t.Fatal("Unexpected error: ", err)
 	}
 	// Test with valid condition
-	if _, err := fs.DeleteObject(GlobalContext, bucketName, objectName, ObjectOptions{}); err != nil {
+	if _, err := fs.DeleteObject(GlobalContext, bucketName, objectName, types.ObjectOptions{}); err != nil {
 		t.Fatal("Unexpected error: ", err)
 	}
 
 	// Delete object should err disk not found.
 	os.RemoveAll(disk)
-	if _, err := fs.DeleteObject(GlobalContext, bucketName, objectName, ObjectOptions{}); err != nil {
-		if !isSameType(err, BucketNotFound{}) {
+	if _, err := fs.DeleteObject(GlobalContext, bucketName, objectName, types.ObjectOptions{}); err != nil {
+		if !isSameType(err, types.BucketNotFound{}) {
 			t.Fatal("Unexpected error: ", err)
 		}
 	}
@@ -311,18 +312,18 @@ func TestFSDeleteBucket(t *testing.T) {
 	fs := obj.(*FSObjects)
 	bucketName := "bucket"
 
-	err := obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{})
+	err := obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{})
 	if err != nil {
 		t.Fatal("Unexpected error: ", err)
 	}
 
 	// Test with an invalid bucket name
-	if err = fs.DeleteBucket(GlobalContext, "fo", false); !isSameType(err, BucketNotFound{}) {
+	if err = fs.DeleteBucket(GlobalContext, "fo", false); !isSameType(err, types.BucketNotFound{}) {
 		t.Fatal("Unexpected error: ", err)
 	}
 
 	// Test with an inexistent bucket
-	if err = fs.DeleteBucket(GlobalContext, "foobucket", false); !isSameType(err, BucketNotFound{}) {
+	if err = fs.DeleteBucket(GlobalContext, "foobucket", false); !isSameType(err, types.BucketNotFound{}) {
 		t.Fatal("Unexpected error: ", err)
 	}
 	// Test with a valid case
@@ -330,12 +331,12 @@ func TestFSDeleteBucket(t *testing.T) {
 		t.Fatal("Unexpected error: ", err)
 	}
 
-	obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{})
+	obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{})
 
 	// Delete bucket should get error disk not found.
 	os.RemoveAll(disk)
 	if err = fs.DeleteBucket(GlobalContext, bucketName, false); err != nil {
-		if !isSameType(err, BucketNotFound{}) {
+		if !isSameType(err, types.BucketNotFound{}) {
 			t.Fatal("Unexpected error: ", err)
 		}
 	}
@@ -351,15 +352,15 @@ func TestFSListBuckets(t *testing.T) {
 	fs := obj.(*FSObjects)
 
 	bucketName := "bucket"
-	if err := obj.MakeBucketWithLocation(GlobalContext, bucketName, BucketOptions{}); err != nil {
+	if err := obj.MakeBucketWithLocation(GlobalContext, bucketName, types.BucketOptions{}); err != nil {
 		t.Fatal("Unexpected error: ", err)
 	}
 
 	// Create a bucket with invalid name
-	if err := os.MkdirAll(pathJoin(fs.fsPath, "vo^"), 0777); err != nil {
+	if err := os.MkdirAll(types.PathJoin(fs.fsPath, "vo^"), 0777); err != nil {
 		t.Fatal("Unexpected error: ", err)
 	}
-	f, err := os.Create(pathJoin(fs.fsPath, "test"))
+	f, err := os.Create(types.PathJoin(fs.fsPath, "test"))
 	if err != nil {
 		t.Fatal("Unexpected error: ", err)
 	}
@@ -377,7 +378,7 @@ func TestFSListBuckets(t *testing.T) {
 	// Test ListBuckets with disk not found.
 	os.RemoveAll(disk)
 	if _, err := fs.ListBuckets(GlobalContext); err != nil {
-		if err != errDiskNotFound {
+		if err != types.ErrDiskNotFound {
 			t.Fatal("Unexpected error: ", err)
 		}
 	}
@@ -390,7 +391,7 @@ func TestFSHealObject(t *testing.T) {
 
 	obj := initFSObjects(disk, t)
 	_, err := obj.HealObject(GlobalContext, "bucket", "object", "", madmin.HealOpts{})
-	if err == nil || !isSameType(err, NotImplemented{}) {
+	if err == nil || !isSameType(err, types.NotImplemented{}) {
 		t.Fatalf("Heal Object should return NotImplemented error ")
 	}
 }
@@ -402,7 +403,7 @@ func TestFSHealObjects(t *testing.T) {
 
 	obj := initFSObjects(disk, t)
 	err := obj.HealObjects(GlobalContext, "bucket", "prefix", madmin.HealOpts{}, nil)
-	if err == nil || !isSameType(err, NotImplemented{}) {
+	if err == nil || !isSameType(err, types.NotImplemented{}) {
 		t.Fatalf("Heal Object should return NotImplemented error ")
 	}
 }

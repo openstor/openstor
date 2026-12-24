@@ -26,6 +26,8 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Test if various paths work as expected when converted to UNC form
@@ -49,7 +51,7 @@ func TestUNCPaths(t *testing.T) {
 	defer os.RemoveAll(dir)
 
 	// Instantiate posix object to manage a disk
-	var fs StorageAPI
+	var fs types.StorageAPI
 	fs, err = newLocalXLStorage(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +86,7 @@ func TestUNCPathENOTDIR(t *testing.T) {
 	// Cleanup on exit of test
 	defer os.RemoveAll(dir)
 
-	var fs StorageAPI
+	var fs types.StorageAPI
 	fs, err = newLocalXLStorage(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +106,7 @@ func TestUNCPathENOTDIR(t *testing.T) {
 	// Try to create a file that includes a file in its path components.
 	// In *nix, this returns syscall.ENOTDIR while in windows we receive the following error.
 	err = fs.AppendFile(context.Background(), "voldir", "/file/obj1", []byte("hello"))
-	if err != errFileAccessDenied {
-		t.Errorf("expected: %s, got: %s", errFileAccessDenied, err)
+	if err != types.ErrFileAccessDenied {
+		t.Errorf("expected: %s, got: %s", types.ErrFileAccessDenied, err)
 	}
 }

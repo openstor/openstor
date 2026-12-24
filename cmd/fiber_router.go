@@ -23,6 +23,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/cors"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/wildcard"
 )
@@ -162,7 +163,7 @@ func newFiberApp() *fiber.App {
 }
 
 // configureServerHandler registers all routers and middleware on a Fiber app.
-func configureServerHandler(endpointServerPools EndpointServerPools) (*fiber.App, error) {
+func configureServerHandler(endpointServerPools types.EndpointServerPools) (*fiber.App, error) {
 	app := newFiberApp()
 
 	app.Use(criticalErrorHandlerFiber)
@@ -189,7 +190,7 @@ func configureServerHandler(endpointServerPools EndpointServerPools) (*fiber.App
 // and one for the admin API. It is used when the operator opts
 // into a dedicated management listener via --console-address. consoleApp is nil
 // in single-port mode and the caller should fall back to configureServerHandler.
-func configureServerHandlers(endpointServerPools EndpointServerPools) (s3App, consoleApp *fiber.App, err error) {
+func configureServerHandlers(endpointServerPools types.EndpointServerPools) (s3App, consoleApp *fiber.App, err error) {
 	if globalOpenStorConsoleAddr == "" {
 		s3App, err = configureServerHandler(endpointServerPools)
 		return s3App, nil, err

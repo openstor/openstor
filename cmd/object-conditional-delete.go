@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
@@ -18,7 +19,7 @@ func conditionalDeleteSupported() bool {
 	return !globalIsDistErasure && conditionalWritesSupported()
 }
 
-func authorizeObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, object string, current ObjectInfo) APIErrorCode {
+func authorizeObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, object string, current types.ObjectInfo) APIErrorCode {
 	policyRequest := withObjectTags(r, current.UserTags)
 	for _, action := range []iampolicy.Action{iampolicy.GetObjectAction, iampolicy.DeleteObjectAction} {
 		if code := isPutActionAllowed(ctx, getRequestAuthType(r), bucket, object, policyRequest, action); code != ErrNone {
@@ -31,7 +32,7 @@ func authorizeObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, 
 // Authenticate before any current-object lookup. Policy evaluation follows the
 // lookup because both permissions can depend on stored tags. The callback is
 // evaluated again under the backend's final delete lock.
-func prepareObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, object string, get GetObjectInfoFn) (*ObjectIfMatchCondition, APIErrorCode) {
+func prepareObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, object string, get types.GetObjectInfoFn) (*types.ObjectIfMatchCondition, APIErrorCode) {
 	switch getRequestAuthType(r) {
 	case authTypeSigned, authTypePresigned:
 	default:
@@ -69,20 +70,20 @@ func prepareObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, ob
 	if code = requireSignedObjectIfMatch(r); code != ErrNone {
 		return nil, code
 	}
-	condition.Authorize = func(current ObjectInfo) error {
+	condition.Authorize = func(current types.ObjectInfo) error {
 		if authorizeObjectIfMatchDelete(ctx, r, bucket, object, current) != ErrNone {
 			return errAuthentication
 		}
 		return nil
 	}
-	current, err := get(ctx, bucket, object, ObjectOptions{})
+	current, err := get(ctx, bucket, object, types.ObjectOptions{})
 	if err != nil || current.DeleteMarker {
-		current = ObjectInfo{}
+		current = types.ObjectInfo{}
 	}
 	if code = authorizeObjectIfMatchDelete(ctx, r, bucket, object, current); code != ErrNone {
 		return nil, code
 	}
-	if err != nil && !isErrObjectNotFound(toObjectErr(err, bucket, object)) {
+	if err != nil && !types.IsErrObjectNotFound(types.ToObjectErr(err, bucket, object)) {
 		return nil, toAPIErrorCode(ctx, err)
 	}
 	return condition, ErrNone
@@ -90,9 +91,9 @@ func prepareObjectIfMatchDelete(ctx context.Context, r *http.Request, bucket, ob
 
 // Called with the namespace write lock held until deletion commits. Internal
 // callers are responsible for authorization, as with conditional object PUT.
-func checkObjectDeletePreconditions(ctx context.Context, bucket, object string, opts ObjectOptions, get GetObjectInfoFn) error {
+func checkObjectDeletePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 	if opts.RequireNewObject {
-		return NotImplemented{Message: "If-None-Match is not supported for DELETE"}
+		return types.NotImplemented{Message: "If-None-Match is not supported for DELETE"}
 	}
 	if opts.IfMatch == nil {
 		return nil
@@ -100,7 +101,7 @@ func checkObjectDeletePreconditions(ctx context.Context, bucket, object string, 
 	if !conditionalDeleteSupported() || opts.IfMatch.Any || opts.VersionID != "" || opts.DeleteMarker ||
 		opts.DeleteMarkerReplicationStatus != "" || !opts.VersionPurgeStatus.Empty() ||
 		opts.TransitionStatus != "" || opts.TransitionedObject != nil || opts.TransitionExpected != nil {
-		return NotImplemented{Message: "Conditional DELETE supports a strong ETag on the current object only"}
+		return types.NotImplemented{Message: "Conditional DELETE supports a strong ETag on the current object only"}
 	}
 	return checkObjectWritePreconditions(ctx, bucket, object, opts, get)
 }

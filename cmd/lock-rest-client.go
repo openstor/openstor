@@ -24,7 +24,8 @@ import (
 	"strconv"
 
 	"github.com/openstor/openstor/internal/rest"
-	"github.com/openstor/openstor/internal/xhttp"
+	"github.com/openstor/openstor/internal/storage/types"
+	http "github.com/openstor/openstor/internal/xhttp"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/dsync"
 )
@@ -140,7 +141,7 @@ func (client *lockRESTClient) ForceUnlock(ctx context.Context, args dsync.LockAr
 	return client.restCall(ctx, lockRESTMethodForceUnlock, args)
 }
 
-func newLockAPI(endpoint Endpoint) dsync.NetLocker {
+func newLockAPI(endpoint types.Endpoint) dsync.NetLocker {
 	if endpoint.IsLocal {
 		return globalLockServer
 	}
@@ -148,11 +149,11 @@ func newLockAPI(endpoint Endpoint) dsync.NetLocker {
 }
 
 // Returns a lock rest client.
-func newlockRESTClient(endpoint Endpoint) *lockRESTClient {
+func newlockRESTClient(endpoint types.Endpoint) *lockRESTClient {
 	serverURL := &url.URL{
 		Scheme: endpoint.Scheme,
 		Host:   endpoint.Host,
-		Path:   pathJoin(lockRESTPrefix, lockRESTVersion),
+		Path:   types.PathJoin(lockRESTPrefix, lockRESTVersion),
 	}
 
 	restClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)

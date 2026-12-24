@@ -9,6 +9,8 @@ import (
 	"encoding/binary"
 	"io"
 	"net/http"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // These limits apply to buffered internal RPCs, NOT S3 object sizes. Large
@@ -28,14 +30,14 @@ func validStorageRESTVersionCount(n int) bool { return n >= 0 && n <= maxStorage
 // Unknown-length batch bodies remain supported, but are bounded identically.
 func readStorageRESTBody(r *http.Request) ([]byte, error) {
 	if r.ContentLength < -1 || r.ContentLength > maxStorageRESTBuffer {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	b, err := io.ReadAll(io.LimitReader(r.Body, maxStorageRESTBuffer+1))
 	if err != nil {
 		return nil, err
 	}
 	if int64(len(b)) > maxStorageRESTBuffer {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	if r.ContentLength >= 0 && int64(len(b)) != r.ContentLength {
 		return nil, io.ErrUnexpectedEOF
@@ -49,7 +51,7 @@ func readStorageRESTBody(r *http.Request) ([]byte, error) {
 // count are checked before invoking FileInfo.UnmarshalMsg.
 func checkStorageMsgpack(b []byte, depth int, budget *int) ([]byte, error) {
 	if depth > maxStorageMsgpackDepth || len(b) == 0 || *budget <= 0 {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	*budget--
 	tag := b[0]
@@ -118,7 +120,7 @@ func checkStorageMsgpack(b []byte, depth int, budget *int) ([]byte, error) {
 			collection = true
 			mapping = true
 		default:
-			return nil, errInvalidArgument
+			return nil, types.ErrInvalidArgument
 		}
 	}
 	if lengthBytes != 0 {
@@ -141,13 +143,13 @@ func checkStorageMsgpack(b []byte, depth int, budget *int) ([]byte, error) {
 	}
 	if collection {
 		if children > maxStorageMsgpackCollection {
-			return nil, errInvalidArgument
+			return nil, types.ErrInvalidArgument
 		}
 		if mapping {
 			children *= 2
 		}
 		if children > uint64(len(b)) || children > uint64(*budget) {
-			return nil, errInvalidArgument
+			return nil, types.ErrInvalidArgument
 		}
 		for ; children > 0; children-- {
 			var err error
@@ -167,9 +169,9 @@ func checkStorageMsgpack(b []byte, depth int, budget *int) ([]byte, error) {
 	return b[int(payload):], nil
 }
 
-func decodeStorageFileInfos(r *http.Request, count int) ([]FileInfo, error) {
+func decodeStorageFileInfos(r *http.Request, count int) ([]types.FileInfo, error) {
 	if !validStorageRESTVersionCount(count) {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	b, err := readStorageRESTBody(r)
 	if err != nil {
@@ -184,9 +186,9 @@ func decodeStorageFileInfos(r *http.Request, count int) ([]FileInfo, error) {
 		}
 	}
 	if len(rest) != 0 {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
-	infos := make([]FileInfo, count)
+	infos := make([]types.FileInfo, count)
 	for i := range infos {
 		b, err = infos[i].UnmarshalMsg(b)
 		if err != nil {
@@ -194,12 +196,12 @@ func decodeStorageFileInfos(r *http.Request, count int) ([]FileInfo, error) {
 		}
 	}
 	if len(b) != 0 {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 	return infos, nil
 }
 
-func decodeStorageFileInfo(r *http.Request, fi *FileInfo) error {
+func decodeStorageFileInfo(r *http.Request, fi *types.FileInfo) error {
 	infos, err := decodeStorageFileInfos(r, 1)
 	if err != nil {
 		return err

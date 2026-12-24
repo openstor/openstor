@@ -26,6 +26,7 @@ import (
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/internal/xhttp/stats"
 )
@@ -95,8 +96,6 @@ func isHTTPHeaderSizeTooLarge(header http.Header) bool {
 // ReservedMetadataPrefix is the prefix of a metadata key which
 // is reserved and for internal use only.
 const (
-	ReservedMetadataPrefix      = "X-OpenStor-Internal-"
-	ReservedMetadataPrefixLower = "x-openstor-internal-"
 
 	// LegacyReservedMetadataPrefixLower covers metadata persisted by upstream
 	// MinIO releases prior to the OpenStor fork. Objects written by such peers
@@ -121,9 +120,7 @@ const (
 // that is reserved for OpenStor internal bookkeeping. Any client request whose
 // canonical or wrapped form starts with one of these prefixes must be rejected
 // at the edge.
-var reservedMetadataPrefixesLower = []string{
-	ReservedMetadataPrefixLower,
-	LegacyReservedMetadataPrefixLower,
+var reservedMetadataPrefixesLower = []string{types.ReservedMetadataPrefixLower, LegacyReservedMetadataPrefixLower,
 	userMetaWrappedReservedPrefix,
 	userMetaWrappedLegacyReservedPrefix,
 }
@@ -171,7 +168,7 @@ func containsReservedMetadata(header http.Header) bool {
 // Reserved bucket.
 const (
 	openstorReservedBucket     = "openstor"
-	openstorReservedBucketPath = SlashSeparator + openstorReservedBucket
+	openstorReservedBucketPath = types.SlashSeparator + openstorReservedBucket
 )
 
 //nolint:unused
@@ -233,7 +230,7 @@ func guessIsRPCReq(req *http.Request) bool {
 		return false
 	}
 	for _, prefix := range []string{storageRESTPrefix, peerRESTPrefix, lockRESTPrefix, bootstrapRESTPrefix} {
-		if strings.HasPrefix(req.URL.Path, prefix+SlashSeparator) {
+		if strings.HasPrefix(req.URL.Path, prefix+types.SlashSeparator) {
 			return true
 		}
 	}
@@ -251,7 +248,7 @@ func guessIsSTSReq(req *http.Request) bool {
 	if req == nil {
 		return false
 	}
-	return req.Method == http.MethodPost && req.URL.Path == SlashSeparator &&
+	return req.Method == http.MethodPost && req.URL.Path == types.SlashSeparator &&
 		getRequestAuthType(req) == authTypeSTS
 }
 
@@ -373,7 +370,7 @@ const (
 // such as ".." and "."
 func hasBadPathComponent(path string) bool {
 	path = strings.TrimSpace(path)
-	for _, p := range strings.Split(path, SlashSeparator) {
+	for _, p := range strings.Split(path, types.SlashSeparator) {
 		switch strings.TrimSpace(p) {
 		case dotdotComponent:
 			return true

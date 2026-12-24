@@ -12,21 +12,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
 )
 
-func ifMatchBackendReader(t testing.TB, body string) *PutObjReader {
+func ifMatchBackendReader(t testing.TB, body string) *types.PutObjReader {
 	t.Helper()
 	r, err := hash.NewReader(bytes.NewBufferString(body), int64(len(body)), "", "", int64(len(body)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewPutObjReader(r)
+	return types.NewPutObjReader(r)
 }
 
-func ifMatchBackendContents(t testing.TB, obj ObjectLayer, bucket, key, want string) ObjectInfo {
+func ifMatchBackendContents(t testing.TB, obj types.ObjectLayer, bucket, key, want string) types.ObjectInfo {
 	t.Helper()
-	r, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, readLock, ObjectOptions{})
+	r, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,14 +40,14 @@ func ifMatchBackendContents(t testing.TB, obj ObjectLayer, bucket, key, want str
 }
 
 func TestIfMatchBackendWrites(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, instance string, _ TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {
 			ctx := context.Background()
 			const bucket = "if-match-backend"
-			if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			put := func(t *testing.T, key, body string, opts ObjectOptions) ObjectInfo {
+			put := func(t *testing.T, key, body string, opts types.ObjectOptions) types.ObjectInfo {
 				t.Helper()
 				oi, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), opts)
 				if err != nil {
@@ -54,42 +55,42 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				}
 				return oi
 			}
-			match := func(etag string) ObjectOptions {
-				return ObjectOptions{IfMatch: &ObjectIfMatchCondition{ETag: etag}}
+			match := func(etag string) types.ObjectOptions {
+				return types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: etag}}
 			}
 
 			t.Run("replace-and-stale-validator", func(t *testing.T) {
-				old := put(t, "replace", "old", ObjectOptions{})
+				old := put(t, "replace", "old", types.ObjectOptions{})
 				fresh := put(t, "replace", "new", match(old.ETag))
 				if fresh.ETag == old.ETag {
 					t.Fatal("different object bodies retained the same ETag")
 				}
-				if _, err := obj.PutObject(ctx, bucket, "replace", ifMatchBackendReader(t, "stale"), match(old.ETag)); !isErrPreconditionFailed(err) {
+				if _, err := obj.PutObject(ctx, bucket, "replace", ifMatchBackendReader(t, "stale"), match(old.ETag)); !types.IsErrPreconditionFailed(err) {
 					t.Fatalf("stale validator: %v", err)
 				}
 				ifMatchBackendContents(t, obj, bucket, "replace", "new")
-				if _, err := obj.PutObject(ctx, bucket, "absent", ifMatchBackendReader(t, "unexpected"), match(old.ETag)); !isErrObjectNotFound(err) {
+				if _, err := obj.PutObject(ctx, bucket, "absent", ifMatchBackendReader(t, "unexpected"), match(old.ETag)); !types.IsErrObjectNotFound(err) {
 					t.Fatalf("absent target: %v", err)
 				}
-				if _, err := obj.GetObjectInfo(ctx, bucket, "absent", ObjectOptions{}); !isErrObjectNotFound(err) {
+				if _, err := obj.GetObjectInfo(ctx, bucket, "absent", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 					t.Fatalf("failed conditional PUT created a target: %v", err)
 				}
 			})
 
 			t.Run("empty-object-and-wildcard", func(t *testing.T) {
-				empty := put(t, "empty", "", ObjectOptions{})
+				empty := put(t, "empty", "", types.ObjectOptions{})
 				put(t, "empty", "populated", match(empty.ETag))
-				put(t, "empty", "wildcard", ObjectOptions{IfMatch: &ObjectIfMatchCondition{Any: true}})
-				if _, err := obj.PutObject(ctx, bucket, "wildcard-absent", ifMatchBackendReader(t, "unexpected"), ObjectOptions{IfMatch: &ObjectIfMatchCondition{Any: true}}); !isErrObjectNotFound(err) {
+				put(t, "empty", "wildcard", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{Any: true}})
+				if _, err := obj.PutObject(ctx, bucket, "wildcard-absent", ifMatchBackendReader(t, "unexpected"), types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{Any: true}}); !types.IsErrObjectNotFound(err) {
 					t.Fatalf("wildcard created absent target: %v", err)
 				}
 				ifMatchBackendContents(t, obj, bucket, "empty", "wildcard")
 			})
 
 			t.Run("concurrent-distinct-writers", func(t *testing.T) {
-				old := put(t, "race", "original", ObjectOptions{})
+				old := put(t, "race", "original", types.ObjectOptions{})
 				const writers = 8
-				readers := make([]*PutObjReader, writers)
+				readers := make([]*types.PutObjReader, writers)
 				for i := range readers {
 					readers[i] = ifMatchBackendReader(t, fmt.Sprintf("writer-%d", i))
 				}
@@ -113,7 +114,7 @@ func TestIfMatchBackendWrites(t *testing.T) {
 							t.Fatalf("writers %d and %d both replaced the same old ETag", winner, i)
 						}
 						winner = i
-					} else if !isErrPreconditionFailed(err) {
+					} else if !types.IsErrPreconditionFailed(err) {
 						t.Fatalf("writer %d: %v", i, err)
 					}
 				}
@@ -125,26 +126,26 @@ func TestIfMatchBackendWrites(t *testing.T) {
 
 			t.Run("multipart-rechecks-target-and-can-retry", func(t *testing.T) {
 				const key = "multipart"
-				old := put(t, key, "original", ObjectOptions{})
-				id, err := obj.NewMultipartUpload(ctx, bucket, key, ObjectOptions{})
+				old := put(t, key, "original", types.ObjectOptions{})
+				id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, "multipart body"), ObjectOptions{})
+				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, "multipart body"), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				unused, err := obj.PutObjectPart(ctx, bucket, key, id, 2, ifMatchBackendReader(t, "unused part"), ObjectOptions{})
+				unused, err := obj.PutObjectPart(ctx, bucket, key, id, 2, ifMatchBackendReader(t, "unused part"), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := []CompletePart{{PartNumber: 1, ETag: part.ETag}}
-				fresh := put(t, key, "intervening write", ObjectOptions{})
-				if _, err = obj.CompleteMultipartUpload(ctx, bucket, key, id, parts, match(old.ETag)); !isErrPreconditionFailed(err) {
+				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag}}
+				fresh := put(t, key, "intervening write", types.ObjectOptions{})
+				if _, err = obj.CompleteMultipartUpload(ctx, bucket, key, id, parts, match(old.ETag)); !types.IsErrPreconditionFailed(err) {
 					t.Fatalf("stale multipart completion: %v", err)
 				}
 				ifMatchBackendContents(t, obj, bucket, key, "intervening write")
-				listed, err := obj.ListObjectParts(ctx, bucket, key, id, 0, 100, ObjectOptions{})
+				listed, err := obj.ListObjectParts(ctx, bucket, key, id, 0, 100, types.ObjectOptions{})
 				if err != nil {
 					t.Fatalf("failed condition destroyed the upload: %v", err)
 				}
@@ -159,16 +160,16 @@ func TestIfMatchBackendWrites(t *testing.T) {
 
 			t.Run("multipart-competes-with-conditional-put", func(t *testing.T) {
 				const key = "multipart-race"
-				old := put(t, key, "original", ObjectOptions{})
-				id, err := obj.NewMultipartUpload(ctx, bucket, key, ObjectOptions{})
+				old := put(t, key, "original", types.ObjectOptions{})
+				id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, "multipart winner"), ObjectOptions{})
+				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, "multipart winner"), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := []CompletePart{{PartNumber: 1, ETag: part.ETag}}
+				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag}}
 				putReader := ifMatchBackendReader(t, "put winner")
 				start := make(chan struct{})
 				putDone, completeDone := make(chan error, 1), make(chan error, 1)
@@ -185,12 +186,12 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				close(start)
 				putErr, completeErr := <-putDone, <-completeDone
 				switch {
-				case putErr == nil && isErrPreconditionFailed(completeErr):
+				case putErr == nil && types.IsErrPreconditionFailed(completeErr):
 					ifMatchBackendContents(t, obj, bucket, key, "put winner")
-					if err := obj.AbortMultipartUpload(ctx, bucket, key, id, ObjectOptions{}); err != nil {
+					if err := obj.AbortMultipartUpload(ctx, bucket, key, id, types.ObjectOptions{}); err != nil {
 						t.Fatalf("losing multipart upload is no longer recoverable: %v", err)
 					}
-				case completeErr == nil && isErrPreconditionFailed(putErr):
+				case completeErr == nil && types.IsErrPreconditionFailed(putErr):
 					ifMatchBackendContents(t, obj, bucket, key, "multipart winner")
 				default:
 					t.Fatalf("conditional PUT/completion did not serialize: put=%v complete=%v", putErr, completeErr)
@@ -203,18 +204,18 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				}
 				const key = "duplicate-multipart"
 				const body = "completed exactly once"
-				put(t, key, "existing object", ObjectOptions{})
-				id, err := obj.NewMultipartUpload(ctx, bucket, key, ObjectOptions{})
+				put(t, key, "existing object", types.ObjectOptions{})
+				id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, body), ObjectOptions{})
+				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, body), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := []CompletePart{{PartNumber: 1, ETag: part.ETag}}
+				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag}}
 				type completion struct {
-					info ObjectInfo
+					info types.ObjectInfo
 					err  error
 				}
 				checked, release := make(chan struct{}), make(chan struct{})
@@ -223,9 +224,9 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				defer releaseFirst()
 				firstDone := make(chan completion, 1)
 				go func() {
-					info, err := obj.CompleteMultipartUpload(ctx, bucket, key, id, parts, ObjectOptions{IfMatch: &ObjectIfMatchCondition{
+					info, err := obj.CompleteMultipartUpload(ctx, bucket, key, id, parts, types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{
 						Any: true,
-						Authorize: func(ObjectInfo) error {
+						Authorize: func(types.ObjectInfo) error {
 							close(checked)
 							<-release
 							return nil
@@ -245,9 +246,9 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				secondChecked := make(chan struct{}, 1)
 				go func() {
 					close(started)
-					info, err := obj.CompleteMultipartUpload(ctx, bucket, key, id, parts, ObjectOptions{IfMatch: &ObjectIfMatchCondition{
+					info, err := obj.CompleteMultipartUpload(ctx, bucket, key, id, parts, types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{
 						Any: true,
-						Authorize: func(ObjectInfo) error {
+						Authorize: func(types.ObjectInfo) error {
 							secondChecked <- struct{}{}
 							return nil
 						},
@@ -267,7 +268,7 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				if first.err != nil {
 					t.Fatalf("first completion: %v", first.err)
 				}
-				if _, ok := second.err.(InvalidUploadID); !ok {
+				if _, ok := second.err.(types.InvalidUploadID); !ok {
 					t.Fatalf("consumed upload must fail with NoSuchUpload, got %T: %v", second.err, second.err)
 				}
 				select {
@@ -282,11 +283,11 @@ func TestIfMatchBackendWrites(t *testing.T) {
 			})
 
 			t.Run("deleted-target", func(t *testing.T) {
-				old := put(t, "deleted", "original", ObjectOptions{})
-				if _, err := obj.DeleteObject(ctx, bucket, "deleted", ObjectOptions{}); err != nil {
+				old := put(t, "deleted", "original", types.ObjectOptions{})
+				if _, err := obj.DeleteObject(ctx, bucket, "deleted", types.ObjectOptions{}); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := obj.PutObject(ctx, bucket, "deleted", ifMatchBackendReader(t, "unexpected"), match(old.ETag)); !isErrObjectNotFound(err) {
+				if _, err := obj.PutObject(ctx, bucket, "deleted", ifMatchBackendReader(t, "unexpected"), match(old.ETag)); !types.IsErrObjectNotFound(err) {
 					t.Fatalf("conditional PUT resurrected a deleted target: %v", err)
 				}
 			})
@@ -294,30 +295,30 @@ func TestIfMatchBackendWrites(t *testing.T) {
 			if _, ok := obj.(*erasureServerPools); ok {
 				t.Run("versioned-current-and-delete-marker", func(t *testing.T) {
 					const versionedBucket = "if-match-versions"
-					if err := obj.MakeBucketWithLocation(ctx, versionedBucket, BucketOptions{VersioningEnabled: true}); err != nil {
+					if err := obj.MakeBucketWithLocation(ctx, versionedBucket, types.BucketOptions{VersioningEnabled: true}); err != nil {
 						t.Fatal(err)
 					}
-					old, err := obj.PutObject(ctx, versionedBucket, "key", ifMatchBackendReader(t, "retained version"), ObjectOptions{Versioned: true})
+					old, err := obj.PutObject(ctx, versionedBucket, "key", ifMatchBackendReader(t, "retained version"), types.ObjectOptions{Versioned: true})
 					if err != nil {
 						t.Fatal(err)
 					}
-					marker, err := obj.DeleteObject(ctx, versionedBucket, "key", ObjectOptions{Versioned: true})
+					marker, err := obj.DeleteObject(ctx, versionedBucket, "key", types.ObjectOptions{Versioned: true})
 					if err != nil {
 						t.Fatal(err)
 					}
 					opts := match(old.ETag)
 					opts.Versioned = true
-					if _, err = obj.PutObject(ctx, versionedBucket, "key", ifMatchBackendReader(t, "unexpected"), opts); !isErrObjectNotFound(err) {
+					if _, err = obj.PutObject(ctx, versionedBucket, "key", ifMatchBackendReader(t, "unexpected"), opts); !types.IsErrObjectNotFound(err) {
 						t.Fatalf("matched a hidden historical version: %v", err)
 					}
-					if _, err = obj.DeleteObject(ctx, versionedBucket, "key", ObjectOptions{Versioned: true, VersionID: marker.VersionID}); err != nil {
+					if _, err = obj.DeleteObject(ctx, versionedBucket, "key", types.ObjectOptions{Versioned: true, VersionID: marker.VersionID}); err != nil {
 						t.Fatal(err)
 					}
 					if _, err = obj.PutObject(ctx, versionedBucket, "key", ifMatchBackendReader(t, "new current"), opts); err != nil {
 						t.Fatal(err)
 					}
 					ifMatchBackendContents(t, obj, versionedBucket, "key", "new current")
-					if _, err = obj.GetObjectInfo(ctx, versionedBucket, "key", ObjectOptions{VersionID: old.VersionID}); err != nil {
+					if _, err = obj.GetObjectInfo(ctx, versionedBucket, "key", types.ObjectOptions{VersionID: old.VersionID}); err != nil {
 						t.Fatalf("conditional replacement removed the old version: %v", err)
 					}
 				})
@@ -327,35 +328,35 @@ func TestIfMatchBackendWrites(t *testing.T) {
 }
 
 func TestIfMatchBackendHoldsCommitLock(t *testing.T) {
-	ExecObjectLayerTest(t, func(obj ObjectLayer, instance string, _ TestErrHandler) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {
 			ctx := context.Background()
 			const bucket = "if-match-commit-lock"
-			if err := obj.MakeBucketWithLocation(ctx, bucket, BucketOptions{}); err != nil {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			for _, operation := range []string{"put", "delete", "bulk-delete", "metadata-self-copy", "full-self-copy"} {
 				t.Run(operation, func(t *testing.T) {
-					old, err := obj.PutObject(ctx, bucket, operation, ifMatchBackendReader(t, "old body"), ObjectOptions{})
+					old, err := obj.PutObject(ctx, bucket, operation, ifMatchBackendReader(t, "old body"), types.ObjectOptions{})
 					if err != nil {
 						t.Fatal(err)
 					}
 					if operation == "bulk-delete" {
-						if _, err := obj.PutObject(ctx, bucket, "bulk-delete-other", ifMatchBackendReader(t, "other object"), ObjectOptions{}); err != nil {
+						if _, err := obj.PutObject(ctx, bucket, "bulk-delete-other", ifMatchBackendReader(t, "other object"), types.ObjectOptions{}); err != nil {
 							t.Fatal(err)
 						}
 					}
 					copyInfo := old.Clone()
-					copyInfo.metadataOnly = operation == "metadata-self-copy"
+					copyInfo.MetadataOnly = operation == "metadata-self-copy"
 					copyInfo.PutObjReader = ifMatchBackendReader(t, "old body")
 					ordinaryReader := ifMatchBackendReader(t, "ordinary write")
 					conditionalReader := ifMatchBackendReader(t, "conditional write")
 					checked, release := make(chan struct{}), make(chan struct{})
 					conditionalDone := make(chan error, 1)
 					go func() {
-						_, err := obj.PutObject(ctx, bucket, operation, conditionalReader, ObjectOptions{IfMatch: &ObjectIfMatchCondition{
+						_, err := obj.PutObject(ctx, bucket, operation, conditionalReader, types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{
 							ETag: old.ETag,
-							Authorize: func(ObjectInfo) error {
+							Authorize: func(types.ObjectInfo) error {
 								close(checked)
 								<-release
 								return nil
@@ -378,17 +379,17 @@ func TestIfMatchBackendHoldsCommitLock(t *testing.T) {
 						var err error
 						switch operation {
 						case "put":
-							_, err = obj.PutObject(ctx, bucket, operation, ordinaryReader, ObjectOptions{})
+							_, err = obj.PutObject(ctx, bucket, operation, ordinaryReader, types.ObjectOptions{})
 						case "delete":
-							_, err = obj.DeleteObject(ctx, bucket, operation, ObjectOptions{})
+							_, err = obj.DeleteObject(ctx, bucket, operation, types.ObjectOptions{})
 						case "bulk-delete":
-							_, errs := obj.DeleteObjects(ctx, bucket, []ObjectToDelete{{ObjectName: operation}, {ObjectName: "bulk-delete-other"}}, ObjectOptions{})
+							_, errs := obj.DeleteObjects(ctx, bucket, []types.ObjectToDelete{{ObjectName: operation}, {ObjectName: "bulk-delete-other"}}, types.ObjectOptions{})
 							err = errs[0]
 							if err == nil {
 								err = errs[1]
 							}
 						default:
-							_, err = obj.CopyObject(ctx, bucket, operation, bucket, operation, copyInfo, ObjectOptions{}, ObjectOptions{})
+							_, err = obj.CopyObject(ctx, bucket, operation, bucket, operation, copyInfo, types.ObjectOptions{}, types.ObjectOptions{})
 						}
 						competingDone <- err
 					}()
@@ -412,7 +413,7 @@ func TestIfMatchBackendHoldsCommitLock(t *testing.T) {
 					}
 					switch operation {
 					case "metadata-self-copy", "full-self-copy":
-						if !isErrPreconditionFailed(competingErr) {
+						if !types.IsErrPreconditionFailed(competingErr) {
 							t.Fatalf("copy accepted the source snapshot replaced by CAS: %v", competingErr)
 						}
 						ifMatchBackendContents(t, obj, bucket, operation, "conditional write")
@@ -425,7 +426,7 @@ func TestIfMatchBackendHoldsCommitLock(t *testing.T) {
 						if competingErr != nil {
 							t.Fatal(competingErr)
 						}
-						if _, err := obj.GetObjectInfo(ctx, bucket, operation, ObjectOptions{}); !isErrObjectNotFound(err) {
+						if _, err := obj.GetObjectInfo(ctx, bucket, operation, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 							t.Fatalf("delete did not follow conditional commit: %v", err)
 						}
 					}

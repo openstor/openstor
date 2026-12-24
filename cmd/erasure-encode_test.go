@@ -24,28 +24,29 @@ import (
 	"testing"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
-type badDisk struct{ StorageAPI }
+type badDisk struct{ types.StorageAPI }
 
 func (a badDisk) String() string {
 	return "bad-disk"
 }
 
 func (a badDisk) AppendFile(_ context.Context, _ string, _ string, _ []byte) error {
-	return errFaultyDisk
+	return types.ErrFaultyDisk
 }
 
 func (a badDisk) ReadFileStream(_ context.Context, _, _ string, _, _ int64) (io.ReadCloser, error) {
-	return nil, errFaultyDisk
+	return nil, types.ErrFaultyDisk
 }
 
-func (a badDisk) UpdateBloomFilter(_ context.Context, _, _ uint64) (*bloomFilterResponse, error) {
-	return nil, errFaultyDisk
+func (a badDisk) UpdateBloomFilter(_ context.Context, _, _ uint64) (*types.BloomFilterResponse, error) {
+	return nil, types.ErrFaultyDisk
 }
 
 func (a badDisk) CreateFile(_ context.Context, _, _ string, _ int64, _ io.Reader) error {
-	return errFaultyDisk
+	return types.ErrFaultyDisk
 }
 
 func (badDisk) Hostname() string {
@@ -59,29 +60,29 @@ var erasureEncodeTests = []struct {
 	onDisks, offDisks            int
 	blocksize, data              int64
 	offset                       int
-	algorithm                    BitrotAlgorithm
+	algorithm                    types.BitrotAlgorithm
 	shouldFail, shouldFailQuorum bool
 }{
-	{dataBlocks: 2, onDisks: 4, offDisks: 0, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 0, algorithm: BLAKE2b512, shouldFail: false, shouldFailQuorum: false},                             // 0
-	{dataBlocks: 3, onDisks: 6, offDisks: 0, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 1, algorithm: SHA256, shouldFail: false, shouldFailQuorum: false},                                 // 1
-	{dataBlocks: 4, onDisks: 8, offDisks: 2, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 2, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},                 // 2
-	{dataBlocks: 5, onDisks: 10, offDisks: 3, blocksize: int64(blockSizeV2), data: oneMiByte, offset: oneMiByte, algorithm: BLAKE2b512, shouldFail: false, shouldFailQuorum: false},                    // 3
-	{dataBlocks: 6, onDisks: 12, offDisks: 4, blocksize: int64(blockSizeV2), data: oneMiByte, offset: oneMiByte, algorithm: BLAKE2b512, shouldFail: false, shouldFailQuorum: false},                    // 4
-	{dataBlocks: 7, onDisks: 14, offDisks: 5, blocksize: int64(blockSizeV2), data: 0, offset: 0, shouldFail: false, algorithm: SHA256, shouldFailQuorum: false},                                        // 5
-	{dataBlocks: 8, onDisks: 16, offDisks: 7, blocksize: int64(blockSizeV2), data: 0, offset: 0, shouldFail: false, algorithm: DefaultBitrotAlgorithm, shouldFailQuorum: false},                        // 6
-	{dataBlocks: 2, onDisks: 4, offDisks: 2, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 0, algorithm: BLAKE2b512, shouldFail: false, shouldFailQuorum: true},                              // 7
-	{dataBlocks: 4, onDisks: 8, offDisks: 4, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 0, algorithm: SHA256, shouldFail: false, shouldFailQuorum: true},                                  // 8
-	{dataBlocks: 7, onDisks: 14, offDisks: 7, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 0, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: true},                 // 9
-	{dataBlocks: 8, onDisks: 16, offDisks: 8, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 0, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: true},                 // 10
-	{dataBlocks: 5, onDisks: 10, offDisks: 3, blocksize: int64(oneMiByte), data: oneMiByte, offset: 0, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},                  // 11
-	{dataBlocks: 3, onDisks: 6, offDisks: 1, blocksize: int64(blockSizeV2), data: oneMiByte, offset: oneMiByte / 2, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},     // 12
-	{dataBlocks: 2, onDisks: 4, offDisks: 0, blocksize: int64(oneMiByte / 2), data: oneMiByte, offset: oneMiByte/2 + 1, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false}, // 13
-	{dataBlocks: 4, onDisks: 8, offDisks: 0, blocksize: int64(oneMiByte - 1), data: oneMiByte, offset: oneMiByte - 1, algorithm: BLAKE2b512, shouldFail: false, shouldFailQuorum: false},               // 14
-	{dataBlocks: 8, onDisks: 12, offDisks: 2, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 2, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},                // 15
-	{dataBlocks: 8, onDisks: 10, offDisks: 1, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 0, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},                // 16
-	{dataBlocks: 10, onDisks: 14, offDisks: 0, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 17, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},              // 17
-	{dataBlocks: 2, onDisks: 6, offDisks: 2, blocksize: int64(oneMiByte), data: oneMiByte, offset: oneMiByte / 2, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},       // 18
-	{dataBlocks: 10, onDisks: 16, offDisks: 8, blocksize: int64(blockSizeV2), data: oneMiByte, offset: 0, algorithm: DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: true},                // 19
+	{dataBlocks: 2, onDisks: 4, offDisks: 0, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 0, algorithm: types.BLAKE2b512, shouldFail: false, shouldFailQuorum: false},                         // 0
+	{dataBlocks: 3, onDisks: 6, offDisks: 0, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 1, algorithm: types.SHA256, shouldFail: false, shouldFailQuorum: false},                             // 1
+	{dataBlocks: 4, onDisks: 8, offDisks: 2, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 2, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},             // 2
+	{dataBlocks: 5, onDisks: 10, offDisks: 3, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: oneMiByte, algorithm: types.BLAKE2b512, shouldFail: false, shouldFailQuorum: false},                // 3
+	{dataBlocks: 6, onDisks: 12, offDisks: 4, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: oneMiByte, algorithm: types.BLAKE2b512, shouldFail: false, shouldFailQuorum: false},                // 4
+	{dataBlocks: 7, onDisks: 14, offDisks: 5, blocksize: int64(types.BlockSizeV2), data: 0, offset: 0, shouldFail: false, algorithm: types.SHA256, shouldFailQuorum: false},                                    // 5
+	{dataBlocks: 8, onDisks: 16, offDisks: 7, blocksize: int64(types.BlockSizeV2), data: 0, offset: 0, shouldFail: false, algorithm: types.DefaultBitrotAlgorithm, shouldFailQuorum: false},                    // 6
+	{dataBlocks: 2, onDisks: 4, offDisks: 2, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 0, algorithm: types.BLAKE2b512, shouldFail: false, shouldFailQuorum: true},                          // 7
+	{dataBlocks: 4, onDisks: 8, offDisks: 4, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 0, algorithm: types.SHA256, shouldFail: false, shouldFailQuorum: true},                              // 8
+	{dataBlocks: 7, onDisks: 14, offDisks: 7, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 0, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: true},             // 9
+	{dataBlocks: 8, onDisks: 16, offDisks: 8, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 0, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: true},             // 10
+	{dataBlocks: 5, onDisks: 10, offDisks: 3, blocksize: int64(oneMiByte), data: oneMiByte, offset: 0, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},                    // 11
+	{dataBlocks: 3, onDisks: 6, offDisks: 1, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: oneMiByte / 2, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false}, // 12
+	{dataBlocks: 2, onDisks: 4, offDisks: 0, blocksize: int64(oneMiByte / 2), data: oneMiByte, offset: oneMiByte/2 + 1, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},   // 13
+	{dataBlocks: 4, onDisks: 8, offDisks: 0, blocksize: int64(oneMiByte - 1), data: oneMiByte, offset: oneMiByte - 1, algorithm: types.BLAKE2b512, shouldFail: false, shouldFailQuorum: false},                 // 14
+	{dataBlocks: 8, onDisks: 12, offDisks: 2, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 2, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},            // 15
+	{dataBlocks: 8, onDisks: 10, offDisks: 1, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 0, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},            // 16
+	{dataBlocks: 10, onDisks: 14, offDisks: 0, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 17, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},          // 17
+	{dataBlocks: 2, onDisks: 6, offDisks: 2, blocksize: int64(oneMiByte), data: oneMiByte, offset: oneMiByte / 2, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: false},         // 18
+	{dataBlocks: 10, onDisks: 16, offDisks: 8, blocksize: int64(types.BlockSizeV2), data: oneMiByte, offset: 0, algorithm: types.DefaultBitrotAlgorithm, shouldFail: false, shouldFailQuorum: true},            // 19
 }
 
 func TestErasureEncode(t *testing.T) {
@@ -139,7 +140,7 @@ func TestErasureEncode(t *testing.T) {
 				case *wholeBitrotWriter:
 					w.disk = badDisk{nil}
 				case *streamingBitrotWriter:
-					w.closeWithErr(errFaultyDisk)
+					w.closeWithErr(types.ErrFaultyDisk)
 				}
 			}
 			if test.offDisks > 0 {
@@ -166,17 +167,17 @@ func TestErasureEncode(t *testing.T) {
 // Benchmarks
 
 func benchmarkErasureEncode(data, parity, dataDown, parityDown int, size int64, b *testing.B) {
-	setup, err := newErasureTestSetup(data, parity, blockSizeV2)
+	setup, err := newErasureTestSetup(data, parity, types.BlockSizeV2)
 	if err != nil {
 		b.Fatalf("failed to create test setup: %v", err)
 	}
 	defer setup.Remove()
-	erasure, err := NewErasure(context.Background(), data, parity, blockSizeV2)
+	erasure, err := NewErasure(context.Background(), data, parity, types.BlockSizeV2)
 	if err != nil {
 		b.Fatalf("failed to create ErasureStorage: %v", err)
 	}
 	disks := setup.disks
-	buffer := make([]byte, blockSizeV2, 2*blockSizeV2)
+	buffer := make([]byte, types.BlockSizeV2, 2*types.BlockSizeV2)
 	content := make([]byte, size)
 
 	for i := 0; i < dataDown; i++ {
@@ -197,7 +198,7 @@ func benchmarkErasureEncode(data, parity, dataDown, parityDown int, size int64, 
 			}
 			disk.Delete(context.Background(), "testbucket", "object", false)
 			writers[i] = newBitrotWriter(disk, "testbucket", "object",
-				erasure.ShardFileSize(size), DefaultBitrotAlgorithm, erasure.ShardSize(), false)
+				erasure.ShardFileSize(size), types.DefaultBitrotAlgorithm, erasure.ShardSize(), false)
 		}
 		_, err := erasure.Encode(context.Background(), bytes.NewReader(content), writers, buffer, erasure.dataBlocks+1)
 		closeBitrotWriters(writers)

@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/storage/types"
 	color "github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
@@ -41,7 +42,7 @@ func getFormatStr(strLen int, padding int) string {
 	return "%" + formatStr
 }
 
-func mustGetStorageInfo(objAPI ObjectLayer) StorageInfo {
+func mustGetStorageInfo(objAPI types.ObjectLayer) types.StorageInfo {
 	storageInfo, _ := objAPI.StorageInfo(GlobalContext)
 	return storageInfo
 }
@@ -186,7 +187,7 @@ func printObjectAPIMsg() {
 }
 
 // Get formatted disk/storage info message.
-func getStorageInfoMsg(storageInfo StorageInfo) string {
+func getStorageInfoMsg(storageInfo types.StorageInfo) string {
 	var msg string
 	var mcMessage string
 	onlineDisks, offlineDisks := getOnlineOfflineDisksStats(storageInfo.Disks)
@@ -205,7 +206,7 @@ func getStorageInfoMsg(storageInfo StorageInfo) string {
 }
 
 // Prints startup message of storage capacity and erasure information.
-func printStorageInfo(storageInfo StorageInfo) {
+func printStorageInfo(storageInfo types.StorageInfo) {
 	if msg := getStorageInfoMsg(storageInfo); msg != "" {
 		if globalCLIContext.Quiet {
 			globalLogger.Info(msg)

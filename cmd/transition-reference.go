@@ -7,19 +7,18 @@ import (
 	"strings"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-const transitionReferenceKey = ReservedMetadataPrefixLower + "transition-reference"
-const transitionIdentityMetadata = "openstor-transition-id"
-const transitionDeleteIntentKey = ReservedMetadataPrefixLower + "transition-delete-intent"
-
 // transitionDeletionPending binds an irreversible delete to the exact durable
 // destination. A malformed or mismatched record must never authorize deletion.
-func transitionDeletionPending(oi ObjectInfo) (bool, error) {
-	raw := oi.UserDefined[transitionDeleteIntentKey]
+func transitionDeletionPending(oi types.ObjectInfo) (bool, error) {
+	raw := oi.UserDefined[types.TransitionDeleteIntentKey]
 	if raw == "" {
 		return false, nil
 	}
@@ -29,8 +28,8 @@ func transitionDeletionPending(oi ObjectInfo) (bool, error) {
 	if err != nil || !ok || !bucketJSONKeys(fields, "arn", "key", "versionId", "storageClass") {
 		return false, fmt.Errorf("invalid persisted transition deletion intent")
 	}
-	var intent TransitionedObject
-	if json.Unmarshal([]byte(raw), &intent) != nil || !intent.valid() || oi.DeleteMarker ||
+	var intent types.TransitionedObject
+	if json.Unmarshal([]byte(raw), &intent) != nil || !intent.Validate() || oi.DeleteMarker ||
 		(oi.TransitionStatus != lifecycle.TransitionPending && oi.TransitionStatus != lifecycle.TransitionComplete) ||
 		oi.TransitionedObject == nil || intent != *oi.TransitionedObject {
 		return false, fmt.Errorf("transition deletion intent does not match its persisted destination")
@@ -40,57 +39,16 @@ func transitionDeletionPending(oi ObjectInfo) (bool, error) {
 
 // lifecycleTransitionSupported bounds the durable target protocol to backends
 // that share the bucket metadata transaction used by conditional settings.
-func lifecycleTransitionSupported(object ObjectLayer) bool {
+func lifecycleTransitionSupported(object types.ObjectLayer) bool {
 	backend, ok := object.(*erasureServerPools)
 	return ok && backend.SinglePool() && !globalIsDistErasure
 }
 
-// TransitionedObject identifies one remote object independently of lifecycle
-// rules and the source version's position in the version history. It contains
-// no credentials. FileInfo's existing metadata map stores this record so the
-// storage RPC tuple format remains compatible.
-type TransitionedObject struct {
-	ARN          string `json:"arn"`
-	Key          string `json:"key"`
-	VersionID    string `json:"versionId,omitempty"`
-	StorageClass string `json:"storageClass,omitempty"`
+func lifecycleTargetLock(objAPI types.ObjectLayer, bucket string) storagelock.RWLocker {
+	return objAPI.NewNSLock(types.OpenStorMetaBucket, types.PathJoin(bucketConfigPrefix, bucket, ".targets.lock"))
 }
 
-func (r *TransitionedObject) valid() bool {
-	if r == nil || r.Key == "" {
-		return false
-	}
-	arn, err := madmin.ParseARN(r.ARN)
-	return err == nil && arn.Type == madmin.ILMService && arn.Bucket != ""
-}
-
-func parseTransitionedObject(meta map[string]string) *TransitionedObject {
-	var ref TransitionedObject
-	if json.Unmarshal([]byte(meta[transitionReferenceKey]), &ref) != nil || !ref.valid() {
-		return nil
-	}
-	return &ref
-}
-
-func setTransitionedObject(meta map[string]string, ref *TransitionedObject) error {
-	if ref == nil {
-		return nil
-	}
-	if !ref.valid() || meta == nil {
-		return fmt.Errorf("invalid transition reference")
-	}
-	data, err := json.Marshal(ref)
-	if err == nil {
-		meta[transitionReferenceKey] = string(data)
-	}
-	return err
-}
-
-func lifecycleTargetLock(objAPI ObjectLayer, bucket string) RWLocker {
-	return objAPI.NewNSLock(openstorMetaBucket, pathJoin(bucketConfigPrefix, bucket, ".targets.lock"))
-}
-
-func lifecycleObjectOpts(oi ObjectInfo) lifecycle.ObjectOpts {
+func lifecycleObjectOpts(oi types.ObjectInfo) lifecycle.ObjectOpts {
 	return lifecycle.ObjectOpts{
 		Name: oi.Name, UserTags: oi.UserTags, ModTime: oi.ModTime,
 		VersionID: oi.VersionID, IsLatest: oi.IsLatest, DeleteMarker: oi.DeleteMarker,
@@ -103,49 +61,49 @@ func lifecycleObjectOpts(oi ObjectInfo) lifecycle.ObjectOpts {
 // Legacy records have no durable destination. Only an unambiguous matching
 // current-transition target can be used; a missing or ambiguous configuration
 // fails without changing source metadata or guessing another destination.
-func transitionReference(ctx context.Context, bucket, object string, oi ObjectInfo) (*TransitionedObject, error) {
+func transitionReference(ctx context.Context, bucket, object string, oi types.ObjectInfo) (*types.TransitionedObject, error) {
 	if oi.TransitionedObject != nil {
-		if !oi.TransitionedObject.valid() {
+		if !oi.TransitionedObject.Validate() {
 			return nil, fmt.Errorf("invalid persisted transition reference")
 		}
 		ref := *oi.TransitionedObject
 		return &ref, nil
 	}
-	if oi.UserDefined[transitionReferenceKey] != "" {
+	if oi.UserDefined[types.TransitionReferenceKey] != "" {
 		return nil, fmt.Errorf("corrupt persisted transition reference")
 	}
 	lc, err := globalLifecycleSys.Get(bucket)
 	if err != nil {
 		return nil, err
 	}
-	var ref *TransitionedObject
+	var ref *types.TransitionedObject
 	for _, rule := range lc.FilterActionableRules(lifecycleObjectOpts(oi)) {
 		if rule.Transition.StorageClass == "" {
 			continue
 		}
 		arn := globalBucketTargetSys.GetRemoteArnWithLabel(ctx, bucket, rule.Transition.StorageClass)
 		if arn == nil || arn.Type != madmin.ILMService {
-			return nil, BucketRemoteTargetNotFound{Bucket: bucket}
+			return nil, types.BucketRemoteTargetNotFound{Bucket: bucket}
 		}
 		if ref != nil && ref.ARN != arn.String() {
 			return nil, fmt.Errorf("legacy transition destination is ambiguous")
 		}
-		ref = &TransitionedObject{ARN: arn.String(), Key: object, VersionID: oi.VersionID, StorageClass: rule.Transition.StorageClass}
+		ref = &types.TransitionedObject{ARN: arn.String(), Key: object, VersionID: oi.VersionID, StorageClass: rule.Transition.StorageClass}
 	}
 	if ref == nil {
-		return nil, BucketRemoteTargetNotFound{Bucket: bucket}
+		return nil, types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
 	return ref, nil
 }
 
-func transitionClient(ctx context.Context, sourceBucket string, ref *TransitionedObject) (*TargetClient, string, error) {
-	if !ref.valid() {
+func transitionClient(ctx context.Context, sourceBucket string, ref *types.TransitionedObject) (*TargetClient, string, error) {
+	if !ref.Validate() {
 		return nil, "", fmt.Errorf("invalid transition reference")
 	}
 	arn, _ := madmin.ParseARN(ref.ARN)
 	clnt := globalBucketTargetSys.GetRemoteTargetClientForBucket(ctx, sourceBucket, ref.ARN)
 	if clnt == nil {
-		return nil, "", BucketRemoteTargetNotFound{Bucket: arn.Bucket}
+		return nil, "", types.BucketRemoteTargetNotFound{Bucket: arn.Bucket}
 	}
 	return clnt, arn.Bucket, nil
 }
@@ -159,9 +117,9 @@ func isRemoteObjectMissing(err error) bool {
 // before removing its metadata. A failed remote operation leaves the durable
 // reference available for a retry. Creating a source delete marker retains the
 // old version and therefore must not delete its remote data.
-func cleanupTransitionBeforeDelete(ctx context.Context, oi ObjectInfo, opts ObjectOptions) error {
+func cleanupTransitionBeforeDelete(ctx context.Context, oi types.ObjectInfo, opts types.ObjectOptions) error {
 	if opts.TransitionStatus != "" || oi.TransitionStatus == "" || oi.DeleteMarker ||
-		(!opts.VersionPurgeStatus.Empty() && opts.VersionPurgeStatus != Complete) ||
+		(!opts.VersionPurgeStatus.Empty() && opts.VersionPurgeStatus != types.Complete) ||
 		(opts.VersionID == "" && (opts.Versioned || opts.VersionSuspended && normalizeTransitionVersion(oi.VersionID) != "")) {
 		return nil
 	}
@@ -203,16 +161,16 @@ func cleanupTransitionBeforeDelete(ctx context.Context, oi ObjectInfo, opts Obje
 		// the continued existence of the lifecycle rule or a remote HEAD guess.
 		obj := newObjectLayerFn()
 		if obj == nil {
-			return errServerNotInitialized
+			return types.ErrServerNotInitialized
 		}
 		intent, err := json.Marshal(ref)
 		if err != nil {
 			return err
 		}
-		_, err = obj.PutObjectMetadata(ctx, oi.Bucket, oi.Name, ObjectOptions{
+		_, err = obj.PutObjectMetadata(ctx, oi.Bucket, oi.Name, types.ObjectOptions{
 			VersionID: oi.VersionID, MTime: oi.ModTime, NoLock: true,
 			TransitionExpected: &oi, TransitionedObject: ref,
-			UserDefined: map[string]string{transitionDeleteIntentKey: string(intent)},
+			UserDefined: map[string]string{types.TransitionDeleteIntentKey: string(intent)},
 		})
 		if err != nil {
 			return err
@@ -227,7 +185,7 @@ func cleanupTransitionBeforeDelete(ctx context.Context, oi ObjectInfo, opts Obje
 
 func remoteTransitionIdentity(meta map[string][]string, key string) bool {
 	for name, values := range meta {
-		if strings.EqualFold(name, "X-Amz-Meta-"+transitionIdentityMetadata) && len(values) == 1 && values[0] == key {
+		if strings.EqualFold(name, "X-Amz-Meta-"+types.TransitionIdentityMetadata) && len(values) == 1 && values[0] == key {
 			return true
 		}
 	}

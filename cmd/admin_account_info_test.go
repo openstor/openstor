@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -30,16 +31,17 @@ import (
 // AccountInfo only reads the bucket list and the optional usage snapshot. Keep
 // those storage inputs deterministic while exercising real SigV4, JWT and IAM.
 type accountInfoTestObjectLayer struct {
-	ObjectLayer
-	buckets []BucketInfo
+	types.ObjectLayer
+
+	buckets []types.BucketInfo
 }
 
-func (o accountInfoTestObjectLayer) ListBuckets(context.Context) ([]BucketInfo, error) {
+func (o accountInfoTestObjectLayer) ListBuckets(context.Context) ([]types.BucketInfo, error) {
 	return o.buckets, nil
 }
 
-func (o accountInfoTestObjectLayer) GetObjectNInfo(_ context.Context, bucket, object string, _ *HTTPRangeSpec, _ http.Header, _ LockType, _ ObjectOptions) (*GetObjectReader, error) {
-	return nil, ObjectNotFound{Bucket: bucket, Object: object}
+func (o accountInfoTestObjectLayer) GetObjectNInfo(_ context.Context, bucket, object string, _ *types.HTTPRangeSpec, _ http.Header, _ types.LockType, _ types.ObjectOptions) (*types.GetObjectReader, error) {
+	return nil, types.ObjectNotFound{Bucket: bucket, Object: object}
 }
 
 func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
@@ -61,7 +63,7 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 	globalActiveCred = auth.Credentials{AccessKey: "account-info-root", SecretKey: "account-info-root-secret"}
 	globalNotificationSys = &NotificationSys{}
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	objectAPI := accountInfoTestObjectLayer{buckets: []BucketInfo{
+	objectAPI := accountInfoTestObjectLayer{buckets: []types.BucketInfo{
 		{Name: "read-bucket", Created: created},
 		{Name: "write-bucket", Created: created},
 		{Name: "hidden-bucket", Created: created},
@@ -172,7 +174,7 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 		}
 	})
 	// Pin the original cause: root is still deliberately absent from IAM.
-	if _, err := globalIAMSys.PolicyDBGet(globalActiveCred.AccessKey, false); !errors.Is(err, errNoSuchUser) {
+	if _, err := globalIAMSys.PolicyDBGet(globalActiveCred.AccessKey, false); !errors.Is(err, types.ErrNoSuchUser) {
 		t.Fatalf("root IAM lookup=%v, want errNoSuchUser", err)
 	}
 

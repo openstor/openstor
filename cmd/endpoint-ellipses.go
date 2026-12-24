@@ -24,6 +24,7 @@ import (
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/config"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/ellipses"
 	"github.com/openstor/openstor/pkg/env"
 )
@@ -131,7 +132,7 @@ func possibleSetCountsWithSymmetry(setCounts []uint64, argPatterns []ellipses.Ar
 // indexes (total sets)
 func getSetIndexes(args []string, totalSizes []uint64, customSetDriveCount uint64, argPatterns []ellipses.ArgPattern) (setIndexes [][]uint64, err error) {
 	if len(totalSizes) == 0 || len(args) == 0 {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 
 	setIndexes = make([][]uint64, len(totalSizes))
@@ -338,10 +339,10 @@ var (
 // CreateServerEndpoints - validates and creates new endpoints from input args, supports
 // both ellipses and without ellipses transparently.
 func createServerEndpoints(serverAddr string, args ...string) (
-	endpointServerPools EndpointServerPools, setupType SetupType, err error) {
+	endpointServerPools types.EndpointServerPools, setupType SetupType, err error) {
 
 	if len(args) == 0 {
-		return nil, -1, errInvalidArgument
+		return nil, -1, types.ErrInvalidArgument
 	}
 
 	if !ellipses.HasEllipses(args...) {
@@ -353,7 +354,7 @@ func createServerEndpoints(serverAddr string, args ...string) (
 		if err != nil {
 			return nil, -1, err
 		}
-		endpointServerPools = append(endpointServerPools, PoolEndpoints{
+		endpointServerPools = append(endpointServerPools, types.PoolEndpoints{
 			SetCount:     len(setArgs),
 			DrivesPerSet: len(setArgs[0]),
 			Endpoints:    endpointList,
@@ -373,14 +374,14 @@ func createServerEndpoints(serverAddr string, args ...string) (
 		if err != nil {
 			return nil, -1, err
 		}
-		if err = endpointServerPools.Add(PoolEndpoints{
+		if err = endpointServerPools.Add(types.PoolEndpoints{
 			SetCount:     len(setArgs),
 			DrivesPerSet: len(setArgs[0]),
 			Endpoints:    endpointList,
 		}); err != nil {
 			return nil, -1, err
 		}
-		foundPrevLocal = endpointList.atleastOneEndpointLocal()
+		foundPrevLocal = atleastOneEndpointLocal(endpointList)
 		if setupType == UnknownSetupType {
 			setupType = gotSetupType
 		}

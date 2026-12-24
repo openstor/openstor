@@ -23,6 +23,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 type scanStatus uint8
@@ -245,5 +247,5 @@ func (m *metacache) delete(ctx context.Context) {
 		globalLogger.LogIf(ctx, errors.New("metacache.delete: expected objAPI to be *erasureServerPools"))
 		return
 	}
-	ez.deleteAll(ctx, openstorMetaBucket, metacachePrefixForID(m.bucket, m.id))
+	ez.deleteAll(ctx, types.OpenStorMetaBucket, metacachePrefixForID(m.bucket, m.id))
 }

@@ -29,6 +29,9 @@ import (
 	"sync"
 	"time"
 
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/types"
+
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/pkg/auth"
@@ -92,7 +95,7 @@ func newIAMFormatVersion1() iamFormat {
 }
 
 func getIAMFormatFilePath() string {
-	return iamConfigPrefix + SlashSeparator + iamFormatFile
+	return iamConfigPrefix + types.SlashSeparator + iamFormatFile
 }
 
 func getUserIdentityPath(user string, userType IAMUserType) string {
@@ -105,30 +108,30 @@ func getUserIdentityPath(user string, userType IAMUserType) string {
 	default:
 		basePath = iamConfigUsersPrefix
 	}
-	return pathJoin(basePath, user, iamIdentityFile)
+	return types.PathJoin(basePath, user, iamIdentityFile)
 }
 
 func getGroupInfoPath(group string) string {
-	return pathJoin(iamConfigGroupsPrefix, group, iamGroupMembersFile)
+	return types.PathJoin(iamConfigGroupsPrefix, group, iamGroupMembersFile)
 }
 
 func getPolicyDocPath(name string) string {
-	return pathJoin(iamConfigPoliciesPrefix, name, iamPolicyFile)
+	return types.PathJoin(iamConfigPoliciesPrefix, name, iamPolicyFile)
 }
 
 // getMappedPolicyPath returns the persistent storage key for a user/group
 // policy mapping.
 func getMappedPolicyPath(name string, userType IAMUserType, isGroup bool) string {
 	if isGroup {
-		return pathJoin(iamConfigPolicyDBGroupsPrefix, name+".json")
+		return types.PathJoin(iamConfigPolicyDBGroupsPrefix, name+".json")
 	}
 	switch userType {
 	case srvAccUser:
-		return pathJoin(iamConfigPolicyDBServiceAccountsPrefix, name+".json")
+		return types.PathJoin(iamConfigPolicyDBServiceAccountsPrefix, name+".json")
 	case stsUser:
-		return pathJoin(iamConfigPolicyDBSTSUsersPrefix, name+".json")
+		return types.PathJoin(iamConfigPolicyDBSTSUsersPrefix, name+".json")
 	default:
-		return pathJoin(iamConfigPolicyDBUsersPrefix, name+".json")
+		return types.PathJoin(iamConfigPolicyDBUsersPrefix, name+".json")
 	}
 }
 
@@ -272,20 +275,20 @@ type IAMStorageAPI interface {
 // storage, it is removed from in-memory maps as well - this
 // simplifies the implementation for group removal. This is called
 // only via IAM notifications.
-func (sys *IAMSys) LoadGroup(_ ObjectLayer, group string) error {
+func (sys *IAMSys) LoadGroup(_ types.ObjectLayer, group string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
 	defer sys.store.unlock()
 
 	err := sys.store.loadGroup(context.Background(), group, sys.iamGroupsMap)
-	if err != nil && err != errNoSuchGroup {
+	if err != nil && err != types.ErrNoSuchGroup {
 		return err
 	}
 
-	if err == errNoSuchGroup {
+	if err == types.ErrNoSuchGroup {
 		// group does not exist - so remove from memory.
 		sys.removeGroupFromMembershipsMap(group)
 		delete(sys.iamGroupsMap, group)
@@ -308,9 +311,9 @@ func (sys *IAMSys) LoadGroup(_ ObjectLayer, group string) error {
 }
 
 // LoadPolicy reloads a canned policy from backend storage.
-func (sys *IAMSys) LoadPolicy(_ ObjectLayer, policyName string) error {
+func (sys *IAMSys) LoadPolicy(_ types.ObjectLayer, policyName string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
@@ -321,9 +324,9 @@ func (sys *IAMSys) LoadPolicy(_ ObjectLayer, policyName string) error {
 
 // LoadPolicyMapping - loads the mapped policy for a user or group
 // from storage into server memory.
-func (sys *IAMSys) LoadPolicyMapping(_ ObjectLayer, userOrGroup string, isGroup bool) error {
+func (sys *IAMSys) LoadPolicyMapping(_ types.ObjectLayer, userOrGroup string, isGroup bool) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
@@ -337,7 +340,7 @@ func (sys *IAMSys) LoadPolicyMapping(_ ObjectLayer, userOrGroup string, isGroup 
 	}
 
 	// Ignore policy not mapped error
-	if err != nil && err != errNoSuchPolicy {
+	if err != nil && err != types.ErrNoSuchPolicy {
 		return err
 	}
 
@@ -345,9 +348,9 @@ func (sys *IAMSys) LoadPolicyMapping(_ ObjectLayer, userOrGroup string, isGroup 
 }
 
 // LoadUser reloads a user from backend storage.
-func (sys *IAMSys) LoadUser(_ ObjectLayer, accessKey string, userType IAMUserType) error {
+func (sys *IAMSys) LoadUser(_ types.ObjectLayer, accessKey string, userType IAMUserType) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
@@ -359,7 +362,7 @@ func (sys *IAMSys) LoadUser(_ ObjectLayer, accessKey string, userType IAMUserTyp
 	}
 	err = sys.store.loadMappedPolicy(context.Background(), accessKey, userType, false, sys.iamUserPolicyMap)
 	// Ignore policy not mapped error
-	if err != nil && err != errNoSuchPolicy {
+	if err != nil && err != types.ErrNoSuchPolicy {
 		return err
 	}
 
@@ -369,7 +372,7 @@ func (sys *IAMSys) LoadUser(_ ObjectLayer, accessKey string, userType IAMUserTyp
 // LoadServiceAccount reloads a service account from backend storage.
 func (sys *IAMSys) LoadServiceAccount(accessKey string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
@@ -384,7 +387,7 @@ func (sys *IAMSys) LoadServiceAccount(accessKey string) error {
 }
 
 // InitStore initializes IAM stores
-func (sys *IAMSys) InitStore(objAPI ObjectLayer) {
+func (sys *IAMSys) InitStore(objAPI types.ObjectLayer) {
 	sys.Lock()
 	defer sys.Unlock()
 	sys.store = newIAMObjectStore(objAPI)
@@ -514,7 +517,7 @@ func (sys *IAMSys) Load(ctx context.Context, store IAMStorageAPI) error {
 }
 
 // Init - initializes config system by reading entries from config/iam
-func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
+func (sys *IAMSys) Init(ctx context.Context, objAPI types.ObjectLayer) {
 	// Initialize IAM store
 	sys.InitStore(objAPI)
 
@@ -524,10 +527,10 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 	defer cancel()
 
 	// Hold the lock for migration only.
-	txnLk := objAPI.NewNSLock(openstorMetaBucket, openstorConfigPrefix+"/iam.lock")
+	txnLk := objAPI.NewNSLock(types.OpenStorMetaBucket, openstorConfigPrefix+"/iam.lock")
 
 	// allocate dynamic timeout once before the loop
-	iamLockTimeout := newDynamicTimeout(5*time.Second, 3*time.Second)
+	iamLockTimeout := storagelock.NewDynamicTimeout(5*time.Second, 3*time.Second)
 
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 
@@ -572,18 +575,18 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 // DeletePolicy deletes a canned policy from backend storage.
 func (sys *IAMSys) DeletePolicy(policyName string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	if policyName == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	sys.store.lock()
 	defer sys.store.unlock()
 
 	err := sys.store.deletePolicyDoc(context.Background(), policyName)
-	if err == errNoSuchPolicy {
+	if err == types.ErrNoSuchPolicy {
 		// Ignore error if policy is already deleted.
 		err = nil
 	}
@@ -626,7 +629,7 @@ func (sys *IAMSys) DeletePolicy(policyName string) error {
 // InfoPolicy - expands the canned policy into its JSON structure.
 func (sys *IAMSys) InfoPolicy(policyName string) (iampolicy.Policy, error) {
 	if !sys.Initialized() {
-		return iampolicy.Policy{}, errServerNotInitialized
+		return iampolicy.Policy{}, types.ErrServerNotInitialized
 	}
 
 	sys.store.rlock()
@@ -634,7 +637,7 @@ func (sys *IAMSys) InfoPolicy(policyName string) (iampolicy.Policy, error) {
 
 	v, ok := sys.iamPolicyDocsMap[policyName]
 	if !ok {
-		return iampolicy.Policy{}, errNoSuchPolicy
+		return iampolicy.Policy{}, types.ErrNoSuchPolicy
 	}
 
 	return v, nil
@@ -643,7 +646,7 @@ func (sys *IAMSys) InfoPolicy(policyName string) (iampolicy.Policy, error) {
 // ListPolicies - lists all canned policies.
 func (sys *IAMSys) ListPolicies() (map[string]iampolicy.Policy, error) {
 	if !sys.Initialized() {
-		return nil, errServerNotInitialized
+		return nil, types.ErrServerNotInitialized
 	}
 
 	<-sys.configLoaded
@@ -662,11 +665,11 @@ func (sys *IAMSys) ListPolicies() (map[string]iampolicy.Policy, error) {
 // SetPolicy - sets a new name policy.
 func (sys *IAMSys) SetPolicy(policyName string, p iampolicy.Policy) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	if p.IsEmpty() || policyName == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	sys.store.lock()
@@ -683,7 +686,7 @@ func (sys *IAMSys) SetPolicy(policyName string, p iampolicy.Policy) error {
 // DeleteUser - delete user (only for long-term users not STS users).
 func (sys *IAMSys) DeleteUser(accessKey string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	// First we remove the user from their groups.
@@ -727,7 +730,7 @@ func (sys *IAMSys) DeleteUser(accessKey string) error {
 	// It is ok to ignore deletion error on the mapped policy
 	sys.store.deleteMappedPolicy(context.Background(), accessKey, regularUser, false)
 	err := sys.store.deleteUserIdentity(context.Background(), accessKey, regularUser)
-	if err == errNoSuchUser {
+	if err == types.ErrNoSuchUser {
 		// ignore if user is already deleted.
 		err = nil
 	}
@@ -766,7 +769,7 @@ func (sys *IAMSys) CurrentPolicies(policyName string) string {
 // SetTempUser - set temporary user credentials, these credentials have an expiry.
 func (sys *IAMSys) SetTempUser(accessKey string, cred auth.Credentials, policyName string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	ttl := int64(cred.Expiration.Sub(UTCNow()).Seconds())
@@ -777,7 +780,7 @@ func (sys *IAMSys) SetTempUser(accessKey string, cred auth.Credentials, policyNa
 		combinedPolicy := sys.GetCombinedPolicy(mp.toSlice()...)
 
 		if combinedPolicy.IsEmpty() {
-			return fmt.Errorf("specified policy %s, not found %w", policyName, errNoSuchPolicy)
+			return fmt.Errorf("specified policy %s, not found %w", policyName, types.ErrNoSuchPolicy)
 		}
 
 		sys.store.lock()
@@ -806,7 +809,7 @@ func (sys *IAMSys) SetTempUser(accessKey string, cred auth.Credentials, policyNa
 // ListUsers - list all users.
 func (sys *IAMSys) ListUsers() (map[string]madmin.UserInfo, error) {
 	if !sys.Initialized() {
-		return nil, errServerNotInitialized
+		return nil, types.ErrServerNotInitialized
 	}
 
 	<-sys.configLoaded
@@ -836,7 +839,7 @@ func (sys *IAMSys) ListUsers() (map[string]madmin.UserInfo, error) {
 // IsTempUser - returns if given key is a temporary user.
 func (sys *IAMSys) IsTempUser(name string) (bool, string, error) {
 	if !sys.Initialized() {
-		return false, "", errServerNotInitialized
+		return false, "", types.ErrServerNotInitialized
 	}
 
 	sys.store.rlock()
@@ -844,7 +847,7 @@ func (sys *IAMSys) IsTempUser(name string) (bool, string, error) {
 
 	cred, found := sys.iamUsersMap[name]
 	if !found {
-		return false, "", errNoSuchUser
+		return false, "", types.ErrNoSuchUser
 	}
 
 	if cred.IsTemp() {
@@ -857,7 +860,7 @@ func (sys *IAMSys) IsTempUser(name string) (bool, string, error) {
 // IsServiceAccount - returns if given key is a service account
 func (sys *IAMSys) IsServiceAccount(name string) (bool, string, error) {
 	if !sys.Initialized() {
-		return false, "", errServerNotInitialized
+		return false, "", types.ErrServerNotInitialized
 	}
 
 	sys.store.rlock()
@@ -865,7 +868,7 @@ func (sys *IAMSys) IsServiceAccount(name string) (bool, string, error) {
 
 	cred, found := sys.iamUsersMap[name]
 	if !found {
-		return false, "", errNoSuchUser
+		return false, "", types.ErrNoSuchUser
 	}
 
 	if cred.IsServiceAccount() {
@@ -878,7 +881,7 @@ func (sys *IAMSys) IsServiceAccount(name string) (bool, string, error) {
 // GetUserInfo - get info on a user.
 func (sys *IAMSys) GetUserInfo(name string) (u madmin.UserInfo, err error) {
 	if !sys.Initialized() {
-		return u, errServerNotInitialized
+		return u, types.ErrServerNotInitialized
 	}
 
 	select {
@@ -892,11 +895,11 @@ func (sys *IAMSys) GetUserInfo(name string) (u madmin.UserInfo, err error) {
 
 	cred, found := sys.iamUsersMap[name]
 	if !found {
-		return u, errNoSuchUser
+		return u, types.ErrNoSuchUser
 	}
 
 	if cred.IsTemp() || cred.IsServiceAccount() {
-		return u, errIAMActionNotAllowed
+		return u, types.ErrIAMActionNotAllowed
 	}
 
 	return madmin.UserInfo{
@@ -915,11 +918,11 @@ func (sys *IAMSys) GetUserInfo(name string) (u madmin.UserInfo, err error) {
 // SetUserStatus - sets current user status, supports disabled or enabled.
 func (sys *IAMSys) SetUserStatus(accessKey string, status madmin.AccountStatus) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	if status != madmin.AccountEnabled && status != madmin.AccountDisabled {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	sys.store.lock()
@@ -927,11 +930,11 @@ func (sys *IAMSys) SetUserStatus(accessKey string, status madmin.AccountStatus) 
 
 	cred, ok := sys.iamUsersMap[accessKey]
 	if !ok {
-		return errNoSuchUser
+		return types.ErrNoSuchUser
 	}
 
 	if cred.IsTemp() || cred.IsServiceAccount() {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 
 	uinfo := newUserIdentity(auth.Credentials{
@@ -1036,7 +1039,7 @@ type newServiceAccountOpts struct {
 // NewServiceAccount - create a new service account
 func (sys *IAMSys) NewServiceAccount(_ context.Context, parentUser string, groups []string, opts newServiceAccountOpts) (auth.Credentials, error) {
 	if !sys.Initialized() {
-		return auth.Credentials{}, errServerNotInitialized
+		return auth.Credentials{}, types.ErrServerNotInitialized
 	}
 
 	var policyBuf []byte
@@ -1063,20 +1066,20 @@ func (sys *IAMSys) NewServiceAccount(_ context.Context, parentUser string, group
 // Caller holds the persistence write lock.
 func (sys *IAMSys) newServiceAccountLocked(parentUser string, groups []string, opts newServiceAccountOpts, policyBuf []byte) (auth.Credentials, error) {
 	if parentUser == globalActiveCred.AccessKey {
-		return auth.Credentials{}, errIAMActionNotAllowed
+		return auth.Credentials{}, types.ErrIAMActionNotAllowed
 	}
 
 	cr, ok := sys.iamUsersMap[parentUser]
 	externalTemporarySelf := opts.allowExternalParent && ok && cr.IsTemp() && cr.ParentUser == ""
 	if !ok || !cr.IsValid() || cr.Status == auth.AccountOff || (!externalTemporarySelf && cr.IsTemp()) || cr.IsServiceAccount() || cr.ParentUser != "" {
-		return auth.Credentials{}, errIAMActionNotAllowed
+		return auth.Credentials{}, types.ErrIAMActionNotAllowed
 	}
 	if !ok {
 	}
 
 	// Disallow service accounts to further create more service accounts.
 	if cr.IsServiceAccount() {
-		return auth.Credentials{}, errIAMActionNotAllowed
+		return auth.Credentials{}, types.ErrIAMActionNotAllowed
 	}
 
 	m := make(map[string]interface{})
@@ -1098,7 +1101,7 @@ func (sys *IAMSys) newServiceAccountLocked(parentUser string, groups []string, o
 		// Explicit keys must satisfy namespace absence before credential generation:
 		// native user keys can exceed the generated service-key length limit.
 		if opts.accessKey == globalActiveCred.AccessKey {
-			return auth.Credentials{}, errIAMActionNotAllowed
+			return auth.Credentials{}, types.ErrIAMActionNotAllowed
 		}
 		if _, exists := sys.iamUsersMap[opts.accessKey]; exists {
 			return auth.Credentials{}, errIAMCreateExists
@@ -1111,7 +1114,7 @@ func (sys *IAMSys) newServiceAccountLocked(parentUser string, groups []string, o
 		return auth.Credentials{}, err
 	}
 	if cred.AccessKey == globalActiveCred.AccessKey {
-		return auth.Credentials{}, errIAMActionNotAllowed
+		return auth.Credentials{}, types.ErrIAMActionNotAllowed
 	}
 	if _, exists := sys.iamUsersMap[cred.AccessKey]; exists {
 		return auth.Credentials{}, errIAMCreateExists
@@ -1140,7 +1143,7 @@ type updateServiceAccountOpts struct {
 // UpdateServiceAccount - edit a service account
 func (sys *IAMSys) UpdateServiceAccount(_ context.Context, accessKey string, opts updateServiceAccountOpts) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
@@ -1148,7 +1151,7 @@ func (sys *IAMSys) UpdateServiceAccount(_ context.Context, accessKey string, opt
 
 	cr, ok := sys.iamUsersMap[accessKey]
 	if !ok || !cr.IsServiceAccount() {
-		return errNoSuchServiceAccount
+		return types.ErrNoSuchServiceAccount
 	}
 
 	if opts.secretKey != "" {
@@ -1195,7 +1198,7 @@ func (sys *IAMSys) UpdateServiceAccount(_ context.Context, accessKey string, opt
 // ListServiceAccounts - lists all services accounts associated to a specific user
 func (sys *IAMSys) ListServiceAccounts(_ context.Context, accessKey string) ([]auth.Credentials, error) {
 	if !sys.Initialized() {
-		return nil, errServerNotInitialized
+		return nil, types.ErrServerNotInitialized
 	}
 
 	<-sys.configLoaded
@@ -1219,7 +1222,7 @@ func (sys *IAMSys) ListServiceAccounts(_ context.Context, accessKey string) ([]a
 // GetServiceAccount - gets information about a service account
 func (sys *IAMSys) GetServiceAccount(_ context.Context, accessKey string) (auth.Credentials, *iampolicy.Policy, error) {
 	if !sys.Initialized() {
-		return auth.Credentials{}, nil, errServerNotInitialized
+		return auth.Credentials{}, nil, types.ErrServerNotInitialized
 	}
 
 	sys.store.rlock()
@@ -1227,7 +1230,7 @@ func (sys *IAMSys) GetServiceAccount(_ context.Context, accessKey string) (auth.
 
 	sa, ok := sys.iamUsersMap[accessKey]
 	if !ok || !sa.IsServiceAccount() {
-		return auth.Credentials{}, nil, errNoSuchServiceAccount
+		return auth.Credentials{}, nil, types.ErrNoSuchServiceAccount
 	}
 
 	var embeddedPolicy *iampolicy.Policy
@@ -1258,7 +1261,7 @@ func (sys *IAMSys) GetServiceAccount(_ context.Context, accessKey string) (auth.
 // DeleteServiceAccount - delete a service account
 func (sys *IAMSys) DeleteServiceAccount(_ context.Context, accessKey string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
@@ -1271,7 +1274,7 @@ func (sys *IAMSys) DeleteServiceAccount(_ context.Context, accessKey string) err
 
 	// It is ok to ignore deletion error on the mapped policy
 	err := sys.store.deleteUserIdentity(context.Background(), accessKey, srvAccUser)
-	if err != nil && !errors.Is(err, errNoSuchUser) {
+	if err != nil && !errors.Is(err, types.ErrNoSuchUser) {
 		return err
 	}
 
@@ -1284,7 +1287,7 @@ func (sys *IAMSys) DeleteServiceAccount(_ context.Context, accessKey string) err
 // they shall be rewritten with new inputs.
 func (sys *IAMSys) CreateUser(accessKey string, uinfo madmin.UserInfo) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	// SECURITY (CVE-2023-27589): never allow creating an IAM user whose access
@@ -1292,7 +1295,7 @@ func (sys *IAMSys) CreateUser(accessKey string, uinfo madmin.UserInfo) error {
 	// the root credential in the IAM subsystem and permanently disable root
 	// access. Matches upstream fix minio/minio#16803.
 	if accessKey == globalActiveCred.AccessKey {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 
 	sys.store.lock()
@@ -1300,7 +1303,7 @@ func (sys *IAMSys) CreateUser(accessKey string, uinfo madmin.UserInfo) error {
 
 	cr, ok := sys.iamUsersMap[accessKey]
 	if cr.IsTemp() && ok {
-		return errIAMActionNotAllowed
+		return types.ErrIAMActionNotAllowed
 	}
 
 	u := newUserIdentity(auth.Credentials{
@@ -1334,7 +1337,7 @@ func (sys *IAMSys) CreateUser(accessKey string, uinfo madmin.UserInfo) error {
 // SetUserSecretKey - sets user secret key
 func (sys *IAMSys) SetUserSecretKey(accessKey string, secretKey string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
@@ -1342,7 +1345,7 @@ func (sys *IAMSys) SetUserSecretKey(accessKey string, secretKey string) error {
 
 	cred, ok := sys.iamUsersMap[accessKey]
 	if !ok {
-		return errNoSuchUser
+		return types.ErrNoSuchUser
 	}
 
 	cred.SecretKey = secretKey
@@ -1436,11 +1439,11 @@ func (sys *IAMSys) GetUser(accessKey string) (cred auth.Credentials, ok bool) {
 // needed. No error if user(s) already are in the group.
 func (sys *IAMSys) AddUsersToGroup(group string, members []string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	if group == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	sys.store.lock()
@@ -1450,10 +1453,10 @@ func (sys *IAMSys) AddUsersToGroup(group string, members []string) error {
 	for _, member := range members {
 		cr, ok := sys.iamUsersMap[member]
 		if !ok {
-			return errNoSuchUser
+			return types.ErrNoSuchUser
 		}
 		if cr.IsTemp() {
-			return errIAMActionNotAllowed
+			return types.ErrIAMActionNotAllowed
 		}
 	}
 
@@ -1495,11 +1498,11 @@ func (sys *IAMSys) AddUsersToGroup(group string, members []string) error {
 // given, and the group is empty, deletes the group as well.
 func (sys *IAMSys) RemoveUsersFromGroup(group string, members []string) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	if group == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	sys.store.lock()
@@ -1509,21 +1512,21 @@ func (sys *IAMSys) RemoveUsersFromGroup(group string, members []string) error {
 	for _, member := range members {
 		cr, ok := sys.iamUsersMap[member]
 		if !ok {
-			return errNoSuchUser
+			return types.ErrNoSuchUser
 		}
 		if cr.IsTemp() {
-			return errIAMActionNotAllowed
+			return types.ErrIAMActionNotAllowed
 		}
 	}
 
 	gi, ok := sys.iamGroupsMap[group]
 	if !ok {
-		return errNoSuchGroup
+		return types.ErrNoSuchGroup
 	}
 
 	// Check if attempting to delete a non-empty group.
 	if len(members) == 0 && len(gi.Members) != 0 {
-		return errGroupNotEmpty
+		return types.ErrGroupNotEmpty
 	}
 
 	if len(members) == 0 {
@@ -1531,10 +1534,10 @@ func (sys *IAMSys) RemoveUsersFromGroup(group string, members []string) error {
 
 		// Remove the group from storage. First delete the
 		// mapped policy. No-mapped-policy case is ignored.
-		if err := sys.store.deleteMappedPolicy(context.Background(), group, regularUser, true); err != nil && err != errNoSuchPolicy {
+		if err := sys.store.deleteMappedPolicy(context.Background(), group, regularUser, true); err != nil && err != types.ErrNoSuchPolicy {
 			return err
 		}
-		if err := sys.store.deleteGroupInfo(context.Background(), group); err != nil && err != errNoSuchGroup {
+		if err := sys.store.deleteGroupInfo(context.Background(), group); err != nil && err != types.ErrNoSuchGroup {
 			return err
 		}
 
@@ -1573,19 +1576,19 @@ func (sys *IAMSys) RemoveUsersFromGroup(group string, members []string) error {
 // SetGroupStatus - enable/disabled a group
 func (sys *IAMSys) SetGroupStatus(group string, enabled bool) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
 	defer sys.store.unlock()
 
 	if group == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	gi, ok := sys.iamGroupsMap[group]
 	if !ok {
-		return errNoSuchGroup
+		return types.ErrNoSuchGroup
 	}
 
 	if enabled {
@@ -1604,7 +1607,7 @@ func (sys *IAMSys) SetGroupStatus(group string, enabled bool) error {
 // GetGroupDescription - builds up group description
 func (sys *IAMSys) GetGroupDescription(group string) (gd madmin.GroupDesc, err error) {
 	if !sys.Initialized() {
-		return gd, errServerNotInitialized
+		return gd, types.ErrServerNotInitialized
 	}
 
 	ps, err := sys.PolicyDBGet(group, true)
@@ -1619,7 +1622,7 @@ func (sys *IAMSys) GetGroupDescription(group string) (gd madmin.GroupDesc, err e
 
 	gi, ok := sys.iamGroupsMap[group]
 	if !ok {
-		return gd, errNoSuchGroup
+		return gd, types.ErrNoSuchGroup
 	}
 
 	return madmin.GroupDesc{
@@ -1633,7 +1636,7 @@ func (sys *IAMSys) GetGroupDescription(group string) (gd madmin.GroupDesc, err e
 // ListGroups - lists groups.
 func (sys *IAMSys) ListGroups() (r []string, err error) {
 	if !sys.Initialized() {
-		return r, errServerNotInitialized
+		return r, types.ErrServerNotInitialized
 	}
 
 	<-sys.configLoaded
@@ -1652,7 +1655,7 @@ func (sys *IAMSys) ListGroups() (r []string, err error) {
 // PolicyDBSet - sets a policy for a user or group in the PolicyDB.
 func (sys *IAMSys) PolicyDBSet(name, policy string, isGroup bool) error {
 	if !sys.Initialized() {
-		return errServerNotInitialized
+		return types.ErrServerNotInitialized
 	}
 
 	sys.store.lock()
@@ -1665,23 +1668,23 @@ func (sys *IAMSys) PolicyDBSet(name, policy string, isGroup bool) error {
 // has sys.Lock(). If policy == "", then policy mapping is removed.
 func (sys *IAMSys) policyDBSet(name, policyName string, userType IAMUserType, isGroup bool) error {
 	if name == "" {
-		return errInvalidArgument
+		return types.ErrInvalidArgument
 	}
 
 	if !isGroup {
 		if _, ok := sys.iamUsersMap[name]; !ok {
-			return errNoSuchUser
+			return types.ErrNoSuchUser
 		}
 	} else {
 		if _, ok := sys.iamGroupsMap[name]; !ok {
-			return errNoSuchGroup
+			return types.ErrNoSuchGroup
 		}
 	}
 
 	// Handle policy mapping removal
 	if policyName == "" {
 		err := sys.store.deleteMappedPolicy(context.Background(), name, userType, isGroup)
-		if err != nil && err != errNoSuchPolicy {
+		if err != nil && err != types.ErrNoSuchPolicy {
 			return err
 		}
 		if !isGroup {
@@ -1695,8 +1698,8 @@ func (sys *IAMSys) policyDBSet(name, policyName string, userType IAMUserType, is
 	mp := newMappedPolicy(policyName)
 	for _, policy := range mp.toSlice() {
 		if _, found := sys.iamPolicyDocsMap[policy]; !found {
-			globalLogger.LogIf(GlobalContext, fmt.Errorf("%w: (%s)", errNoSuchPolicy, policy))
-			return errNoSuchPolicy
+			globalLogger.LogIf(GlobalContext, fmt.Errorf("%w: (%s)", types.ErrNoSuchPolicy, policy))
+			return types.ErrNoSuchPolicy
 		}
 	}
 
@@ -1716,11 +1719,11 @@ func (sys *IAMSys) policyDBSet(name, policyName string, userType IAMUserType, is
 // given, policies associated with them are included as well.
 func (sys *IAMSys) PolicyDBGet(name string, isGroup bool, groups ...string) ([]string, error) {
 	if !sys.Initialized() {
-		return nil, errServerNotInitialized
+		return nil, types.ErrServerNotInitialized
 	}
 
 	if name == "" {
-		return nil, errInvalidArgument
+		return nil, types.ErrInvalidArgument
 	}
 
 	sys.store.rlock()
@@ -1754,7 +1757,7 @@ func (sys *IAMSys) policyDBGet(name string, isGroup bool) (policies []string, er
 	if isGroup {
 		g, ok := sys.iamGroupsMap[name]
 		if !ok {
-			return nil, errNoSuchGroup
+			return nil, types.ErrNoSuchGroup
 		}
 		if g.Status == statusDisabled {
 			return nil, nil
@@ -1764,7 +1767,7 @@ func (sys *IAMSys) policyDBGet(name string, isGroup bool) (policies []string, er
 
 	u, ok := sys.iamUsersMap[name]
 	if !ok {
-		return nil, errNoSuchUser
+		return nil, types.ErrNoSuchUser
 	}
 	if !u.IsValid() {
 		return nil, nil

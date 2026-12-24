@@ -27,19 +27,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 func renameAllBucketMetacache(epPath string) error {
 	// Rename all previous `.openstor.sys/buckets/<bucketname>/.metacache` to
 	// to `.openstor.sys/tmp/` for deletion.
-	return readDirFn(pathJoin(epPath, openstorMetaBucket, bucketMetaPrefix), func(name string, typ os.FileMode) error {
+	return readDirFn(types.PathJoin(epPath, types.OpenStorMetaBucket, types.BucketMetaPrefix), func(name string, typ os.FileMode) error {
 		if typ == os.ModeDir {
-			tmpMetacacheOld := pathutil.Join(epPath, openstorMetaTmpDeletedBucket, mustGetUUID())
-			if err := renameAll(pathJoin(epPath, openstorMetaBucket, metacachePrefixForID(name, slashSeparator)),
-				tmpMetacacheOld); err != nil && err != errFileNotFound {
-				return fmt.Errorf("unable to rename (%s -> %s) %w",
-					pathJoin(epPath, openstorMetaBucket+metacachePrefixForID(openstorMetaBucket, slashSeparator)),
-					tmpMetacacheOld,
+			tmpMetacacheOld := pathutil.Join(epPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID())
+			if err := renameAll(types.PathJoin(epPath, types.OpenStorMetaBucket, metacachePrefixForID(name, slashSeparator)), tmpMetacacheOld); err != nil && err != types.ErrFileNotFound {
+				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaBucket+metacachePrefixForID(types.OpenStorMetaBucket, slashSeparator)), tmpMetacacheOld,
 					osErrToFileErr(err))
 			}
 		}
@@ -62,7 +61,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 	// Marker is set validate pre-condition.
 	if o.Marker != "" && o.Prefix != "" {
 		// Marker not common with prefix is not implemented. Send an empty response
-		if !HasPrefix(o.Marker, o.Prefix) {
+		if !types.HasPrefix(o.Marker, o.Prefix) {
 			return entries, io.EOF
 		}
 	}
@@ -76,7 +75,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 	// along // with the prefix. On a flat namespace with 'prefix'
 	// as '/' we don't have any entries, since all the keys are
 	// of form 'keyName/...'
-	if strings.HasPrefix(o.Prefix, SlashSeparator) {
+	if strings.HasPrefix(o.Prefix, types.SlashSeparator) {
 		return entries, io.EOF
 	}
 

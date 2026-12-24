@@ -21,11 +21,13 @@ import (
 	"fmt"
 	"hash"
 	"io"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Implementation to calculate bitrot for the whole file.
 type wholeBitrotWriter struct {
-	disk      StorageAPI
+	disk      types.StorageAPI
 	volume    string
 	filePath  string
 	shardSize int64 // This is the shard size of the erasure logic
@@ -51,18 +53,18 @@ func (b *wholeBitrotWriter) Close() error {
 }
 
 // Returns whole-file bitrot writer.
-func newWholeBitrotWriter(disk StorageAPI, volume, filePath string, algo BitrotAlgorithm, shardSize int64) io.WriteCloser {
+func newWholeBitrotWriter(disk types.StorageAPI, volume, filePath string, algo types.BitrotAlgorithm, shardSize int64) io.WriteCloser {
 	return &wholeBitrotWriter{disk, volume, filePath, shardSize, algo.New()}
 }
 
 // Implementation to verify bitrot for the whole file.
 type wholeBitrotReader struct {
-	disk       StorageAPI
+	disk       types.StorageAPI
 	volume     string
 	filePath   string
-	verifier   *BitrotVerifier // Holds the bit-rot info
-	tillOffset int64           // Affects the length of data requested in disk.ReadFile depending on Read()'s offset
-	buf        []byte          // Holds bit-rot verified data
+	verifier   *types.BitrotVerifier // Holds the bit-rot info
+	tillOffset int64                 // Affects the length of data requested in disk.ReadFile depending on Read()'s offset
+	buf        []byte                // Holds bit-rot verified data
 }
 
 func (b *wholeBitrotReader) ReadAt(buf []byte, offset int64) (n int, err error) {
@@ -74,8 +76,8 @@ func (b *wholeBitrotReader) ReadAt(buf []byte, offset int64) (n int, err error) 
 		}
 	}
 	if len(b.buf) < len(buf) {
-		globalLogger.LogIf(GlobalContext, fmt.Errorf("Disk: %s -> %s/%s returned %w", b.disk, b.volume, b.filePath, errLessData))
-		return 0, errLessData
+		globalLogger.LogIf(GlobalContext, fmt.Errorf("Disk: %s -> %s/%s returned %w", b.disk, b.volume, b.filePath, types.ErrLessData))
+		return 0, types.ErrLessData
 	}
 	n = copy(buf, b.buf)
 	b.buf = b.buf[n:]
@@ -83,12 +85,12 @@ func (b *wholeBitrotReader) ReadAt(buf []byte, offset int64) (n int, err error) 
 }
 
 // Returns whole-file bitrot reader.
-func newWholeBitrotReader(disk StorageAPI, volume, filePath string, algo BitrotAlgorithm, tillOffset int64, sum []byte) *wholeBitrotReader {
+func newWholeBitrotReader(disk types.StorageAPI, volume, filePath string, algo types.BitrotAlgorithm, tillOffset int64, sum []byte) *wholeBitrotReader {
 	return &wholeBitrotReader{
 		disk:       disk,
 		volume:     volume,
 		filePath:   filePath,
-		verifier:   &BitrotVerifier{algo, sum},
+		verifier:   types.NewBitrotVerifier(algo, sum),
 		tillOffset: tillOffset,
 		buf:        nil,
 	}
