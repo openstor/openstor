@@ -169,7 +169,7 @@ func TestPath2BucketObjectName(t *testing.T) {
 	for _, testCase := range testCases {
 		testCase := testCase
 		t.Run("", func(t *testing.T) {
-			bucketName, objectName := path2BucketObject(testCase.path)
+			bucketName, objectName := types.Path2BucketObject(testCase.path)
 			if bucketName != testCase.bucket {
 				t.Errorf("failed expected bucket name \"%s\", got \"%s\"", testCase.bucket, bucketName)
 			}

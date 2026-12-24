@@ -18,11 +18,13 @@ package cmd
 
 import (
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 func TestNewRequestID(t *testing.T) {
 	// Ensure that it returns an alphanumeric result of length 16.
-	var id = mustGetRequestID(UTCNow())
+	var id = mustGetRequestID(types.UTCNow())
 
 	if len(id) != 16 {
 		t.Fail()

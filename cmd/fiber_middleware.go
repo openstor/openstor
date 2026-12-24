@@ -125,7 +125,7 @@ func setTimeValidityHandlerFiber(c fiber.Ctx) error {
 			atomic.AddUint64(&globalHTTPStats.rejectedRequestsTime, 1)
 			return nil
 		}
-		curTime := UTCNow()
+		curTime := types.UTCNow()
 		if curTime.Sub(amzDate) > globalMaxSkewTime || amzDate.Sub(curTime) > globalMaxSkewTime {
 			writeErrorResponseFiber(c.Context(), c, errorCodes.ToAPIErr(ErrRequestTimeTooSkewed))
 			atomic.AddUint64(&globalHTTPStats.rejectedRequestsTime, 1)

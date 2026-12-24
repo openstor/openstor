@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -93,7 +94,7 @@ func TestNativeRelationshipRevisionRejectsIdenticalRecreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	sys.store.rlock()
-	before, err := sys.nativeRelationshipsLocked("user", "aba-native", UTCNow())
+	before, err := sys.nativeRelationshipsLocked("user", "aba-native", types.UTCNow())
 	sys.store.runlock()
 	if err != nil {
 		t.Fatal(err)

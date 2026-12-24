@@ -347,7 +347,7 @@ func bucketUsageMetricsPrometheus(ch chan<- prometheus.Metric) {
 		return
 	}
 
-	dataUsageInfo, err := loadDataUsageFromBackend(GlobalContext, objLayer)
+	dataUsageInfo, err := cmdXLRuntime().LoadDataUsageFromBackend(GlobalContext, objLayer)
 	if err != nil {
 		return
 	}

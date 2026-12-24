@@ -261,7 +261,7 @@ func conditionalMatchRequest(t *testing.T, signature, method, target, data strin
 	case "presigned":
 		request = signer.PreSignV4(*request, credentials.AccessKey, credentials.SecretKey, "", globalServerRegion, 60)
 	case "streaming":
-		now := UTCNow()
+		now := types.UTCNow()
 		var seed string
 		seed, err = signStreamingRequest(request, credentials.AccessKey, credentials.SecretKey, now)
 		if err == nil {

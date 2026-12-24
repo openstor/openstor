@@ -98,7 +98,7 @@ func isSupportedJWTClaim(name string) bool {
 }
 
 func getConditionValues(r *http.Request, lc string, username string, claims map[string]interface{}) map[string][]string {
-	currTime := UTCNow()
+	currTime := types.UTCNow()
 
 	principalType := "Anonymous"
 	if username != "" {

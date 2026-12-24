@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -34,27 +34,27 @@ const (
 )
 
 // storeDataUsageInBackend will store all objects sent on the gui channel until closed.
-func storeDataUsageInBackend(ctx context.Context, objAPI types.ObjectLayer, dui <-chan madmin.DataUsageInfo) {
+func (rt *Runtime) StoreDataUsageInBackend(ctx context.Context, objAPI types.ObjectLayer, dui <-chan madmin.DataUsageInfo) {
 	for dataUsageInfo := range dui {
 		dataUsageJSON, err := json.Marshal(dataUsageInfo)
 		if err != nil {
-			globalLogger.LogIf(ctx, err)
+			rt.logIf(ctx, err)
 			continue
 		}
 		size := int64(len(dataUsageJSON))
 		r, err := hash.NewReader(bytes.NewReader(dataUsageJSON), size, "", "", size)
 		if err != nil {
-			globalLogger.LogIf(ctx, err)
+			rt.logIf(ctx, err)
 			continue
 		}
 		_, err = objAPI.PutObject(ctx, types.DataUsageBucket, dataUsageObjName, types.NewPutObjReader(r), types.ObjectOptions{})
 		if !types.IsErrBucketNotFound(err) {
-			globalLogger.LogIf(ctx, err)
+			rt.logIf(ctx, err)
 		}
 	}
 }
 
-func loadDataUsageFromBackend(ctx context.Context, objAPI types.ObjectLayer) (madmin.DataUsageInfo, error) {
+func (rt *Runtime) LoadDataUsageFromBackend(ctx context.Context, objAPI types.ObjectLayer) (madmin.DataUsageInfo, error) {
 	r, err := objAPI.GetObjectNInfo(ctx, types.DataUsageBucket, dataUsageObjName, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
 		if types.IsErrObjectNotFound(err) || types.IsErrBucketNotFound(err) {

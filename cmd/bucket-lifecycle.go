@@ -382,7 +382,7 @@ func prepareTransitionLocked(ctx context.Context, objectAPI types.ObjectLayer, q
 	if arn == nil || arn.Type != madmin.ILMService {
 		return types.ObjectInfo{}, types.BucketRemoteTargetNotFound{Bucket: oi.Bucket}
 	}
-	ref := &types.TransitionedObject{ARN: arn.String(), Key: "openstor-tier/" + mustGetUUID(), StorageClass: selection.StorageClass}
+	ref := &types.TransitionedObject{ARN: arn.String(), Key: "openstor-tier/" + types.MustGetUUID(), StorageClass: selection.StorageClass}
 	clnt, remoteBucket, err := transitionClient(ctx, oi.Bucket, ref)
 	if err != nil {
 		return types.ObjectInfo{}, err
@@ -392,7 +392,7 @@ func prepareTransitionLocked(ctx context.Context, objectAPI types.ObjectLayer, q
 		return types.ObjectInfo{}, err
 	}
 	if versioning.Status == "Enabled" {
-		ref.VersionID = mustGetUUID()
+		ref.VersionID = types.MustGetUUID()
 	}
 	if err = pinLifecycleTarget(ctx, objectAPI, oi.Bucket, oi, ref); err != nil {
 		return types.ObjectInfo{}, err
@@ -718,8 +718,8 @@ func restoreTransitionedObjectLocked(ctx context.Context, bucket, object string,
 type transitionRestoreEventContextKey struct{}
 
 func withTransitionRestoreEvent(ctx context.Context, args eventArgs) context.Context {
-	args.ReqParams = cloneMSS(args.ReqParams)
-	args.RespElements = cloneMSS(args.RespElements)
+	args.ReqParams = types.CloneMSS(args.ReqParams)
+	args.RespElements = types.CloneMSS(args.RespElements)
 	return context.WithValue(ctx, transitionRestoreEventContextKey{}, args)
 }
 
@@ -750,7 +750,7 @@ func beginTransitionRestore(ctx context.Context, objAPI types.ObjectLayer, bucke
 		return types.ObjectInfo{}, false, errTransitionRestoreInProgress
 	}
 	alreadyRestored := !oi.RestoreExpires.IsZero() && time.Now().Before(oi.RestoreExpires)
-	meta := cloneMSS(oi.UserDefined)
+	meta := types.CloneMSS(oi.UserDefined)
 	now := time.Now().UTC()
 	meta[xhttp.AmzRestoreExpiryDays] = strconv.Itoa(days)
 	meta[xhttp.AmzRestoreRequestDate] = now.Format(http.TimeFormat)

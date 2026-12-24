@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -171,7 +172,7 @@ func TestListOnlineDisks(t *testing.T) {
 	}
 
 	object := "object"
-	data := bytes.Repeat([]byte("a"), smallFileThreshold*16)
+	data := bytes.Repeat([]byte("a"), types.SmallFileThreshold*16)
 	z := obj.(*erasureServerPools)
 	erasureDisks := z.serverPools[0].sets[0].getDisks()
 	for i, test := range testCases {
@@ -338,7 +339,7 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 		t.Fatalf("Failed to make a bucket %v", err)
 	}
 
-	data := bytes.Repeat([]byte("a"), smallFileThreshold/2)
+	data := bytes.Repeat([]byte("a"), types.SmallFileThreshold/2)
 	z := obj.(*erasureServerPools)
 	erasureDisks := z.serverPools[0].sets[0].getDisks()
 	for i, test := range testCases {
@@ -365,7 +366,7 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 				partsMetadata[j].ModTime = test.modTimes[j]
 			}
 
-			if erasureDisks, err = writeUniqueFileInfo(ctx, erasureDisks, bucket, object, partsMetadata, diskCount(erasureDisks)); err != nil {
+			if erasureDisks, err = writeUniqueFileInfo(ctx, erasureDisks, bucket, object, partsMetadata, types.DiskCount(erasureDisks)); err != nil {
 				t.Fatal(ctx, err)
 			}
 
@@ -381,9 +382,9 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 					// and check if that disk
 					// appears in outDatedDisks.
 					tamperedIndex = index
-					dErr := erasureDisks[index].Delete(context.Background(), bucket, types.PathJoin(object, xlStorageFormatFile), false)
+					dErr := erasureDisks[index].Delete(context.Background(), bucket, types.PathJoin(object, xl.XLStorageFormatFile), false)
 					if dErr != nil {
-						t.Fatalf("Failed to delete %s - %v", types.PathJoin(object, xlStorageFormatFile), dErr)
+						t.Fatalf("Failed to delete %s - %v", types.PathJoin(object, xl.XLStorageFormatFile), dErr)
 					}
 					break
 				}
@@ -397,7 +398,7 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 					// and check if that disk
 					// appears in outDatedDisks.
 					tamperedIndex = index
-					filePath := types.PathJoin(erasureDisks[index].String(), bucket, object, xlStorageFormatFile)
+					filePath := types.PathJoin(erasureDisks[index].String(), bucket, object, xl.XLStorageFormatFile)
 					f, err := os.OpenFile(filePath, os.O_WRONLY|os.O_SYNC, 0)
 					if err != nil {
 						t.Fatalf("Failed to open %s: %s\n", filePath, err)
@@ -469,7 +470,7 @@ func TestDisksWithAllParts(t *testing.T) {
 
 	_, errs := readAllFileInfo(ctx, erasureDisks, bucket, object, "", false)
 	readQuorum := len(erasureDisks) / 2
-	if reducedErr := reduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
+	if reducedErr := types.ReduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
 		t.Fatalf("Failed to read xl meta data %v", reducedErr)
 	}
 

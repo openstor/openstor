@@ -24,6 +24,7 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -84,12 +85,12 @@ func (fsRuntimeHooks) ScanBucket(ctx context.Context, api types.ObjectLayer, fsP
 	if !ok {
 		return cache, types.ErrInvalidArgument
 	}
-	return scanDataFolder(ctx, fsPath, cache, func(item scannerItem) (types.SizeSummary, error) {
-		oi, size, err := provider.UsageObjectInfo(item.bucket, item.objectPath())
+	return cmdXLRuntime().ScanDataFolder(ctx, fsPath, cache, func(item *xl.ScannerItem) (types.SizeSummary, error) {
+		oi, size, err := provider.UsageObjectInfo(item.Bucket, item.ObjectPath())
 		if err != nil {
 			return types.SizeSummary{}, types.ErrSkipFile
 		}
-		sz := item.applyActions(ctx, api, actionMeta{oi: oi})
+		sz := cmdXLRuntime().ApplyActions(ctx, api, item, oi, false)
 		if sz >= 0 {
 			return types.SizeSummary{TotalSize: sz}, nil
 		}

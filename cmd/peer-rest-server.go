@@ -600,7 +600,7 @@ func (s *peerRESTServer) CycleServerBloomFilterHandler(w http.ResponseWriter, r 
 		s.writeErrorResponse(w, err)
 		return
 	}
-	bf, err := intDataUpdateTracker.cycleFilter(ctx, req)
+	bf, err := intDataUpdateTracker.CycleFilter(ctx, req)
 	if err != nil {
 		s.writeErrorResponse(w, err)
 		return
@@ -838,7 +838,7 @@ func (s *peerRESTServer) ListenHandler(w http.ResponseWriter, r *http.Request) {
 		eventNames = append(eventNames, eventName)
 	}
 
-	rulesMap := event.NewRulesMap(eventNames, pattern, event.TargetID{ID: mustGetUUID()})
+	rulesMap := event.NewRulesMap(eventNames, pattern, event.TargetID{ID: types.MustGetUUID()})
 
 	w.WriteHeader(http.StatusOK)
 	w.(http.Flusher).Flush()

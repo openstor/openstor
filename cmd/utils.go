@@ -60,46 +60,7 @@ func request2BucketObjectName(r *http.Request) (bucketName, objectName string) {
 		globalLogger.CriticalIf(GlobalContext, err)
 	}
 
-	return path2BucketObject(path)
-}
-
-// path2BucketObjectWithBasePath returns bucket and prefix, if any,
-// of a 'path'. basePath is trimmed from the front of the 'path'.
-func path2BucketObjectWithBasePath(basePath, path string) (bucket, prefix string) {
-	path = strings.TrimPrefix(path, basePath)
-	path = strings.TrimPrefix(path, types.SlashSeparator)
-	m := strings.Index(path, types.SlashSeparator)
-	if m < 0 {
-		return path, ""
-	}
-	return path[:m], path[m+len(types.SlashSeparator):]
-}
-
-func path2BucketObject(s string) (bucket, prefix string) {
-	return path2BucketObjectWithBasePath("", s)
-}
-
-func getReadQuorum(drive int) int {
-	return drive - getDefaultParityBlocks(drive)
-}
-
-func getWriteQuorum(drive int) int {
-	parity := getDefaultParityBlocks(drive)
-	quorum := drive - parity
-	if quorum == parity {
-		quorum++
-	}
-	return quorum
-}
-
-// cloneMSS will clone a map[string]string.
-// If input is nil an empty map is returned, not nil.
-func cloneMSS(v map[string]string) map[string]string {
-	r := make(map[string]string, len(v))
-	for k, v := range v {
-		r[k] = v
-	}
-	return r
+	return types.Path2BucketObject(path)
 }
 
 // URI scheme constants.
@@ -401,14 +362,9 @@ func isFile(path string) bool {
 	return false
 }
 
-// UTCNow - returns current UTC time.
-func UTCNow() time.Time {
-	return time.Now().UTC()
-}
-
 // GenETag - generate UUID based ETag
 func GenETag() string {
-	return ToS3ETag(getMD5Hash([]byte(mustGetUUID())))
+	return ToS3ETag(getMD5Hash([]byte(types.MustGetUUID())))
 }
 
 // ToS3ETag - return checksum to ETag
@@ -797,70 +753,6 @@ func iamPolicyClaimNameOpenID() string {
 
 func iamPolicyClaimNameSA() string {
 	return "sa-policy"
-}
-
-// timedValue contains a synchronized value that is considered valid
-// for a specific amount of time.
-// An Update function must be set to provide an updated value when needed.
-type timedValue struct {
-	// Update must return an updated value.
-	// If an error is returned the cached value is not set.
-	// Only one caller will call this function at any time, others will be blocking.
-	// The returned value can no longer be modified once returned.
-	// Should be set before calling Get().
-	Update func() (interface{}, error)
-
-	// TTL for a cached value.
-	// If not set 1 second TTL is assumed.
-	// Should be set before calling Get().
-	TTL time.Duration
-
-	// Once can be used to initialize values for lazy initialization.
-	// Should be set before calling Get().
-	Once sync.Once
-
-	// Managed values.
-	value      interface{}
-	lastUpdate time.Time
-	mu         sync.RWMutex
-}
-
-// Get will return a cached value or fetch a new one.
-// If the Update function returns an error the value is forwarded as is and not cached.
-func (t *timedValue) Get() (interface{}, error) {
-	v := t.get()
-	if v != nil {
-		return v, nil
-	}
-
-	v, err := t.Update()
-	if err != nil {
-		return v, err
-	}
-
-	t.update(v)
-	return v, nil
-}
-
-func (t *timedValue) get() (v interface{}) {
-	ttl := t.TTL
-	if ttl <= 0 {
-		ttl = time.Second
-	}
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	v = t.value
-	if time.Since(t.lastUpdate) < ttl {
-		return v
-	}
-	return nil
-}
-
-func (t *timedValue) update(v interface{}) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.value = v
-	t.lastUpdate = time.Now()
 }
 
 // On OpenStor a directory object is stored as a regular object with "__XLDIR__" suffix.

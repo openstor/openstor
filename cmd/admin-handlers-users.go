@@ -1076,7 +1076,7 @@ func (a adminAPIHandlers) AccountInfoHandler(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Load the latest calculated data usage
-	dataUsageInfo, err := loadDataUsageFromBackend(ctx, objectAPI)
+	dataUsageInfo, err := cmdXLRuntime().LoadDataUsageFromBackend(ctx, objectAPI)
 	if err != nil {
 		// log the error, continue with the accounting response
 		globalLogger.LogIf(ctx, err)

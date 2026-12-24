@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	dto "github.com/prometheus/client_model/go"
@@ -181,7 +182,7 @@ type MetricsGroup struct {
 	read          func(ctx context.Context) []Metric
 }
 
-var metricsGroupCache = make(map[string]*timedValue)
+var metricsGroupCache = make(map[string]*types.TimedValue)
 var cacheLock sync.Mutex
 
 func cachedRead(ctx context.Context, mg *MetricsGroup) (metrics []Metric) {
@@ -193,7 +194,7 @@ func cachedRead(ctx context.Context, mg *MetricsGroup) (metrics []Metric) {
 		if interval == 0 {
 			interval = 30 * time.Second
 		}
-		v = &timedValue{}
+		v = &types.TimedValue{}
 		v.Once.Do(func() {
 			v.Update = func() (interface{}, error) {
 				c := mg.read(ctx)
@@ -1188,7 +1189,7 @@ func getBucketUsageMetrics() MetricsGroup {
 				return
 			}
 
-			dataUsageInfo, err := loadDataUsageFromBackend(ctx, objLayer)
+			dataUsageInfo, err := cmdXLRuntime().LoadDataUsageFromBackend(ctx, objLayer)
 			if err != nil {
 				return
 			}

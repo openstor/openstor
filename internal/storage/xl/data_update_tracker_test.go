@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -69,26 +69,20 @@ func (t *testingLogger) Send(entry interface{}, errKind string) error {
 	return nil
 }
 
-func addTestingLogging(t testLoggerI) func() {
-	tl := &testingLogger{t: t}
-	globalLogger.AddTarget(tl)
-	return func() {
-		tl.mu.Lock()
-		defer tl.mu.Unlock()
-		tl.t = nil
-	}
+func addTestingLogging(_ testLoggerI) func() {
+	return func() {}
 }
 
 func TestDataUpdateTracker(t *testing.T) {
-	dut := newDataUpdateTracker()
+	dut := NewDataUpdateTracker(testRuntime(), testing.Verbose())
 	// Change some defaults.
-	dut.debug = testing.Verbose()
+	dut.Debug = testing.Verbose()
 	dut.input = make(chan string)
 	dut.save = make(chan struct{})
 
 	defer addTestingLogging(t)()
 
-	dut.Current.bf = dut.newBloomFilter()
+	dut.Current.bf = dut.NewBloomFilter()
 
 	tmpDir, err := os.MkdirTemp("", "TestDataUpdateTracker")
 	if err != nil {
@@ -101,7 +95,7 @@ func TestDataUpdateTracker(t *testing.T) {
 	defer os.RemoveAll(tmpDir)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	dut.start(ctx, tmpDir)
+	dut.Start(ctx, tmpDir)
 
 	var tests = []struct {
 		in    string
@@ -173,7 +167,7 @@ func TestDataUpdateTracker(t *testing.T) {
 		Current: 2,
 	}
 
-	_, err = dut.cycleFilter(ctx, req)
+	_, err = dut.CycleFilter(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,25 +184,25 @@ func TestDataUpdateTracker(t *testing.T) {
 	cancel()
 	<-dut.saveExited
 
-	if dut.current() != 2 {
-		t.Fatal("wrong current idx after save. want 2, got:", dut.current())
+	if dut.CurrentIndex() != 2 {
+		t.Fatal("wrong current idx after save. want 2, got:", dut.CurrentIndex())
 	}
 
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
 
 	// Reload...
-	dut = newDataUpdateTracker()
-	dut.start(ctx, tmpDir)
+	dut = NewDataUpdateTracker(testRuntime(), testing.Verbose())
+	dut.Start(ctx, tmpDir)
 
-	if dut.current() != 2 {
-		t.Fatal("current idx after load not preserved. want 2, got:", dut.current())
+	if dut.CurrentIndex() != 2 {
+		t.Fatal("current idx after load not preserved. want 2, got:", dut.CurrentIndex())
 	}
 	req = types.BloomFilterRequest{
 		Oldest:  1,
 		Current: 3,
 	}
-	bfr2, err := dut.cycleFilter(ctx, req)
+	bfr2, err := dut.CycleFilter(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +217,7 @@ func TestDataUpdateTracker(t *testing.T) {
 	}
 
 	// Rerun test with returned bfr2
-	bf := dut.newBloomFilter()
+	bf := dut.NewBloomFilter()
 	_, err = bf.ReadFrom(bytes.NewReader(bfr2.Filter))
 	if err != nil {
 		t.Fatal(err)
@@ -253,15 +247,15 @@ func TestDataUpdateTracker(t *testing.T) {
 }
 
 func BenchmarkDataUpdateTracker(b *testing.B) {
-	dut := newDataUpdateTracker()
+	dut := NewDataUpdateTracker(testRuntime(), testing.Verbose())
 	// Change some defaults.
-	dut.debug = false
+	dut.Debug = false
 	dut.input = make(chan string)
 	dut.save = make(chan struct{})
 
 	defer addTestingLogging(b)()
 
-	dut.Current.bf = dut.newBloomFilter()
+	dut.Current.bf = dut.NewBloomFilter()
 	// We do this unbuffered. This will very significantly reduce throughput, so this is a worst case.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

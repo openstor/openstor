@@ -321,7 +321,7 @@ func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts 
 			}
 		}
 	} else {
-		opts.MTime = UTCNow()
+		opts.MTime = types.UTCNow()
 	}
 	return opts, nil
 }
@@ -352,7 +352,7 @@ func putOpts(ctx context.Context, r *http.Request, bucket, object string, metada
 		}
 	}
 	mtimeStr := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceMTime))
-	mtime := UTCNow()
+	mtime := types.UTCNow()
 	if mtimeStr != "" {
 		mtime, err = time.Parse(time.RFC3339, mtimeStr)
 		if err != nil {

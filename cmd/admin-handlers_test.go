@@ -46,7 +46,7 @@ type adminErasureTestBed struct {
 // test that spins up a 16-disk Erasure backend via prepareAdminErasureTestBed.
 //
 // Bringing up the testbed on a hosted Windows runner is dominated by NTFS file
-// metadata operations under D:\a\_temp; in practice waitForFormatErasure has
+// metadata operations under D:\a\_temp; in practice cmdXLRuntime().WaitForFormatErasure has
 // been observed to either run for many minutes or hang outright, blowing past
 // the per-job test timeout (see prior CI failures on TestServiceRestartHandler
 // and TestAdminServerInfo). The Linux job in the same matrix already exercises
@@ -83,7 +83,7 @@ func prepareAdminErasureTestBed(ctx context.Context) (*adminErasureTestBed, erro
 	}
 
 	// Initialize boot time
-	globalBootTime = UTCNow()
+	globalBootTime = types.UTCNow()
 
 	globalEndpoints = mustGetPoolEndpoints(erasureDirs...)
 

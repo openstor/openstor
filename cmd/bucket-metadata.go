@@ -101,7 +101,7 @@ type BucketMetadata struct {
 func newBucketMetadata(name string) BucketMetadata {
 	return BucketMetadata{
 		Name:    name,
-		Created: UTCNow(),
+		Created: types.UTCNow(),
 		notificationConfig: &event.Config{
 			XMLNS: "http://s3.amazonaws.com/doc/2006-03-01/",
 		},

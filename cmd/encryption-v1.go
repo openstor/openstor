@@ -325,7 +325,7 @@ func DecryptBlocksRequestR(inputReader io.Reader, h http.Header, seqNumber uint3
 		object:            object,
 		customerKeyHeader: h.Get(xhttp.AmzServerSideEncryptionCustomerKey),
 		copySource:        copySource,
-		metadata:          cloneMSS(oi.UserDefined),
+		metadata:          types.CloneMSS(oi.UserDefined),
 	}
 
 	if w.copySource {
@@ -364,7 +364,7 @@ type DecryptBlocksReader struct {
 }
 
 func (d *DecryptBlocksReader) buildDecrypter(partID int) error {
-	m := cloneMSS(d.metadata)
+	m := types.CloneMSS(d.metadata)
 	// Initialize the first decrypter; new decrypters will be
 	// initialized in Read() operation as needed.
 	var key []byte

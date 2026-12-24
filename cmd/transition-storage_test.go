@@ -22,6 +22,7 @@ import (
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -32,7 +33,7 @@ import (
 func transitionStorageFixture() types.FileInfo {
 	fi := types.NewFileInfo("object", 2, 2)
 	fi.Volume, fi.Name = "bucket", "object"
-	fi.VersionID, fi.DataDir = mustGetUUID(), mustGetUUID()
+	fi.VersionID, fi.DataDir = types.MustGetUUID(), types.MustGetUUID()
 	fi.ModTime, fi.Size, fi.Erasure.Index = time.Unix(1700000000, 0).UTC(), 16, 1
 	fi.Metadata = map[string]string{"etag": "source-etag", "content-type": "application/octet-stream"}
 	fi.Parts = []types.ObjectPartInfo{{Number: 1, Size: 8, ActualSize: 8}, {Number: 2, Size: 8, ActualSize: 8}}
@@ -71,7 +72,7 @@ func TestTransitionStorageMetadataRoundTrip(t *testing.T) {
 	}
 	// Adding a later version and changing rules never rewrites the old locator.
 	newer := fi
-	newer.VersionID, newer.DataDir, newer.ModTime = mustGetUUID(), mustGetUUID(), fi.ModTime.Add(time.Hour)
+	newer.VersionID, newer.DataDir, newer.ModTime = types.MustGetUUID(), types.MustGetUUID(), fi.ModTime.Add(time.Hour)
 	if err = reloaded.AddVersion(newer); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestTransitionStorageSharedData(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := fi
-	other.VersionID, other.ModTime = mustGetUUID(), fi.ModTime.Add(time.Hour)
+	other.VersionID, other.ModTime = types.MustGetUUID(), fi.ModTime.Add(time.Hour)
 	if err := meta.AddVersion(other); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +164,7 @@ func TestTransitionStorageSharedData(t *testing.T) {
 func TestTransitionStorageQuorumAndDanglingProtection(t *testing.T) {
 	old := transitionStorageFixture()
 	pending := old
-	pending.Metadata = cloneMSS(old.Metadata)
+	pending.Metadata = types.CloneMSS(old.Metadata)
 	pending.TransitionStatus = lifecycle.TransitionPending
 	if err := xlmeta.SetTransitionedObject(pending.Metadata, transitionStorageReference()); err != nil {
 		t.Fatal(err)
@@ -183,7 +184,7 @@ func TestTransitionStorageQuorumAndDanglingProtection(t *testing.T) {
 	if xlmeta.TransitionHasLocalData(complete) {
 		t.Fatal("completed remote object incorrectly needs local shards")
 	}
-	complete.Metadata[xhttp.AmzRestore] = fmt.Sprintf("ongoing-request=false, expiry-date=%s", UTCNow().Add(time.Hour).Format(http.TimeFormat))
+	complete.Metadata[xhttp.AmzRestore] = fmt.Sprintf("ongoing-request=false, expiry-date=%s", types.UTCNow().Add(time.Hour).Format(http.TimeFormat))
 	if !xlmeta.TransitionHasLocalData(complete) {
 		t.Fatal("an unexpired restored copy was ignored")
 	}
@@ -192,7 +193,7 @@ func TestTransitionStorageQuorumAndDanglingProtection(t *testing.T) {
 func TestTransitionStorageInlineCleanupQuorum(t *testing.T) {
 	base := types.NewFileInfo("object", 6, 2)
 	base.Volume, base.Name = "bucket", "object"
-	base.ModTime, base.DataDir = time.Unix(1700000000, 0).UTC(), mustGetUUID()
+	base.ModTime, base.DataDir = time.Unix(1700000000, 0).UTC(), types.MustGetUUID()
 	base.Size = 16
 	base.Parts = []types.ObjectPartInfo{{Number: 1, Size: 16, ActualSize: 16}}
 	base.Metadata = map[string]string{"etag": "same-source"}
@@ -207,12 +208,12 @@ func TestTransitionStorageInlineCleanupQuorum(t *testing.T) {
 		wantQuorum bool
 	}{
 		{name: "remote-only", status: lifecycle.TransitionComplete, wantQuorum: true},
-		{name: "expired-restore", status: lifecycle.TransitionComplete, restore: fmt.Sprintf("ongoing-request=false, expiry-date=%s", UTCNow().Add(-time.Hour).Format(http.TimeFormat)), wantQuorum: true},
+		{name: "expired-restore", status: lifecycle.TransitionComplete, restore: fmt.Sprintf("ongoing-request=false, expiry-date=%s", types.UTCNow().Add(-time.Hour).Format(http.TimeFormat)), wantQuorum: true},
 		{name: "ongoing-restore", status: lifecycle.TransitionComplete, restore: "ongoing-request=true", wantQuorum: true},
 		{name: "malformed-restore", status: lifecycle.TransitionComplete, restore: "ongoing-request=false, expiry-date=invalid", wantQuorum: true},
 		{name: "pending", status: lifecycle.TransitionPending},
 		{name: "ordinary"},
-		{name: "valid-local-restore", status: lifecycle.TransitionComplete, restore: fmt.Sprintf("ongoing-request=false, expiry-date=%s", UTCNow().Add(time.Hour).Format(http.TimeFormat))},
+		{name: "valid-local-restore", status: lifecycle.TransitionComplete, restore: fmt.Sprintf("ongoing-request=false, expiry-date=%s", types.UTCNow().Add(time.Hour).Format(http.TimeFormat))},
 		{name: "remote-metadata-conflict", status: lifecycle.TransitionComplete, conflict: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -221,7 +222,7 @@ func TestTransitionStorageInlineCleanupQuorum(t *testing.T) {
 				files[i] = base
 				files[i].Erasure.Index = i + 1
 				files[i].TransitionStatus = test.status
-				files[i].Metadata = cloneMSS(base.Metadata)
+				files[i].Metadata = types.CloneMSS(base.Metadata)
 				if test.restore != "" {
 					files[i].Metadata[xhttp.AmzRestore] = test.restore
 				}
@@ -327,7 +328,7 @@ func TestTransitionStorageMetadataSnapshotQuorum(t *testing.T) {
 	old.Metadata[xhttp.AmzObjectTagging] = "destination=old"
 	old.Metadata[crypto.MetaSealedKeySSEC] = "old-sealed-key"
 	fresh := old
-	fresh.Metadata = cloneMSS(old.Metadata)
+	fresh.Metadata = types.CloneMSS(old.Metadata)
 	fresh.Metadata[xhttp.AmzObjectTagging] = "destination=new"
 	fresh.Metadata[crypto.MetaSealedKeySSEC] = "new-sealed-key"
 	got, err := pickValidFileInfo(context.Background(), []types.FileInfo{old, fresh, fresh, fresh}, old.ModTime, old.DataDir, 3)
@@ -370,7 +371,7 @@ func TestTransitionStorageLogicalPartsKeepFileInfoWireFormat(t *testing.T) {
 			t.Fatalf("invalid logical boundaries accepted: %s", invalid)
 		}
 	}
-	metadata := cloneMSS(fi.Metadata)
+	metadata := types.CloneMSS(fi.Metadata)
 	metadata[crypto.MetaMultipart] = ""
 	metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 	metadata[types.TransitionDeleteIntentKey] = `{"arn":"old","key":"old"}`
@@ -410,7 +411,7 @@ func TestTransitionStorageCanceledDiskCommitKeepsData(t *testing.T) {
 	if err = os.WriteFile(partPath, []byte("local source"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	before, err := disk.ReadAll(ctx, fi.Volume, types.PathJoin(fi.Name, xlStorageFormatFile))
+	before, err := disk.ReadAll(ctx, fi.Volume, types.PathJoin(fi.Name, xl.XLStorageFormatFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +421,7 @@ func TestTransitionStorageCanceledDiskCommitKeepsData(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled commit returned %v", err)
 	}
-	after, err := disk.ReadAll(ctx, fi.Volume, types.PathJoin(fi.Name, xlStorageFormatFile))
+	after, err := disk.ReadAll(ctx, fi.Volume, types.PathJoin(fi.Name, xl.XLStorageFormatFile))
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("failed commit changed metadata: %v", err)
 	}
@@ -517,19 +518,19 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 				if errs[i] != nil {
 					t.Fatal(errs[i])
 				}
-				pristineBytes[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xlStorageFormatFile))
+				pristineBytes[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xl.XLStorageFormatFile))
 				if err != nil {
 					t.Fatal(err)
 				}
 				// Every disk can write, but no two agree on the old snapshot.
 				// A successful write would discard an untrusted tier reference.
 				conflict := pristine[i]
-				conflict.Metadata = cloneMSS(conflict.Metadata)
+				conflict.Metadata = types.CloneMSS(conflict.Metadata)
 				conflict.Metadata["snapshot"] = fmt.Sprintf("disk-%d", i)
 				if err = disk.UpdateMetadata(ctx, bucket, test.name, conflict); err != nil {
 					t.Fatal(err)
 				}
-				before[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xlStorageFormatFile))
+				before[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xl.XLStorageFormatFile))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -544,11 +545,11 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 				t.Fatalf("tiered overwrite without metadata quorum was not refused: %v", err)
 			}
 			for i, disk := range disks {
-				after, readErr := disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xlStorageFormatFile))
+				after, readErr := disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xl.XLStorageFormatFile))
 				if readErr != nil || !bytes.Equal(before[i], after) {
 					t.Fatalf("rejected overwrite changed disk %d metadata or inline data: %v", i, readErr)
 				}
-				if err = disk.WriteAll(ctx, bucket, types.PathJoin(test.name, xlStorageFormatFile), pristineBytes[i]); err != nil {
+				if err = disk.WriteAll(ctx, bucket, types.PathJoin(test.name, xl.XLStorageFormatFile), pristineBytes[i]); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -694,7 +695,7 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 		if _, err = multi.DeleteObject(ctx, versionedBucket, "retained", types.ObjectOptions{Versioned: true, VersionID: marker.VersionID}); err != nil {
 			t.Fatalf("specific delete marker could not be located across pools: %v", err)
 		}
-		if _, err = multi.DeleteObject(ctx, versionedBucket, "retained", types.ObjectOptions{Versioned: true, VersionID: mustGetUUID()}); !types.IsErrVersionNotFound(err) {
+		if _, err = multi.DeleteObject(ctx, versionedBucket, "retained", types.ObjectOptions{Versioned: true, VersionID: types.MustGetUUID()}); !types.IsErrVersionNotFound(err) {
 			t.Fatalf("missing specific version returned %v", err)
 		}
 	})
@@ -862,9 +863,9 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			restoredMeta := cloneMSS(fresh.UserDefined)
+			restoredMeta := types.CloneMSS(fresh.UserDefined)
 			restoredMeta["etag"] = fresh.ETag
-			restoredMeta[xhttp.AmzRestore] = fmt.Sprintf("ongoing-request=false, expiry-date=%s", UTCNow().Add(time.Hour).Format(http.TimeFormat))
+			restoredMeta[xhttp.AmzRestore] = fmt.Sprintf("ongoing-request=false, expiry-date=%s", types.UTCNow().Add(time.Hour).Format(http.TimeFormat))
 			restored, err := obj.PutObject(lockedCtx, bucket, object, reader(raw.Bytes(), int64(raw.Len())), types.ObjectOptions{NoLock: true, UserDefined: restoredMeta, TransitionExpected: &fresh, TransitionRestore: &fresh, TransitionedObject: fresh.TransitionedObject})
 			lock.Unlock()
 			if err != nil {

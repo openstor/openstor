@@ -251,7 +251,7 @@ func TestErasureDecodeRandomOffsetLength(t *testing.T) {
 	}
 
 	// To generate random offset/length.
-	r := rand.New(rand.NewSource(UTCNow().UnixNano()))
+	r := rand.New(rand.NewSource(types.UTCNow().UnixNano()))
 
 	buf := &bytes.Buffer{}
 

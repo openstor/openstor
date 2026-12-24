@@ -48,7 +48,7 @@ func TestTransitionEventRedactionKeepsCallerMetadata(t *testing.T) {
 				types.TransitionReferenceKey: "keep-destination", types.TransitionDeleteIntentKey: "keep-delete-intent",
 				types.TransitionRestorePartsKey: "keep-part-layout", types.ReservedMetadataPrefixLower + "transition-status": lifecycle.TransitionComplete, strings.ToUpper(types.ReservedMetadataPrefixLower) + "CUSTOM-PRIVATE": "keep-private",
 			}
-			before := cloneMSS(metadata)
+			before := types.CloneMSS(metadata)
 			oi := types.ObjectInfo{Bucket: "restore-events", Name: "item", VersionID: "version", ETag: "etag", Size: 17, UserDefined: metadata}
 			sendEvent(eventArgs{EventName: name, BucketName: oi.Bucket, Object: oi})
 			if !reflect.DeepEqual(metadata, before) {

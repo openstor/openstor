@@ -165,7 +165,7 @@ func NewReplicationStats(ctx context.Context, objectAPI types.ObjectLayer) *Repl
 		UsageCache: make(map[string]*BucketReplicationStats),
 	}
 
-	dataUsageInfo, err := loadDataUsageFromBackend(ctx, objectAPI)
+	dataUsageInfo, err := cmdXLRuntime().LoadDataUsageFromBackend(ctx, objectAPI)
 	if err != nil {
 		return st
 	}

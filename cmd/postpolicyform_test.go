@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 func TestParsePostPolicyForm(t *testing.T) {
@@ -133,10 +134,10 @@ func TestPostPolicyForm(t *testing.T) {
 		formValues.Set("X-Amz-Credential", tt.XAmzCredential)
 		if tt.Expired {
 			// Expired already.
-			pp.SetExpires(UTCNow().AddDate(0, 0, -10))
+			pp.SetExpires(types.UTCNow().AddDate(0, 0, -10))
 		} else {
 			// Expires in 10 days.
-			pp.SetExpires(UTCNow().AddDate(0, 0, 10))
+			pp.SetExpires(types.UTCNow().AddDate(0, 0, 10))
 		}
 
 		formValues.Set("Policy", base64.StdEncoding.EncodeToString([]byte(pp.String())))

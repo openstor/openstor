@@ -26,6 +26,7 @@ import (
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -51,7 +52,7 @@ func newBgHealSequence() *healSequence {
 	return &healSequence{
 		sourceCh:    make(chan healSource),
 		respCh:      make(chan healResult),
-		startTime:   UTCNow(),
+		startTime:   types.UTCNow(),
 		clientToken: bgHealingUUID,
 		// run-background heal with reserved bucket
 		bucket:   types.OpenStorReservedBucket,
@@ -267,21 +268,21 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []types.Bu
 			Bucket:    bucket.Name,
 		}
 
-		err := listPathRaw(ctx, listPathRawOptions{
-			disks:          disks,
-			bucket:         bucket.Name,
-			recursive:      true,
-			forwardTo:      forwardTo,
-			minDisks:       1,
-			reportNotFound: false,
-			agreed:         healEntry,
-			partial: func(entries metacache.Entries, _ int, _ []error) {
+		err := cmdXLRuntime().ListPathRaw(ctx, xl.ListPathRawOptions{
+			Disks:          disks,
+			Bucket:         bucket.Name,
+			Recursive:      true,
+			ForwardTo:      forwardTo,
+			MinDisks:       1,
+			ReportNotFound: false,
+			Agreed:         healEntry,
+			Partial: func(entries metacache.Entries, _ int, _ []error) {
 				entry, ok := entries.Resolve(&resolver)
 				if ok {
 					healEntry(*entry)
 				}
 			},
-			finished: nil,
+			Finished: nil,
 		})
 
 		select {

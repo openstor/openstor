@@ -18,7 +18,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -52,7 +52,7 @@ func TestUNCPaths(t *testing.T) {
 
 	// Instantiate posix object to manage a disk
 	var fs types.StorageAPI
-	fs, err = newLocalXLStorage(dir)
+	fs, err = NewLocalXLStorage(dir, testRuntime())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestUNCPaths(t *testing.T) {
 	}
 }
 
-// Test to validate xlStorage behavior on windows when a non-final path component is a file.
+// Test to validate XLStorage behavior on windows when a non-final path component is a file.
 func TestUNCPathENOTDIR(t *testing.T) {
 	// Instantiate posix object to manage a disk
 	dir, err := os.MkdirTemp("", "testdisk-")
@@ -87,7 +87,7 @@ func TestUNCPathENOTDIR(t *testing.T) {
 	defer os.RemoveAll(dir)
 
 	var fs types.StorageAPI
-	fs, err = newLocalXLStorage(dir)
+	fs, err = NewLocalXLStorage(dir, testRuntime())
 	if err != nil {
 		t.Fatal(err)
 	}

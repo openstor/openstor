@@ -772,7 +772,7 @@ func (sys *IAMSys) SetTempUser(accessKey string, cred auth.Credentials, policyNa
 		return types.ErrServerNotInitialized
 	}
 
-	ttl := int64(cred.Expiration.Sub(UTCNow()).Seconds())
+	ttl := int64(cred.Expiration.Sub(types.UTCNow()).Seconds())
 
 	// Honor policy claims for temporary users that match configured canned policies.
 	if policyName != "" {

@@ -268,7 +268,7 @@ func prepareFS(tb testing.TB) (types.ObjectLayer, string, error) {
 // skipIfWindowsErasureExec centralizes the Windows skip applied to every
 // Exec*Test helper that spins up a multi-disk Erasure backend (16 or 32 disks)
 // via prepareErasure*. On hosted Windows runners NTFS file metadata operations
-// under D:\a\_temp dominate the cost: waitForFormatErasure has been observed to
+// under D:\a\_temp dominate the cost: cmdXLRuntime().WaitForFormatErasure has been observed to
 // either run for many minutes or hang outright, blowing past the per-job test
 // timeout (e.g. TestRemoveBucketHandler 20m timeouts). The Linux job in the
 // same matrix already exercises these handlers via the full ./... run, so we
@@ -865,7 +865,7 @@ func newTestStreamingSignedBadChunkDateRequest(method, urlStr string, contentLen
 		return nil, err
 	}
 
-	currTime := UTCNow()
+	currTime := types.UTCNow()
 	signature, err := signStreamingRequest(req, accessKey, secretKey, currTime)
 	if err != nil {
 		return nil, err
@@ -886,7 +886,7 @@ func newTestStreamingSignedCustomEncodingRequest(method, urlStr string, contentL
 	// Set custom encoding.
 	req.Header.Set("content-encoding", contentEncoding)
 
-	currTime := UTCNow()
+	currTime := types.UTCNow()
 	signature, err := signStreamingRequest(req, accessKey, secretKey, currTime)
 	if err != nil {
 		return nil, err
@@ -903,7 +903,7 @@ func newTestStreamingSignedRequest(method, urlStr string, contentLength, chunkSi
 		return nil, err
 	}
 
-	currTime := UTCNow()
+	currTime := types.UTCNow()
 	signature, err := signStreamingRequest(req, accessKey, secretKey, currTime)
 	if err != nil {
 		return nil, err
@@ -922,7 +922,7 @@ func preSignV4(req *http.Request, accessKeyID, secretAccessKey string, expires i
 	}
 
 	region := globalServerRegion
-	date := UTCNow()
+	date := types.UTCNow()
 	scope := getScope(date, region)
 	credential := fmt.Sprintf("%s/%s", accessKeyID, scope)
 
@@ -969,7 +969,7 @@ func signRequestV4(req *http.Request, accessKey, secretKey string) error {
 		return fmt.Errorf("Invalid hashed payload")
 	}
 
-	currTime := UTCNow()
+	currTime := types.UTCNow()
 
 	// Set x-amz-date.
 	req.Header.Set("x-amz-date", currTime.Format(iso8601Format))
@@ -1178,7 +1178,7 @@ func newTestSignedRequestV4(method, urlStr string, contentLength int64, body io.
 
 // Function to generate random string for bucket/object names.
 func randString(n int) string {
-	src := rand.NewSource(UTCNow().UnixNano())
+	src := rand.NewSource(types.UTCNow().UnixNano())
 
 	b := make([]byte, n)
 	// A rand.Int63() generates 63 random bits, enough for letterIdxMax letters!

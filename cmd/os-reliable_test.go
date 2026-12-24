@@ -25,10 +25,10 @@ import (
 
 // Tests - types.MkdirAll()
 func TestOSMkdirAll(t *testing.T) {
-	// create xlStorage test setup
+	// create xl.XLStorage test setup
 	_, path, err := newXLStorageTestSetup()
 	if err != nil {
-		t.Fatalf("Unable to create xlStorage test setup, %s", err)
+		t.Fatalf("Unable to create xl.XLStorage test setup, %s", err)
 	}
 	defer os.RemoveAll(path)
 
@@ -47,10 +47,10 @@ func TestOSMkdirAll(t *testing.T) {
 
 // Tests - types.RenameAll()
 func TestOSRenameAll(t *testing.T) {
-	// create xlStorage test setup
+	// create xl.XLStorage test setup
 	_, path, err := newXLStorageTestSetup()
 	if err != nil {
-		t.Fatalf("Unable to create xlStorage test setup, %s", err)
+		t.Fatalf("Unable to create xl.XLStorage test setup, %s", err)
 	}
 	defer os.RemoveAll(path)
 

@@ -49,7 +49,7 @@ func getLocalServerProperty(endpointServerPools types.EndpointServerPools, r *ht
 			}
 			_, present := network[nodeName]
 			if !present {
-				if err := isServerResolvable(endpoint, 2*time.Second); err == nil {
+				if err := cmdXLRuntime().IsServerResolvable(endpoint, 2*time.Second); err == nil {
 					network[nodeName] = string(madmin.ItemOnline)
 				} else {
 					network[nodeName] = string(madmin.ItemOffline)
@@ -63,7 +63,7 @@ func getLocalServerProperty(endpointServerPools types.EndpointServerPools, r *ht
 	props := madmin.ServerProperties{
 		State:    string(madmin.ItemInitializing),
 		Endpoint: addr,
-		Uptime:   UTCNow().Unix() - globalBootTime.Unix(),
+		Uptime:   types.UTCNow().Unix() - globalBootTime.Unix(),
 		Version:  Version,
 		CommitID: CommitID,
 		Network:  network,

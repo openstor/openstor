@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -59,7 +60,7 @@ func TestErasurePutObjectReadErrorPreservesTransitionReference(t *testing.T) {
 	}{
 		{key: "null"},
 		{key: "suspended-null", opts: types.ObjectOptions{VersionSuspended: true}},
-		{key: "named", opts: types.ObjectOptions{Versioned: true, VersionID: mustGetUUID()}},
+		{key: "named", opts: types.ObjectOptions{Versioned: true, VersionID: types.MustGetUUID()}},
 	} {
 		t.Run(target.key, func(t *testing.T) {
 			original := []byte("source with one durable remote recovery record")
@@ -84,7 +85,7 @@ func TestErasurePutObjectReadErrorPreservesTransitionReference(t *testing.T) {
 			if _, err := backend.getObjectInfo(ctx, bucket, target.key, types.ObjectOptions{VersionID: target.opts.VersionID}); !errors.Is(err, types.ErrErasureReadQuorum) {
 				t.Fatalf("fixture must lack an old metadata read quorum: %v", err)
 			}
-			before, err := disks[0].ReadAll(ctx, bucket, types.PathJoin(target.key, xlStorageFormatFile))
+			before, err := disks[0].ReadAll(ctx, bucket, types.PathJoin(target.key, xl.XLStorageFormatFile))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,7 +105,7 @@ func TestErasurePutObjectReadErrorPreservesTransitionReference(t *testing.T) {
 			}
 			assertReferenceUnchanged := func() {
 				t.Helper()
-				after, readErr := disks[0].ReadAll(ctx, bucket, types.PathJoin(target.key, xlStorageFormatFile))
+				after, readErr := disks[0].ReadAll(ctx, bucket, types.PathJoin(target.key, xl.XLStorageFormatFile))
 				if readErr != nil || !bytes.Equal(before, after) {
 					t.Fatalf("the only transition recovery metadata was overwritten: %v", readErr)
 				}

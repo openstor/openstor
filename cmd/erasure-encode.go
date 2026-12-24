@@ -55,7 +55,7 @@ func (p *parallelWriter) Write(ctx context.Context, blocks [][]byte) error {
 
 	// If nilCount >= p.writeQuorum, we return nil. This is because HealFile() uses
 	// CreateFile with p.writeQuorum=1 to accommodate healing of single disk.
-	// i.e if we do no return here in such a case, reduceWriteQuorumErrs() would
+	// i.e if we do no return here in such a case, types.ReduceWriteQuorumErrs() would
 	// return a quorum error to HealFile().
 	nilCount := 0
 	for _, err := range p.errs {
@@ -66,7 +66,7 @@ func (p *parallelWriter) Write(ctx context.Context, blocks [][]byte) error {
 	if nilCount >= p.writeQuorum {
 		return nil
 	}
-	return reduceWriteQuorumErrs(ctx, p.errs, objectOpIgnoredErrs, p.writeQuorum)
+	return types.ReduceWriteQuorumErrs(ctx, p.errs, objectOpIgnoredErrs, p.writeQuorum)
 }
 
 // Encode reads from the reader, erasure-encodes the data and writes to the writers.

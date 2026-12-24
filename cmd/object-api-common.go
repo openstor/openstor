@@ -21,6 +21,7 @@ import (
 	"sync"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 const (
@@ -48,11 +49,11 @@ var globalObjectAPI types.ObjectLayer
 
 func newStorageAPIWithoutHealthCheck(endpoint types.Endpoint) (storage types.StorageAPI, err error) {
 	if endpoint.IsLocal {
-		storage, err := newXLStorage(endpoint)
+		storage, err := xl.NewXLStorage(endpoint, cmdXLRuntime())
 		if err != nil {
 			return nil, err
 		}
-		return newXLStorageDiskIDCheck(storage), nil
+		return xl.NewXLStorageDiskIDCheck(storage, cmdXLRuntime()), nil
 	}
 
 	return newStorageRESTClient(endpoint, false), nil
@@ -61,11 +62,11 @@ func newStorageAPIWithoutHealthCheck(endpoint types.Endpoint) (storage types.Sto
 // Depending on the disk type network or local, initialize storage API.
 func newStorageAPI(endpoint types.Endpoint) (storage types.StorageAPI, err error) {
 	if endpoint.IsLocal {
-		storage, err := newXLStorage(endpoint)
+		storage, err := xl.NewXLStorage(endpoint, cmdXLRuntime())
 		if err != nil {
 			return nil, err
 		}
-		return newXLStorageDiskIDCheck(storage), nil
+		return xl.NewXLStorageDiskIDCheck(storage, cmdXLRuntime()), nil
 	}
 
 	return newStorageRESTClient(endpoint, true), nil

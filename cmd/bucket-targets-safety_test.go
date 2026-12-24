@@ -233,7 +233,7 @@ func TestBucketTargetDurableReferencesAndLegacyProtection(t *testing.T) {
 	if err := sys.SetTarget(ctx, bucket, &target, false); err != nil {
 		t.Fatal(err)
 	}
-	ref := &types.TransitionedObject{ARN: target.Arn, Key: "tier/job", VersionID: mustGetUUID(), StorageClass: target.Label}
+	ref := &types.TransitionedObject{ARN: target.Arn, Key: "tier/job", VersionID: types.MustGetUUID(), StorageClass: target.Label}
 	hr, err := hash.NewReader(strings.NewReader("body"), 4, "", "", 4)
 	if err != nil {
 		t.Fatal(err)
@@ -407,11 +407,11 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 	if err := sys.SetTarget(ctx, bucket, &target, false); err != nil {
 		t.Fatal(err)
 	}
-	oi := types.ObjectInfo{Bucket: bucket, Name: "held-key", VersionID: mustGetUUID(), ETag: "current-etag", ModTime: time.Now().UTC()}
-	ref := &types.TransitionedObject{ARN: target.Arn, Key: "new-job", VersionID: mustGetUUID()}
+	oi := types.ObjectInfo{Bucket: bucket, Name: "held-key", VersionID: types.MustGetUUID(), ETag: "current-etag", ModTime: time.Now().UTC()}
+	ref := &types.TransitionedObject{ARN: target.Arn, Key: "new-job", VersionID: types.MustGetUUID()}
 	registry := lifecycleTargetRegistry{Version: 1, Jobs: make(map[string]lifecycleTargetPin)}
 	for i := 0; i < lifecycleTargetRegistryMaxJobs*3/4; i++ {
-		pin := lifecycleTargetPin{SourceKey: "deleted/" + strconv.Itoa(i), SourceVersionID: mustGetUUID(), ModTime: oi.ModTime, ETag: "old", ARN: target.Arn, RemoteKey: "old/" + strconv.Itoa(i)}
+		pin := lifecycleTargetPin{SourceKey: "deleted/" + strconv.Itoa(i), SourceVersionID: types.MustGetUUID(), ModTime: oi.ModTime, ETag: "old", ARN: target.Arn, RemoteKey: "old/" + strconv.Itoa(i)}
 		registry.Jobs[targetRegistryTestIdentity(pin)] = pin
 	}
 	if err := saveLifecycleTargetRegistry(ctx, obj, bucket, registry); err != nil {
@@ -449,7 +449,7 @@ func TestBucketTargetRegistryReclaimsDeletedHistory(t *testing.T) {
 	// Versions share one source key lock. An old version of the current key
 	// must not recursively acquire it; another key must still take a read lock.
 	old := current
-	old.SourceVersionID = mustGetUUID()
+	old.SourceVersionID = types.MustGetUUID()
 	old.RemoteKey = "old-held-job"
 	other := old
 	other.SourceKey = "another-key"

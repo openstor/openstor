@@ -141,7 +141,7 @@ func writeUniqueFileInfo(ctx context.Context, disks []types.StorageAPI, bucket, 
 	// Wait for all the routines.
 	mErrs := g.Wait()
 
-	err := reduceWriteQuorumErrs(ctx, mErrs, objectOpIgnoredErrs, quorum)
+	err := types.ReduceWriteQuorumErrs(ctx, mErrs, objectOpIgnoredErrs, quorum)
 	return evalDisks(disks, mErrs), err
 }
 

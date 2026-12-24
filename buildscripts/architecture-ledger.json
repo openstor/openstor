@@ -4567,6 +4567,18 @@
         "file": "internal/storage/types/multipart_helpers.go",
         "name": "etagRegex",
         "reason": "compiled immutable ETag canonicalization regexp"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/prepare_storage.go",
+        "name": "ErrErasureV3ThisEmpty",
+        "reason": "static error sentinel compared by identity in format initialization switch"
+      },
+      {
+        "package": "internal/storage/xl",
+        "file": "internal/storage/xl/storagemetric_string.go",
+        "name": "_StorageMetric_index",
+        "reason": "generated immutable stringer ordinal table"
       }
     ],
     "serviceLocatorAllowlist": []

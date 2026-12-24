@@ -1,5 +1,5 @@
-//go:build windows || darwin || freebsd
-// +build windows darwin freebsd
+//go:build !windows && !darwin && !freebsd
+// +build !windows,!darwin,!freebsd
 
 /*
  * MinIO Cloud Storage, (C) 2021 MinIO, Inc.
@@ -18,16 +18,16 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"os"
 )
 
-var (
-	// No special option for reads on windows
-	readMode = os.O_RDONLY
+const (
+	// Disallow updating access times
+	readMode = os.O_RDONLY | 0x40000 // O_NOATIME
 
-	// Write with sync no buffering only used only for `xl.meta` writes
-	writeMode = os.O_SYNC
+	// Write with data sync only used only for `xl.meta` writes
+	writeMode = 0x1000 // O_DSYNC
 )

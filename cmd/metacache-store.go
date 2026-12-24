@@ -36,7 +36,7 @@ var localMetacacheMgr = metacache.NewManager(metacache.Config{
 	Logger:                    globalLogger,
 	DebugEnabled:              func() bool { return serverDebugLog },
 	ExtendListLife:            func() time.Duration { return globalAPIConfig.getExtendListLife() },
-	CurrentCycle:              func() uint64 { return intDataUpdateTracker.current() },
+	CurrentCycle:              func() uint64 { return intDataUpdateTracker.CurrentIndex() },
 	IsReservedOrInvalidBucket: types.IsReservedOrInvalidBucket,
 	IsErasure:                 func() bool { return globalIsErasure },
 	ContextFunc:               func() context.Context { return GlobalContext },

@@ -63,7 +63,7 @@ func (er erasureObjects) checkUploadIDExists(ctx context.Context, bucket, object
 		return err
 	}
 
-	if reducedErr := reduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
+	if reducedErr := types.ReduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
 		return reducedErr
 	}
 
@@ -123,7 +123,7 @@ func (er erasureObjects) renameAll(ctx context.Context, bucket, prefix string) {
 		wg.Add(1)
 		go func(disk types.StorageAPI) {
 			defer wg.Done()
-			disk.RenameFile(ctx, bucket, prefix, types.OpenStorMetaTmpBucket, mustGetUUID())
+			disk.RenameFile(ctx, bucket, prefix, types.OpenStorMetaTmpBucket, types.MustGetUUID())
 		}(disk)
 	}
 	wg.Wait()
@@ -305,10 +305,10 @@ func (er erasureObjects) newMultipartUpload(ctx context.Context, bucket string, 
 	if opts.Versioned {
 		fi.VersionID = opts.VersionID
 		if fi.VersionID == "" {
-			fi.VersionID = mustGetUUID()
+			fi.VersionID = types.MustGetUUID()
 		}
 	}
-	fi.DataDir = mustGetUUID()
+	fi.DataDir = types.MustGetUUID()
 
 	// Initialize erasure metadata.
 	for index := range partsMetadata {
@@ -322,7 +322,7 @@ func (er erasureObjects) newMultipartUpload(ctx context.Context, bucket string, 
 
 	modTime := opts.MTime
 	if opts.MTime.IsZero() {
-		modTime = UTCNow()
+		modTime = types.UTCNow()
 	}
 
 	onlineDisks, partsMetadata = shuffleDisksAndPartsMetadata(onlineDisks, partsMetadata, fi)
@@ -334,7 +334,7 @@ func (er erasureObjects) newMultipartUpload(ctx context.Context, bucket string, 
 		partsMetadata[index].ModTime = modTime
 	}
 
-	uploadID := mustGetUUID()
+	uploadID := types.MustGetUUID()
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
 
 	// Write updated `xl.meta` to all disks.
@@ -419,7 +419,7 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 		return pi, types.ToObjectErr(err, bucket, object)
 	}
 
-	reducedErr := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
+	reducedErr := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
 	if reducedErr == types.ErrErasureWriteQuorum {
 		return pi, types.ToObjectErr(reducedErr, bucket, object)
 	}
@@ -439,7 +439,7 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	// accommodate concurrent PutObjectPart requests
 
 	partSuffix := fmt.Sprintf("part.%d", partID)
-	tmpPart := mustGetUUID()
+	tmpPart := types.MustGetUUID()
 	tmpPartPath := types.PathJoin(tmpPart, partSuffix)
 
 	// Delete the temporary object part. If PutObjectPart succeeds there would be nothing to delete.
@@ -529,7 +529,7 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 
 	// Read metadata again because it might be updated with parallel upload of another part.
 	partsMetadata, errs = readAllFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
-	reducedErr = reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
+	reducedErr = types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
 	if reducedErr == types.ErrErasureWriteQuorum {
 		return pi, types.ToObjectErr(reducedErr, bucket, object)
 	}
@@ -544,7 +544,7 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	}
 
 	// Once part is successfully committed, proceed with updating erasure metadata.
-	fi.ModTime = UTCNow()
+	fi.ModTime = types.UTCNow()
 
 	md5hex := r.MD5CurrentHexString()
 
@@ -618,7 +618,7 @@ func (er erasureObjects) GetMultipartInfo(ctx context.Context, bucket, object, u
 		return result, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
-	reducedErr := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum)
+	reducedErr := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum)
 	if reducedErr == types.ErrErasureReadQuorum {
 		return result, types.ToObjectErr(reducedErr, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
@@ -631,7 +631,7 @@ func (er erasureObjects) GetMultipartInfo(ctx context.Context, bucket, object, u
 		return result, err
 	}
 
-	result.UserDefined = cloneMSS(fi.Metadata)
+	result.UserDefined = types.CloneMSS(fi.Metadata)
 	return result, nil
 }
 
@@ -667,7 +667,7 @@ func (er erasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 		return result, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
-	reducedErr := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
+	reducedErr := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
 	if reducedErr == types.ErrErasureWriteQuorum {
 		return result, types.ToObjectErr(reducedErr, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
@@ -686,7 +686,7 @@ func (er erasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 	result.UploadID = uploadID
 	result.MaxParts = maxParts
 	result.PartNumberMarker = partNumberMarker
-	result.UserDefined = cloneMSS(fi.Metadata)
+	result.UserDefined = types.CloneMSS(fi.Metadata)
 
 	// For empty number of parts or maxParts as zero, return right here.
 	if len(fi.Parts) == 0 || maxParts == 0 {
@@ -773,7 +773,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 		return oi, types.ToObjectErr(err, bucket, object)
 	}
 
-	reducedErr := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
+	reducedErr := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
 	if reducedErr == types.ErrErasureWriteQuorum {
 		return oi, types.ToObjectErr(reducedErr, bucket, object)
 	}
@@ -852,7 +852,7 @@ func (er erasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	fi.Size = objectSize
 	fi.ModTime = opts.MTime
 	if opts.MTime.IsZero() {
-		fi.ModTime = UTCNow()
+		fi.ModTime = types.UTCNow()
 	}
 
 	// Save successfully calculated md5sum.

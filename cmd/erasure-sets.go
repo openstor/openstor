@@ -30,6 +30,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/dchest/siphash"
 	"github.com/dustin/go-humanize"
@@ -57,7 +58,7 @@ type erasureSets struct {
 	sets []*erasureObjects
 
 	// Reference format.
-	format *formatErasureV3
+	format *xl.FormatErasureV3
 
 	// erasureDisks mutex to lock erasureDisks.
 	erasureDisksMu sync.RWMutex
@@ -93,7 +94,7 @@ type erasureSets struct {
 	distributionAlgo string
 	deploymentID     [16]byte
 
-	disksStorageInfoCache timedValue
+	disksStorageInfoCache types.TimedValue
 
 	mrfMU         sync.Mutex
 	mrfOperations map[healSource]int
@@ -135,13 +136,13 @@ func (s *erasureSets) getDiskMap() map[string]types.StorageAPI {
 
 // Initializes a new StorageAPI from the endpoint argument, returns
 // StorageAPI and also `format` which exists on the disk.
-func connectEndpoint(endpoint types.Endpoint) (types.StorageAPI, *formatErasureV3, error) {
+func connectEndpoint(endpoint types.Endpoint) (types.StorageAPI, *xl.FormatErasureV3, error) {
 	disk, err := newStorageAPIWithoutHealthCheck(endpoint)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	format, err := loadFormatErasure(disk)
+	format, err := xl.LoadFormatErasure(disk)
 	if err != nil {
 		if errors.Is(err, types.ErrUnformattedDisk) {
 			info, derr := disk.DiskInfo(context.TODO())
@@ -159,8 +160,8 @@ func connectEndpoint(endpoint types.Endpoint) (types.StorageAPI, *formatErasureV
 // format, after successful validation.
 //   - i'th position is the set index
 //   - j'th position is the disk index in the current set
-func findDiskIndexByDiskID(refFormat *formatErasureV3, diskID string) (int, int, error) {
-	if diskID == offlineDiskUUID {
+func findDiskIndexByDiskID(refFormat *xl.FormatErasureV3, diskID string) (int, int, error) {
+	if diskID == xl.OfflineDiskUUID {
 		return -1, -1, fmt.Errorf("diskID: %s is offline", diskID)
 	}
 	for i := 0; i < len(refFormat.Erasure.Sets); i++ {
@@ -178,12 +179,12 @@ func findDiskIndexByDiskID(refFormat *formatErasureV3, diskID string) (int, int,
 // format, after successful validation.
 //   - i'th position is the set index
 //   - j'th position is the disk index in the current set
-func findDiskIndex(refFormat, format *formatErasureV3) (int, int, error) {
-	if err := formatErasureV3Check(refFormat, format); err != nil {
+func findDiskIndex(refFormat, format *xl.FormatErasureV3) (int, int, error) {
+	if err := xl.FormatErasureV3Check(refFormat, format); err != nil {
 		return 0, 0, err
 	}
 
-	if format.Erasure.This == offlineDiskUUID {
+	if format.Erasure.This == xl.OfflineDiskUUID {
 		return -1, -1, fmt.Errorf("diskID: %s is offline", format.Erasure.This)
 	}
 
@@ -221,7 +222,7 @@ func (s *erasureSets) connectDisks() {
 					globalBackgroundHealState.pushHealLocalDisks(endpoint)
 					globalLogger.Info(fmt.Sprintf("Found unformatted drive %s, attempting to heal...", endpoint))
 				} else {
-					printEndpointError(endpoint, err, true)
+					func(ep types.Endpoint, err error, once bool) { cmdXLRuntime().PrintEndpointError(ep, err, once) }(endpoint, err, true)
 				}
 				return
 			}
@@ -233,7 +234,7 @@ func (s *erasureSets) connectDisks() {
 			setIndex, diskIndex, err := findDiskIndex(s.format, format)
 			s.erasureDisksMu.RUnlock()
 			if err != nil {
-				printEndpointError(endpoint, err, false)
+				func(ep types.Endpoint, err error, once bool) { cmdXLRuntime().PrintEndpointError(ep, err, once) }(endpoint, err, false)
 				return
 			}
 
@@ -248,7 +249,7 @@ func (s *erasureSets) connectDisks() {
 				// Enable healthcheck disk for remote endpoint.
 				disk, err = newStorageAPI(endpoint)
 				if err != nil {
-					printEndpointError(endpoint, err, false)
+					func(ep types.Endpoint, err error, once bool) { cmdXLRuntime().PrintEndpointError(ep, err, once) }(endpoint, err, false)
 					return
 				}
 				disk.SetDiskID(format.Erasure.This)
@@ -361,7 +362,7 @@ func (s *erasureSets) GetDisks(setIndex int) func() []types.StorageAPI {
 const defaultMonitorConnectEndpointInterval = defaultMonitorNewDiskInterval + time.Second*5
 
 // Initialize new set of erasure coded sets.
-func newErasureSets(ctx context.Context, endpoints types.Endpoints, storageDisks []types.StorageAPI, format *formatErasureV3, defaultParityCount, poolIdx int) (*erasureSets, error) {
+func newErasureSets(ctx context.Context, endpoints types.Endpoints, storageDisks []types.StorageAPI, format *xl.FormatErasureV3, defaultParityCount, poolIdx int) (*erasureSets, error) {
 	setCount := len(format.Erasure.Sets)
 	setDriveCount := len(format.Erasure.Sets[0])
 
@@ -444,7 +445,7 @@ func newErasureSets(ctx context.Context, endpoints types.Endpoints, storageDisks
 			getDisks:              s.GetDisks(i),
 			getLockers:            s.GetLockers(i),
 			getEndpoints:          s.GetEndpoints(i),
-			deletedCleanupSleeper: newDynamicSleeper(10, 2*time.Second),
+			deletedCleanupSleeper: xl.NewDynamicSleeper(10, 2*time.Second),
 			nsMutex:               mutex,
 			bp:                    bp,
 			mrfOpCh:               make(chan partialOperation, 10000),
@@ -792,9 +793,9 @@ func crcHashMod(key string, cardinality int) int {
 
 func hashKey(algo string, key string, cardinality int, id [16]byte) int {
 	switch algo {
-	case formatErasureVersionV2DistributionAlgoV1:
+	case xl.FormatErasureVersionV2DistributionAlgoV1:
 		return crcHashMod(key, cardinality)
-	case formatErasureVersionV3DistributionAlgoV2, formatErasureVersionV3DistributionAlgoV3:
+	case xl.FormatErasureVersionV3DistributionAlgoV2, xl.FormatErasureVersionV3DistributionAlgoV3:
 		return sipHashMod(key, cardinality, id)
 	default:
 		// Unknown algorithm returns -1, also if cardinality is lesser than 0.
@@ -1179,92 +1180,9 @@ else
 fi
 */
 
-func formatsToDrivesInfo(endpoints types.Endpoints, formats []*formatErasureV3, sErrs []error) (beforeDrives []madmin.HealDriveInfo) {
-	beforeDrives = make([]madmin.HealDriveInfo, len(endpoints))
-	// Existing formats are available (i.e. ok), so save it in
-	// result, also populate disks to be healed.
-	for i, format := range formats {
-		drive := endpoints.GetString(i)
-		var state = madmin.DriveStateCorrupt
-		switch {
-		case format != nil:
-			state = madmin.DriveStateOk
-		case sErrs[i] == types.ErrUnformattedDisk:
-			state = madmin.DriveStateMissing
-		case sErrs[i] == types.ErrDiskNotFound:
-			state = madmin.DriveStateOffline
-		}
-		beforeDrives[i] = madmin.HealDriveInfo{
-			UUID: func() string {
-				if format != nil {
-					return format.Erasure.This
-				}
-				return ""
-			}(),
-			Endpoint: drive,
-			State:    state,
-		}
-	}
-
-	return beforeDrives
-}
-
-// If it is a single node Erasure and all disks are root disks, it is most likely a test setup, else it is a production setup.
-// On a test setup we allow creation of format.json on root disks to help with dev/testing.
-func isTestSetup(infos []types.DiskInfo, errs []error) bool {
-	rootDiskCount := 0
-	for i := range errs {
-		if errs[i] == nil || errs[i] == types.ErrUnformattedDisk {
-			if infos[i].RootDisk {
-				rootDiskCount++
-			}
-		}
-	}
-	// It is a test setup if all disks are root disks in quorum.
-	return rootDiskCount >= len(infos)/2+1
-}
-
-func getHealDiskInfos(storageDisks []types.StorageAPI, errs []error) ([]types.DiskInfo, []error) {
-	infos := make([]types.DiskInfo, len(storageDisks))
-	g := errgroup.WithNErrs(len(storageDisks))
-	for index := range storageDisks {
-		index := index
-		g.Go(func() error {
-			if errs[index] != nil && errs[index] != types.ErrUnformattedDisk {
-				return errs[index]
-			}
-			if storageDisks[index] == nil {
-				return types.ErrDiskNotFound
-			}
-			var err error
-			infos[index], err = storageDisks[index].DiskInfo(context.TODO())
-			return err
-		}, index)
-	}
-	return infos, g.Wait()
-}
-
-// Mark root disks as down so as not to heal them.
-func markRootDisksAsDown(storageDisks []types.StorageAPI, errs []error) {
-	var infos []types.DiskInfo
-	infos, errs = getHealDiskInfos(storageDisks, errs)
-	if !isTestSetup(infos, errs) {
-		for i := range storageDisks {
-			if storageDisks[i] != nil && infos[i].RootDisk {
-				// We should not heal on root disk. i.e in a situation where the openstor-administrator has unmounted a
-				// defective drive we should not heal a path on the root disk.
-				globalLogger.Info("Disk `%s` the same as the system root disk.\n"+
-					"Disk will not be used. Please supply a separate disk and restart the server.",
-					storageDisks[i].String())
-				storageDisks[i] = nil
-			}
-		}
-	}
-}
-
 // HealFormat - heals missing `format.json` on fresh unformatted disks.
 func (s *erasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.HealResultItem, err error) {
-	storageDisks, errs := initStorageDisksWithErrorsWithoutHealthCheck(s.endpoints)
+	storageDisks, errs := cmdXLRuntime().InitStorageDisksWithErrorsWithoutHealthCheck(s.endpoints)
 	for i, derr := range errs {
 		if derr != nil && derr != types.ErrDiskNotFound {
 			return madmin.HealResultItem{}, fmt.Errorf("Disk %s: %w", s.endpoints[i], derr)
@@ -1273,19 +1191,19 @@ func (s *erasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 
 	defer func(storageDisks []types.StorageAPI) {
 		if err != nil {
-			closeStorageDisks(storageDisks)
+			xl.CloseStorageDisks(storageDisks)
 		}
 	}(storageDisks)
 
-	formats, sErrs := loadFormatErasureAll(storageDisks, true)
-	if err = checkFormatErasureValues(formats, storageDisks, s.setDriveCount); err != nil {
+	formats, sErrs := xl.LoadFormatErasureAll(storageDisks, true)
+	if err = cmdXLRuntime().CheckFormatErasureValues(formats, storageDisks, s.setDriveCount); err != nil {
 		return madmin.HealResultItem{}, err
 	}
 
 	// Mark all root disks down
-	markRootDisksAsDown(storageDisks, sErrs)
+	cmdXLRuntime().MarkRootDisksAsDown(storageDisks, sErrs)
 
-	refFormat, err := getFormatErasureInQuorum(formats)
+	refFormat, err := xl.GetFormatErasureInQuorum(formats)
 	if err != nil {
 		return res, err
 	}
@@ -1299,7 +1217,7 @@ func (s *erasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 	}
 
 	// Fetch all the drive info status.
-	beforeDrives := formatsToDrivesInfo(s.endpoints, formats, sErrs)
+	beforeDrives := xl.FormatsToDrivesInfo(s.endpoints, formats, sErrs)
 
 	res.After.Drives = make([]madmin.HealDriveInfo, len(beforeDrives))
 	res.Before.Drives = make([]madmin.HealDriveInfo, len(beforeDrives))
@@ -1309,15 +1227,15 @@ func (s *erasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 		res.After.Drives[k] = v
 	}
 
-	if countErrs(sErrs, types.ErrUnformattedDisk) == 0 {
+	if xl.CountErrs(sErrs, types.ErrUnformattedDisk) == 0 {
 		return res, types.ErrNoHealRequired
 	}
 
 	// Initialize a new set of set formats which will be written to disk.
-	newFormatSets := newHealFormatSets(refFormat, s.setCount, s.setDriveCount, formats, sErrs)
+	newFormatSets := xl.NewHealFormatSets(refFormat, s.setCount, s.setDriveCount, formats, sErrs)
 
 	if !dryRun {
-		var tmpNewFormats = make([]*formatErasureV3, s.setCount*s.setDriveCount)
+		var tmpNewFormats = make([]*xl.FormatErasureV3, s.setCount*s.setDriveCount)
 		for i := range newFormatSets {
 			for j := range newFormatSets[i] {
 				if newFormatSets[i][j] == nil {
@@ -1330,7 +1248,7 @@ func (s *erasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 		}
 
 		// Save new formats `format.json` on unformatted disks.
-		if err = saveUnformattedFormat(ctx, storageDisks, tmpNewFormats); err != nil {
+		if err = cmdXLRuntime().SaveUnformattedFormat(ctx, storageDisks, tmpNewFormats); err != nil {
 			return madmin.HealResultItem{}, err
 		}
 

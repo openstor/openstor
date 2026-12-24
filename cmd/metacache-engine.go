@@ -22,12 +22,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/hash"
 )
@@ -280,7 +280,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 	// Special case: ask all disks if the drive count is 4
 	if askDisks == -1 || er.setDriveCount == 4 {
 		askDisks = len(disks) // with 'strict' quorum list on all online disks.
-		listingQuorum = getReadQuorum(er.setDriveCount)
+		listingQuorum = types.GetReadQuorum(er.setDriveCount)
 	}
 
 	if len(disks) < askDisks {
@@ -331,7 +331,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 					exit = true
 				}
 				metaMu.Lock()
-				meta.EndedCycle = intDataUpdateTracker.current()
+				meta.EndedCycle = intDataUpdateTracker.CurrentIndex()
 				meta, err = o.UpdateMetacacheListing(context.Background(), meta, localMetacacheMgr, metacacheRPC(rpc))
 				if meta.Status == metacache.ScanStateError {
 					globalLogger.LogIf(ctx, err)
@@ -415,20 +415,20 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 			Bucket:    o.Bucket,
 		}
 
-		err := listPathRaw(ctx, listPathRawOptions{
-			disks:        disks,
-			bucket:       o.Bucket,
-			path:         o.BaseDir,
-			recursive:    o.Recursive,
-			filterPrefix: o.FilterPrefix,
-			minDisks:     listingQuorum,
-			agreed: func(entry metacache.Entry) {
+		err := cmdXLRuntime().ListPathRaw(ctx, xl.ListPathRawOptions{
+			Disks:        disks,
+			Bucket:       o.Bucket,
+			Path:         o.BaseDir,
+			Recursive:    o.Recursive,
+			FilterPrefix: o.FilterPrefix,
+			MinDisks:     listingQuorum,
+			Agreed: func(entry metacache.Entry) {
 				if !o.DiscardResult() {
 					cacheCh <- entry
 				}
 				filterCh <- entry
 			},
-			partial: func(entries metacache.Entries, _ int, _ []error) {
+			Partial: func(entries metacache.Entries, _ int, _ []error) {
 				// Results Disagree :-(
 				entry, ok := entries.Resolve(&resolver)
 				if ok {
@@ -448,7 +448,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 		// Save success
 		if meta.Error == "" {
 			meta.Status = metacache.ScanStateSuccess
-			meta.EndedCycle = intDataUpdateTracker.current()
+			meta.EndedCycle = intDataUpdateTracker.CurrentIndex()
 		}
 
 		meta, _ = o.UpdateMetacacheListing(context.Background(), meta, localMetacacheMgr, metacacheRPC(rpc))
@@ -467,201 +467,4 @@ func (er *erasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 	}()
 
 	return filteredResults()
-}
-
-type listPathRawOptions struct {
-	disks        []types.StorageAPI
-	bucket, path string
-	recursive    bool
-
-	// Only return results with this prefix.
-	filterPrefix string
-
-	// Forward to this prefix before returning results.
-	forwardTo string
-
-	// Minimum number of good disks to continue.
-	// An error will be returned if this many disks returned an error.
-	minDisks       int
-	reportNotFound bool
-
-	// Callbacks with results:
-	// If set to nil, it will not be called.
-
-	// agreed is called if all disks agreed.
-	agreed func(entry metacache.Entry)
-
-	// partial will be returned when there is disagreement between disks.
-	// if disk did not return any result, but also haven't errored
-	// the entry will be empty and errs will
-	partial func(entries metacache.Entries, nAgreed int, errs []error)
-
-	// finished will be called when all streams have finished and
-	// more than one disk returned an error.
-	// Will not be called if everything operates as expected.
-	finished func(errs []error)
-}
-
-// listPathRaw will list a path on the provided drives.
-// See listPathRawOptions on how results are delivered.
-// Directories are always returned.
-// metacache.Cache will be bypassed.
-// Context cancellation will be respected but may take a while to effectuate.
-func listPathRaw(ctx context.Context, opts listPathRawOptions) (err error) {
-	disks := opts.disks
-	if len(disks) == 0 {
-		return fmt.Errorf("listPathRaw: 0 drives provided")
-	}
-	// Cancel upstream if we finish before we expect.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	askDisks := len(disks)
-	readers := make([]*metacache.Reader, askDisks)
-	for i := range disks {
-		r, w := io.Pipe()
-		d := disks[i]
-		readers[i], err = metacache.NewReader(r)
-		if err != nil {
-			return err
-		}
-		// Make sure we close the pipe so blocked writes doesn't stay around.
-		defer r.CloseWithError(context.Canceled)
-		// Send request to each disk.
-		go func() {
-			werr := d.WalkDir(ctx, types.WalkDirOptions{
-				Bucket:         opts.bucket,
-				BaseDir:        opts.path,
-				Recursive:      opts.recursive,
-				ReportNotFound: opts.reportNotFound,
-				FilterPrefix:   opts.filterPrefix,
-				ForwardTo:      opts.forwardTo,
-			}, w)
-			w.CloseWithError(werr)
-			if werr != io.EOF && werr != nil &&
-				werr.Error() != types.ErrFileNotFound.Error() &&
-				werr.Error() != types.ErrVolumeNotFound.Error() &&
-				!errors.Is(werr, context.Canceled) {
-				globalLogger.LogIf(ctx, werr)
-			}
-		}()
-	}
-
-	topEntries := make(metacache.Entries, len(readers))
-	errs := make([]error, len(readers))
-	for {
-		// Get the top entry from each
-		var current metacache.Entry
-		var atEOF, fnf, hasErr, agree int
-		for i := range topEntries {
-			topEntries[i] = metacache.Entry{}
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		for i, r := range readers {
-			if errs[i] != nil {
-				hasErr++
-				continue
-			}
-			entry, err := r.Peek()
-			switch err {
-			case io.EOF:
-				atEOF++
-				continue
-			case nil:
-			default:
-				if err.Error() == types.ErrFileNotFound.Error() {
-					atEOF++
-					fnf++
-					continue
-				}
-				if err.Error() == types.ErrVolumeNotFound.Error() {
-					atEOF++
-					fnf++
-					continue
-				}
-				hasErr++
-				errs[i] = err
-				continue
-			}
-			// If no current, add it.
-			if current.Name == "" {
-				topEntries[i] = entry
-				current = entry
-				agree++
-				continue
-			}
-			// If exact match, we agree.
-			if current.Matches(&entry, opts.bucket) {
-				topEntries[i] = entry
-				agree++
-				continue
-			}
-			// If only the name matches we didn't agree, but add it for resolution.
-			if entry.Name == current.Name {
-				topEntries[i] = entry
-				continue
-			}
-			// We got different entries
-			if entry.Name > current.Name {
-				continue
-			}
-			// We got a new, better current.
-			// Clear existing entries.
-			for i := range topEntries[:i] {
-				topEntries[i] = metacache.Entry{}
-			}
-			agree = 1
-			current = entry
-			topEntries[i] = entry
-		}
-
-		// Stop if we exceed number of bad disks
-		if hasErr > len(disks)-opts.minDisks && hasErr > 0 {
-			if opts.finished != nil {
-				opts.finished(errs)
-			}
-			var combinedErr []string
-			for i, err := range errs {
-				if err != nil {
-					combinedErr = append(combinedErr, fmt.Sprintf("disk %d returned: %s", i, err))
-				}
-			}
-			return errors.New(strings.Join(combinedErr, ", "))
-		}
-
-		// Break if all at EOF or error.
-		if atEOF+hasErr == len(readers) {
-			if hasErr > 0 && opts.finished != nil {
-				opts.finished(errs)
-			}
-			break
-		}
-		if fnf == len(readers) {
-			return types.ErrFileNotFound
-		}
-		if agree == len(readers) {
-			// Everybody agreed
-			for _, r := range readers {
-				r.Skip(1)
-			}
-			if opts.agreed != nil {
-				opts.agreed(current)
-			}
-			continue
-		}
-		if opts.partial != nil {
-			opts.partial(topEntries, agree, errs)
-		}
-		// Skip the inputs we used.
-		for i, r := range readers {
-			if topEntries[i].Name != "" {
-				r.Skip(1)
-			}
-		}
-	}
-	return nil
 }

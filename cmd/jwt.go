@@ -42,7 +42,7 @@ var (
 
 func authenticateNode(accessKey, secretKey, audience string) (string, error) {
 	claims := xjwt.NewStandardClaims()
-	claims.SetExpiry(UTCNow().Add(defaultInterNodeJWTExpiry))
+	claims.SetExpiry(types.UTCNow().Add(defaultInterNodeJWTExpiry))
 	claims.SetAccessKey(accessKey)
 	claims.SetAudience(audience)
 

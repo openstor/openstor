@@ -38,6 +38,7 @@ import (
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	bandwidth "github.com/openstor/openstor/pkg/bandwidth"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
@@ -342,7 +343,7 @@ func (sys *NotificationSys) DownloadProfilingData(ctx context.Context, writer io
 				name:    fmt.Sprintf("profile-%s-%s", client.host.String(), typ),
 				size:    int64(len(data)),
 				mode:    0600,
-				modTime: UTCNow(),
+				modTime: types.UTCNow(),
 				isDir:   false,
 				sys:     nil,
 			})
@@ -392,7 +393,7 @@ func (sys *NotificationSys) DownloadProfilingData(ctx context.Context, writer io
 			name:    fmt.Sprintf("profile-%s-%s", thisAddr, typ),
 			size:    int64(len(data)),
 			mode:    0600,
-			modTime: UTCNow(),
+			modTime: types.UTCNow(),
 			isDir:   false,
 			sys:     nil,
 		})
@@ -434,18 +435,18 @@ func (sys *NotificationSys) SignalService(sig serviceSignal) []NotificationPeerE
 func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint64) (*types.BloomFilter, error) {
 	var req = types.BloomFilterRequest{
 		Current: current,
-		Oldest:  current - dataUsageUpdateDirCycles,
+		Oldest:  current - xl.DataUsageUpdateDirCycles,
 	}
-	if current < dataUsageUpdateDirCycles {
+	if current < xl.DataUsageUpdateDirCycles {
 		req.Oldest = 0
 	}
 
 	// Load initial state from local...
 	var bf *types.BloomFilter
-	bfr, err := intDataUpdateTracker.cycleFilter(ctx, req)
+	bfr, err := intDataUpdateTracker.CycleFilter(ctx, req)
 	globalLogger.LogIf(ctx, err)
 	if err == nil && bfr.Complete {
-		nbf := intDataUpdateTracker.newBloomFilter()
+		nbf := intDataUpdateTracker.NewBloomFilter()
 		bf = &nbf
 		_, err = bf.ReadFrom(bytes.NewReader(bfr.Filter))
 		globalLogger.LogIf(ctx, err)
@@ -460,7 +461,7 @@ func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint6
 		client := client
 		g.Go(func() error {
 			serverBF, err := client.cycleServerBloomFilter(ctx, req)
-			if false && intDataUpdateTracker.debug {
+			if false && intDataUpdateTracker.Debug {
 				b, _ := json.MarshalIndent(serverBF, "", "  ")
 				globalLogger.Info("Disk %v, Bloom filter: %v", client.host.Name, string(b))
 			}
@@ -509,10 +510,10 @@ func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64)
 
 	// Load initial state from local...
 	var bf *types.BloomFilter
-	bfr, err := intDataUpdateTracker.cycleFilter(ctx, req)
+	bfr, err := intDataUpdateTracker.CycleFilter(ctx, req)
 	globalLogger.LogIf(ctx, err)
 	if err == nil && bfr.Complete {
-		nbf := intDataUpdateTracker.newBloomFilter()
+		nbf := intDataUpdateTracker.NewBloomFilter()
 		bf = &nbf
 		_, err = bf.ReadFrom(bytes.NewReader(bfr.Filter))
 		globalLogger.LogIf(ctx, err)
@@ -531,7 +532,7 @@ func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64)
 		client := client
 		g.Go(func() error {
 			serverBF, err := client.cycleServerBloomFilter(ctx, req)
-			if false && intDataUpdateTracker.debug {
+			if false && intDataUpdateTracker.Debug {
 				b, _ := json.MarshalIndent(serverBF, "", "  ")
 				globalLogger.Info("Disk %v, Bloom filter: %v", client.host.Name, string(b))
 			}
@@ -575,8 +576,8 @@ func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64)
 func (sys *NotificationSys) findEarliestCleanBloomFilter(ctx context.Context, dir string) uint64 {
 
 	// Load initial state from local...
-	current := intDataUpdateTracker.current()
-	best := intDataUpdateTracker.latestWithDir(dir)
+	current := intDataUpdateTracker.CurrentIndex()
+	best := intDataUpdateTracker.LatestWithDir(dir)
 	if best == current {
 		// If the current is dirty no need to check others.
 		return current
@@ -1434,7 +1435,7 @@ type eventArgs struct {
 
 // ToEvent - converts to notification event.
 func (args eventArgs) ToEvent(escape bool) event.Event {
-	eventTime := UTCNow()
+	eventTime := types.UTCNow()
 	uniqueID := fmt.Sprintf("%X", eventTime.UnixNano())
 
 	respElements := map[string]string{

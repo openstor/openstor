@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	policy "github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/event"
 )
@@ -114,7 +115,7 @@ func (api objectAPIHandlers) ListenNotificationHandler(w http.ResponseWriter, r 
 		}
 	}
 
-	rulesMap := event.NewRulesMap(eventNames, pattern, event.TargetID{ID: mustGetUUID()})
+	rulesMap := event.NewRulesMap(eventNames, pattern, event.TargetID{ID: types.MustGetUUID()})
 
 	setEventStreamHeaders(w)
 

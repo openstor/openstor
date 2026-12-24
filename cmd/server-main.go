@@ -592,7 +592,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	}
 
 	initBackgroundExpiry(GlobalContext, newObject)
-	initDataScanner(GlobalContext, newObject)
+	cmdXLRuntime().InitDataScanner(GlobalContext, newObject)
 
 	if err = initServer(GlobalContext, newObject); err != nil {
 		var cerr config.Err

@@ -84,7 +84,7 @@ func waitForLowHTTPReq(maxIO int, maxWait time.Duration) {
 				tmpMaxWait = tmpMaxWait - waitTick
 			}
 			if tmpMaxWait <= 0 {
-				if intDataUpdateTracker.debug {
+				if intDataUpdateTracker.Debug {
 					globalLogger.Info("waitForLowHTTPReq: waited max %s, resuming", maxWait)
 				}
 				break

@@ -312,7 +312,7 @@ func TestGetObjectNoQuorum(t *testing.T) {
 	bucket := "bucket"
 	object := "object"
 	opts := types.ObjectOptions{}
-	buf := make([]byte, smallFileThreshold*16)
+	buf := make([]byte, types.SmallFileThreshold*16)
 	if _, err = io.ReadFull(crand.Reader, buf); err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +479,7 @@ func TestPutObjectNoQuorum(t *testing.T) {
 	object := "object"
 	opts := types.ObjectOptions{}
 	// Create "object" under "bucket".
-	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{'a'}, smallFileThreshold*16)), smallFileThreshold*16, "", ""), opts)
+	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{'a'}, types.SmallFileThreshold*16)), types.SmallFileThreshold*16, "", ""), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +508,7 @@ func TestPutObjectNoQuorum(t *testing.T) {
 		}
 		z.serverPools[0].erasureDisksMu.Unlock()
 		// Upload new content to same object "object"
-		_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{byte(f)}, smallFileThreshold*16)), smallFileThreshold*16, "", ""), opts)
+		_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{byte(f)}, types.SmallFileThreshold*16)), types.SmallFileThreshold*16, "", ""), opts)
 		if !errors.Is(err, types.ErrErasureWriteQuorum) {
 			t.Errorf("Expected putObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 		}
@@ -543,7 +543,7 @@ func TestPutObjectNoQuorumSmall(t *testing.T) {
 	object := "object"
 	opts := types.ObjectOptions{}
 	// Create "object" under "bucket".
-	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{'a'}, smallFileThreshold/2)), smallFileThreshold/2, "", ""), opts)
+	_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{'a'}, types.SmallFileThreshold/2)), types.SmallFileThreshold/2, "", ""), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +573,7 @@ func TestPutObjectNoQuorumSmall(t *testing.T) {
 			}
 			z.serverPools[0].erasureDisksMu.Unlock()
 			// Upload new content to same object "object"
-			_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{byte(f)}, smallFileThreshold/2)), smallFileThreshold/2, "", ""), opts)
+			_, err = obj.PutObject(ctx, bucket, object, mustGetPutObjReader(t, bytes.NewReader(bytes.Repeat([]byte{byte(f)}, types.SmallFileThreshold/2)), types.SmallFileThreshold/2, "", ""), opts)
 			if !errors.Is(err, types.ErrErasureWriteQuorum) {
 				t.Errorf("Expected putObject to fail with %v, but failed with %v", types.ToObjectErr(types.ErrErasureWriteQuorum, bucket, object), err)
 			}
@@ -756,7 +756,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 		tt := tt
 		t.(*testing.T).Run("", func(t *testing.T) {
 			globalStorageClass.Update(tt.storageClassCfg)
-			actualReadQuorum, actualWriteQuorum, err := objectQuorumFromMeta(ctx, tt.parts, tt.errs, getDefaultParityBlocks(len(erasureDisks)))
+			actualReadQuorum, actualWriteQuorum, err := objectQuorumFromMeta(ctx, tt.parts, tt.errs, types.GetDefaultParityBlocks(len(erasureDisks)))
 			if tt.expectedError != nil && err == nil {
 				t.Errorf("Expected %s, got %s", tt.expectedError, err)
 			}

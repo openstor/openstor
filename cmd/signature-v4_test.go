@@ -23,6 +23,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 func niceError(code APIErrorCode) string {
@@ -36,7 +38,7 @@ func niceError(code APIErrorCode) string {
 
 func TestDoesPolicySignatureMatch(t *testing.T) {
 	credentialTemplate := "%s/%s/%s/s3/aws4_request"
-	now := UTCNow()
+	now := types.UTCNow()
 	accessKey := globalActiveCred.AccessKey
 
 	testCases := []struct {
@@ -103,7 +105,7 @@ func TestDoesPresignedSignatureMatch(t *testing.T) {
 
 	// sha256 hash of "payload"
 	payloadSHA256 := "239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5"
-	now := UTCNow()
+	now := types.UTCNow()
 	credentialTemplate := "%s/%s/%s/s3/aws4_request"
 
 	region := globalServerRegion

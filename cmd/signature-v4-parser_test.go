@@ -91,7 +91,7 @@ func validateCredentialfields(t *testing.T, testNum int, expectedCredentials cre
 //	                      },SlashSeparator)
 func TestParseCredentialHeader(t *testing.T) {
 
-	sampleTimeStr := UTCNow().Format(yyyymmdd)
+	sampleTimeStr := types.UTCNow().Format(yyyymmdd)
 
 	testCases := []struct {
 		inputCredentialStr  string
@@ -124,7 +124,7 @@ func TestParseCredentialHeader(t *testing.T) {
 		{
 			inputCredentialStr: generateCredentialStr(
 				"^#",
-				UTCNow().Format(yyyymmdd),
+				types.UTCNow().Format(yyyymmdd),
 				"ABCD",
 				"ABCD",
 				"ABCD"),
@@ -137,7 +137,7 @@ func TestParseCredentialHeader(t *testing.T) {
 		{
 			inputCredentialStr: generateCredentialStr(
 				"Z7IXGOO6BZ0REAN1Q26I",
-				UTCNow().String(),
+				types.UTCNow().String(),
 				"ABCD",
 				"ABCD",
 				"ABCD"),
@@ -150,7 +150,7 @@ func TestParseCredentialHeader(t *testing.T) {
 		{
 			inputCredentialStr: generateCredentialStr(
 				"Z7IXGOO6BZ0REAN1Q26I",
-				UTCNow().Format(yyyymmdd),
+				types.UTCNow().Format(yyyymmdd),
 				"us-west-1",
 				"ABCD",
 				"ABCD"),
@@ -162,7 +162,7 @@ func TestParseCredentialHeader(t *testing.T) {
 		{
 			inputCredentialStr: generateCredentialStr(
 				"Z7IXGOO6BZ0REAN1Q26I",
-				UTCNow().Format(yyyymmdd),
+				types.UTCNow().Format(yyyymmdd),
 				"us-west-2",
 				"s3",
 				"aws4_request"),
@@ -175,7 +175,7 @@ func TestParseCredentialHeader(t *testing.T) {
 		{
 			inputCredentialStr: generateCredentialStr(
 				"Z7IXGOO6BZ0REAN1Q26I",
-				UTCNow().Format(yyyymmdd),
+				types.UTCNow().Format(yyyymmdd),
 				"us-west-1",
 				"s3",
 				"ABCD"),
@@ -354,7 +354,7 @@ func TestParseSignedHeaders(t *testing.T) {
 
 // TestParseSignV4 - Tests Parsing of v4 signature form the authorization string.
 func TestParseSignV4(t *testing.T) {
-	sampleTimeStr := UTCNow().Format(yyyymmdd)
+	sampleTimeStr := types.UTCNow().Format(yyyymmdd)
 	testCases := []struct {
 		inputV4AuthStr    string
 		expectedAuthField signValues
@@ -642,9 +642,9 @@ func TestParsePreSignV4(t *testing.T) {
 		return strconv.Itoa(expires)
 	}
 	// used in expected preSignValues, preSignValues.Date is of type time.Time .
-	queryTime := UTCNow()
+	queryTime := types.UTCNow()
 
-	sampleTimeStr := UTCNow().Format(yyyymmdd)
+	sampleTimeStr := types.UTCNow().Format(yyyymmdd)
 
 	testCases := []struct {
 		inputQueryKeyVals     []string
@@ -738,7 +738,7 @@ func TestParsePreSignV4(t *testing.T) {
 					"s3",
 					"aws4_request"),
 				// valid "X-Amz-Date" query.
-				"X-Amz-Date", UTCNow().Format(iso8601Format),
+				"X-Amz-Date", types.UTCNow().Format(iso8601Format),
 				"X-Amz-Expires", "MalformedExpiry",
 				"X-Amz-SignedHeaders", "",
 				"X-Amz-Signature", "",

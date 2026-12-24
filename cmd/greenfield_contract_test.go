@@ -114,7 +114,7 @@ func TestSSEGateRejectsBeforeObjectWrite(t *testing.T) {
 
 func TestSSEGateRejectsPostFormKMSBeforeWrite(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
-		now := UTCNow()
+		now := types.UTCNow()
 		policy := buildGenericPolicy(now, credentials.AccessKey, globalServerRegion, bucket, "kms-post", false)
 		req, err := newPostRequestV4Generic("", bucket, "kms-post", []byte("must-not-write"), credentials.AccessKey, credentials.SecretKey, globalServerRegion, now, policy, map[string]string{
 			"x-amz-server-side-encryption":                "aws:kms",

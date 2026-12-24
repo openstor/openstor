@@ -18,7 +18,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -40,7 +40,7 @@ func getUmask() int {
 
 // Tests if the directory and file creations happen with proper umask.
 func TestIsValidUmaskVol(t *testing.T) {
-	tmpPath, err := os.MkdirTemp(globalTestTmpDir, "openstor-")
+	tmpPath, err := os.MkdirTemp(os.TempDir(), "openstor-")
 	if err != nil {
 		t.Fatalf("Initializing temporary directory failed with %s.", err)
 	}
@@ -52,10 +52,10 @@ func TestIsValidUmaskVol(t *testing.T) {
 	}
 	testCase := testCases[0]
 
-	// Initialize a new xlStorage layer.
-	disk, err := newLocalXLStorage(tmpPath)
+	// Initialize a new XLStorage layer.
+	disk, err := NewLocalXLStorage(tmpPath, testRuntime())
 	if err != nil {
-		t.Fatalf("Initializing xlStorage failed with %s.", err)
+		t.Fatalf("Initializing XLStorage failed with %s.", err)
 	}
 
 	// Attempt to create a volume to verify the permissions later.
@@ -82,7 +82,7 @@ func TestIsValidUmaskVol(t *testing.T) {
 
 // Tests if the file creations happen with proper umask.
 func TestIsValidUmaskFile(t *testing.T) {
-	tmpPath, err := os.MkdirTemp(globalTestTmpDir, "openstor-")
+	tmpPath, err := os.MkdirTemp(os.TempDir(), "openstor-")
 	if err != nil {
 		t.Fatalf("Initializing temporary directory failed with %s.", err)
 	}
@@ -94,10 +94,10 @@ func TestIsValidUmaskFile(t *testing.T) {
 	}
 	testCase := testCases[0]
 
-	// Initialize a new xlStorage layer.
-	disk, err := newLocalXLStorage(tmpPath)
+	// Initialize a new XLStorage layer.
+	disk, err := NewLocalXLStorage(tmpPath, testRuntime())
 	if err != nil {
-		t.Fatalf("Initializing xlStorage failed with %s.", err)
+		t.Fatalf("Initializing XLStorage failed with %s.", err)
 	}
 
 	// Attempt to create a volume to verify the permissions later.
@@ -110,7 +110,7 @@ func TestIsValidUmaskFile(t *testing.T) {
 
 	// Attempt to create a file to verify the permissions later.
 	// AppendFile creates file with 0666 perms.
-	if err = disk.AppendFile(context.Background(), testCase.volName, types.PathJoin("hello-world.txt", xlStorageFormatFile), []byte("Hello World")); err != nil {
+	if err = disk.AppendFile(context.Background(), testCase.volName, types.PathJoin("hello-world.txt", XLStorageFormatFile), []byte("Hello World")); err != nil {
 		t.Fatalf("Create a file `test` failed with %s expected to pass.", err)
 	}
 

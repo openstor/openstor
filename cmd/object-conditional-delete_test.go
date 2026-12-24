@@ -414,7 +414,7 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 				}
 				metadata := map[string]string{
 					strings.ToLower(xhttp.AmzObjectLockMode):            "COMPLIANCE",
-					strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): UTCNow().Add(24 * time.Hour).Format(iso8601TimeFormat),
+					strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): types.UTCNow().Add(24 * time.Hour).Format(iso8601TimeFormat),
 					strings.ToLower(xhttp.AmzObjectLockLegalHold):       "ON",
 				}
 				info, err := obj.PutObject(ctx, locked, "source", ifMatchBackendReader(t, "protected history"), types.ObjectOptions{Versioned: true, UserDefined: metadata})

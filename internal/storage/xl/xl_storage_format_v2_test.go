@@ -1,4 +1,4 @@
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -20,7 +20,7 @@ func adapterFixture(versionID string) types.FileInfo {
 		Volume:    "bucket",
 		Name:      "object",
 		VersionID: versionID,
-		DataDir:   mustGetUUID(),
+		DataDir:   types.MustGetUUID(),
 		ModTime:   time.Unix(1700000000, 0).UTC(),
 		Size:      8,
 		Parts:     []types.ObjectPartInfo{{Number: 1, Size: 8, ActualSize: 8, ETag: "etag"}},
@@ -37,7 +37,7 @@ func adapterFixture(versionID string) types.FileInfo {
 }
 
 func TestOSXLAdapterRoundTripAndInlineData(t *testing.T) {
-	fi := adapterFixture(mustGetUUID())
+	fi := adapterFixture(types.MustGetUUID())
 	fi.Data = []byte("inline-bytes")
 	meta := xlmeta.XLMetaV2{}
 	if err := meta.AddVersion(fi); err != nil {
@@ -79,7 +79,7 @@ func versionIDForAdapter(_ *testing.T, versionID string) [16]byte {
 }
 
 func TestOSXLAdapterTrimData(t *testing.T) {
-	fi := adapterFixture(mustGetUUID())
+	fi := adapterFixture(types.MustGetUUID())
 	fi.Size = 0
 	fi.Parts = nil
 	fi.Data = nil
@@ -109,7 +109,7 @@ func TestOSXLAdapterTrimData(t *testing.T) {
 
 func TestOSXLAdapterFailClosedWritesAndRepair(t *testing.T) {
 	root := t.TempDir()
-	s, err := newLocalXLStorage(root)
+	s, err := NewLocalXLStorage(root, testRuntime())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,13 +117,13 @@ func TestOSXLAdapterFailClosedWritesAndRepair(t *testing.T) {
 	if err = s.MakeVol(ctx, "bucket"); err != nil {
 		t.Fatal(err)
 	}
-	fi := adapterFixture(mustGetUUID())
+	fi := adapterFixture(types.MustGetUUID())
 	fi.Volume, fi.Name = "bucket", "object"
 	fi.Data = []byte("payload")
 	if err := s.WriteMetadata(ctx, "bucket", "object", fi); err != nil {
 		t.Fatal(err)
 	}
-	metaPath := filepath.Join(root, "bucket", "object", xlStorageFormatFile)
+	metaPath := filepath.Join(root, "bucket", "object", XLStorageFormatFile)
 	corrupt := []byte("not-osxl-metadata")
 	if err := os.WriteFile(metaPath, corrupt, 0600); err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestOSXLAdapterListEmptyAndMetadataFiltering(t *testing.T) {
 	if _, _, err := empty.ListVersions("bucket", "object"); err != types.ErrFileNotFound {
 		t.Fatalf("empty ListVersions error = %v", err)
 	}
-	fi := adapterFixture(mustGetUUID())
+	fi := adapterFixture(types.MustGetUUID())
 	fi.Metadata = map[string]string{
 		"content-type":                        "text/plain",
 		xhttp.AmzMetaUnencryptedContentLength: "8",
@@ -192,7 +192,7 @@ func TestOSXLAdapterListEmptyAndMetadataFiltering(t *testing.T) {
 }
 
 func TestOSXLAdapterTrimmedInlineMetaCache(t *testing.T) {
-	fi := adapterFixture(mustGetUUID())
+	fi := adapterFixture(types.MustGetUUID())
 	fi.Size = 0
 	fi.Parts = nil
 	fi.Data = nil

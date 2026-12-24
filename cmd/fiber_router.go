@@ -119,7 +119,7 @@ func addSecurityHeadersFiber(c fiber.Ctx) error {
 // sets x-amz-request-id directly on the response header where downstream
 // handlers (via fiberRequestID / seedResponseHeader) read it back.
 func addCustomHeadersFiber(c fiber.Ctx) error {
-	c.Set(xhttp.AmzRequestID, mustGetRequestID(UTCNow()))
+	c.Set(xhttp.AmzRequestID, mustGetRequestID(types.UTCNow()))
 	return c.Next()
 }
 

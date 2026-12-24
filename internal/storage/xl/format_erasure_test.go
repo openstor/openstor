@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"encoding/json"
@@ -26,7 +26,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 )
 
-// tests fixFormatErasureV3 - fix format.json on all disks.
+// tests FixFormatErasureV3 - fix format.json on all disks.
 func TestFixFormatV3(t *testing.T) {
 	erasureDirs, err := getRandomDisks(8)
 	if err != nil {
@@ -37,16 +37,16 @@ func TestFixFormatV3(t *testing.T) {
 	}
 	endpoints := mustGetNewEndpoints(erasureDirs...)
 
-	storageDisks, errs := initStorageDisksWithErrors(endpoints)
+	storageDisks, errs := testRuntime().InitStorageDisksWithErrors(endpoints)
 	for _, err := range errs {
 		if err != nil && err != types.ErrDiskNotFound {
 			t.Fatal(err)
 		}
 	}
 
-	format := newFormatErasureV3(1, 8)
-	format.Erasure.DistributionAlgo = formatErasureVersionV2DistributionAlgoV1
-	formats := make([]*formatErasureV3, 8)
+	format := NewFormatErasureV3(1, 8)
+	format.Erasure.DistributionAlgo = FormatErasureVersionV2DistributionAlgoV1
+	formats := make([]*FormatErasureV3, 8)
 
 	for j := 0; j < 8; j++ {
 		newFormat := format.Clone()
@@ -54,18 +54,18 @@ func TestFixFormatV3(t *testing.T) {
 		formats[j] = newFormat
 	}
 
-	if err = initErasureMetaVolumesInLocalDisks(storageDisks, formats); err != nil {
+	if err = InitErasureMetaVolumesInLocalDisks(storageDisks, formats); err != nil {
 		t.Fatal(err)
 	}
 
 	formats[1] = nil
 	expThis := formats[2].Erasure.This
 	formats[2].Erasure.This = ""
-	if err := fixFormatErasureV3(storageDisks, endpoints, formats); err != nil {
+	if err := testRuntime().FixFormatErasureV3(storageDisks, endpoints, formats); err != nil {
 		t.Fatal(err)
 	}
 
-	newFormats, errs := loadFormatErasureAll(storageDisks, false)
+	newFormats, errs := LoadFormatErasureAll(storageDisks, false)
 	for _, err := range errs {
 		if err != nil && err != types.ErrUnformattedDisk {
 			t.Fatal(err)
@@ -77,11 +77,11 @@ func TestFixFormatV3(t *testing.T) {
 	}
 }
 
-// tests formatErasureV3ThisEmpty conditions.
+// tests FormatErasureV3ThisEmpty conditions.
 func TestFormatErasureEmpty(t *testing.T) {
-	format := newFormatErasureV3(1, 16)
-	format.Erasure.DistributionAlgo = formatErasureVersionV2DistributionAlgoV1
-	formats := make([]*formatErasureV3, 16)
+	format := NewFormatErasureV3(1, 16)
+	format.Erasure.DistributionAlgo = FormatErasureVersionV2DistributionAlgoV1
+	formats := make([]*FormatErasureV3, 16)
 
 	for j := 0; j < 16; j++ {
 		newFormat := format.Clone()
@@ -93,12 +93,12 @@ func TestFormatErasureEmpty(t *testing.T) {
 	// empty should return false.
 	formats[0] = nil
 
-	if ok := formatErasureV3ThisEmpty(formats); ok {
+	if ok := FormatErasureV3ThisEmpty(formats); ok {
 		t.Fatalf("expected value false, got %t", ok)
 	}
 
 	formats[2].Erasure.This = ""
-	if ok := formatErasureV3ThisEmpty(formats); !ok {
+	if ok := FormatErasureV3ThisEmpty(formats); !ok {
 		t.Fatalf("expected value true, got %t", ok)
 	}
 }
@@ -112,12 +112,12 @@ func TestFormatErasureMigrate(t *testing.T) {
 	}
 	defer os.RemoveAll(rootPath)
 
-	m := &formatErasureV1{}
+	m := &FormatErasureV1{}
 	m.Format = formatBackendErasure
 	m.Version = types.FormatMetaVersionV1
-	m.Erasure.Version = formatErasureVersionV1
-	m.Erasure.Disk = mustGetUUID()
-	m.Erasure.JBOD = []string{m.Erasure.Disk, mustGetUUID(), mustGetUUID(), mustGetUUID()}
+	m.Erasure.Version = FormatErasureVersionV1
+	m.Erasure.Disk = types.MustGetUUID()
+	m.Erasure.JBOD = []string{m.Erasure.Disk, types.MustGetUUID(), types.MustGetUUID(), types.MustGetUUID()}
 
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -132,24 +132,24 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = formatErasureMigrate(rootPath); err != nil {
+	if err = FormatErasureMigrate(rootPath); err != nil {
 		t.Fatal(err)
 	}
 
-	migratedVersion, err := formatGetBackendErasureVersion(types.PathJoin(rootPath, types.OpenStorMetaBucket, types.FormatConfigFile))
+	migratedVersion, err := FormatGetBackendErasureVersion(types.PathJoin(rootPath, types.OpenStorMetaBucket, types.FormatConfigFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if migratedVersion != formatErasureVersionV3 {
-		t.Fatalf("expected version: %s, got: %s", formatErasureVersionV3, migratedVersion)
+	if migratedVersion != FormatErasureVersionV3 {
+		t.Fatalf("expected version: %s, got: %s", FormatErasureVersionV3, migratedVersion)
 	}
 
 	b, err = os.ReadFile(types.PathJoin(rootPath, types.OpenStorMetaBucket, types.FormatConfigFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	formatV3 := &formatErasureV3{}
+	formatV3 := &FormatErasureV3{}
 	if err = json.Unmarshal(b, formatV3); err != nil {
 		t.Fatal(err)
 	}
@@ -163,12 +163,12 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatalf("expected disk uuid: %v, got: %v", m.Erasure.JBOD, formatV3.Erasure.Sets[0])
 	}
 
-	m = &formatErasureV1{}
+	m = &FormatErasureV1{}
 	m.Format = "unknown"
 	m.Version = types.FormatMetaVersionV1
-	m.Erasure.Version = formatErasureVersionV1
-	m.Erasure.Disk = mustGetUUID()
-	m.Erasure.JBOD = []string{m.Erasure.Disk, mustGetUUID(), mustGetUUID(), mustGetUUID()}
+	m.Erasure.Version = FormatErasureVersionV1
+	m.Erasure.Disk = types.MustGetUUID()
+	m.Erasure.JBOD = []string{m.Erasure.Disk, types.MustGetUUID(), types.MustGetUUID(), types.MustGetUUID()}
 
 	b, err = json.Marshal(m)
 	if err != nil {
@@ -179,16 +179,16 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = formatErasureMigrate(rootPath); err == nil {
+	if err = FormatErasureMigrate(rootPath); err == nil {
 		t.Fatal("Expected to fail with unexpected backend format")
 	}
 
-	m = &formatErasureV1{}
+	m = &FormatErasureV1{}
 	m.Format = formatBackendErasure
 	m.Version = types.FormatMetaVersionV1
 	m.Erasure.Version = "30"
-	m.Erasure.Disk = mustGetUUID()
-	m.Erasure.JBOD = []string{m.Erasure.Disk, mustGetUUID(), mustGetUUID(), mustGetUUID()}
+	m.Erasure.Disk = types.MustGetUUID()
+	m.Erasure.JBOD = []string{m.Erasure.Disk, types.MustGetUUID(), types.MustGetUUID(), types.MustGetUUID()}
 
 	b, err = json.Marshal(m)
 	if err != nil {
@@ -199,7 +199,7 @@ func TestFormatErasureMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = formatErasureMigrate(rootPath); err == nil {
+	if err = FormatErasureMigrate(rootPath); err == nil {
 		t.Fatal("Expected to fail with unexpected backend format version number")
 	}
 }
@@ -207,12 +207,12 @@ func TestFormatErasureMigrate(t *testing.T) {
 // Tests check format xl value.
 func TestCheckFormatErasureValue(t *testing.T) {
 	testCases := []struct {
-		format  *formatErasureV3
+		format  *FormatErasureV3
 		success bool
 	}{
 		// Invalid Erasure format version "2".
 		{
-			&formatErasureV3{
+			&FormatErasureV3{
 				FormatMetaV1: types.FormatMetaV1{
 					Version: "2",
 					Format:  "Erasure",
@@ -230,7 +230,7 @@ func TestCheckFormatErasureValue(t *testing.T) {
 		},
 		// Invalid Erasure format "Unknown".
 		{
-			&formatErasureV3{
+			&FormatErasureV3{
 				FormatMetaV1: types.FormatMetaV1{
 					Version: "1",
 					Format:  "Unknown",
@@ -248,7 +248,7 @@ func TestCheckFormatErasureValue(t *testing.T) {
 		},
 		// Invalid Erasure format version "0".
 		{
-			&formatErasureV3{
+			&FormatErasureV3{
 				FormatMetaV1: types.FormatMetaV1{
 					Version: "1",
 					Format:  "Erasure",
@@ -268,20 +268,20 @@ func TestCheckFormatErasureValue(t *testing.T) {
 
 	// Valid all test cases.
 	for i, testCase := range testCases {
-		if err := checkFormatErasureValue(testCase.format, nil); err != nil && testCase.success {
+		if err := CheckFormatErasureValue(testCase.format, nil); err != nil && testCase.success {
 			t.Errorf("Test %d: Expected failure %s", i+1, err)
 		}
 	}
 }
 
-// Tests getFormatErasureInQuorum()
+// Tests GetFormatErasureInQuorum()
 func TestGetFormatErasureInQuorumCheck(t *testing.T) {
 	setCount := 2
 	setDriveCount := 16
 
-	format := newFormatErasureV3(setCount, setDriveCount)
-	format.Erasure.DistributionAlgo = formatErasureVersionV2DistributionAlgoV1
-	formats := make([]*formatErasureV3, 32)
+	format := NewFormatErasureV3(setCount, setDriveCount)
+	format.Erasure.DistributionAlgo = FormatErasureVersionV2DistributionAlgoV1
+	formats := make([]*FormatErasureV3, 32)
 
 	for i := 0; i < setCount; i++ {
 		for j := 0; j < setDriveCount; j++ {
@@ -292,42 +292,42 @@ func TestGetFormatErasureInQuorumCheck(t *testing.T) {
 	}
 
 	// Return a format from list of formats in quorum.
-	quorumFormat, err := getFormatErasureInQuorum(formats)
+	quorumFormat, err := GetFormatErasureInQuorum(formats)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Check if the reference format and input formats are same.
-	if err = formatErasureV3Check(quorumFormat, formats[0]); err != nil {
+	if err = FormatErasureV3Check(quorumFormat, formats[0]); err != nil {
 		t.Fatal(err)
 	}
 
 	// QuorumFormat has .This field empty on purpose, expect a failure.
-	if err = formatErasureV3Check(formats[0], quorumFormat); err == nil {
+	if err = FormatErasureV3Check(formats[0], quorumFormat); err == nil {
 		t.Fatal("Unexpected success")
 	}
 
 	formats[0] = nil
-	quorumFormat, err = getFormatErasureInQuorum(formats)
+	quorumFormat, err = GetFormatErasureInQuorum(formats)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	badFormat := *quorumFormat
 	badFormat.Erasure.Sets = nil
-	if err = formatErasureV3Check(quorumFormat, &badFormat); err == nil {
+	if err = FormatErasureV3Check(quorumFormat, &badFormat); err == nil {
 		t.Fatal("Unexpected success")
 	}
 
 	badFormatUUID := *quorumFormat
 	badFormatUUID.Erasure.Sets[0][0] = "bad-uuid"
-	if err = formatErasureV3Check(quorumFormat, &badFormatUUID); err == nil {
+	if err = FormatErasureV3Check(quorumFormat, &badFormatUUID); err == nil {
 		t.Fatal("Unexpected success")
 	}
 
 	badFormatSetSize := *quorumFormat
 	badFormatSetSize.Erasure.Sets[0] = nil
-	if err = formatErasureV3Check(quorumFormat, &badFormatSetSize); err == nil {
+	if err = FormatErasureV3Check(quorumFormat, &badFormatSetSize); err == nil {
 		t.Fatal("Unexpected success")
 	}
 
@@ -336,19 +336,19 @@ func TestGetFormatErasureInQuorumCheck(t *testing.T) {
 			formats[i] = nil
 		}
 	}
-	if _, err = getFormatErasureInQuorum(formats); err == nil {
+	if _, err = GetFormatErasureInQuorum(formats); err == nil {
 		t.Fatal("Unexpected success")
 	}
 }
 
-// Tests formatErasureGetDeploymentID()
+// Tests FormatErasureGetDeploymentID()
 func TestGetErasureID(t *testing.T) {
 	setCount := 2
 	setDriveCount := 8
 
-	format := newFormatErasureV3(setCount, setDriveCount)
-	format.Erasure.DistributionAlgo = formatErasureVersionV2DistributionAlgoV1
-	formats := make([]*formatErasureV3, 16)
+	format := NewFormatErasureV3(setCount, setDriveCount)
+	format.Erasure.DistributionAlgo = FormatErasureVersionV2DistributionAlgoV1
+	formats := make([]*FormatErasureV3, 16)
 
 	for i := 0; i < setCount; i++ {
 		for j := 0; j < setDriveCount; j++ {
@@ -359,14 +359,14 @@ func TestGetErasureID(t *testing.T) {
 	}
 
 	// Return a format from list of formats in quorum.
-	quorumFormat, err := getFormatErasureInQuorum(formats)
+	quorumFormat, err := GetFormatErasureInQuorum(formats)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Check if the reference format and input formats are same.
 	var id string
-	if id, err = formatErasureGetDeploymentID(quorumFormat, formats); err != nil {
+	if id, err = FormatErasureGetDeploymentID(quorumFormat, formats); err != nil {
 		t.Fatal(err)
 	}
 
@@ -375,7 +375,7 @@ func TestGetErasureID(t *testing.T) {
 	}
 
 	formats[0] = nil
-	if id, err = formatErasureGetDeploymentID(quorumFormat, formats); err != nil {
+	if id, err = FormatErasureGetDeploymentID(quorumFormat, formats); err != nil {
 		t.Fatal(err)
 	}
 	if id == "" {
@@ -383,7 +383,7 @@ func TestGetErasureID(t *testing.T) {
 	}
 
 	formats[1].Erasure.Sets[0][0] = "bad-uuid"
-	if id, err = formatErasureGetDeploymentID(quorumFormat, formats); err != nil {
+	if id, err = FormatErasureGetDeploymentID(quorumFormat, formats); err != nil {
 		t.Fatal(err)
 	}
 
@@ -392,7 +392,7 @@ func TestGetErasureID(t *testing.T) {
 	}
 
 	formats[2].ID = "bad-id"
-	if _, err = formatErasureGetDeploymentID(quorumFormat, formats); !errors.Is(err, types.ErrCorruptedFormat) {
+	if _, err = FormatErasureGetDeploymentID(quorumFormat, formats); !errors.Is(err, types.ErrCorruptedFormat) {
 		t.Fatalf("Unexpected error %s", err)
 	}
 }
@@ -402,9 +402,9 @@ func TestNewFormatSets(t *testing.T) {
 	setCount := 2
 	setDriveCount := 16
 
-	format := newFormatErasureV3(setCount, setDriveCount)
-	format.Erasure.DistributionAlgo = formatErasureVersionV2DistributionAlgoV1
-	formats := make([]*formatErasureV3, 32)
+	format := NewFormatErasureV3(setCount, setDriveCount)
+	format.Erasure.DistributionAlgo = FormatErasureVersionV2DistributionAlgoV1
+	formats := make([]*FormatErasureV3, 32)
 	errs := make([]error, 32)
 
 	for i := 0; i < setCount; i++ {
@@ -415,7 +415,7 @@ func TestNewFormatSets(t *testing.T) {
 		}
 	}
 
-	quorumFormat, err := getFormatErasureInQuorum(formats)
+	quorumFormat, err := GetFormatErasureInQuorum(formats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestNewFormatSets(t *testing.T) {
 	// 16th disk is unformatted.
 	errs[15] = types.ErrUnformattedDisk
 
-	newFormats := newHealFormatSets(quorumFormat, setCount, setDriveCount, formats, errs)
+	newFormats := NewHealFormatSets(quorumFormat, setCount, setDriveCount, formats, errs)
 	if newFormats == nil {
 		t.Fatal("Unexpected failure")
 	}
@@ -469,7 +469,7 @@ func benchmarkInitStorageDisksN(b *testing.B, nDisks int) {
 	b.RunParallel(func(pb *testing.PB) {
 		endpoints := endpoints
 		for pb.Next() {
-			initStorageDisksWithErrors(endpoints)
+			testRuntime().InitStorageDisksWithErrors(endpoints)
 		}
 	})
 }

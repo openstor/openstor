@@ -24,6 +24,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 func registerInternalPOST(app *fiber.App, routePath string, handler OpenStorHandler, queries map[string]string) {
@@ -76,7 +77,7 @@ func registerStorageRESTHandlersFiber(app *fiber.App, endpointServerPools types.
 			if !endpoint.IsLocal {
 				continue
 			}
-			storage, err := newXLStorage(endpoint)
+			storage, err := xl.NewXLStorage(endpoint, cmdXLRuntime())
 			if err != nil {
 				logFatalErrs(err, endpoint, false)
 			}

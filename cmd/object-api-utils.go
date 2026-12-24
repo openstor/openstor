@@ -25,7 +25,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/klauspost/compress/s2"
 	"github.com/klauspost/readahead"
 	"github.com/openstor/openstor/internal/config/compress"
@@ -137,27 +136,11 @@ func IsValidBucketName(bucket string) bool {
 const SlashSeparator = "/"
 
 // retainSlash - retains slash from a path.
-func retainSlash(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.TrimSuffix(s, types.SlashSeparator) + types.SlashSeparator
-}
 
 // pathsJoinPrefix - like pathJoin retains trailing SlashSeparator
 // for all elements, prepends them with 'prefix' respectively.
 
 // pathJoin - like path.Join() but retains trailing SlashSeparator of the last element
-
-// mustGetUUID - get a random UUID.
-func mustGetUUID() string {
-	u, err := uuid.NewRandom()
-	if err != nil {
-		globalLogger.CriticalIf(GlobalContext, err)
-	}
-
-	return u.String()
-}
 
 // Clean unwanted fields from metadata
 

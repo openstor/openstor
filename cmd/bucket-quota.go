@@ -29,7 +29,7 @@ import (
 
 // BucketQuotaSys - map of bucket and quota configuration.
 type BucketQuotaSys struct {
-	bucketStorageCache timedValue
+	bucketStorageCache types.TimedValue
 }
 
 // Get - Get quota configuration.
@@ -65,7 +65,7 @@ func (sys *BucketQuotaSys) check(_ context.Context, bucket string, size int64) e
 		sys.bucketStorageCache.Update = func() (interface{}, error) {
 			ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
 			defer done()
-			return loadDataUsageFromBackend(ctx, objAPI)
+			return cmdXLRuntime().LoadDataUsageFromBackend(ctx, objAPI)
 		}
 	})
 

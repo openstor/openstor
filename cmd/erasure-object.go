@@ -84,7 +84,7 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 	// Read metadata associated with the object from all disks.
 	storageDisks := er.getDisks()
 	metaArr, errs := readAllFileInfo(ctx, storageDisks, srcBucket, srcObject, srcOpts.VersionID, true)
-	if (dstOpts.TransitionExpected != nil || dstOpts.CopySourceExpected != nil) && isAllNotFound(errs) {
+	if (dstOpts.TransitionExpected != nil || dstOpts.CopySourceExpected != nil) && types.IsAllNotFound(errs) {
 		return oi, types.PreConditionFailed{}
 	}
 
@@ -132,9 +132,9 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 		versionID = dstOpts.VersionID
 		// preserve destination versionId if specified.
 		if versionID == "" {
-			versionID = mustGetUUID()
+			versionID = types.MustGetUUID()
 		}
-		modTime = UTCNow()
+		modTime = types.UTCNow()
 	}
 	fi.VersionID = versionID // set any new versionID we might have created
 	fi.ModTime = modTime     // set modTime for the new versionID
@@ -142,7 +142,7 @@ func (er erasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 		modTime = dstOpts.MTime
 		fi.ModTime = dstOpts.MTime
 	}
-	metadata := cloneMSS(srcInfo.UserDefined)
+	metadata := types.CloneMSS(srcInfo.UserDefined)
 	if metadata == nil {
 		metadata = make(map[string]string)
 	}
@@ -456,7 +456,7 @@ func (er erasureObjects) getObjectFileInfo(ctx context.Context, bucket, object s
 		return fi, nil, nil, err
 	}
 
-	if reducedErr := reduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
+	if reducedErr := types.ReduceReadQuorumErrs(ctx, errs, objectOpIgnoredErrs, readQuorum); reducedErr != nil {
 		if reducedErr == types.ErrErasureReadQuorum && bucket != types.OpenStorMetaBucket {
 			if _, ok := isObjectDangling(metaArr, errs, nil); ok {
 				reducedErr = types.ErrFileNotFound
@@ -545,8 +545,8 @@ func undoRename(disks []types.StorageAPI, srcBucket, srcEntry, dstBucket, dstEnt
 	// If srcEntry/dstEntry are objects then add a trailing slash to copy
 	// over all the parts inside the object directory
 	if isDir {
-		srcEntry = retainSlash(srcEntry)
-		dstEntry = retainSlash(dstEntry)
+		srcEntry = types.RetainSlash(srcEntry)
+		dstEntry = types.RetainSlash(dstEntry)
 	}
 	g := errgroup.WithNErrs(len(disks))
 	for index, disk := range disks {
@@ -596,7 +596,7 @@ func renameData(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEnt
 
 	// We can safely allow RenameFile errors up to len(er.getDisks()) - writeQuorum
 	// otherwise return failure. Cleanup successful renames.
-	err := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
+	err := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
 	return evalDisks(disks, errs), err
 }
 
@@ -604,8 +604,8 @@ func renameData(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEnt
 // the respective underlying storage layer representations.
 func rename(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEntry, dstBucket, dstEntry string, isDir bool, writeQuorum int, ignoredErr []error) ([]types.StorageAPI, error) {
 	if isDir {
-		dstEntry = retainSlash(dstEntry)
-		srcEntry = retainSlash(srcEntry)
+		dstEntry = types.RetainSlash(dstEntry)
+		srcEntry = types.RetainSlash(srcEntry)
 	}
 	defer ObjectPathUpdated(types.PathJoin(srcBucket, srcEntry))
 	defer ObjectPathUpdated(types.PathJoin(dstBucket, dstEntry))
@@ -633,7 +633,7 @@ func rename(ctx context.Context, disks []types.StorageAPI, srcBucket, srcEntry, 
 
 	// We can safely allow RenameFile errors up to len(er.getDisks()) - writeQuorum
 	// otherwise return failure. Cleanup successful renames.
-	err := reduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
+	err := types.ReduceWriteQuorumErrs(ctx, errs, objectOpIgnoredErrs, writeQuorum)
 	if err == types.ErrErasureWriteQuorum {
 		// Undo all the partial rename operations.
 		undoRename(disks, srcBucket, srcEntry, dstBucket, dstEntry, isDir, errs)
@@ -657,7 +657,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 
 	data := r.Reader
 
-	uniqueID := mustGetUUID()
+	uniqueID := types.MustGetUUID()
 	tempObj := uniqueID
 	// No metadata is set, allocate a new one.
 	if opts.UserDefined == nil {
@@ -666,7 +666,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	if opts.TransitionRestore == nil {
 		// A full copy/new upload owns its own local bytes. It cannot inherit
 		// another version's remote destination or temporary restore state.
-		opts.UserDefined = cloneMSS(opts.UserDefined)
+		opts.UserDefined = types.CloneMSS(opts.UserDefined)
 		xlmeta.ClearTransitionMetadata(opts.UserDefined)
 	}
 
@@ -710,10 +710,10 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	if opts.Versioned {
 		fi.VersionID = opts.VersionID
 		if fi.VersionID == "" {
-			fi.VersionID = mustGetUUID()
+			fi.VersionID = types.MustGetUUID()
 		}
 	}
-	fi.DataDir = mustGetUUID()
+	fi.DataDir = types.MustGetUUID()
 
 	// Initialize erasure metadata.
 	for index := range partsMetadata {
@@ -770,9 +770,9 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 	writers := make([]io.Writer, len(onlineDisks))
 	var inlineBuffers []*bytes.Buffer
 	if shardFileSize >= 0 {
-		if !opts.Versioned && shardFileSize < smallFileThreshold {
+		if !opts.Versioned && shardFileSize < types.SmallFileThreshold {
 			inlineBuffers = make([]*bytes.Buffer, len(onlineDisks))
-		} else if shardFileSize < smallFileThreshold/8 {
+		} else if shardFileSize < types.SmallFileThreshold/8 {
 			inlineBuffers = make([]*bytes.Buffer, len(onlineDisks))
 		}
 	}
@@ -904,7 +904,7 @@ func (er erasureObjects) putObject(ctx context.Context, bucket string, object st
 
 	modTime := opts.MTime
 	if opts.MTime.IsZero() {
-		modTime = UTCNow()
+		modTime = types.UTCNow()
 	}
 
 	// Fill all the necessary metadata.
@@ -958,7 +958,7 @@ func (er erasureObjects) deleteObjectVersion(ctx context.Context, bucket, object
 		}, index)
 	}
 	// return errors if any during deletion
-	return reduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, writeQuorum)
+	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, writeQuorum)
 }
 
 // deleteEmptyDir knows only how to remove an empty directory (not the empty object with a
@@ -985,7 +985,7 @@ func (er erasureObjects) deleteEmptyDir(ctx context.Context, bucket, object stri
 	}
 
 	// return errors if any during deletion
-	return reduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, len(disks)/2+1)
+	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, len(disks)/2+1)
 }
 
 // deleteObject - wrapper for delete object, deletes an object from
@@ -996,7 +996,7 @@ func (er erasureObjects) deleteObject(ctx context.Context, bucket, object string
 	defer ObjectPathUpdated(types.PathJoin(bucket, object))
 
 	disks := er.getDisks()
-	tmpObj := mustGetUUID()
+	tmpObj := types.MustGetUUID()
 	if bucket == types.OpenStorMetaTmpBucket {
 		tmpObj = object
 	} else {
@@ -1022,7 +1022,7 @@ func (er erasureObjects) deleteObject(ctx context.Context, bucket, object string
 	}
 
 	// return errors if any during deletion
-	return reduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, writeQuorum)
+	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, writeQuorum)
 }
 
 // DeleteObjects deletes objects/versions in bulk, this function will still automatically split objects list
@@ -1042,7 +1042,7 @@ func (er erasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 		// class for objects which have reduced quorum
 		// storage class only needs to be honored for
 		// Read() requests alone which we already do.
-		writeQuorums[i] = getWriteQuorum(len(storageDisks))
+		writeQuorums[i] = types.GetWriteQuorum(len(storageDisks))
 	}
 
 	versions := make([]types.FileInfo, len(objects))
@@ -1050,11 +1050,11 @@ func (er erasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 		if objects[i].VersionID == "" {
 			modTime := opts.MTime
 			if opts.MTime.IsZero() {
-				modTime = UTCNow()
+				modTime = types.UTCNow()
 			}
 			uuid := opts.VersionID
 			if uuid == "" {
-				uuid = mustGetUUID()
+				uuid = types.MustGetUUID()
 			}
 			if opts.Versioned || opts.VersionSuspended {
 				versions[i] = types.FileInfo{
@@ -1141,7 +1141,7 @@ func (er erasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 				diskErrs[i] = delObjErrs[i][versionIndexes[objIndex]]
 			}
 		}
-		err := reduceWriteQuorumErrs(ctx, diskErrs, objectOpIgnoredErrs, writeQuorums[objIndex])
+		err := types.ReduceWriteQuorumErrs(ctx, diskErrs, objectOpIgnoredErrs, writeQuorums[objIndex])
 		if objects[objIndex].VersionID != "" {
 			errs[objIndex] = types.ToObjectErr(err, bucket, objects[objIndex].ObjectName, objects[objIndex].VersionID)
 		} else {
@@ -1298,7 +1298,7 @@ func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string
 
 	modTime := opts.MTime
 	if opts.MTime.IsZero() {
-		modTime = UTCNow()
+		modTime = types.UTCNow()
 	}
 	if markDelete {
 		if opts.Versioned || opts.VersionSuspended {
@@ -1311,7 +1311,7 @@ func (er erasureObjects) DeleteObject(ctx context.Context, bucket, object string
 				VersionPurgeStatus:            opts.VersionPurgeStatus,
 			}
 			if opts.Versioned {
-				fi.VersionID = mustGetUUID()
+				fi.VersionID = types.MustGetUUID()
 				if opts.VersionID != "" {
 					fi.VersionID = opts.VersionID
 				}
@@ -1389,7 +1389,7 @@ func (er erasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 
 	// Read metadata associated with the object from all disks.
 	metaArr, errs := readAllFileInfo(ctx, disks, bucket, object, opts.VersionID, false)
-	if opts.TransitionExpected != nil && isAllNotFound(errs) {
+	if opts.TransitionExpected != nil && types.IsAllNotFound(errs) {
 		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 
@@ -1518,7 +1518,7 @@ func (er erasureObjects) updateObjectMeta(ctx context.Context, bucket, object st
 	// Wait for all the routines.
 	mErrs := g.Wait()
 
-	return reduceWriteQuorumErrs(ctx, mErrs, objectOpIgnoredErrs, objectMetadataWriteQuorum(fi, len(disks)))
+	return types.ReduceWriteQuorumErrs(ctx, mErrs, objectOpIgnoredErrs, objectMetadataWriteQuorum(fi, len(disks)))
 }
 
 func objectMetadataWriteQuorum(fi types.FileInfo, diskCount int) int {
@@ -1527,7 +1527,7 @@ func objectMetadataWriteQuorum(fi types.FileInfo, diskCount int) int {
 		writeQuorum++
 	}
 	if writeQuorum <= 0 {
-		writeQuorum = getWriteQuorum(diskCount)
+		writeQuorum = types.GetWriteQuorum(diskCount)
 	}
 	return writeQuorum
 }

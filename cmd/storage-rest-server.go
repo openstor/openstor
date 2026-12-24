@@ -37,6 +37,7 @@ import (
 	"github.com/openstor/openstor/internal/config"
 	xjwt "github.com/openstor/openstor/internal/jwt"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
@@ -45,7 +46,7 @@ var errDiskStale = errors.New("disk stale")
 
 // To abstract a disk over network.
 type storageRESTServer struct {
-	storage *xlStorage
+	storage *xl.XLStorage
 }
 
 func (s *storageRESTServer) writeErrorResponse(w http.ResponseWriter, err error) {
@@ -90,7 +91,7 @@ func storageServerRequestValidate(r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	utcNow := UTCNow()
+	utcNow := types.UTCNow()
 	delta := requestTime.Sub(utcNow)
 	if delta < 0 {
 		delta *= -1
@@ -648,7 +649,7 @@ func (s *storageRESTServer) DeleteVersionsHandler(w http.ResponseWriter, r *http
 		s.writeErrorResponse(w, err)
 		return
 	}
-	if _, err = s.storage.getVolDir(volume); err != nil {
+	if _, err = s.storage.GetVolDir(volume); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -975,7 +976,7 @@ func (s *storageRESTServer) VerifyFileHandler(w http.ResponseWriter, r *http.Req
 		s.writeErrorResponse(w, types.ErrFileAccessDenied)
 		return
 	}
-	if _, err := s.storage.getVolDir(volume); err != nil {
+	if _, err := s.storage.GetVolDir(volume); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}

@@ -66,3 +66,10 @@ type ObjectToDelete struct {
 	// PurgeTransitioned is nonempty if object is in transition tier
 	PurgeTransitioned string `xml:"PurgeTransitioned"`
 }
+
+// DeletedObjectVersionInfo has info on deleted object version.
+type DeletedObjectVersionInfo struct {
+	DeletedObject
+
+	Bucket string
+}

@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 )
 
 // Tests caclculating disk count.
@@ -35,17 +36,17 @@ func TestDiskCount(t *testing.T) {
 	}{
 		// Test case - 1
 		{
-			disks:     []types.StorageAPI{&xlStorage{}, &xlStorage{}, &xlStorage{}, &xlStorage{}},
+			disks:     []types.StorageAPI{&xl.XLStorage{}, &xl.XLStorage{}, &xl.XLStorage{}, &xl.XLStorage{}},
 			diskCount: 4,
 		},
 		// Test case - 2
 		{
-			disks:     []types.StorageAPI{nil, &xlStorage{}, &xlStorage{}, &xlStorage{}},
+			disks:     []types.StorageAPI{nil, &xl.XLStorage{}, &xl.XLStorage{}, &xl.XLStorage{}},
 			diskCount: 3,
 		},
 	}
 	for i, testCase := range testCases {
-		cdiskCount := diskCount(testCase.disks)
+		cdiskCount := types.DiskCount(testCase.disks)
 		if cdiskCount != testCase.diskCount {
 			t.Errorf("Test %d: Expected %d, got %d", i+1, testCase.diskCount, cdiskCount)
 		}
@@ -73,11 +74,11 @@ func TestReduceErrs(t *testing.T) {
 	}
 	// Validates list of all the testcases for returning valid errors.
 	for i, testCase := range testCases {
-		gotErr := reduceReadQuorumErrs(context.Background(), testCase.errs, testCase.ignoredErrs, 5)
+		gotErr := types.ReduceReadQuorumErrs(context.Background(), testCase.errs, testCase.ignoredErrs, 5)
 		if gotErr != testCase.err {
 			t.Errorf("Test %d : expected %s, got %s", i+1, testCase.err, gotErr)
 		}
-		gotNewErr := reduceWriteQuorumErrs(context.Background(), testCase.errs, testCase.ignoredErrs, 6)
+		gotNewErr := types.ReduceWriteQuorumErrs(context.Background(), testCase.errs, testCase.ignoredErrs, 6)
 		if gotNewErr != types.ErrErasureWriteQuorum {
 			t.Errorf("Test %d : expected %s, got %s", i+1, types.ErrErasureWriteQuorum, gotErr)
 		}

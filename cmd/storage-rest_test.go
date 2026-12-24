@@ -28,6 +28,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 
@@ -172,7 +173,7 @@ func testStorageAPICheckFile(t *testing.T, storage types.StorageAPI) {
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
-	err = storage.AppendFile(context.Background(), "foo", types.PathJoin("myobject", xlStorageFormatFile), []byte("foo"))
+	err = storage.AppendFile(context.Background(), "foo", types.PathJoin("myobject", xl.XLStorageFormatFile), []byte("foo"))
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}

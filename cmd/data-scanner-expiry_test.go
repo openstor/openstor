@@ -123,7 +123,7 @@ func (o *expiryFreshObjectLayer) DeleteObject(_ context.Context, _, _ string, op
 func expiryTestDeletionIntent(t *testing.T, oi types.ObjectInfo) types.ObjectInfo {
 	t.Helper()
 	oi.TransitionStatus, oi.TransitionedObject = lifecycle.TransitionComplete, transitionStorageReference()
-	oi.UserDefined = cloneMSS(oi.UserDefined)
+	oi.UserDefined = types.CloneMSS(oi.UserDefined)
 	if oi.UserDefined == nil {
 		oi.UserDefined = make(map[string]string)
 	}
@@ -190,7 +190,7 @@ func TestExpiryPendingDeletionRetainsCorruptOrReplacedSource(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			queued := expiryTestDeletionIntent(t, expiryTestObject())
 			fresh := queued
-			fresh.UserDefined = cloneMSS(queued.UserDefined)
+			fresh.UserDefined = types.CloneMSS(queued.UserDefined)
 			tc.change(&fresh)
 			obj := &expiryFreshObjectLayer{fresh: fresh, locks: storagelock.NewNSLockMap(false)}
 			expiryTestGlobals(t, obj, nil, versioning.Enabled)

@@ -28,6 +28,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor/pkg/bpool"
 	"github.com/openstor/openstor/pkg/color"
@@ -74,7 +75,7 @@ type erasureObjects struct {
 
 	mrfOpCh chan partialOperation
 
-	deletedCleanupSleeper *dynamicSleeper
+	deletedCleanupSleeper *xl.DynamicSleeper
 }
 
 // NewNSLock - initialize a new namespace storagelock.RWLocker instance.
@@ -85,7 +86,7 @@ func (er erasureObjects) NewNSLock(bucket string, objects ...string) storagelock
 // Shutdown function for object storage interface.
 func (er erasureObjects) Shutdown(_ context.Context) error {
 	// Add any object layer shutdown activities here.
-	closeStorageDisks(er.getDisks())
+	xl.CloseStorageDisks(er.getDisks())
 	return nil
 }
 
@@ -263,7 +264,7 @@ func (er erasureObjects) getOnlineDisksWithHealing() (newDisks []types.StorageAP
 	var wg sync.WaitGroup
 	disks := er.getDisks()
 	infos := make([]types.DiskInfo, len(disks))
-	for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
+	for _, i := range types.HashOrder(types.UTCNow().String(), len(disks)) {
 		i := i
 		wg.Add(1)
 		go func() {

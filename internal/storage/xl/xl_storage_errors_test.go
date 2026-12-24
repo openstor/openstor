@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"os"
@@ -36,7 +36,7 @@ func TestSysErrors(t *testing.T) {
 	if !ok {
 		t.Fatalf("Unexpected error expecting %s", syscall.ENOTDIR)
 	}
-	if runtime.GOOS != globalWindowsOSName {
+	if runtime.GOOS != "windows" {
 		pathErr = &os.PathError{Err: syscall.ENOTEMPTY}
 		ok = types.IsSysErrNotEmpty(pathErr)
 		if !ok {
@@ -49,7 +49,7 @@ func TestSysErrors(t *testing.T) {
 			t.Fatal("Unexpected error expecting 0x91")
 		}
 	}
-	if runtime.GOOS == globalWindowsOSName {
+	if runtime.GOOS == "windows" {
 		pathErr = &os.PathError{Err: syscall.Errno(0x03)}
 		ok = types.IsSysErrPathNotFound(pathErr)
 		if !ok {

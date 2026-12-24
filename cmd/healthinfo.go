@@ -78,7 +78,7 @@ func getLocalDrives(ctx context.Context, parallel bool, endpointServerPools type
 					})
 					continue
 				}
-				measurePath := types.PathJoin(types.OpenStorMetaTmpBucket, mustGetUUID())
+				measurePath := types.PathJoin(types.OpenStorMetaTmpBucket, types.MustGetUUID())
 				measure := func(path string) {
 					defer wg.Done()
 					driveInfo := madmin.DrivePerfInfo{

@@ -450,7 +450,7 @@ func (api objectAPIHandlers) DeleteMultipleObjectsHandler(w http.ResponseWriter,
 
 		if replicateDeletes {
 			if dobj.DeleteMarkerReplicationStatus == string(replication.Pending) || dobj.VersionPurgeStatus == types.Pending {
-				dv := DeletedObjectVersionInfo{
+				dv := types.DeletedObjectVersionInfo{
 					DeletedObject: dobj,
 					Bucket:        bucket,
 				}

@@ -229,11 +229,11 @@ func doesPresignedSignatureMatch(hashedPayload string, r *http.Request, region s
 
 	// If the host which signed the request is slightly ahead in time (by less than globalMaxSkewTime) the
 	// request should still be allowed.
-	if pSignValues.Date.After(UTCNow().Add(globalMaxSkewTime)) {
+	if pSignValues.Date.After(types.UTCNow().Add(globalMaxSkewTime)) {
 		return ErrRequestNotReadyYet
 	}
 
-	if UTCNow().Sub(pSignValues.Date) > pSignValues.Expires {
+	if types.UTCNow().Sub(pSignValues.Date) > pSignValues.Expires {
 		return ErrExpiredPresignRequest
 	}
 

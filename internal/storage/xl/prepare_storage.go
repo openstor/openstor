@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -24,56 +24,18 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sync"
+	pathutil "path"
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
-var printEndpointError = func() func(types.Endpoint, error, bool) {
-	var mutex sync.Mutex
-	printOnce := make(map[types.Endpoint]map[string]int)
-
-	return func(endpoint types.Endpoint, err error, once bool) {
-		reqInfo := (&logger.ReqInfo{}).AppendTags("endpoint", endpoint.String())
-		ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-		mutex.Lock()
-		defer mutex.Unlock()
-
-		m, ok := printOnce[endpoint]
-		if !ok {
-			m = make(map[string]int)
-			m[err.Error()]++
-			printOnce[endpoint] = m
-			if once {
-				globalLogger.LogAlwaysIf(ctx, err)
-				return
-			}
-		}
-		// Once is set and we are here means error was already
-		// printed once.
-		if once {
-			return
-		}
-		// once not set, check if same error occurred 3 times in
-		// a row, then make sure we print it to call attention.
-		if m[err.Error()] > 2 {
-			globalLogger.LogAlwaysIf(ctx, fmt.Errorf("Following error has been printed %d times.. %w", m[err.Error()], err))
-			// Reduce the count to introduce further delay in printing
-			// but let it again print after the 2th attempt
-			m[err.Error()]--
-			m[err.Error()]--
-		}
-		m[err.Error()]++
-	}
-}()
-
 // Migrates backend format of local disks.
-func formatErasureMigrateLocalEndpoints(endpoints types.Endpoints) error {
+func (rt *Runtime) FormatErasureMigrateLocalEndpoints(endpoints types.Endpoints) error {
 	g := errgroup.WithNErrs(len(endpoints))
 	for index, endpoint := range endpoints {
 		if !endpoint.IsLocal {
@@ -82,7 +44,7 @@ func formatErasureMigrateLocalEndpoints(endpoints types.Endpoints) error {
 		index := index
 		g.Go(func() error {
 			epPath := endpoints[index].Path
-			err := formatErasureMigrate(epPath)
+			err := FormatErasureMigrate(epPath)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
@@ -98,7 +60,7 @@ func formatErasureMigrateLocalEndpoints(endpoints types.Endpoints) error {
 }
 
 // Cleans up tmp directory of local disks.
-func formatErasureCleanupTmpLocalEndpoints(endpoints types.Endpoints) error {
+func (rt *Runtime) FormatErasureCleanupTmpLocalEndpoints(endpoints types.Endpoints) error {
 	g := errgroup.WithNErrs(len(endpoints))
 	for index, endpoint := range endpoints {
 		if !endpoint.IsLocal {
@@ -117,7 +79,7 @@ func formatErasureCleanupTmpLocalEndpoints(endpoints types.Endpoints) error {
 			//
 			// In this example, `33a58b40-aecc-4c9f-a22f-ff17bfa33b62` directory contains
 			// temporary objects from one of the previous runs of openstor server.
-			tmpOld := types.PathJoin(epPath, types.OpenStorMetaTmpBucket+"-old", mustGetUUID())
+			tmpOld := types.PathJoin(epPath, types.OpenStorMetaTmpBucket+"-old", types.MustGetUUID())
 			if err := types.RenameAll(types.PathJoin(epPath, types.OpenStorMetaTmpBucket), tmpOld); err != nil && err != types.ErrFileNotFound {
 				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaTmpBucket), tmpOld,
 					types.ToFileErr(err))
@@ -149,21 +111,21 @@ func formatErasureCleanupTmpLocalEndpoints(endpoints types.Endpoints) error {
 // the disk UUID association. Below error message is returned when
 // we see this situation in format.json, for more info refer
 // https://github.com/openstor/openstor/issues/5667
-var errErasureV3ThisEmpty = fmt.Errorf("Erasure format version 3 has This field empty")
+var ErrErasureV3ThisEmpty = fmt.Errorf("Erasure format version 3 has This field empty")
 
-// isServerResolvable - checks if the endpoint is resolvable
+// IsServerResolvable - checks if the endpoint is resolvable
 // by sending a naked HTTP request with liveness checks.
-func isServerResolvable(endpoint types.Endpoint, timeout time.Duration) error {
+func (rt *Runtime) IsServerResolvable(endpoint types.Endpoint, timeout time.Duration) error {
 	serverURL := &url.URL{
 		Scheme: endpoint.Scheme,
 		Host:   endpoint.Host,
-		Path:   types.PathJoin(healthCheckPathPrefix, healthCheckLivenessPath),
+		Path:   types.PathJoin(types.OpenStorReservedBucketPath(), "health", "live"),
 	}
 
 	var tlsConfig *tls.Config
-	if globalIsTLS {
+	if rt.IsTLS != nil && rt.IsTLS() {
 		tlsConfig = &tls.Config{
-			RootCAs: globalRootCAs,
+			RootCAs: rt.rootCAs(),
 		}
 	}
 
@@ -186,7 +148,7 @@ func isServerResolvable(endpoint types.Endpoint, timeout time.Duration) error {
 	}
 	defer httpClient.CloseIdleConnections()
 
-	ctx, cancel := context.WithTimeout(GlobalContext, timeout)
+	ctx, cancel := context.WithTimeout(rt.context(), timeout)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL.String(), nil)
 	if err != nil {
@@ -207,13 +169,13 @@ func isServerResolvable(endpoint types.Endpoint, timeout time.Duration) error {
 // connect to list of endpoints and load all Erasure disk formats, validate the formats are correct
 // and are in quorum, if no formats are found attempt to initialize all of them for the first
 // time. additionally make sure to close all the disks used in this attempt.
-func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints types.Endpoints, poolCount, setCount, setDriveCount int, deploymentID, distributionAlgo string) (storageDisks []types.StorageAPI, format *formatErasureV3, err error) {
+func (rt *Runtime) ConnectLoadInitFormats(retryCount int, firstDisk bool, endpoints types.Endpoints, poolCount, setCount, setDriveCount int, deploymentID, distributionAlgo string) (storageDisks []types.StorageAPI, format *FormatErasureV3, err error) {
 	// Initialize all storage disks
-	storageDisks, errs := initStorageDisksWithErrors(endpoints)
+	storageDisks, errs := rt.InitStorageDisksWithErrors(endpoints)
 
 	defer func(storageDisks []types.StorageAPI) {
 		if err != nil {
-			closeStorageDisks(storageDisks)
+			CloseStorageDisks(storageDisks)
 		}
 	}(storageDisks)
 
@@ -223,19 +185,19 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints types.Endp
 				return nil, nil, fmt.Errorf("Disk %s: %w", endpoints[i], err)
 			}
 			if retryCount >= 5 {
-				globalLogger.Info("Unable to connect to %s: %v\n", endpoints[i], isServerResolvable(endpoints[i], time.Second))
+				rt.info("Unable to connect to %s: %v\n", endpoints[i], rt.IsServerResolvable(endpoints[i], time.Second))
 			}
 		}
 	}
 
 	// Attempt to load all `format.json` from all disks.
-	formatConfigs, sErrs := loadFormatErasureAll(storageDisks, false)
+	formatConfigs, sErrs := LoadFormatErasureAll(storageDisks, false)
 	// Check if we have
 	for i, sErr := range sErrs {
 		// print the error, nonetheless, which is perhaps unhandled
 		if sErr != types.ErrUnformattedDisk && sErr != types.ErrDiskNotFound && retryCount >= 5 {
 			if sErr != nil {
-				globalLogger.Info("Unable to read 'format.json' from %s: %v\n", endpoints[i], sErr)
+				rt.info("Unable to read 'format.json' from %s: %v\n", endpoints[i], sErr)
 			}
 		}
 	}
@@ -245,57 +207,57 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints types.Endp
 	// most part unless one of the formats is not consistent
 	// with expected Erasure format. For example if a user is
 	// trying to pool FS backend into an Erasure set.
-	if err = checkFormatErasureValues(formatConfigs, storageDisks, setDriveCount); err != nil {
+	if err = rt.CheckFormatErasureValues(formatConfigs, storageDisks, setDriveCount); err != nil {
 		return nil, nil, err
 	}
 
 	// All disks report unformatted we should initialized everyone.
-	if shouldInitErasureDisks(sErrs) && firstDisk {
-		globalLogger.Info("Formatting %s pool, %v set(s), %v drives per set.",
+	if ShouldInitErasureDisks(sErrs) && firstDisk {
+		rt.info("Formatting %s pool, %v set(s), %v drives per set.",
 			humanize.Ordinal(poolCount), setCount, setDriveCount)
 
 		// Initialize erasure code format on disks
-		format, err = initFormatErasure(GlobalContext, storageDisks, setCount, setDriveCount, deploymentID, distributionAlgo, sErrs)
+		format, err = rt.InitFormatErasure(rt.context(), storageDisks, setCount, setDriveCount, deploymentID, distributionAlgo, sErrs)
 		if err != nil {
 			return nil, nil, err
 		}
 
 		// Assign globalDeploymentID on first run for the
 		// openstor server managing the first disk
-		globalDeploymentID = format.ID
+		rt.setDeploymentID(format.ID)
 		return storageDisks, format, nil
 	}
 
 	// Return error when quorum unformatted disks - indicating we are
 	// waiting for first server to be online.
-	if quorumUnformattedDisks(sErrs) && !firstDisk {
+	if QuorumUnformattedDisks(sErrs) && !firstDisk {
 		return nil, nil, types.ErrNotFirstDisk
 	}
 
 	// Return error when quorum unformatted disks but waiting for rest
 	// of the servers to be online.
-	if quorumUnformattedDisks(sErrs) && firstDisk {
+	if QuorumUnformattedDisks(sErrs) && firstDisk {
 		return nil, nil, types.ErrFirstDiskWait
 	}
 
 	// Mark all root disks down
-	markRootDisksAsDown(storageDisks, sErrs)
+	rt.MarkRootDisksAsDown(storageDisks, sErrs)
 
 	// Following function is added to fix a regressions which was introduced
 	// in release RELEASE.2018-03-16T22-52-12Z after migrating v1 to v2 to v3.
 	// This migration failed to capture '.This' field properly which indicates
 	// the disk UUID association. Below function is called to handle and fix
 	// this regression, for more info refer https://github.com/openstor/openstor/issues/5667
-	if err = fixFormatErasureV3(storageDisks, endpoints, formatConfigs); err != nil {
+	if err = rt.FixFormatErasureV3(storageDisks, endpoints, formatConfigs); err != nil {
 		return nil, nil, err
 	}
 
 	// If any of the .This field is still empty, we return error.
-	if formatErasureV3ThisEmpty(formatConfigs) {
-		return nil, nil, errErasureV3ThisEmpty
+	if FormatErasureV3ThisEmpty(formatConfigs) {
+		return nil, nil, ErrErasureV3ThisEmpty
 	}
 
-	format, err = getFormatErasureInQuorum(formatConfigs)
+	format, err = GetFormatErasureInQuorum(formatConfigs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -305,35 +267,35 @@ func connectLoadInitFormats(retryCount int, firstDisk bool, endpoints types.Endp
 		if !firstDisk {
 			return nil, nil, types.ErrNotFirstDisk
 		}
-		if err = formatErasureFixDeploymentID(endpoints, storageDisks, format); err != nil {
+		if err = rt.FormatErasureFixDeploymentID(endpoints, storageDisks, format); err != nil {
 			return nil, nil, err
 		}
 	}
 
-	globalDeploymentID = format.ID
+	rt.setDeploymentID(format.ID)
 
-	if err = formatErasureFixLocalDeploymentID(endpoints, storageDisks, format); err != nil {
+	if err = rt.FormatErasureFixLocalDeploymentID(endpoints, storageDisks, format); err != nil {
 		return nil, nil, err
 	}
 
 	// The will always recreate some directories inside .openstor.sys of
 	// the local disk such as tmp, multipart and background-ops
-	initErasureMetaVolumesInLocalDisks(storageDisks, formatConfigs)
+	InitErasureMetaVolumesInLocalDisks(storageDisks, formatConfigs)
 
 	return storageDisks, format, nil
 }
 
 // Format disks before initialization of object layer.
-func waitForFormatErasure(firstDisk bool, endpoints types.Endpoints, poolCount, setCount, setDriveCount int, deploymentID, distributionAlgo string) ([]types.StorageAPI, *formatErasureV3, error) {
+func (rt *Runtime) WaitForFormatErasure(firstDisk bool, endpoints types.Endpoints, poolCount, setCount, setDriveCount int, deploymentID, distributionAlgo string) ([]types.StorageAPI, *FormatErasureV3, error) {
 	if len(endpoints) == 0 || setCount == 0 || setDriveCount == 0 {
 		return nil, nil, types.ErrInvalidArgument
 	}
 
-	if err := formatErasureMigrateLocalEndpoints(endpoints); err != nil {
+	if err := rt.FormatErasureMigrateLocalEndpoints(endpoints); err != nil {
 		return nil, nil, err
 	}
 
-	if err := formatErasureCleanupTmpLocalEndpoints(endpoints); err != nil {
+	if err := rt.FormatErasureCleanupTmpLocalEndpoints(endpoints); err != nil {
 		return nil, nil, err
 	}
 
@@ -351,23 +313,23 @@ func waitForFormatErasure(firstDisk bool, endpoints types.Endpoints, poolCount, 
 	for {
 		select {
 		case <-ticker.C:
-			storageDisks, format, err := connectLoadInitFormats(tries, firstDisk, endpoints, poolCount, setCount, setDriveCount, deploymentID, distributionAlgo)
+			storageDisks, format, err := rt.ConnectLoadInitFormats(tries, firstDisk, endpoints, poolCount, setCount, setDriveCount, deploymentID, distributionAlgo)
 			if err != nil {
 				tries++
 				switch err {
 				case types.ErrNotFirstDisk:
 					// Fresh setup, wait for first server to be up.
-					globalLogger.Info("Waiting for the first server to format the disks.")
+					rt.info("Waiting for the first server to format the disks.")
 					continue
 				case types.ErrFirstDiskWait:
 					// Fresh setup, wait for other servers to come up.
-					globalLogger.Info("Waiting for all other servers to be online to format the disks.")
+					rt.info("Waiting for all other servers to be online to format the disks.")
 					continue
 				case types.ErrErasureReadQuorum:
 					// no quorum available continue to wait for minimum number of servers.
-					globalLogger.Info("Waiting for a minimum of %d disks to come online (elapsed %s)\n", len(endpoints)/2, getElapsedTime())
+					rt.info("Waiting for a minimum of %d disks to come online (elapsed %s)\n", len(endpoints)/2, getElapsedTime())
 					continue
-				case errErasureV3ThisEmpty:
+				case ErrErasureV3ThisEmpty:
 					// need to wait for this error to be healed, so continue.
 					continue
 				default:
@@ -376,8 +338,21 @@ func waitForFormatErasure(firstDisk bool, endpoints types.Endpoints, poolCount, 
 				}
 			}
 			return storageDisks, format, nil
-		case <-globalOSSignalCh:
+		case <-rt.OSStopCh:
 			return nil, nil, fmt.Errorf("Initializing data volumes gracefully stopped")
 		}
 	}
+}
+
+func renameAllBucketMetacache(epPath string) error {
+	return types.ReadDirFn(types.PathJoin(epPath, types.OpenStorMetaBucket, types.BucketMetaPrefix), func(name string, typ os.FileMode) error {
+		if typ == os.ModeDir {
+			tmpMetacacheOld := pathutil.Join(epPath, types.OpenStorMetaTmpDeletedBucket, types.MustGetUUID())
+			if err := types.RenameAll(types.PathJoin(epPath, types.OpenStorMetaBucket, metacache.PrefixForID(name, types.SlashSeparator)), tmpMetacacheOld); err != nil && err != types.ErrFileNotFound {
+				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaBucket+metacache.PrefixForID(types.OpenStorMetaBucket, types.SlashSeparator)), tmpMetacacheOld,
+					types.ToFileErr(err))
+			}
+		}
+		return nil
+	})
 }

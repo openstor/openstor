@@ -242,7 +242,7 @@ func TestScannerLifecycleRetainsInvalidDeletionIntent(t *testing.T) {
 			globalExpiryState = &expiryState{expiryCh: make(chan expiryTask, 1)}
 			scanned := expiryTestDeletionIntent(t, expiryTestObject())
 			fresh := scanned
-			fresh.UserDefined = cloneMSS(scanned.UserDefined)
+			fresh.UserDefined = types.CloneMSS(scanned.UserDefined)
 			if tc.changeScanned {
 				tc.change(&scanned)
 			} else {

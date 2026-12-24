@@ -33,7 +33,7 @@ func TestXLStorageInlineReplacementRealErasure(t *testing.T) {
 		opts := types.ObjectOptions{}
 		if named {
 			name = "named"
-			opts.Versioned, opts.VersionID = true, mustGetUUID()
+			opts.Versioned, opts.VersionID = true, types.MustGetUUID()
 		}
 		t.Run(name, func(t *testing.T) {
 			for step, payload := range [][]byte{

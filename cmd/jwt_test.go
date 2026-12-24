@@ -25,6 +25,7 @@ import (
 	jwtgo "github.com/dgrijalva/jwt-go"
 
 	xjwt "github.com/openstor/openstor/internal/jwt"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // Tests the shared metrics/request bearer authenticator.
@@ -160,7 +161,7 @@ func BenchmarkAuthenticateNode(b *testing.B) {
 
 func getTokenString(accessKey, secretKey string) (string, error) {
 	claims := xjwt.NewMapClaims()
-	claims.SetExpiry(UTCNow().Add(time.Hour))
+	claims.SetExpiry(types.UTCNow().Add(time.Hour))
 	claims.SetAccessKey(accessKey)
 	return jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, claims).SignedString([]byte(secretKey))
 }

@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
@@ -137,7 +138,7 @@ func TestExtractSignedHeaders(t *testing.T) {
 	// expected header values.
 	expectedHost := "play.min.io:9000"
 	expectedContentSha256 := "1234abcd"
-	expectedTime := UTCNow().Format(iso8601Format)
+	expectedTime := types.UTCNow().Format(iso8601Format)
 	expectedTransferEncoding := "gzip"
 	expectedExpect := "100-continue"
 

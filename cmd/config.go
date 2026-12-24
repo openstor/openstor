@@ -113,7 +113,7 @@ func readServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, uuid
 }
 
 func saveServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, kv []byte) error {
-	uuidKV := mustGetUUID() + kvPrefix
+	uuidKV := types.MustGetUUID() + kvPrefix
 	historyFile := types.PathJoin(openstorConfigHistoryPrefix, uuidKV)
 
 	var err error

@@ -31,6 +31,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
@@ -61,7 +62,7 @@ func newErasureServerPools(ctx context.Context, endpointServerPools types.Endpoi
 		commonParityDrives int
 		err                error
 
-		formats      = make([]*formatErasureV3, len(endpointServerPools))
+		formats      = make([]*xl.FormatErasureV3, len(endpointServerPools))
 		storageDisks = make([][]types.StorageAPI, len(endpointServerPools))
 		z            = &erasureServerPools{serverPools: make([]*erasureSets, len(endpointServerPools))}
 	)
@@ -82,14 +83,14 @@ func newErasureServerPools(ctx context.Context, endpointServerPools types.Endpoi
 		// -- Default for Standard Storage class is, parity = 3 - disks 6, 7
 		// -- Default for Standard Storage class is, parity = 4 - disks 8 to 16
 		if commonParityDrives == 0 {
-			commonParityDrives = ecDrivesNoConfig(ep.DrivesPerSet)
+			commonParityDrives = xl.ECDrivesNoConfig(ep.DrivesPerSet)
 		}
 
 		if err = storageclass.ValidateParity(commonParityDrives, ep.DrivesPerSet); err != nil {
-			return nil, fmt.Errorf("All current serverPools should have same parity ratio - expected %d, got %d", commonParityDrives, ecDrivesNoConfig(ep.DrivesPerSet))
+			return nil, fmt.Errorf("All current serverPools should have same parity ratio - expected %d, got %d", commonParityDrives, xl.ECDrivesNoConfig(ep.DrivesPerSet))
 		}
 
-		storageDisks[i], formats[i], err = waitForFormatErasure(local, ep.Endpoints, i+1,
+		storageDisks[i], formats[i], err = cmdXLRuntime().WaitForFormatErasure(local, ep.Endpoints, i+1,
 			ep.SetCount, ep.DrivesPerSet, deploymentID, distributionAlgo)
 		if err != nil {
 			return nil, err
@@ -1628,22 +1629,22 @@ func (z *erasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 						path = prefix
 					}
 
-					if err := listPathRaw(ctx, listPathRawOptions{
-						disks:          disks,
-						bucket:         bucket,
-						path:           path,
-						recursive:      true,
-						forwardTo:      "",
-						minDisks:       1,
-						reportNotFound: false,
-						agreed:         healEntry,
-						partial: func(entries metacache.Entries, _ int, _ []error) {
+					if err := cmdXLRuntime().ListPathRaw(ctx, xl.ListPathRawOptions{
+						Disks:          disks,
+						Bucket:         bucket,
+						Path:           path,
+						Recursive:      true,
+						ForwardTo:      "",
+						MinDisks:       1,
+						ReportNotFound: false,
+						Agreed:         healEntry,
+						Partial: func(entries metacache.Entries, _ int, _ []error) {
 							entry, ok := entries.Resolve(&resolver)
 							if ok {
 								healEntry(*entry)
 							}
 						},
-						finished: nil,
+						Finished: nil,
 					}); err != nil {
 						cancel()
 						return

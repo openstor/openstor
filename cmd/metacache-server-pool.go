@@ -37,7 +37,7 @@ func renameAllBucketMetacache(epPath string) error {
 	// to `.openstor.sys/tmp/` for deletion.
 	return types.ReadDirFn(types.PathJoin(epPath, types.OpenStorMetaBucket, types.BucketMetaPrefix), func(name string, typ os.FileMode) error {
 		if typ == os.ModeDir {
-			tmpMetacacheOld := pathutil.Join(epPath, types.OpenStorMetaTmpDeletedBucket, mustGetUUID())
+			tmpMetacacheOld := pathutil.Join(epPath, types.OpenStorMetaTmpDeletedBucket, types.MustGetUUID())
 			if err := types.RenameAll(types.PathJoin(epPath, types.OpenStorMetaBucket, metacache.PrefixForID(name, slashSeparator)), tmpMetacacheOld); err != nil && err != types.ErrFileNotFound {
 				return fmt.Errorf("unable to rename (%s -> %s) %w", types.PathJoin(epPath, types.OpenStorMetaBucket+metacache.PrefixForID(types.OpenStorMetaBucket, slashSeparator)), tmpMetacacheOld,
 					types.ToFileErr(err))
@@ -96,7 +96,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o metacache.ListPathO
 	o.Marker, o.ID = metacache.ParseMarker(o.Marker)
 	o.Create = o.ID == ""
 	if o.ID == "" {
-		o.ID = mustGetUUID()
+		o.ID = types.MustGetUUID()
 	}
 	o.BaseDir = metacache.BaseDirFromPrefix(o.Prefix)
 	if o.DiscardResult() {
@@ -117,7 +117,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o metacache.ListPathO
 	var cache metacache.Cache
 	// If we don't have a list id we must ask the server if it has a cache or create a new.
 	if o.Create {
-		o.CurrentCycle = intDataUpdateTracker.current()
+		o.CurrentCycle = intDataUpdateTracker.CurrentIndex()
 		o.OldestCycle = globalNotificationSys.findEarliestCleanBloomFilter(ctx, path.Join(o.Bucket, o.BaseDir))
 		var cache metacache.Cache
 		rpc := globalNotificationSys.restClientFromHash(o.Bucket)
@@ -204,7 +204,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o metacache.ListPathO
 	mu.Unlock()
 	wg.Wait()
 
-	if isAllNotFound(errs) {
+	if types.IsAllNotFound(errs) {
 		// All sets returned not found.
 		go func() {
 			// Update master cache with that information.

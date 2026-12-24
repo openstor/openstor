@@ -223,7 +223,7 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 			for _, endpoint := range healDisks {
 				disk, format, err := connectEndpoint(endpoint)
 				if err != nil {
-					printEndpointError(endpoint, err, true)
+					func(ep types.Endpoint, err error, once bool) { cmdXLRuntime().PrintEndpointError(ep, err, once) }(endpoint, err, true)
 					continue
 				}
 
@@ -238,7 +238,7 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 				setIndex, _, err := findDiskIndex(z.serverPools[poolIdx].format, format)
 				z.serverPools[poolIdx].erasureDisksMu.RUnlock()
 				if err != nil {
-					printEndpointError(endpoint, err, false)
+					func(ep types.Endpoint, err error, once bool) { cmdXLRuntime().PrintEndpointError(ep, err, once) }(endpoint, err, false)
 					continue
 				}
 

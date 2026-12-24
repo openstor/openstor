@@ -123,8 +123,8 @@ type storageRESTClient struct {
 	// Indexes, will be -1 until assigned a set.
 	poolIndex, setIndex, diskIndex int
 
-	diskInfoCache timedValue
-	diskHealCache timedValue
+	diskInfoCache types.TimedValue
+	diskHealCache types.TimedValue
 }
 
 // Retrieve location indexes.

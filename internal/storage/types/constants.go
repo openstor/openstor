@@ -95,3 +95,18 @@ const DataUsageCacheName = ".usage-cache.bin"
 // FSDefaultETag is the placeholder ETag used for FS directory markers and
 // pre-existing files without metadata.
 const FSDefaultETag = "00000000000000000000000000000000-1"
+
+// OpenStorReservedBucketPath returns the canonical reserved bucket path prefix.
+func OpenStorReservedBucketPath() string {
+	return SlashSeparator + OpenStorReservedBucket
+}
+
+// Storage engine buffer and inline-data thresholds.
+const (
+	SmallFileThreshold = 128 * 1024
+	BlockSizeLarge     = 2 * 1024 * 1024
+	BlockSizeSmall     = 128 * 1024
+	ReadAheadSize      = 16 << 20
+	ReadAheadBuffers   = 4
+	ReadAheadBufSize   = 1 << 20
+)

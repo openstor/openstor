@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bufio"
@@ -48,38 +48,12 @@ const (
 	dataUpdateTrackerSaveInterval = 5 * time.Minute
 )
 
-var (
-	//nolint:unused
-	objectUpdatedCh      chan<- string
-	intDataUpdateTracker *dataUpdateTracker
-
-	// dataUpdateTrackerStartOnce guarantees the package-level dataUpdateTracker
-	// goroutines (startCollector / startSaver) are spawned at most once across
-	// the whole process. NewFSObjectLayer / newErasureServerPools may both be
-	// invoked many times in test suites; without this guard each call would
-	// leak a fresh pair of goroutines.
-	dataUpdateTrackerStartOnce sync.Once
-)
-
-func init() {
-	intDataUpdateTracker = newDataUpdateTracker()
-	objectUpdatedCh = intDataUpdateTracker.input
-}
-
-// startSharedDataUpdateTracker starts the shared, package-level data update
-// tracker exactly once for the lifetime of the process. Subsequent calls are
-// no-ops (drives passed in later calls are ignored).
-func startSharedDataUpdateTracker(ctx context.Context, drives ...string) {
-	dataUpdateTrackerStartOnce.Do(func() {
-		go intDataUpdateTracker.start(ctx, drives...)
-	})
-}
-
-type dataUpdateTracker struct {
+type DataUpdateTracker struct {
+	rt         *Runtime
 	mu         sync.Mutex
 	input      chan string
 	save       chan struct{}
-	debug      bool
+	Debug      bool
 	saveExited chan struct{}
 	dirty      bool
 
@@ -89,17 +63,18 @@ type dataUpdateTracker struct {
 }
 
 // newDataUpdateTracker returns a dataUpdateTracker with default settings.
-func newDataUpdateTracker() *dataUpdateTracker {
-	d := &dataUpdateTracker{
+func NewDataUpdateTracker(rt *Runtime, debug bool) *DataUpdateTracker {
+	d := &DataUpdateTracker{
+		rt: rt,
 		Current: dataUpdateFilter{
 			idx: 1,
 		},
-		debug:      serverDebugLog,
+		Debug:      debug,
 		input:      make(chan string, dataUpdateTrackerQueueSize),
 		save:       make(chan struct{}, 1),
 		saveExited: make(chan struct{}),
 	}
-	d.Current.bf = d.newBloomFilter()
+	d.Current.bf = d.NewBloomFilter()
 	d.dirty = true
 	return d
 }
@@ -138,12 +113,12 @@ func (d *dataUpdateTrackerHistory) removeOlderThan(n uint64) {
 }
 
 // newBloomFilter returns a new bloom filter with default settings.
-func (d *dataUpdateTracker) newBloomFilter() types.BloomFilter {
+func (d *DataUpdateTracker) NewBloomFilter() types.BloomFilter {
 	return types.BloomFilter{BloomFilter: bloom.NewWithEstimates(dataUpdateTrackerEstItems, dataUpdateTrackerFP)}
 }
 
 // current returns the current index.
-func (d *dataUpdateTracker) current() uint64 {
+func (d *DataUpdateTracker) CurrentIndex() uint64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.Current.idx
@@ -151,20 +126,20 @@ func (d *dataUpdateTracker) current() uint64 {
 
 // latestWithDir returns the highest index that contains the directory.
 // This means that any cycle higher than this does NOT contain the entry.
-func (d *dataUpdateTracker) latestWithDir(dir string) uint64 {
+func (d *DataUpdateTracker) LatestWithDir(dir string) uint64 {
 	dateUpdateTrackerLogPrefix := color.Green("dataUpdateTracker:")
-	bucket, _ := path2BucketObjectWithBasePath("", dir)
+	bucket, _ := types.Path2BucketObjectWithBasePath("", dir)
 	if bucket == "" {
-		if d.debug && len(dir) > 0 {
+		if d.Debug && len(dir) > 0 {
 			console.Debugf(dateUpdateTrackerLogPrefix+" no bucket (%s)\n", dir)
 		}
-		return d.current()
+		return d.CurrentIndex()
 	}
 	if types.IsReservedOrInvalidBucket(bucket, false) {
-		if d.debug {
+		if d.Debug {
 			console.Debugf(dateUpdateTrackerLogPrefix+" isReservedOrInvalidBucket: %v, entry: %v\n", bucket, dir)
 		}
-		return d.current()
+		return d.CurrentIndex()
 	}
 
 	d.mu.Lock()
@@ -172,7 +147,7 @@ func (d *dataUpdateTracker) latestWithDir(dir string) uint64 {
 	if d.Current.bf.ContainsDir(dir) || d.Current.idx == 0 {
 		return d.Current.idx
 	}
-	if d.debug {
+	if d.Debug {
 		console.Debugf(dateUpdateTrackerLogPrefix+" current bloom does NOT contains dir %s\n", dir)
 	}
 
@@ -190,9 +165,9 @@ func (d *dataUpdateTracker) latestWithDir(dir string) uint64 {
 // start will load the current data from the drives start collecting information and
 // start a saver goroutine.
 // All of these will exit when the context is canceled.
-func (d *dataUpdateTracker) start(ctx context.Context, drives ...string) {
+func (d *DataUpdateTracker) Start(ctx context.Context, drives ...string) {
 	if len(drives) <= 0 {
-		globalLogger.LogIf(ctx, errors.New("dataUpdateTracker.start: No drives specified"))
+		d.rt.logIf(ctx, errors.New("dataUpdateTracker.start: No drives specified"))
 		return
 	}
 	d.load(ctx, drives...)
@@ -207,9 +182,9 @@ func (d *dataUpdateTracker) start(ctx context.Context, drives ...string) {
 // The newest working cache will be kept in d.
 // If no valid data usage tracker can be found d will remain unchanged.
 // If object is shared the caller should lock it.
-func (d *dataUpdateTracker) load(ctx context.Context, drives ...string) {
+func (d *DataUpdateTracker) load(ctx context.Context, drives ...string) {
 	if len(drives) <= 0 {
-		globalLogger.LogIf(ctx, errors.New("dataUpdateTracker.load: No drives specified"))
+		d.rt.logIf(ctx, errors.New("dataUpdateTracker.load: No drives specified"))
 		return
 	}
 	for _, drive := range drives {
@@ -220,12 +195,12 @@ func (d *dataUpdateTracker) load(ctx context.Context, drives ...string) {
 			if types.IsNotExist(err) {
 				continue
 			}
-			globalLogger.LogIf(ctx, err)
+			d.rt.logIf(ctx, err)
 			continue
 		}
 		err = d.deserialize(f, d.Saved)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			globalLogger.LogIf(ctx, err)
+			d.rt.logIf(ctx, err)
 		}
 		f.Close()
 	}
@@ -234,7 +209,7 @@ func (d *dataUpdateTracker) load(ctx context.Context, drives ...string) {
 // startSaver will start a saver that will write d to all supplied drives at specific intervals.
 // 'd' must be write locked when started and will be unlocked.
 // The saver will save and exit when supplied context is closed.
-func (d *dataUpdateTracker) startSaver(ctx context.Context, interval time.Duration, drives []string) {
+func (d *DataUpdateTracker) startSaver(ctx context.Context, interval time.Duration, drives []string) {
 	saveNow := d.save
 	exited := make(chan struct{})
 	d.saveExited = exited
@@ -260,22 +235,22 @@ func (d *dataUpdateTracker) startSaver(ctx context.Context, interval time.Durati
 			}
 			continue
 		}
-		d.Saved = UTCNow()
+		d.Saved = types.UTCNow()
 		err := d.serialize(&buf)
-		if d.debug {
+		if d.Debug {
 			console.Debugf(color.Green("dataUpdateTracker:")+" Saving: %v bytes, Current idx: %v\n", buf.Len(), d.Current.idx)
 		}
 		d.dirty = false
 		d.mu.Unlock()
 		if err != nil {
-			globalLogger.LogIf(ctx, err, "Error serializing usage tracker data")
+			d.rt.logIf(ctx, err, "Error serializing usage tracker data")
 			if exit {
 				return
 			}
 			continue
 		}
 		if buf.Len() == 0 {
-			globalLogger.LogIf(ctx, errors.New("zero sized output, skipping save"))
+			d.rt.logIf(ctx, errors.New("zero sized output, skipping save"))
 			continue
 		}
 		for _, drive := range drives {
@@ -285,7 +260,7 @@ func (d *dataUpdateTracker) startSaver(ctx context.Context, interval time.Durati
 				if types.IsNotExist(err) {
 					continue
 				}
-				globalLogger.LogIf(ctx, err)
+				d.rt.logIf(ctx, err)
 				continue
 			}
 		}
@@ -298,8 +273,8 @@ func (d *dataUpdateTracker) startSaver(ctx context.Context, interval time.Durati
 // serialize all data in d to dst.
 // Caller should hold lock if d is expected to be shared.
 // If an error is returned, there will likely be partial data written to dst.
-func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
-	ctx := GlobalContext
+func (d *DataUpdateTracker) serialize(dst io.Writer) (err error) {
+	ctx := d.rt.context()
 	var tmp [8]byte
 	o := bufio.NewWriter(dst)
 	defer func() {
@@ -310,16 +285,16 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 
 	// Version
 	if err := o.WriteByte(dataUpdateTrackerVersion); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
 	// Timestamp.
 	binary.LittleEndian.PutUint64(tmp[:], uint64(d.Saved.Unix()))
 	if _, err := o.Write(tmp[:]); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
@@ -327,15 +302,15 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 	// Current
 	binary.LittleEndian.PutUint64(tmp[:], d.Current.idx)
 	if _, err := o.Write(tmp[:]); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
 
 	if _, err := d.Current.bf.WriteTo(o); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
@@ -343,8 +318,8 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 	// History
 	binary.LittleEndian.PutUint64(tmp[:], uint64(len(d.History)))
 	if _, err := o.Write(tmp[:]); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
@@ -353,15 +328,15 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 		// Current
 		binary.LittleEndian.PutUint64(tmp[:], bf.idx)
 		if _, err := o.Write(tmp[:]); err != nil {
-			if d.debug {
-				globalLogger.LogIf(ctx, err)
+			if d.Debug {
+				d.rt.logIf(ctx, err)
 			}
 			return err
 		}
 
 		if _, err := bf.bf.WriteTo(o); err != nil {
-			if d.debug {
-				globalLogger.LogIf(ctx, err)
+			if d.Debug {
+				d.rt.logIf(ctx, err)
 			}
 			return err
 		}
@@ -370,16 +345,16 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 }
 
 // deserialize will deserialize the supplied input if the input is newer than the supplied time.
-func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) error {
-	ctx := GlobalContext
-	var dst dataUpdateTracker
+func (d *DataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) error {
+	ctx := d.rt.context()
+	var dst DataUpdateTracker
 	var tmp [8]byte
 
 	// Version
 	if _, err := io.ReadFull(src, tmp[:1]); err != nil {
-		if d.debug {
+		if d.Debug {
 			if err != io.EOF {
-				globalLogger.LogIf(ctx, err)
+				d.rt.logIf(ctx, err)
 			}
 		}
 		return err
@@ -394,8 +369,8 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 	}
 	// Timestamp.
 	if _, err := io.ReadFull(src, tmp[:8]); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
@@ -406,24 +381,24 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 
 	// Current
 	if _, err := io.ReadFull(src, tmp[:8]); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
 	dst.Current.idx = binary.LittleEndian.Uint64(tmp[:])
 	dst.Current.bf = types.EmptyBloomFilter()
 	if _, err := dst.Current.bf.ReadFrom(src); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
 
 	// History
 	if _, err := io.ReadFull(src, tmp[:8]); err != nil {
-		if d.debug {
-			globalLogger.LogIf(ctx, err)
+		if d.Debug {
+			d.rt.logIf(ctx, err)
 		}
 		return err
 	}
@@ -431,16 +406,16 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 	dst.History = make(dataUpdateTrackerHistory, int(n))
 	for i, e := range dst.History {
 		if _, err := io.ReadFull(src, tmp[:8]); err != nil {
-			if d.debug {
-				globalLogger.LogIf(ctx, err)
+			if d.Debug {
+				d.rt.logIf(ctx, err)
 			}
 			return err
 		}
 		e.idx = binary.LittleEndian.Uint64(tmp[:])
 		e.bf = types.EmptyBloomFilter()
 		if _, err := e.bf.ReadFrom(src); err != nil {
-			if d.debug {
-				globalLogger.LogIf(ctx, err)
+			if d.Debug {
+				d.rt.logIf(ctx, err)
 			}
 			return err
 		}
@@ -458,7 +433,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 
 // start a collector that picks up entries from objectUpdatedCh
 // and adds them  to the current bloom filter.
-func (d *dataUpdateTracker) startCollector(ctx context.Context) {
+func (d *DataUpdateTracker) startCollector(ctx context.Context) {
 	for {
 		var in string
 		select {
@@ -470,16 +445,16 @@ func (d *dataUpdateTracker) startCollector(ctx context.Context) {
 			}
 			in = v
 		}
-		bucket, _ := path2BucketObjectWithBasePath("", in)
+		bucket, _ := types.Path2BucketObjectWithBasePath("", in)
 		if bucket == "" {
-			if d.debug && len(in) > 0 {
+			if d.Debug && len(in) > 0 {
 				console.Debugf(color.Green("dataUpdateTracker:")+" no bucket (%s)\n", in)
 			}
 			continue
 		}
 
 		if types.IsReservedOrInvalidBucket(bucket, false) {
-			if d.debug {
+			if d.Debug {
 				console.Debugf(color.Green("dataUpdateTracker:")+" isReservedOrInvalidBucket: %v, entry: %v\n", bucket, in)
 			}
 			continue
@@ -489,7 +464,7 @@ func (d *dataUpdateTracker) startCollector(ctx context.Context) {
 		// Add all paths until done.
 		d.mu.Lock()
 		for i := range split {
-			if d.debug {
+			if d.Debug {
 				console.Debugln(color.Green("dataUpdateTracker:") + " Marking path dirty: " + color.Blue(path.Join(split[:i+1]...)))
 			}
 			d.Current.bf.AddString(types.HashPath(path.Join(split[:i+1]...)).String())
@@ -500,18 +475,18 @@ func (d *dataUpdateTracker) startCollector(ctx context.Context) {
 }
 
 // markDirty adds the supplied path to the current bloom filter.
-func (d *dataUpdateTracker) markDirty(in string) {
-	bucket, _ := path2BucketObjectWithBasePath("", in)
+func (d *DataUpdateTracker) MarkDirty(in string) {
+	bucket, _ := types.Path2BucketObjectWithBasePath("", in)
 	dateUpdateTrackerLogPrefix := color.Green("dataUpdateTracker:")
 	if bucket == "" {
-		if d.debug && len(in) > 0 {
+		if d.Debug && len(in) > 0 {
 			console.Debugf(dateUpdateTrackerLogPrefix+" no bucket (%s)\n", in)
 		}
 		return
 	}
 
 	if types.IsReservedOrInvalidBucket(bucket, false) {
-		if d.debug && false {
+		if d.Debug && false {
 			console.Debugf(dateUpdateTrackerLogPrefix+" isReservedOrInvalidBucket: %v, entry: %v\n", bucket, in)
 		}
 		return
@@ -521,7 +496,7 @@ func (d *dataUpdateTracker) markDirty(in string) {
 	// Add all paths until done.
 	d.mu.Lock()
 	for i := range split {
-		if d.debug {
+		if d.Debug {
 			console.Debugln(dateUpdateTrackerLogPrefix + " Marking path dirty: " + color.Blue(path.Join(split[:i+1]...)))
 		}
 		d.Current.bf.AddString(types.HashPath(path.Join(split[:i+1]...)).String())
@@ -542,8 +517,8 @@ func (d dataUpdateTrackerHistory) find(idx uint64) *dataUpdateFilter {
 }
 
 // filterFrom will return a combined bloom filter.
-func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint64) *types.BloomFilterResponse {
-	bf := d.newBloomFilter()
+func (d *DataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint64) *types.BloomFilterResponse {
+	bf := d.NewBloomFilter()
 	bfr := types.BloomFilterResponse{
 		OldestIdx:  oldest,
 		CurrentIdx: d.Current.idx,
@@ -556,7 +531,7 @@ func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint6
 			if d.Current.idx == idx {
 				// Merge current.
 				err := bf.Merge(d.Current.bf.BloomFilter)
-				globalLogger.LogIf(ctx, err)
+				d.rt.logIf(ctx, err)
 				if err != nil {
 					bfr.Complete = false
 				}
@@ -570,7 +545,7 @@ func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint6
 		err := bf.Merge(v.bf.BloomFilter)
 		if err != nil {
 			bfr.Complete = false
-			globalLogger.LogIf(ctx, err)
+			d.rt.logIf(ctx, err)
 			continue
 		}
 		bfr.NewestIdx = idx
@@ -578,7 +553,7 @@ func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint6
 	var dst bytes.Buffer
 	_, err := bf.WriteTo(&dst)
 	if err != nil {
-		globalLogger.LogIf(ctx, err)
+		d.rt.logIf(ctx, err)
 		return nil
 	}
 	bfr.Filter = dst.Bytes()
@@ -590,9 +565,9 @@ func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint6
 // The response will contain a bloom filter starting at index x up to, but not including index y.
 // If y is 0, the response will not update y, but return the currently recorded information
 // from the oldest (unless 0, then it will be all) until and including current y.
-func (d *dataUpdateTracker) cycleFilter(ctx context.Context, req types.BloomFilterRequest) (*types.BloomFilterResponse, error) {
+func (d *DataUpdateTracker) CycleFilter(ctx context.Context, req types.BloomFilterRequest) (*types.BloomFilterResponse, error) {
 	if req.OldestClean != "" {
-		return &types.BloomFilterResponse{OldestIdx: d.latestWithDir(req.OldestClean)}, nil
+		return &types.BloomFilterResponse{OldestIdx: d.LatestWithDir(req.OldestClean)}, nil
 	}
 	current := req.Current
 	oldest := req.Oldest
@@ -612,13 +587,13 @@ func (d *dataUpdateTracker) cycleFilter(ctx context.Context, req types.BloomFilt
 	// Move current to history if new one requested
 	if d.Current.idx != current {
 		d.dirty = true
-		if d.debug {
+		if d.Debug {
 			console.Debugf(color.Green("dataUpdateTracker:")+" cycle bloom filter: %v -> %v\n", d.Current.idx, current)
 		}
 
 		d.History = append(d.History, d.Current)
 		d.Current.idx = current
-		d.Current.bf = d.newBloomFilter()
+		d.Current.bf = d.NewBloomFilter()
 		select {
 		case d.save <- struct{}{}:
 		default:
@@ -651,11 +626,3 @@ func (d *dataUpdateTracker) cycleFilter(ctx context.Context, req types.BloomFilt
 // Are all indexes between oldest and newest filled?
 
 // Binary data of the bloom filter.
-
-// ObjectPathUpdated indicates a path has been updated.
-// The function will block until the entry has been picked up.
-func ObjectPathUpdated(s string) {
-	if intDataUpdateTracker != nil {
-		intDataUpdateTracker.markDirty(s)
-	}
-}

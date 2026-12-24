@@ -194,7 +194,7 @@ func (ahs *allHealState) periodicHealSeqsClean(ctx context.Context) {
 		select {
 		case <-periodicTimer.C:
 			periodicTimer.Reset(time.Minute * 5)
-			now := UTCNow()
+			now := types.UTCNow()
 			ahs.Lock()
 			for path, h := range ahs.healSeqMap {
 				if h.hasEnded() && h.endTime.Add(keepHealSeqStateDuration).Before(now) {
@@ -238,7 +238,7 @@ func (ahs *allHealState) stopHealSequence(path string) ([]byte, APIError) {
 	if !exists {
 		hsp = madmin.HealStopSuccess{
 			ClientToken: "unknown",
-			StartTime:   UTCNow(),
+			StartTime:   types.UTCNow(),
 		}
 	} else {
 		clientToken := he.clientToken
@@ -461,14 +461,14 @@ func newHealSequence(ctx context.Context, bucket, objPrefix, clientAddr string,
 	reqInfo.AppendTags("prefix", objPrefix)
 	ctx, cancel := context.WithCancel(logger.SetReqInfo(ctx, reqInfo))
 
-	clientToken := mustGetUUID()
+	clientToken := types.MustGetUUID()
 
 	return &healSequence{
 		respCh:         make(chan healResult),
 		bucket:         bucket,
 		object:         objPrefix,
 		reportProgress: true,
-		startTime:      UTCNow(),
+		startTime:      types.UTCNow(),
 		clientToken:    clientToken,
 		clientAddress:  clientAddr,
 		forceStarted:   forceStart,
@@ -663,7 +663,7 @@ func (h *healSequence) healSequenceStart(objAPI types.ObjectLayer) {
 	// Set status as running
 	h.mutex.Lock()
 	h.currentStatus.Summary = healRunningStatus
-	h.currentStatus.StartTime = UTCNow()
+	h.currentStatus.StartTime = types.UTCNow()
 	h.mutex.Unlock()
 
 	if h.sourceCh == nil {
@@ -678,7 +678,7 @@ func (h *healSequence) healSequenceStart(objAPI types.ObjectLayer) {
 			return
 		}
 		h.mutex.Lock()
-		h.endTime = UTCNow()
+		h.endTime = types.UTCNow()
 		// Heal traversal is complete.
 		if err == nil {
 			// heal traversal succeeded.
@@ -691,7 +691,7 @@ func (h *healSequence) healSequenceStart(objAPI types.ObjectLayer) {
 		h.mutex.Unlock()
 	case <-h.ctx.Done():
 		h.mutex.Lock()
-		h.endTime = UTCNow()
+		h.endTime = types.UTCNow()
 		h.currentStatus.Summary = healFinishedStatus
 		h.mutex.Unlock()
 
@@ -709,7 +709,7 @@ func (h *healSequence) healSequenceStart(objAPI types.ObjectLayer) {
 func (h *healSequence) logHeal(healType madmin.HealItemType) {
 	h.mutex.Lock()
 	h.scannedItemsMap[healType]++
-	h.lastHealActivity = UTCNow()
+	h.lastHealActivity = types.UTCNow()
 	h.mutex.Unlock()
 }
 
@@ -738,7 +738,7 @@ func (h *healSequence) queueHealTask(source healSource, healType madmin.HealItem
 
 	h.mutex.Lock()
 	h.scannedItemsMap[healType]++
-	h.lastHealActivity = UTCNow()
+	h.lastHealActivity = types.UTCNow()
 	h.mutex.Unlock()
 
 	globalBackgroundHealRoutine.queueHealTask(task)

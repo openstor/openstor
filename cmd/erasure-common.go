@@ -37,7 +37,7 @@ func (er erasureObjects) getLocalDisks() (localDisks []types.StorageAPI) {
 func (er erasureObjects) getLoadBalancedLocalDisks() (newDisks []types.StorageAPI) {
 	disks := er.getDisks()
 	// Based on the random shuffling return back randomized disks.
-	for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
+	for _, i := range types.HashOrder(types.UTCNow().String(), len(disks)) {
 		if disks[i-1] != nil && disks[i-1].IsLocal() {
 			if disks[i-1].Healing() == nil && disks[i-1].IsOnline() {
 				newDisks = append(newDisks, disks[i-1])
@@ -51,7 +51,7 @@ func (er erasureObjects) getOnlineDisks() (newDisks []types.StorageAPI) {
 	disks := er.getDisks()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
+	for _, i := range types.HashOrder(types.UTCNow().String(), len(disks)) {
 		i := i
 		wg.Add(1)
 		go func() {
@@ -107,7 +107,7 @@ func (er erasureObjects) getLoadBalancedDisks(optimized bool) []types.StorageAPI
 
 	if !optimized {
 		var newDisks []types.StorageAPI
-		for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
+		for _, i := range types.HashOrder(types.UTCNow().String(), len(disks)) {
 			newDisks = append(newDisks, disks[i-1])
 		}
 		return newDisks
@@ -117,7 +117,7 @@ func (er erasureObjects) getLoadBalancedDisks(optimized bool) []types.StorageAPI
 	var mu sync.Mutex
 	var newDisks = map[uint64][]types.StorageAPI{}
 	// Based on the random shuffling return back randomized disks.
-	for _, i := range types.HashOrder(UTCNow().String(), len(disks)) {
+	for _, i := range types.HashOrder(types.UTCNow().String(), len(disks)) {
 		i := i
 		wg.Add(1)
 		go func() {
@@ -181,7 +181,7 @@ func (er erasureObjects) parentDirIsObject(ctx context.Context, bucket, parent s
 	// quorum intentionally, but rely on the default case scenario. Actual quorum
 	// verification will happen by top layer by using getObjectInfo() and will be
 	// ignored if necessary.
-	readQuorum := getReadQuorum(len(storageDisks))
+	readQuorum := types.GetReadQuorum(len(storageDisks))
 
-	return reduceReadQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, readQuorum) == nil
+	return types.ReduceReadQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs, readQuorum) == nil
 }

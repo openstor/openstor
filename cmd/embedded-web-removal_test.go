@@ -16,6 +16,7 @@ import (
 
 	jwtgo "github.com/dgrijalva/jwt-go"
 	xjwt "github.com/openstor/openstor/internal/jwt"
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 )
 
@@ -159,11 +160,11 @@ func TestEmbeddedWebRemovalMetricsBearerAuthentication(t *testing.T) {
 		expiry               time.Time
 		want                 int
 	}{
-		{"valid", "prometheus", globalActiveCred.SecretKey, UTCNow().Add(time.Hour), http.StatusNoContent},
-		{"wrong-issuer", "console", globalActiveCred.SecretKey, UTCNow().Add(time.Hour), http.StatusForbidden},
-		{"missing-issuer", "", globalActiveCred.SecretKey, UTCNow().Add(time.Hour), http.StatusForbidden},
-		{"expired", "prometheus", globalActiveCred.SecretKey, UTCNow().Add(-time.Hour), http.StatusForbidden},
-		{"forged", "prometheus", "wrong-secret", UTCNow().Add(time.Hour), http.StatusForbidden},
+		{"valid", "prometheus", globalActiveCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusNoContent},
+		{"wrong-issuer", "console", globalActiveCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusForbidden},
+		{"missing-issuer", "", globalActiveCred.SecretKey, types.UTCNow().Add(time.Hour), http.StatusForbidden},
+		{"expired", "prometheus", globalActiveCred.SecretKey, types.UTCNow().Add(-time.Hour), http.StatusForbidden},
+		{"forged", "prometheus", "wrong-secret", types.UTCNow().Add(time.Hour), http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			claims := xjwt.NewMapClaims()

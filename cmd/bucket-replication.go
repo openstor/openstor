@@ -205,7 +205,7 @@ func checkReplicateDelete(ctx context.Context, bucket string, dobj types.ObjectT
 // target cluster, the object version is marked deleted on the source and hidden from listing. It is permanently
 // deleted from the source when the VersionPurgeStatus changes to "Complete", i.e after replication succeeds
 // on target.
-func replicateDelete(ctx context.Context, dobj DeletedObjectVersionInfo, objectAPI types.ObjectLayer) {
+func replicateDelete(ctx context.Context, dobj types.DeletedObjectVersionInfo, objectAPI types.ObjectLayer) {
 	bucket := dobj.Bucket
 	versionID := dobj.DeleteMarkerVersionID
 	if versionID == "" {
@@ -754,13 +754,6 @@ func filterReplicationStatusMetadata(metadata map[string]string) map[string]stri
 	return dst
 }
 
-// DeletedObjectVersionInfo has info on deleted object
-type DeletedObjectVersionInfo struct {
-	types.DeletedObject
-
-	Bucket string
-}
-
 var (
 	globalReplicationPool  *ReplicationPool
 	globalReplicationStats *ReplicationStats
@@ -772,9 +765,9 @@ type ReplicationPool struct {
 	mu                 sync.Mutex
 	size               int
 	replicaCh          chan types.ReplicateObjectInfo
-	replicaDeleteCh    chan DeletedObjectVersionInfo
+	replicaDeleteCh    chan types.DeletedObjectVersionInfo
 	mrfReplicaCh       chan types.ReplicateObjectInfo
-	mrfReplicaDeleteCh chan DeletedObjectVersionInfo
+	mrfReplicaDeleteCh chan types.DeletedObjectVersionInfo
 	killCh             chan struct{}
 	wg                 sync.WaitGroup
 	ctx                context.Context
@@ -785,9 +778,9 @@ type ReplicationPool struct {
 func NewReplicationPool(ctx context.Context, o types.ObjectLayer, sz int) *ReplicationPool {
 	pool := &ReplicationPool{
 		replicaCh:          make(chan types.ReplicateObjectInfo, 1000),
-		replicaDeleteCh:    make(chan DeletedObjectVersionInfo, 1000),
+		replicaDeleteCh:    make(chan types.DeletedObjectVersionInfo, 1000),
 		mrfReplicaCh:       make(chan types.ReplicateObjectInfo, 100000),
-		mrfReplicaDeleteCh: make(chan DeletedObjectVersionInfo, 100000),
+		mrfReplicaDeleteCh: make(chan types.DeletedObjectVersionInfo, 100000),
 		ctx:                ctx,
 		objLayer:           o,
 	}
@@ -875,7 +868,7 @@ func (p *ReplicationPool) queueReplicaTask(ctx context.Context, ri types.Replica
 	}
 }
 
-func (p *ReplicationPool) queueReplicaDeleteTask(ctx context.Context, doi DeletedObjectVersionInfo) {
+func (p *ReplicationPool) queueReplicaDeleteTask(ctx context.Context, doi types.DeletedObjectVersionInfo) {
 	if p == nil {
 		return
 	}
@@ -1041,7 +1034,7 @@ func scheduleReplication(ctx context.Context, objInfo types.ObjectInfo, o types.
 	}
 }
 
-func scheduleReplicationDelete(_ context.Context, dv DeletedObjectVersionInfo, _ types.ObjectLayer, _ bool) {
+func scheduleReplicationDelete(_ context.Context, dv types.DeletedObjectVersionInfo, _ types.ObjectLayer, _ bool) {
 	globalReplicationPool.queueReplicaDeleteTask(GlobalContext, dv)
 	globalReplicationStats.Update(dv.Bucket, 0, replication.Pending, replication.StatusType(""), replication.DeleteReplicationType)
 }

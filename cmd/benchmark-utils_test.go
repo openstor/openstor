@@ -179,7 +179,7 @@ func benchmarkPutObjectParallel(b *testing.B, instanceType string, objSize int) 
 func getRandomByte() []byte {
 	const letterBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	// seeding the random number generator.
-	rand.Seed(UTCNow().UnixNano())
+	rand.Seed(types.UTCNow().UnixNano())
 	// pick a character randomly.
 	return []byte{letterBytes[rand.Intn(len(letterBytes))]}
 }

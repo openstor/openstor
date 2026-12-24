@@ -61,8 +61,8 @@ func (er erasureObjects) MakeBucketWithLocation(ctx context.Context, bucket stri
 		}, index)
 	}
 
-	writeQuorum := getWriteQuorum(len(storageDisks))
-	err := reduceWriteQuorumErrs(ctx, g.Wait(), bucketOpIgnoredErrs, writeQuorum)
+	writeQuorum := types.GetWriteQuorum(len(storageDisks))
+	err := types.ReduceWriteQuorumErrs(ctx, g.Wait(), bucketOpIgnoredErrs, writeQuorum)
 	return types.ToObjectErr(err, bucket)
 }
 
@@ -118,8 +118,8 @@ func (er erasureObjects) getBucketInfo(ctx context.Context, bucketName string) (
 	// reduce to one error based on read quorum.
 	// `nil` is deliberately passed for ignoredErrs
 	// because these errors were already ignored.
-	readQuorum := getReadQuorum(len(storageDisks))
-	return types.BucketInfo{}, reduceReadQuorumErrs(ctx, errs, nil, readQuorum)
+	readQuorum := types.GetReadQuorum(len(storageDisks))
+	return types.BucketInfo{}, types.ReduceReadQuorumErrs(ctx, errs, nil, readQuorum)
 }
 
 // GetBucketInfo - returns BucketInfo for a bucket.
@@ -193,8 +193,8 @@ func (er erasureObjects) DeleteBucket(ctx context.Context, bucket string, forceD
 		return nil
 	}
 
-	writeQuorum := getWriteQuorum(len(storageDisks))
-	err := reduceWriteQuorumErrs(ctx, dErrs, bucketOpIgnoredErrs, writeQuorum)
+	writeQuorum := types.GetWriteQuorum(len(storageDisks))
+	err := types.ReduceWriteQuorumErrs(ctx, dErrs, bucketOpIgnoredErrs, writeQuorum)
 	if err == types.ErrErasureWriteQuorum {
 		undoDeleteBucket(storageDisks, bucket)
 	}

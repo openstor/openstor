@@ -621,7 +621,7 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
 	// Read escaped copy source path to check for parameters.
 	cpSrcPath, vid := getCopySource(r)
 
-	srcBucket, srcObject := path2BucketObject(cpSrcPath)
+	srcBucket, srcObject := types.Path2BucketObject(cpSrcPath)
 	// If source object is empty or bucket is empty, reply back invalid copy source.
 	if srcObject == "" || srcBucket == "" {
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidCopySource), r.URL)
@@ -1829,7 +1829,7 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
 	// Read escaped copy source path to check for parameters.
 	cpSrcPath, vid := getCopySource(r)
 
-	srcBucket, srcObject := path2BucketObject(cpSrcPath)
+	srcBucket, srcObject := types.Path2BucketObject(cpSrcPath)
 	// If source object is empty or bucket is empty, reply back invalid copy source.
 	if srcObject == "" || srcBucket == "" {
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidCopySource), r.URL)
@@ -2919,7 +2919,7 @@ func (api objectAPIHandlers) DeleteObjectHandler(w http.ResponseWriter, r *http.
 		} else {
 			versionID = objInfo.VersionID
 		}
-		dobj := DeletedObjectVersionInfo{
+		dobj := types.DeletedObjectVersionInfo{
 			DeletedObject: types.DeletedObject{
 				ObjectName:                    object,
 				VersionID:                     versionID,

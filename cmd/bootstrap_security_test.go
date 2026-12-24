@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // These tests pin down the CVE-2023-28432 hardening of the bootstrap REST
@@ -81,7 +83,7 @@ func TestBootstrapVerifyRejectsForgedToken(t *testing.T) {
 		t.Fatalf("authenticateNode failed: %v", err)
 	}
 	req := newBootstrapTestRequest()
-	setBootstrapAuth(req, forged, UTCNow().Format(time.RFC3339))
+	setBootstrapAuth(req, forged, types.UTCNow().Format(time.RFC3339))
 	rec := httptest.NewRecorder()
 
 	srv.VerifyHandler(rec, req)
@@ -103,7 +105,7 @@ func TestBootstrapVerifyRejectsTimeSkew(t *testing.T) {
 	srv := &bootstrapRESTServer{}
 
 	token := newAuthToken("")
-	skewed := UTCNow().Add(-30 * time.Minute).Format(time.RFC3339)
+	skewed := types.UTCNow().Add(-30 * time.Minute).Format(time.RFC3339)
 
 	req := newBootstrapTestRequest()
 	setBootstrapAuth(req, token, skewed)
@@ -130,7 +132,7 @@ func TestBootstrapVerifyAcceptsValidNodeToken(t *testing.T) {
 
 	token := newAuthToken("")
 	req := newBootstrapTestRequest()
-	setBootstrapAuth(req, token, UTCNow().Format(time.RFC3339))
+	setBootstrapAuth(req, token, types.UTCNow().Format(time.RFC3339))
 	rec := httptest.NewRecorder()
 
 	srv.VerifyHandler(rec, req)

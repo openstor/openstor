@@ -38,7 +38,7 @@ const (
 )
 
 func newPostPolicyBytesV4WithContentRange(credential, bucketName, objectKey string, expiration time.Time) []byte {
-	t := UTCNow()
+	t := types.UTCNow()
 	// Add the expiration date.
 	expirationStr := fmt.Sprintf(`"expiration": "%s"`, expiration.Format(iso8601TimeFormat))
 	// Add the bucket condition, only accept buckets equal to the one passed.
@@ -69,7 +69,7 @@ func newPostPolicyBytesV4WithContentRange(credential, bucketName, objectKey stri
 
 // newPostPolicyBytesV4 - creates a bare bones postpolicy string with key and bucket matches.
 func newPostPolicyBytesV4(credential, bucketName, objectKey string, expiration time.Time) []byte {
-	t := UTCNow()
+	t := types.UTCNow()
 	// Add the expiration date.
 	expirationStr := fmt.Sprintf(`"expiration": "%s"`, expiration.Format(iso8601TimeFormat))
 	// Add the bucket condition, only accept buckets equal to the one passed.
@@ -117,7 +117,7 @@ func testPostPolicyBucketHandler(obj types.ObjectLayer, instanceType string, t T
 
 	credentials := globalActiveCred
 
-	curTime := UTCNow()
+	curTime := types.UTCNow()
 	curTimePlus5Min := curTime.Add(time.Minute * 5)
 
 	// bucketnames[0].
@@ -405,7 +405,7 @@ func testPostPolicyBucketHandlerRedirect(obj types.ObjectLayer, instanceType str
 
 	credentials := globalActiveCred
 
-	curTime := UTCNow()
+	curTime := types.UTCNow()
 	curTimePlus5Min := curTime.Add(time.Minute * 5)
 
 	err = obj.MakeBucketWithLocation(context.Background(), bucketName, types.BucketOptions{})
@@ -545,14 +545,14 @@ func newPostRequestV4Generic(endPoint, bucketName, objectName string, objData []
 }
 
 func newPostRequestV4WithContentLength(endPoint, bucketName, objectName string, objData []byte, accessKey, secretKey string) (*http.Request, error) {
-	t := UTCNow()
+	t := types.UTCNow()
 	region := "us-east-1"
 	policy := buildGenericPolicy(t, accessKey, region, bucketName, objectName, true)
 	return newPostRequestV4Generic(endPoint, bucketName, objectName, objData, accessKey, secretKey, region, t, policy, nil, false, false)
 }
 
 func newPostRequestV4(endPoint, bucketName, objectName string, objData []byte, accessKey, secretKey string) (*http.Request, error) {
-	t := UTCNow()
+	t := types.UTCNow()
 	region := "us-east-1"
 	policy := buildGenericPolicy(t, accessKey, region, bucketName, objectName, false)
 	return newPostRequestV4Generic(endPoint, bucketName, objectName, objData, accessKey, secretKey, region, t, policy, nil, false, false)

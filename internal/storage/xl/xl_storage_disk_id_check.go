@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -29,63 +29,64 @@ import (
 	trace "github.com/openstor/openstor/pkg/trace"
 )
 
-//go:generate stringer -type=storageMetric -trimprefix=storageMetric $GOFILE
+//go:generate stringer -type=StorageMetric -trimprefix=StorageMetric $GOFILE
 
-type storageMetric uint8
+type StorageMetric uint8
 
 const (
-	storageMetricMakeVolBulk storageMetric = iota
-	storageMetricMakeVol
-	storageMetricListVols
-	storageMetricStatVol
-	storageMetricDeleteVol
-	storageMetricWalkDir
-	storageMetricListDir
-	storageMetricReadFile
-	storageMetricAppendFile
-	storageMetricCreateFile
-	storageMetricReadFileStream
-	storageMetricRenameFile
-	storageMetricRenameData
-	storageMetricCheckParts
-	storageMetricCheckFile
-	storageMetricDelete
-	storageMetricDeleteVersions
-	storageMetricVerifyFile
-	storageMetricWriteAll
-	storageMetricDeleteVersion
-	storageMetricWriteMetadata
-	storageMetricUpdateMetadata
-	storageMetricReadVersion
-	storageMetricReadAll
+	StorageMetricMakeVolBulk StorageMetric = iota
+	StorageMetricMakeVol
+	StorageMetricListVols
+	StorageMetricStatVol
+	StorageMetricDeleteVol
+	StorageMetricWalkDir
+	StorageMetricListDir
+	StorageMetricReadFile
+	StorageMetricAppendFile
+	StorageMetricCreateFile
+	StorageMetricReadFileStream
+	StorageMetricRenameFile
+	StorageMetricRenameData
+	StorageMetricCheckParts
+	StorageMetricCheckFile
+	StorageMetricDelete
+	StorageMetricDeleteVersions
+	StorageMetricVerifyFile
+	StorageMetricWriteAll
+	StorageMetricDeleteVersion
+	StorageMetricWriteMetadata
+	StorageMetricUpdateMetadata
+	StorageMetricReadVersion
+	StorageMetricReadAll
 
 	// .... add more
 
-	storageMetricLast
+	StorageMetricLast
 )
 
 // Detects change in underlying disk.
-type xlStorageDiskIDCheck struct {
+type XLStorageDiskIDCheck struct {
+	rt *Runtime
 	// fields position optimized for memory please
 	// do not re-order them, if you add new fields
 	// please use `fieldalignment ./...` to check
 	// if your changes are not causing any problems.
 	storage      types.StorageAPI
-	apiLatencies [storageMetricLast]ewma.MovingAverage
+	apiLatencies [StorageMetricLast]ewma.MovingAverage
 	diskID       string
-	apiCalls     [storageMetricLast]uint64
+	apiCalls     [StorageMetricLast]uint64
 }
 
-func (p *xlStorageDiskIDCheck) getMetrics() types.DiskMetrics {
+func (p *XLStorageDiskIDCheck) getMetrics() types.DiskMetrics {
 	diskMetric := types.DiskMetrics{
 		APILatencies: make(map[string]string),
 		APICalls:     make(map[string]uint64),
 	}
 	for i, v := range p.apiLatencies {
-		diskMetric.APILatencies[storageMetric(i).String()] = time.Duration(v.Value()).String()
+		diskMetric.APILatencies[StorageMetric(i).String()] = time.Duration(v.Value()).String()
 	}
 	for i := range p.apiCalls {
-		diskMetric.APICalls[storageMetric(i).String()] = atomic.LoadUint64(&p.apiCalls[i])
+		diskMetric.APICalls[StorageMetric(i).String()] = atomic.LoadUint64(&p.apiCalls[i])
 	}
 	return diskMetric
 }
@@ -114,9 +115,10 @@ func (e *lockedSimpleEWMA) Value() float64 {
 	return e.SimpleEWMA.Value()
 }
 
-func newXLStorageDiskIDCheck(storage *xlStorage) *xlStorageDiskIDCheck {
-	xl := xlStorageDiskIDCheck{
+func NewXLStorageDiskIDCheck(storage *XLStorage, rt *Runtime) *XLStorageDiskIDCheck {
+	xl := XLStorageDiskIDCheck{
 		storage: storage,
+		rt:      rt,
 	}
 	for i := range xl.apiLatencies[:] {
 		xl.apiLatencies[i] = &lockedSimpleEWMA{
@@ -126,11 +128,11 @@ func newXLStorageDiskIDCheck(storage *xlStorage) *xlStorageDiskIDCheck {
 	return &xl
 }
 
-func (p *xlStorageDiskIDCheck) String() string {
+func (p *XLStorageDiskIDCheck) String() string {
 	return p.storage.String()
 }
 
-func (p *xlStorageDiskIDCheck) IsOnline() bool {
+func (p *XLStorageDiskIDCheck) IsOnline() bool {
 	storedDiskID, err := p.storage.GetDiskID()
 	if err != nil {
 		return false
@@ -138,23 +140,23 @@ func (p *xlStorageDiskIDCheck) IsOnline() bool {
 	return storedDiskID == p.diskID
 }
 
-func (p *xlStorageDiskIDCheck) IsLocal() bool {
+func (p *XLStorageDiskIDCheck) IsLocal() bool {
 	return p.storage.IsLocal()
 }
 
-func (p *xlStorageDiskIDCheck) Endpoint() types.Endpoint {
+func (p *XLStorageDiskIDCheck) Endpoint() types.Endpoint {
 	return p.storage.Endpoint()
 }
 
-func (p *xlStorageDiskIDCheck) Hostname() string {
+func (p *XLStorageDiskIDCheck) Hostname() string {
 	return p.storage.Hostname()
 }
 
-func (p *xlStorageDiskIDCheck) Healing() *types.HealingTracker {
+func (p *XLStorageDiskIDCheck) Healing() *types.HealingTracker {
 	return p.storage.Healing()
 }
 
-func (p *xlStorageDiskIDCheck) NSScanner(ctx context.Context, cache types.DataUsageCache) (types.DataUsageCache, error) {
+func (p *XLStorageDiskIDCheck) NSScanner(ctx context.Context, cache types.DataUsageCache) (types.DataUsageCache, error) {
 	select {
 	case <-ctx.Done():
 		return types.DataUsageCache{}, ctx.Err()
@@ -167,27 +169,27 @@ func (p *xlStorageDiskIDCheck) NSScanner(ctx context.Context, cache types.DataUs
 	return p.storage.NSScanner(ctx, cache)
 }
 
-func (p *xlStorageDiskIDCheck) GetDiskLoc() (poolIdx, setIdx, diskIdx int) {
+func (p *XLStorageDiskIDCheck) GetDiskLoc() (poolIdx, setIdx, diskIdx int) {
 	return p.storage.GetDiskLoc()
 }
 
-func (p *xlStorageDiskIDCheck) SetDiskLoc(poolIdx, setIdx, diskIdx int) {
+func (p *XLStorageDiskIDCheck) SetDiskLoc(poolIdx, setIdx, diskIdx int) {
 	p.storage.SetDiskLoc(poolIdx, setIdx, diskIdx)
 }
 
-func (p *xlStorageDiskIDCheck) Close() error {
+func (p *XLStorageDiskIDCheck) Close() error {
 	return p.storage.Close()
 }
 
-func (p *xlStorageDiskIDCheck) GetDiskID() (string, error) {
+func (p *XLStorageDiskIDCheck) GetDiskID() (string, error) {
 	return p.storage.GetDiskID()
 }
 
-func (p *xlStorageDiskIDCheck) SetDiskID(id string) {
+func (p *XLStorageDiskIDCheck) SetDiskID(id string) {
 	p.diskID = id
 }
 
-func (p *xlStorageDiskIDCheck) checkDiskStale() error {
+func (p *XLStorageDiskIDCheck) checkDiskStale() error {
 	if p.diskID == "" {
 		// For empty disk-id we allow the call as the server might be
 		// coming up and trying to read format.json or create format.json
@@ -205,7 +207,7 @@ func (p *xlStorageDiskIDCheck) checkDiskStale() error {
 	return types.ErrDiskNotFound
 }
 
-func (p *xlStorageDiskIDCheck) DiskInfo(ctx context.Context) (info types.DiskInfo, err error) {
+func (p *XLStorageDiskIDCheck) DiskInfo(ctx context.Context) (info types.DiskInfo, err error) {
 	select {
 	case <-ctx.Done():
 		return types.DiskInfo{}, ctx.Err()
@@ -228,8 +230,8 @@ func (p *xlStorageDiskIDCheck) DiskInfo(ctx context.Context) (info types.DiskInf
 	return info, nil
 }
 
-func (p *xlStorageDiskIDCheck) MakeVolBulk(ctx context.Context, volumes ...string) (err error) {
-	defer p.updateStorageMetrics(storageMetricMakeVolBulk, volumes...)()
+func (p *XLStorageDiskIDCheck) MakeVolBulk(ctx context.Context, volumes ...string) (err error) {
+	defer p.updateStorageMetrics(StorageMetricMakeVolBulk, volumes...)()
 
 	select {
 	case <-ctx.Done():
@@ -243,8 +245,8 @@ func (p *xlStorageDiskIDCheck) MakeVolBulk(ctx context.Context, volumes ...strin
 	return p.storage.MakeVolBulk(ctx, volumes...)
 }
 
-func (p *xlStorageDiskIDCheck) MakeVol(ctx context.Context, volume string) (err error) {
-	defer p.updateStorageMetrics(storageMetricMakeVol, volume)()
+func (p *XLStorageDiskIDCheck) MakeVol(ctx context.Context, volume string) (err error) {
+	defer p.updateStorageMetrics(StorageMetricMakeVol, volume)()
 
 	select {
 	case <-ctx.Done():
@@ -258,8 +260,8 @@ func (p *xlStorageDiskIDCheck) MakeVol(ctx context.Context, volume string) (err 
 	return p.storage.MakeVol(ctx, volume)
 }
 
-func (p *xlStorageDiskIDCheck) ListVols(ctx context.Context) ([]types.VolInfo, error) {
-	defer p.updateStorageMetrics(storageMetricListVols, "/")()
+func (p *XLStorageDiskIDCheck) ListVols(ctx context.Context) ([]types.VolInfo, error) {
+	defer p.updateStorageMetrics(StorageMetricListVols, "/")()
 
 	select {
 	case <-ctx.Done():
@@ -273,8 +275,8 @@ func (p *xlStorageDiskIDCheck) ListVols(ctx context.Context) ([]types.VolInfo, e
 	return p.storage.ListVols(ctx)
 }
 
-func (p *xlStorageDiskIDCheck) StatVol(ctx context.Context, volume string) (vol types.VolInfo, err error) {
-	defer p.updateStorageMetrics(storageMetricStatVol, volume)()
+func (p *XLStorageDiskIDCheck) StatVol(ctx context.Context, volume string) (vol types.VolInfo, err error) {
+	defer p.updateStorageMetrics(StorageMetricStatVol, volume)()
 
 	select {
 	case <-ctx.Done():
@@ -288,8 +290,8 @@ func (p *xlStorageDiskIDCheck) StatVol(ctx context.Context, volume string) (vol 
 	return p.storage.StatVol(ctx, volume)
 }
 
-func (p *xlStorageDiskIDCheck) DeleteVol(ctx context.Context, volume string, forceDelete bool) (err error) {
-	defer p.updateStorageMetrics(storageMetricDeleteVol, volume)()
+func (p *XLStorageDiskIDCheck) DeleteVol(ctx context.Context, volume string, forceDelete bool) (err error) {
+	defer p.updateStorageMetrics(StorageMetricDeleteVol, volume)()
 
 	select {
 	case <-ctx.Done():
@@ -303,8 +305,8 @@ func (p *xlStorageDiskIDCheck) DeleteVol(ctx context.Context, volume string, for
 	return p.storage.DeleteVol(ctx, volume, forceDelete)
 }
 
-func (p *xlStorageDiskIDCheck) ListDir(ctx context.Context, volume, dirPath string, count int) ([]string, error) {
-	defer p.updateStorageMetrics(storageMetricListDir, volume, dirPath)()
+func (p *XLStorageDiskIDCheck) ListDir(ctx context.Context, volume, dirPath string, count int) ([]string, error) {
+	defer p.updateStorageMetrics(StorageMetricListDir, volume, dirPath)()
 
 	select {
 	case <-ctx.Done():
@@ -319,8 +321,8 @@ func (p *xlStorageDiskIDCheck) ListDir(ctx context.Context, volume, dirPath stri
 	return p.storage.ListDir(ctx, volume, dirPath, count)
 }
 
-func (p *xlStorageDiskIDCheck) ReadFile(ctx context.Context, volume string, path string, offset int64, buf []byte, verifier *types.BitrotVerifier) (n int64, err error) {
-	defer p.updateStorageMetrics(storageMetricReadFile, volume, path)()
+func (p *XLStorageDiskIDCheck) ReadFile(ctx context.Context, volume string, path string, offset int64, buf []byte, verifier *types.BitrotVerifier) (n int64, err error) {
+	defer p.updateStorageMetrics(StorageMetricReadFile, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -335,8 +337,8 @@ func (p *xlStorageDiskIDCheck) ReadFile(ctx context.Context, volume string, path
 	return p.storage.ReadFile(ctx, volume, path, offset, buf, verifier)
 }
 
-func (p *xlStorageDiskIDCheck) AppendFile(ctx context.Context, volume string, path string, buf []byte) (err error) {
-	defer p.updateStorageMetrics(storageMetricAppendFile, volume, path)()
+func (p *XLStorageDiskIDCheck) AppendFile(ctx context.Context, volume string, path string, buf []byte) (err error) {
+	defer p.updateStorageMetrics(StorageMetricAppendFile, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -351,8 +353,8 @@ func (p *xlStorageDiskIDCheck) AppendFile(ctx context.Context, volume string, pa
 	return p.storage.AppendFile(ctx, volume, path, buf)
 }
 
-func (p *xlStorageDiskIDCheck) CreateFile(ctx context.Context, volume, path string, size int64, reader io.Reader) error {
-	defer p.updateStorageMetrics(storageMetricCreateFile, volume, path)()
+func (p *XLStorageDiskIDCheck) CreateFile(ctx context.Context, volume, path string, size int64, reader io.Reader) error {
+	defer p.updateStorageMetrics(StorageMetricCreateFile, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -367,8 +369,8 @@ func (p *xlStorageDiskIDCheck) CreateFile(ctx context.Context, volume, path stri
 	return p.storage.CreateFile(ctx, volume, path, size, reader)
 }
 
-func (p *xlStorageDiskIDCheck) ReadFileStream(ctx context.Context, volume, path string, offset, length int64) (io.ReadCloser, error) {
-	defer p.updateStorageMetrics(storageMetricReadFileStream, volume, path)()
+func (p *XLStorageDiskIDCheck) ReadFileStream(ctx context.Context, volume, path string, offset, length int64) (io.ReadCloser, error) {
+	defer p.updateStorageMetrics(StorageMetricReadFileStream, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -383,8 +385,8 @@ func (p *xlStorageDiskIDCheck) ReadFileStream(ctx context.Context, volume, path 
 	return p.storage.ReadFileStream(ctx, volume, path, offset, length)
 }
 
-func (p *xlStorageDiskIDCheck) RenameFile(ctx context.Context, srcVolume, srcPath, dstVolume, dstPath string) error {
-	defer p.updateStorageMetrics(storageMetricRenameFile, srcVolume, srcPath, dstVolume, dstPath)()
+func (p *XLStorageDiskIDCheck) RenameFile(ctx context.Context, srcVolume, srcPath, dstVolume, dstPath string) error {
+	defer p.updateStorageMetrics(StorageMetricRenameFile, srcVolume, srcPath, dstVolume, dstPath)()
 
 	select {
 	case <-ctx.Done():
@@ -399,8 +401,8 @@ func (p *xlStorageDiskIDCheck) RenameFile(ctx context.Context, srcVolume, srcPat
 	return p.storage.RenameFile(ctx, srcVolume, srcPath, dstVolume, dstPath)
 }
 
-func (p *xlStorageDiskIDCheck) RenameData(ctx context.Context, srcVolume, srcPath string, fi types.FileInfo, dstVolume, dstPath string) error {
-	defer p.updateStorageMetrics(storageMetricRenameData, srcPath, fi.DataDir, dstVolume, dstPath)()
+func (p *XLStorageDiskIDCheck) RenameData(ctx context.Context, srcVolume, srcPath string, fi types.FileInfo, dstVolume, dstPath string) error {
+	defer p.updateStorageMetrics(StorageMetricRenameData, srcPath, fi.DataDir, dstVolume, dstPath)()
 
 	select {
 	case <-ctx.Done():
@@ -415,8 +417,8 @@ func (p *xlStorageDiskIDCheck) RenameData(ctx context.Context, srcVolume, srcPat
 	return p.storage.RenameData(ctx, srcVolume, srcPath, fi, dstVolume, dstPath)
 }
 
-func (p *xlStorageDiskIDCheck) CheckParts(ctx context.Context, volume string, path string, fi types.FileInfo) (err error) {
-	defer p.updateStorageMetrics(storageMetricCheckParts, volume, path)()
+func (p *XLStorageDiskIDCheck) CheckParts(ctx context.Context, volume string, path string, fi types.FileInfo) (err error) {
+	defer p.updateStorageMetrics(StorageMetricCheckParts, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -431,8 +433,8 @@ func (p *xlStorageDiskIDCheck) CheckParts(ctx context.Context, volume string, pa
 	return p.storage.CheckParts(ctx, volume, path, fi)
 }
 
-func (p *xlStorageDiskIDCheck) CheckFile(ctx context.Context, volume string, path string) (err error) {
-	defer p.updateStorageMetrics(storageMetricCheckFile, volume, path)()
+func (p *XLStorageDiskIDCheck) CheckFile(ctx context.Context, volume string, path string) (err error) {
+	defer p.updateStorageMetrics(StorageMetricCheckFile, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -447,8 +449,8 @@ func (p *xlStorageDiskIDCheck) CheckFile(ctx context.Context, volume string, pat
 	return p.storage.CheckFile(ctx, volume, path)
 }
 
-func (p *xlStorageDiskIDCheck) Delete(ctx context.Context, volume string, path string, recursive bool) (err error) {
-	defer p.updateStorageMetrics(storageMetricDelete, volume, path)()
+func (p *XLStorageDiskIDCheck) Delete(ctx context.Context, volume string, path string, recursive bool) (err error) {
+	defer p.updateStorageMetrics(StorageMetricDelete, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -465,14 +467,14 @@ func (p *xlStorageDiskIDCheck) Delete(ctx context.Context, volume string, path s
 
 // DeleteVersions deletes slice of versions, it can be same object
 // or multiple objects.
-func (p *xlStorageDiskIDCheck) DeleteVersions(ctx context.Context, volume string, versions []types.FileInfo) (errs []error) {
+func (p *XLStorageDiskIDCheck) DeleteVersions(ctx context.Context, volume string, versions []types.FileInfo) (errs []error) {
 	// Mererly for tracing storage
 	path := ""
 	if len(versions) > 0 {
 		path = versions[0].Name
 	}
 
-	defer p.updateStorageMetrics(storageMetricDeleteVersions, volume, path)()
+	defer p.updateStorageMetrics(StorageMetricDeleteVersions, volume, path)()
 
 	errs = make([]error, len(versions))
 
@@ -495,8 +497,8 @@ func (p *xlStorageDiskIDCheck) DeleteVersions(ctx context.Context, volume string
 	return p.storage.DeleteVersions(ctx, volume, versions)
 }
 
-func (p *xlStorageDiskIDCheck) VerifyFile(ctx context.Context, volume, path string, fi types.FileInfo) error {
-	defer p.updateStorageMetrics(storageMetricVerifyFile, volume, path)()
+func (p *XLStorageDiskIDCheck) VerifyFile(ctx context.Context, volume, path string, fi types.FileInfo) error {
+	defer p.updateStorageMetrics(StorageMetricVerifyFile, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -511,8 +513,8 @@ func (p *xlStorageDiskIDCheck) VerifyFile(ctx context.Context, volume, path stri
 	return p.storage.VerifyFile(ctx, volume, path, fi)
 }
 
-func (p *xlStorageDiskIDCheck) WriteAll(ctx context.Context, volume string, path string, b []byte) (err error) {
-	defer p.updateStorageMetrics(storageMetricWriteAll, volume, path)()
+func (p *XLStorageDiskIDCheck) WriteAll(ctx context.Context, volume string, path string, b []byte) (err error) {
+	defer p.updateStorageMetrics(StorageMetricWriteAll, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -527,8 +529,8 @@ func (p *xlStorageDiskIDCheck) WriteAll(ctx context.Context, volume string, path
 	return p.storage.WriteAll(ctx, volume, path, b)
 }
 
-func (p *xlStorageDiskIDCheck) DeleteVersion(ctx context.Context, volume, path string, fi types.FileInfo, forceDelMarker bool) (err error) {
-	defer p.updateStorageMetrics(storageMetricDeleteVersion, volume, path)()
+func (p *XLStorageDiskIDCheck) DeleteVersion(ctx context.Context, volume, path string, fi types.FileInfo, forceDelMarker bool) (err error) {
+	defer p.updateStorageMetrics(StorageMetricDeleteVersion, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -543,8 +545,8 @@ func (p *xlStorageDiskIDCheck) DeleteVersion(ctx context.Context, volume, path s
 	return p.storage.DeleteVersion(ctx, volume, path, fi, forceDelMarker)
 }
 
-func (p *xlStorageDiskIDCheck) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {
-	defer p.updateStorageMetrics(storageMetricUpdateMetadata, volume, path)()
+func (p *XLStorageDiskIDCheck) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {
+	defer p.updateStorageMetrics(StorageMetricUpdateMetadata, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -559,8 +561,8 @@ func (p *xlStorageDiskIDCheck) UpdateMetadata(ctx context.Context, volume, path 
 	return p.storage.UpdateMetadata(ctx, volume, path, fi)
 }
 
-func (p *xlStorageDiskIDCheck) WriteMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {
-	defer p.updateStorageMetrics(storageMetricWriteMetadata, volume, path)()
+func (p *XLStorageDiskIDCheck) WriteMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {
+	defer p.updateStorageMetrics(StorageMetricWriteMetadata, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -575,8 +577,8 @@ func (p *xlStorageDiskIDCheck) WriteMetadata(ctx context.Context, volume, path s
 	return p.storage.WriteMetadata(ctx, volume, path, fi)
 }
 
-func (p *xlStorageDiskIDCheck) RepairMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {
-	defer p.updateStorageMetrics(storageMetricWriteMetadata, volume, path)()
+func (p *XLStorageDiskIDCheck) RepairMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {
+	defer p.updateStorageMetrics(StorageMetricWriteMetadata, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -591,8 +593,8 @@ func (p *xlStorageDiskIDCheck) RepairMetadata(ctx context.Context, volume, path 
 	return p.storage.RepairMetadata(ctx, volume, path, fi)
 }
 
-func (p *xlStorageDiskIDCheck) ReadVersion(ctx context.Context, volume, path, versionID string, readData bool) (fi types.FileInfo, err error) {
-	defer p.updateStorageMetrics(storageMetricReadVersion, volume, path)()
+func (p *XLStorageDiskIDCheck) ReadVersion(ctx context.Context, volume, path, versionID string, readData bool) (fi types.FileInfo, err error) {
+	defer p.updateStorageMetrics(StorageMetricReadVersion, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -607,8 +609,8 @@ func (p *xlStorageDiskIDCheck) ReadVersion(ctx context.Context, volume, path, ve
 	return p.storage.ReadVersion(ctx, volume, path, versionID, readData)
 }
 
-func (p *xlStorageDiskIDCheck) ReadAll(ctx context.Context, volume string, path string) (buf []byte, err error) {
-	defer p.updateStorageMetrics(storageMetricReadAll, volume, path)()
+func (p *XLStorageDiskIDCheck) ReadAll(ctx context.Context, volume string, path string) (buf []byte, err error) {
+	defer p.updateStorageMetrics(StorageMetricReadAll, volume, path)()
 
 	select {
 	case <-ctx.Done():
@@ -623,11 +625,11 @@ func (p *xlStorageDiskIDCheck) ReadAll(ctx context.Context, volume string, path 
 	return p.storage.ReadAll(ctx, volume, path)
 }
 
-func storageTrace(s storageMetric, startTime time.Time, duration time.Duration, path string) trace.Info {
+func (p *XLStorageDiskIDCheck) storageTrace(s StorageMetric, startTime time.Time, duration time.Duration, path string) trace.Info {
 	return trace.Info{
 		TraceType: trace.Storage,
 		Time:      startTime,
-		NodeName:  globalLocalNodeName,
+		NodeName:  p.rt.localNodeName(),
 		FuncName:  "storage." + s.String(),
 		StorageStats: trace.StorageStats{
 			Duration: duration,
@@ -637,17 +639,17 @@ func storageTrace(s storageMetric, startTime time.Time, duration time.Duration, 
 }
 
 // Update storage metrics
-func (p *xlStorageDiskIDCheck) updateStorageMetrics(s storageMetric, paths ...string) func() {
+func (p *XLStorageDiskIDCheck) updateStorageMetrics(s StorageMetric, paths ...string) func() {
 	startTime := time.Now()
-	trace := globalTrace.NumSubscribers() > 0
+	traceEnabled := p.rt.traceEnabled()
 	return func() {
 		duration := time.Since(startTime)
 
 		atomic.AddUint64(&p.apiCalls[s], 1)
 		p.apiLatencies[s].Add(float64(duration))
 
-		if trace {
-			globalTrace.Publish(storageTrace(s, startTime, duration, strings.Join(paths, " ")))
+		if traceEnabled {
+			p.rt.publishTrace(p.storageTrace(s, startTime, duration, strings.Join(paths, " ")))
 		}
 	}
 }

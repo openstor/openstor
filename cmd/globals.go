@@ -210,7 +210,7 @@ var (
 	globalHTTPStats = newHTTPStats()
 
 	// Time when the server is started
-	globalBootTime = UTCNow()
+	globalBootTime = types.UTCNow()
 
 	globalActiveCred auth.Credentials
 

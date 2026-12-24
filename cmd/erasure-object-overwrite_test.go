@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
@@ -122,7 +123,7 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 					}
 					before := make([][]byte, len(disks))
 					for i, disk := range disks {
-						before[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(key, xlStorageFormatFile))
+						before[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(key, xl.XLStorageFormatFile))
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -135,7 +136,7 @@ func TestErasurePutObjectPreservesPartialTransitionMetadata(t *testing.T) {
 						t.Fatalf("partial transition overwrite must be refused: %v", err)
 					}
 					for i, disk := range disks {
-						after, err := disk.ReadAll(ctx, bucket, types.PathJoin(key, xlStorageFormatFile))
+						after, err := disk.ReadAll(ctx, bucket, types.PathJoin(key, xl.XLStorageFormatFile))
 						if err != nil || !bytes.Equal(before[i], after) {
 							t.Fatalf("refused overwrite changed disk %d metadata: %v", i, err)
 						}
@@ -156,6 +157,6 @@ func erasureOverwriteTargets() []struct {
 	}{
 		{name: "null"},
 		{name: "suspended-null", opts: types.ObjectOptions{VersionSuspended: true}},
-		{name: "named", opts: types.ObjectOptions{Versioned: true, VersionID: mustGetUUID()}},
+		{name: "named", opts: types.ObjectOptions{Versioned: true, VersionID: types.MustGetUUID()}},
 	}
 }

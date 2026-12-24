@@ -30,6 +30,7 @@ import (
 
 	"github.com/bcicen/jstream"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
+	"github.com/openstor/openstor/internal/storage/types"
 )
 
 // startWithConds - map which indicates if a given condition supports starts-with policy operator
@@ -261,7 +262,7 @@ func checkPolicyCond(op string, input1, input2 string) bool {
 // (http://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-HTTPPOSTConstructPolicy.html)
 func checkPostPolicy(formValues http.Header, postPolicyForm PostPolicyForm) error {
 	// Check if policy document expiry date is still not reached
-	if !postPolicyForm.Expiration.After(UTCNow()) {
+	if !postPolicyForm.Expiration.After(types.UTCNow()) {
 		return fmt.Errorf("Invalid according to Policy: Policy expired")
 	}
 	// map to store the metadata
