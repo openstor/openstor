@@ -1,0 +1,135 @@
+# OpenStor Server Engineering Guide
+
+This file governs `openstor/openstor`. It is a durable engineering guide for future contributors, not temporary commentary for one pull request.
+
+## 1. Language and documentation
+
+English is the canonical language for this repository.
+
+- Use English for AGENTS files, architecture, design documents, implementation plans, code comments, identifiers, test names, commit messages, review discussions, and normative documentation.
+- Localized reading material such as `README_zh_CN.md` is allowed, but it must not become the source of architectural or engineering rules.
+- Preserve historical documents in their original language. New and rewritten normative content must be English.
+
+## 2. Project nature and product boundary
+
+OpenStor is a **greenfield** object storage project. It borrows code from OtterIO/MinIO and related projects, but it is not a compatible distribution and does not inherit their runtime behavior, configuration, data formats, Admin protocols, or client behavior.
+
+### Retained
+
+- Standard `openstor server`, FS, Erasure, static-endpoint Distributed Erasure, and multiple Server Pools
+- Standard S3 API, AWS SigV4, versioning, Object Lock, basic lifecycle, and RestoreObject
+- Admin, native IAM, service accounts, OIDC, Console, and Console UI
+- Replication and ILM remote tier, including their legitimate shared remote-target abstractions
+- Persistent bucket notifications with Webhook as the only target type, plus the ephemeral `listen-notification` stream (including `BucketCreated:*`/`BucketRemoved:*`) as an OpenStor extension
+- Local master keys, SSE-S3, SSE-C, and local encryption
+- `ObjectLayer` and other storage abstractions that have a concrete current purpose
+- rclone, the OpenStor SDK, and the OpenStor CLI data plane
+
+### Excluded
+
+- NAS/S3 Gateway, S3 Select, LDAP, external KMS (Vault/KES), SSE-KMS (`aws:kms` and KMS variants), external OPA, SigV2 authentication, etcd/CoreDNS/federation, RDMA, and Disk Cache
+- Elasticsearch/MySQL/PostgreSQL/Redis notification drivers and the active `simdjson-go` module
+- Deprecated features, compatibility aliases, legacy configuration import, dual implementations, and staged deprecation
+
+## 3. Architectural simplicity is mandatory
+
+1. **Architectural simplicity takes precedence over clever implementations, borrowed structure, and superficial compatibility.**
+2. Each capability has one authoritative implementation, one request path, and one source of truth.
+3. Do not add wrappers, aliases, shims, fallbacks, feature flags, or temporary compatibility branches for old names or behavior.
+4. Do not write deprecated features, migration periods, deprecation periods, or code that exists only to be cleaned up later.
+5. Removal is complete only when implementation, configuration, dependencies, routes, UI, tests, documentation, build scripts, and release assets are all addressed.
+6. Fail explicitly and safely. Never silently downgrade authentication, authorization, protocol security, or capability checks.
+7. Do not introduce a framework, service, global state, or abstraction when a simpler structure solves the problem.
+
+## 4. Removal and extraction rules
+
+Before removing a file, package, function, type, constant, or configuration item:
+
+1. Find every consumer through text search, Go package dependencies, go.mod, tests, and UI call paths.
+2. Classify each item as **delete, move, rewrite, or retain**, with a short reason.
+3. Move code that is still required into a semantically correct domain module before deleting its old home.
+4. The extracted code must form a real domain abstraction. Do not dump it into `common`, `util`, `misc`, or another god object.
+5. After removal, reject dangling imports, stale feature flags, placeholder implementations that only return "deprecated", and unused compatibility types.
+
+Example: the borrowed server rejects `<Type>SELECT</Type>` restore with 501 before execution, and normal `<Days>` `RestoreObject` uses only the restore expiry days. Therefore SDK `SelectParameters`, `api-select.go`, and `restoreobject-select.go` are deleted, not extracted into a new file. Normal `<Days>` `RestoreObject` (`examples/s3/restoreobject.go`) remains. Reject `<Type>SELECT</Type>` with 501 and SELECT-only parameters explicitly so XML unknown-field ignoring cannot turn a SELECT request into `<Days>` restore.
+
+`ObjectLayer` remains because FS and Erasure need it. Bucket targets remain only where Replication and ILM have a genuine shared meaning. Do not create a broad remote-service framework merely to avoid a few lines of duplication.
+
+## 5. Canonical runtime identity
+
+The only supported identities are:
+
+- Module: `github.com/openstor/openstor`
+- Binary: `openstor`
+- Environment: `OPENSTOR_*`
+- Routes: `/openstor/...`
+- Extension headers: `X-OpenStor-*`
+- ARN: `arn:openstor:`
+- Metadata root: `.openstor.sys`
+
+Do not implement or retain:
+
+- `OTTERIO_*`, `OC_*`, `MC_*`
+- `/otterio/...`, `X-Otterio-*`, `arn:otterio:`
+- `.otterio.sys`
+- `NewEnvOtterIO`, MinIO-specific providers, OC/MC configuration import, or legacy environment fallbacks
+- Protocol auto-negotiation, cross-prefix replay, or legacy data migration
+- Partial credentials downgraded to anonymous access: any partially populated credential pair returns an explicit error; anonymous credentials are allowed only when all credential variables are absent
+- Server bootstrap reads only `OPENSTOR_ROOT_USER` and `OPENSTOR_ROOT_PASSWORD`. SDK client environment credentials support `OPENSTOR_ROOT_USER`/`OPENSTOR_ROOT_PASSWORD` first, then `OPENSTOR_ACCESS_KEY`/`OPENSTOR_SECRET_KEY` under the same partial-pair error rule.
+
+AWS/S3 standard names, SigV4, `X-Amz-*`, and standard `arn:aws:*` are protocol identifiers, not legacy fork identities, and remain where required.
+
+## 6. Code structure
+
+- Organize packages by domain responsibility and avoid shared global state and dependency cycles.
+- Give each file one clear responsibility. Names and comments describe current behavior.
+- Write comments for future readers. Do not leave PR history, "recently removed", "formerly compatible", or migration narratives in source comments.
+- Preserve original copyright and attribution. Describe modifications through current implementation documentation and provenance, not invented authors or legal entities.
+- Do not abstract merely to remove duplication. Abstract only when the shared meaning is stable and at least two real consumers exist.
+
+## 7. Console and UI
+
+Console and Console UI must use the same capability model as the server:
+
+- Removed features must not leave menus, buttons, forms, status text, hidden routes, or entries that fail only after a user selects them.
+- Keep policy/versioning/lifecycle settings, native/OIDC account and IAM flows, version history, and object/ZIP/sharing operations working. Replication and ILM management live in `openstor-cli` and Server Admin APIs; do not invent Console pages for them during cleanup.
+- Capability discovery must describe FS, single-pool, multi-pool, and direct-backend behavior precisely. Never replace it with "allow everything".
+- Update UI APIs, i18n, help documentation, and browser acceptance tests in the same change as the backend.
+
+## 8. Dependencies, licensing, and history
+
+- Direct OpenStor requirements, replacements, imports, CI `uses:`, builds, and release downloads must not point to the soulteary or minio organizations.
+- Allowed third-party packages and their transitive dependencies remain unchanged. A transitive soulteary/minio module does not by itself violate this rule.
+- Preserve Git history, branches, tags, LICENSE, NOTICE, CREDITS, copyright headers, authors, and provenance.
+- Historical soulteary/minio names are attribution, not runtime dependencies.
+- Release artifacts must include applicable licenses, NOTICE, CREDITS, SBOM, and provenance.
+
+## 9. Verification and adversarial review
+
+Every change requires evidence proportional to its risk:
+
+- Unit tests, real S3/Admin/Console integration, applicable race/cgo tests, and native platform checks
+- FS, Erasure, static Server Pool, Webhook, Replication/ILM, RestoreObject, and local SSE regressions
+- Negative tests proving removed routes, commands, providers, configuration, and UI entries are absent or explicitly rejected
+- Permission denials, conflicts, timeouts, cancellation, restarts, partial completion, and fail-closed behavior
+- Do not use legacy repository downloads or legacy data migration as acceptance prerequisites for the greenfield project
+
+High-risk changes require adversarial review for:
+
+- **Correctness:** consumers, protocols, data, and failure paths
+- **Security:** IAM, signatures, identities, sessions, keys, and write authorization
+- **Simplification:** whether code, branches, global state, and dependencies actually decrease
+- **Test coverage:** missing negative, concurrency, platform, and end-to-end cases
+- **Documentation and licensing:** current consistency and preserved attribution
+
+If a test was not executed, report it as "not verified", never as "passed".
+
+## 10. Definition of done
+
+Report completion only when all of the following are true:
+
+1. Product boundaries and naming match this guide, with no deprecated or compatibility implementation.
+2. Removed functionality has no residual implementation, dependency, UI, configuration, documentation, or release references.
+3. Shared code required by retained features has been extracted into the correct domain module and passes its consumers' tests.
+4. Every claimed test has actually run and has recorded evidence; unexecuted scenarios are listed explicitly.
+5. Architectural review confirms that the resulting structure is simpler, not merely smaller in file count.
