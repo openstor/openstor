@@ -47,7 +47,7 @@ func (s *peerRESTServer) GetLocksHandler(w http.ResponseWriter, r *http.Request)
 	}
 
 	ctx := newContext(r, w, "GetLocks")
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(globalLockServer.DupLockMap()))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(globalLockServer.DupLockMap()))
 
 	w.(http.Flusher).Flush()
 
@@ -332,7 +332,7 @@ func (s *peerRESTServer) DownloadProfilingDataHandler(w http.ResponseWriter, r *
 	}
 
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(profileData))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(profileData))
 }
 
 // ServerInfoHandler - returns Server Info
@@ -346,7 +346,7 @@ func (s *peerRESTServer) ServerInfoHandler(w http.ResponseWriter, r *http.Reques
 	info := getLocalServerProperty(globalEndpoints, r)
 
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 func (s *peerRESTServer) NetInfoHandler(w http.ResponseWriter, r *http.Request) {
@@ -368,14 +368,14 @@ func (s *peerRESTServer) NetInfoHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err != nil && err != io.EOF {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		w.Header().Set("FinalStatus", err.Error())
 		return
 	}
 	if n != r.ContentLength {
 		err := fmt.Errorf("Subnet health: short read: expected %d found %d", r.ContentLength, n)
 
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		w.Header().Set("FinalStatus", err.Error())
 		return
 	}
@@ -395,7 +395,7 @@ func (s *peerRESTServer) DispatchNetInfoHandler(w http.ResponseWriter, r *http.R
 	info := globalNotificationSys.NetInfo(ctx)
 
 	done(nil)
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
 	w.(http.Flusher).Flush()
 }
 
@@ -425,7 +425,7 @@ func (s *peerRESTServer) DriveInfoHandler(w http.ResponseWriter, r *http.Request
 		Error:    errStr,
 	}
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // CPUInfoHandler - returns CPU info.
@@ -441,7 +441,7 @@ func (s *peerRESTServer) CPUInfoHandler(w http.ResponseWriter, r *http.Request) 
 	info := getLocalCPUInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // DiskHwInfoHandler - returns Disk HW info.
@@ -457,7 +457,7 @@ func (s *peerRESTServer) DiskHwInfoHandler(w http.ResponseWriter, r *http.Reques
 	info := getLocalDiskHwInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // OsInfoHandler - returns Os info.
@@ -473,7 +473,7 @@ func (s *peerRESTServer) OsInfoHandler(w http.ResponseWriter, r *http.Request) {
 	info := getLocalOsInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // ProcInfoHandler - returns Proc info.
@@ -489,7 +489,7 @@ func (s *peerRESTServer) ProcInfoHandler(w http.ResponseWriter, r *http.Request)
 	info := getLocalProcInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // MemInfoHandler - returns Memory info.
@@ -505,7 +505,7 @@ func (s *peerRESTServer) MemInfoHandler(w http.ResponseWriter, r *http.Request) 
 	info := getLocalMemInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // DeleteBucketMetadataHandler - Delete in memory bucket metadata
@@ -546,7 +546,7 @@ func (s *peerRESTServer) GetBucketStatsHandler(w http.ResponseWriter, r *http.Re
 		ReplicationStats: globalReplicationStats.Get(bucketName),
 	}
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(r.Context(), msgp.Encode(w, &bs))
+	globalLogger.LogIf(r.Context(), msgp.Encode(w, &bs))
 }
 
 // LoadBucketMetadataHandler - reloads in memory bucket metadata
@@ -604,7 +604,7 @@ func (s *peerRESTServer) CycleServerBloomFilterHandler(w http.ResponseWriter, r 
 		return
 	}
 
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(bf))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(bf))
 }
 
 func (s *peerRESTServer) GetMetacacheListingHandler(w http.ResponseWriter, r *http.Request) {
@@ -621,7 +621,7 @@ func (s *peerRESTServer) GetMetacacheListingHandler(w http.ResponseWriter, r *ht
 		return
 	}
 	resp := localMetacacheMgr.getBucket(ctx, opts.Bucket).findCache(opts)
-	logger.LogIf(ctx, msgp.Encode(w, &resp))
+	globalLogger.LogIf(ctx, msgp.Encode(w, &resp))
 }
 
 func (s *peerRESTServer) UpdateMetacacheListingHandler(w http.ResponseWriter, r *http.Request) {
@@ -643,7 +643,7 @@ func (s *peerRESTServer) UpdateMetacacheListingHandler(w http.ResponseWriter, r 
 		return
 	}
 	// Return updated metadata.
-	logger.LogIf(ctx, msgp.Encode(w, &cache))
+	globalLogger.LogIf(ctx, msgp.Encode(w, &cache))
 }
 
 // PutBucketNotificationHandler - Set bucket policy.
@@ -732,7 +732,7 @@ func (s *peerRESTServer) GetLocalDiskIDs(w http.ResponseWriter, r *http.Request)
 	}
 
 	ids := getLocalDiskIDs(z)
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(ids))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(ids))
 	w.(http.Flusher).Flush()
 }
 
@@ -960,7 +960,7 @@ func (s *peerRESTServer) BackgroundHealStatusHandler(w http.ResponseWriter, r *h
 	}
 
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(ctx, gob.NewEncoder(w).Encode(state))
+	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(state))
 }
 
 // ConsoleLogHandler sends console logs of this node back to peer rest client

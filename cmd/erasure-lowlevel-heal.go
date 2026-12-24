@@ -19,8 +19,6 @@ package cmd
 import (
 	"context"
 	"io"
-
-	"github.com/openstor/openstor/internal/logger"
 )
 
 // Heal heals the shard files on non-nil writers. Note that the quorum passed is 1
@@ -41,7 +39,7 @@ func (e Erasure) Heal(ctx context.Context, readers []io.ReaderAt, writers []io.W
 		return err
 	}
 	if n != size {
-		logger.LogIf(ctx, errLessData)
+		globalLogger.LogIf(ctx, errLessData)
 		return errLessData
 	}
 	return nil

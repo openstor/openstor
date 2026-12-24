@@ -171,7 +171,7 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 	// Try to pro-actively heal backend-encrypted file.
 	if _, err := er.HealObject(ctx, openstorMetaBucket, backendEncryptedFile, "", madmin.HealOpts{}); err != nil {
 		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 	}
 
@@ -195,7 +195,7 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 		// Heal current bucket
 		if _, err := er.HealBucket(ctx, bucket.Name, madmin.HealOpts{}); err != nil {
 			if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 		}
 
@@ -233,7 +233,7 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 			}
 			fivs, err := entry.fileInfoVersions(bucket.Name)
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return
 			}
 			waitForLowHTTPReq(globalHealConfig.IOCount, globalHealConfig.Sleep)
@@ -244,7 +244,7 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 						// If not deleted, assume they failed.
 						tracker.ObjectsFailed++
 						tracker.BytesFailed += uint64(version.Size)
-						logger.LogIf(ctx, err)
+						globalLogger.LogIf(ctx, err)
 					}
 				} else {
 					tracker.ObjectsHealed++
@@ -254,7 +254,7 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 			}
 			tracker.Object = entry.name
 			if time.Since(tracker.LastUpdate) > time.Minute {
-				logger.LogIf(ctx, tracker.update(ctx))
+				globalLogger.LogIf(ctx, tracker.update(ctx))
 			}
 		}
 
@@ -287,9 +287,9 @@ func (er *erasureObjects) healErasureSet(ctx context.Context, buckets []BucketIn
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			tracker.bucketDone(bucket.Name)
-			logger.LogIf(ctx, tracker.update(ctx))
+			globalLogger.LogIf(ctx, tracker.update(ctx))
 		}
 	}
 	tracker.Object = ""

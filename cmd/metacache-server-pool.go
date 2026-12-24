@@ -27,8 +27,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/openstor/openstor/internal/logger"
 )
 
 func renameAllBucketMetacache(epPath string) error {
@@ -142,7 +140,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 					return entries, io.EOF
 				}
 				if !errors.Is(err, context.DeadlineExceeded) {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 				}
 				o.Transient = true
 				cache = localMetacacheMgr.findCache(ctx, o)
@@ -225,7 +223,7 @@ func (z *erasureServerPools) listPath(ctx context.Context, o listPathOptions) (e
 		if err.Error() == io.EOF.Error() {
 			continue
 		}
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return entries, err
 	}
 	truncated := entries.len() > o.Limit || !allAtEOF

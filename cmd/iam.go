@@ -31,7 +31,6 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -536,14 +535,14 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 		// let one of the server acquire the lock, if not let them timeout.
 		// which shall be retried again by this loop.
 		if _, err := txnLk.GetLock(retryCtx, iamLockTimeout); err != nil {
-			logger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. trying to acquire lock")
+			globalLogger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. trying to acquire lock")
 			time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 			continue
 		}
 
 		// These messages only meant primarily for distributed setup, so only log during distributed setup.
 		if globalIsDistErasure {
-			logger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. lock acquired")
+			globalLogger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. lock acquired")
 		}
 
 		txnLk.Unlock()
@@ -553,12 +552,12 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 	for {
 		if err := sys.store.loadAll(ctx, sys); err != nil {
 			if configRetriableErrors(err) {
-				logger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. possible cause (%v)", err)
+				globalLogger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. possible cause (%v)", err)
 				time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 				continue
 			}
 			if err != nil {
-				logger.LogIf(ctx, fmt.Errorf("Unable to initialize IAM sub-system, some users may not be available %w", err))
+				globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize IAM sub-system, some users may not be available %w", err))
 			}
 		}
 		break
@@ -567,7 +566,7 @@ func (sys *IAMSys) Init(ctx context.Context, objAPI ObjectLayer) {
 	// Invalidate the old cred always, even upon error to avoid any leakage.
 	go sys.store.watch(ctx, sys)
 
-	logger.Info("IAM initialization complete")
+	globalLogger.Info("IAM initialization complete")
 }
 
 // DeletePolicy deletes a canned policy from backend storage.
@@ -1696,7 +1695,7 @@ func (sys *IAMSys) policyDBSet(name, policyName string, userType IAMUserType, is
 	mp := newMappedPolicy(policyName)
 	for _, policy := range mp.toSlice() {
 		if _, found := sys.iamPolicyDocsMap[policy]; !found {
-			logger.LogIf(GlobalContext, fmt.Errorf("%w: (%s)", errNoSuchPolicy, policy))
+			globalLogger.LogIf(GlobalContext, fmt.Errorf("%w: (%s)", errNoSuchPolicy, policy))
 			return errNoSuchPolicy
 		}
 	}
@@ -1820,7 +1819,7 @@ func (sys *IAMSys) IsAllowedServiceAccount(args iampolicy.Args, parent string) b
 	// Check policy for this service account.
 	svcPolicies, err := sys.PolicyDBGet(parent, false, args.Groups...)
 	if err != nil {
-		logger.LogIf(GlobalContext, err)
+		globalLogger.LogIf(GlobalContext, err)
 		return false
 	}
 
@@ -1886,7 +1885,7 @@ func (sys *IAMSys) IsAllowedServiceAccount(args iampolicy.Args, parent string) b
 	subPolicy, err := iampolicy.ParseConfig(bytes.NewReader([]byte(spolicyStr)))
 	if err != nil {
 		// Log any error in input session policy config.
-		logger.LogIf(GlobalContext, err)
+		globalLogger.LogIf(GlobalContext, err)
 		return false
 	}
 
@@ -1974,7 +1973,7 @@ func (sys *IAMSys) IsAllowedSTS(args iampolicy.Args, parentUser string) bool {
 		p, found := sys.iamPolicyDocsMap[pname]
 		if !found {
 			// all policies presented in the claim should exist
-			logger.LogIf(GlobalContext, fmt.Errorf("expected policy (%s) missing from the JWT claim %s, rejecting the request", pname, iamPolicyClaimNameOpenID()))
+			globalLogger.LogIf(GlobalContext, fmt.Errorf("expected policy (%s) missing from the JWT claim %s, rejecting the request", pname, iamPolicyClaimNameOpenID()))
 			return false
 		}
 		availablePolicies = append(availablePolicies, p)
@@ -2000,7 +1999,7 @@ func (sys *IAMSys) IsAllowedSTS(args iampolicy.Args, parentUser string) bool {
 		subPolicy, err := iampolicy.ParseConfig(bytes.NewReader([]byte(spolicyStr)))
 		if err != nil {
 			// Log any error in input session policy config.
-			logger.LogIf(GlobalContext, err)
+			globalLogger.LogIf(GlobalContext, err)
 			return false
 		}
 

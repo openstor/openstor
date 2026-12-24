@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/config"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/lock"
 )
 
@@ -352,7 +351,7 @@ func formatFSFixDeploymentID(ctx context.Context, fsFormatPath string) error {
 			wlk, err = lock.TryLockedOpenFile(fsFormatPath, os.O_RDWR, 0)
 			if err == lock.ErrAlreadyLocked {
 				// Lock already present, sleep and attempt again
-				logger.Info("Another openstor process(es) might be holding a lock to the file %s. Please kill that openstor process(es) (elapsed %s)\n", fsFormatPath, getElapsedTime())
+				globalLogger.Info("Another openstor process(es) might be holding a lock to the file %s. Please kill that openstor process(es) (elapsed %s)\n", fsFormatPath, getElapsedTime())
 				time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 				continue
 			}

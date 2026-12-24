@@ -1,5 +1,5 @@
 /*
- * MinIO Cloud Storage, (C) 2020 MinIO, Inc.
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,14 +14,14 @@
  * limitations under the License.
  */
 
-package config
+package cmd
 
-import "context"
+import (
+	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/rest"
+)
 
-// Logger contains injected logger methods.
-var Logger = struct {
-	Info  func(msg string, data ...interface{})
-	LogIf func(ctx context.Context, err error, errKind ...interface{})
-}{
-	// Initialized via injection.
-}
+var (
+	globalLogger      = logger.NewRuntime()
+	globalRESTMetrics = rest.NewMetrics()
+)

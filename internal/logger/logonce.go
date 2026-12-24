@@ -1,5 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018 MinIO, Inc.
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -33,7 +34,7 @@ type logOnceType struct {
 }
 
 // One log message per error.
-func (l *logOnceType) logOnceIf(ctx context.Context, err error, id interface{}, errKind ...interface{}) {
+func (l *logOnceType) logOnceIf(rt *Runtime, ctx context.Context, err error, id interface{}, errKind ...interface{}) {
 	if err == nil {
 		return
 	}
@@ -43,16 +44,14 @@ func (l *logOnceType) logOnceIf(ctx context.Context, err error, id interface{}, 
 	if prevErr == nil {
 		l.IDMap[id] = err
 		shouldLog = true
-	} else {
-		if prevErr.Error() != err.Error() {
-			l.IDMap[id] = err
-			shouldLog = true
-		}
+	} else if prevErr.Error() != err.Error() {
+		l.IDMap[id] = err
+		shouldLog = true
 	}
 	l.Unlock()
 
 	if shouldLog {
-		LogIf(ctx, err, errKind...)
+		rt.LogIf(ctx, err, errKind...)
 	}
 }
 
@@ -88,29 +87,24 @@ func newLogOnceType() *logOnceType {
 	return l
 }
 
-var logOnce = newLogOnceType()
-
-// StopLogOnce stops the background cleanup goroutine for the package-level
-// logOnce singleton. Intended for graceful shutdown in tests / TestMain.
-func StopLogOnce() {
-	logOnce.Stop()
+// StopLogOnce stops the background cleanup goroutine for this runtime's
+// log-once tracker. Intended for graceful shutdown in tests / TestMain.
+func (r *Runtime) StopLogOnce() {
+	r.logOnce.Stop()
 }
 
 // LogOnceIf - Logs notification errors - once per error.
 // id is a unique identifier for related log messages, refer to cmd/notification.go
 // on how it is used.
-func LogOnceIf(ctx context.Context, err error, id interface{}, errKind ...interface{}) {
+func (r *Runtime) LogOnceIf(ctx context.Context, err error, id interface{}, errKind ...interface{}) {
 	if err == nil {
 		return
 	}
-
 	if errors.Is(err, context.Canceled) {
 		return
 	}
-
 	if err.Error() == http.ErrServerClosed.Error() || err.Error() == "disk not found" {
 		return
 	}
-
-	logOnce.logOnceIf(ctx, err, id, errKind...)
+	r.logOnce.logOnceIf(r, ctx, err, id, errKind...)
 }

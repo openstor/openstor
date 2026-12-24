@@ -22,7 +22,6 @@ import (
 	"math"
 	"net/http"
 
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -58,7 +57,7 @@ func enforceRetentionForDeletion(ctx context.Context, objInfo ObjectInfo) (locke
 	if ret.Mode.Valid() && (ret.Mode == objectlock.RetCompliance || ret.Mode == objectlock.RetGovernance) {
 		t, err := objectlock.UTCNowNTP()
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return true
 		}
 		if ret.RetainUntilDate.After(t) {
@@ -112,7 +111,7 @@ func enforceRetentionBypassForDelete(ctx context.Context, r *http.Request, bucke
 			// duration of the retention period.
 			t, err := objectlock.UTCNowNTP()
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return ErrObjectLocked
 			}
 
@@ -138,7 +137,7 @@ func enforceRetentionBypassForDelete(ctx context.Context, r *http.Request, bucke
 			if !byPassSet {
 				t, err := objectlock.UTCNowNTP()
 				if err != nil {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 					return ErrObjectLocked
 				}
 
@@ -187,7 +186,7 @@ func enforceRetentionBypassForPut(ctx context.Context, r *http.Request, bucket, 
 
 	t, err := objectlock.UTCNowNTP()
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return oi, ErrObjectLocked
 	}
 
@@ -281,7 +280,7 @@ func checkPutObjectLockAllowed(ctx context.Context, rq *http.Request, bucket, ob
 			r := objectlock.GetObjectRetentionMeta(objInfo.UserDefined)
 			t, err := objectlock.UTCNowNTP()
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return mode, retainDate, legalHold, ErrObjectLocked
 			}
 			if r.Mode == objectlock.RetCompliance && r.RetainUntilDate.After(t) {
@@ -328,7 +327,7 @@ func checkPutObjectLockAllowed(ctx context.Context, rq *http.Request, bucket, ob
 
 		t, err := objectlock.UTCNowNTP()
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return mode, retainDate, legalHold, ErrObjectLocked
 		}
 

@@ -26,7 +26,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -337,7 +336,7 @@ func (iamOS *IAMObjectStore) watch(ctx context.Context, sys *IAMSys) {
 	for {
 		time.Sleep(globalRefreshIAMInterval)
 		if err := iamOS.loadAll(ctx, sys); err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 	}
 }

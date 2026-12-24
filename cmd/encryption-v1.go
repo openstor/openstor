@@ -741,7 +741,7 @@ func (o *ObjectInfo) EncryptedSize() int64 {
 		// sio max. size is 256 TB
 		reqInfo := (&logger.ReqInfo{}).AppendTags("size", strconv.FormatUint(size, 10))
 		ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-		logger.CriticalIf(ctx, err)
+		globalLogger.CriticalIf(ctx, err)
 	}
 	return int64(size)
 }

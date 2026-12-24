@@ -134,7 +134,7 @@ func (g *NotificationGroup) Go(ctx context.Context, f func() error, index int, a
 				if i == 2 {
 					reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", addr.String())
 					ctx := logger.SetReqInfo(ctx, reqInfo)
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 				}
 				// Wait for one second and no need wait after last attempt.
 				if i < 2 {
@@ -329,7 +329,7 @@ func (sys *NotificationSys) DownloadProfilingData(ctx context.Context, writer io
 		if err != nil {
 			reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", client.host.String())
 			ctx := logger.SetReqInfo(ctx, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 
@@ -348,7 +348,7 @@ func (sys *NotificationSys) DownloadProfilingData(ctx context.Context, writer io
 			if zerr != nil {
 				reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", client.host.String())
 				ctx := logger.SetReqInfo(ctx, reqInfo)
-				logger.LogIf(ctx, zerr)
+				globalLogger.LogIf(ctx, zerr)
 				continue
 			}
 			header.Method = zip.Deflate
@@ -356,13 +356,13 @@ func (sys *NotificationSys) DownloadProfilingData(ctx context.Context, writer io
 			if zerr != nil {
 				reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", client.host.String())
 				ctx := logger.SetReqInfo(ctx, reqInfo)
-				logger.LogIf(ctx, zerr)
+				globalLogger.LogIf(ctx, zerr)
 				continue
 			}
 			if _, err = io.Copy(zwriter, bytes.NewReader(data)); err != nil {
 				reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", client.host.String())
 				ctx := logger.SetReqInfo(ctx, reqInfo)
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				continue
 			}
 		}
@@ -371,7 +371,7 @@ func (sys *NotificationSys) DownloadProfilingData(ctx context.Context, writer io
 	// Local host
 	thisAddr, err := xnet.ParseHost(globalLocalNodeName)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return profilingDataFound
 	}
 
@@ -379,7 +379,7 @@ func (sys *NotificationSys) DownloadProfilingData(ctx context.Context, writer io
 	if err != nil {
 		reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", thisAddr.String())
 		ctx := logger.SetReqInfo(ctx, reqInfo)
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return profilingDataFound
 	}
 
@@ -442,12 +442,12 @@ func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint6
 	// Load initial state from local...
 	var bf *bloomFilter
 	bfr, err := intDataUpdateTracker.cycleFilter(ctx, req)
-	logger.LogIf(ctx, err)
+	globalLogger.LogIf(ctx, err)
 	if err == nil && bfr.Complete {
 		nbf := intDataUpdateTracker.newBloomFilter()
 		bf = &nbf
 		_, err = bf.ReadFrom(bytes.NewReader(bfr.Filter))
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 	}
 
 	var mu sync.Mutex
@@ -461,14 +461,14 @@ func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint6
 			serverBF, err := client.cycleServerBloomFilter(ctx, req)
 			if false && intDataUpdateTracker.debug {
 				b, _ := json.MarshalIndent(serverBF, "", "  ")
-				logger.Info("Disk %v, Bloom filter: %v", client.host.Name, string(b))
+				globalLogger.Info("Disk %v, Bloom filter: %v", client.host.Name, string(b))
 			}
 			// Keep lock while checking result.
 			mu.Lock()
 			defer mu.Unlock()
 
 			if err != nil || !serverBF.Complete || bf == nil {
-				logger.LogOnceIf(ctx, err, fmt.Sprintf("host:%s, cycle:%d", client.host, current), client.cycleServerBloomFilter)
+				globalLogger.LogOnceIf(ctx, err, fmt.Sprintf("host:%s, cycle:%d", client.host, current), client.cycleServerBloomFilter)
 				bf = nil
 				return nil
 			}
@@ -476,7 +476,7 @@ func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint6
 			var tmp bloom.BloomFilter
 			_, err = tmp.ReadFrom(bytes.NewReader(serverBF.Filter))
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				bf = nil
 				return nil
 			}
@@ -485,7 +485,7 @@ func (sys *NotificationSys) updateBloomFilter(ctx context.Context, current uint6
 			} else {
 				err = bf.Merge(&tmp)
 				if err != nil {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 					bf = nil
 					return nil
 				}
@@ -509,12 +509,12 @@ func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64)
 	// Load initial state from local...
 	var bf *bloomFilter
 	bfr, err := intDataUpdateTracker.cycleFilter(ctx, req)
-	logger.LogIf(ctx, err)
+	globalLogger.LogIf(ctx, err)
 	if err == nil && bfr.Complete {
 		nbf := intDataUpdateTracker.newBloomFilter()
 		bf = &nbf
 		_, err = bf.ReadFrom(bytes.NewReader(bfr.Filter))
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 	}
 	if !bfr.Complete {
 		// If local isn't complete just return early
@@ -532,14 +532,14 @@ func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64)
 			serverBF, err := client.cycleServerBloomFilter(ctx, req)
 			if false && intDataUpdateTracker.debug {
 				b, _ := json.MarshalIndent(serverBF, "", "  ")
-				logger.Info("Disk %v, Bloom filter: %v", client.host.Name, string(b))
+				globalLogger.Info("Disk %v, Bloom filter: %v", client.host.Name, string(b))
 			}
 			// Keep lock while checking result.
 			mu.Lock()
 			defer mu.Unlock()
 
 			if err != nil || !serverBF.Complete || bf == nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				bf = nil
 				return nil
 			}
@@ -547,7 +547,7 @@ func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64)
 			var tmp bloom.BloomFilter
 			_, err = tmp.ReadFrom(bytes.NewReader(serverBF.Filter))
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				bf = nil
 				return nil
 			}
@@ -556,7 +556,7 @@ func (sys *NotificationSys) collectBloomFilter(ctx context.Context, from uint64)
 			} else {
 				err = bf.Merge(&tmp)
 				if err != nil {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 					bf = nil
 					return nil
 				}
@@ -604,7 +604,7 @@ func (sys *NotificationSys) findEarliestCleanBloomFilter(ctx context.Context, di
 			if err != nil {
 				// Error, don't assume clean.
 				best = current
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return nil
 			}
 			if serverBF.OldestIdx > best {
@@ -644,7 +644,7 @@ func (sys *NotificationSys) GetLocks(ctx context.Context, r *http.Request) []*Pe
 		reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress",
 			sys.peerClients[index].host.String())
 		ctx := logger.SetReqInfo(ctx, reqInfo)
-		logger.LogOnceIf(ctx, err, sys.peerClients[index].host.String())
+		globalLogger.LogOnceIf(ctx, err, sys.peerClients[index].host.String())
 	}
 	locksResp = append(locksResp, &PeerLocks{
 		Addr:  getHostName(r),
@@ -668,7 +668,7 @@ func (sys *NotificationSys) LoadBucketMetadata(ctx context.Context, bucketName s
 	for _, nErr := range ng.Wait() {
 		reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", nErr.Host.String())
 		if nErr.Err != nil {
-			logger.LogIf(logger.SetReqInfo(ctx, reqInfo), nErr.Err)
+			globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo), nErr.Err)
 		}
 	}
 }
@@ -694,7 +694,7 @@ func (sys *NotificationSys) DeleteBucketMetadata(ctx context.Context, bucketName
 	for _, nErr := range ng.Wait() {
 		reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", nErr.Host.String())
 		if nErr.Err != nil {
-			logger.LogIf(logger.SetReqInfo(ctx, reqInfo), nErr.Err)
+			globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo), nErr.Err)
 		}
 	}
 }
@@ -721,7 +721,7 @@ func (sys *NotificationSys) GetClusterBucketStats(ctx context.Context, bucketNam
 	for _, nErr := range ng.Wait() {
 		reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress", nErr.Host.String())
 		if nErr.Err != nil {
-			logger.LogIf(logger.SetReqInfo(ctx, reqInfo), nErr.Err)
+			globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo), nErr.Err)
 		}
 	}
 	bucketStats = append(bucketStats, BucketStats{
@@ -736,13 +736,13 @@ func (sys *NotificationSys) load(buckets []BucketInfo) {
 		ctx := logger.SetReqInfo(GlobalContext, &logger.ReqInfo{BucketName: bucket.Name})
 		config, err := globalBucketMetadataSys.GetNotificationConfig(bucket.Name)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		config.SetRegion(globalServerRegion)
 		if err = config.Validate(globalServerRegion, globalNotificationSys.targetList); err != nil {
 			if _, ok := err.(*event.ErrARNNotFound); !ok {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 			continue
 		}
@@ -756,7 +756,7 @@ func (sys *NotificationSys) Init(ctx context.Context, buckets []BucketInfo, objA
 		return errServerNotInitialized
 	}
 
-	logger.LogIf(ctx, sys.targetList.Add(globalConfigTargetList.Targets()...))
+	globalLogger.LogIf(ctx, sys.targetList.Add(globalConfigTargetList.Targets()...))
 
 	// Use a cancellable context derived from the passed-in ctx so that
 	// Shutdown can stop this goroutine deterministically. If Init is invoked
@@ -794,7 +794,7 @@ func (sys *NotificationSys) Init(ctx context.Context, buckets []BucketInfo, objA
 				if res.Err != nil {
 					reqInfo := &logger.ReqInfo{}
 					reqInfo.AppendTags("targetID", res.ID.Name)
-					logger.LogOnceIf(logger.SetReqInfo(loopCtx, reqInfo), res.Err, res.ID)
+					globalLogger.LogOnceIf(logger.SetReqInfo(loopCtx, reqInfo), res.Err, res.ID)
 				}
 			}
 		}
@@ -825,7 +825,7 @@ func (sys *NotificationSys) Shutdown(ctx context.Context) {
 	select {
 	case <-waitDone:
 	case <-time.After(10 * time.Second):
-		logger.LogIf(ctx, errors.New("NotificationSys.Shutdown: timed out waiting for background goroutine"))
+		globalLogger.LogIf(ctx, errors.New("NotificationSys.Shutdown: timed out waiting for background goroutine"))
 	case <-ctx.Done():
 	}
 }
@@ -1003,7 +1003,7 @@ func (sys *NotificationSys) NetInfo(ctx context.Context) madmin.ServerNetHealthI
 		addr := client.host.String()
 		reqInfo := (&logger.ReqInfo{}).AppendTags("remotePeer", addr)
 		ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		netInfos[index].Addr = addr
 		if err != nil {
 			netInfos[index].Error = err.Error()
@@ -1113,7 +1113,7 @@ func (sys *NotificationSys) DrivePerfInfo(ctx context.Context) []madmin.ServerDr
 			addr := sys.peerClients[index].host.String()
 			reqInfo := (&logger.ReqInfo{}).AppendTags("remotePeer", addr)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			reply[index].Addr = addr
 			reply[index].Error = err.Error()
 		}
@@ -1137,7 +1137,7 @@ func (sys *NotificationSys) DrivePerfInfoChan(ctx context.Context) chan madmin.S
 			addr := client.host.String()
 			reqInfo := (&logger.ReqInfo{}).AppendTags("remotePeer", addr)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 
 			reply.Addr = addr
 			if err != nil {
@@ -1179,7 +1179,7 @@ func (sys *NotificationSys) CPUInfo(ctx context.Context) []madmin.ServerCPUInfo 
 			addr := sys.peerClients[index].host.String()
 			reqInfo := (&logger.ReqInfo{}).AppendTags("remotePeer", addr)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			reply[index].Addr = addr
 			reply[index].Error = err.Error()
 		}
@@ -1209,7 +1209,7 @@ func (sys *NotificationSys) DiskHwInfo(ctx context.Context) []madmin.ServerDiskH
 			addr := sys.peerClients[index].host.String()
 			reqInfo := (&logger.ReqInfo{}).AppendTags("remotePeer", addr)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			reply[index].Addr = addr
 			reply[index].Error = err.Error()
 		}
@@ -1239,7 +1239,7 @@ func (sys *NotificationSys) OsInfo(ctx context.Context) []madmin.ServerOsInfo {
 			addr := sys.peerClients[index].host.String()
 			reqInfo := (&logger.ReqInfo{}).AppendTags("remotePeer", addr)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			reply[index].Addr = addr
 			reply[index].Error = err.Error()
 		}
@@ -1269,7 +1269,7 @@ func (sys *NotificationSys) MemInfo(ctx context.Context) []madmin.ServerMemInfo 
 			addr := sys.peerClients[index].host.String()
 			reqInfo := (&logger.ReqInfo{}).AppendTags("remotePeer", addr)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			reply[index].Addr = addr
 			reply[index].Error = err.Error()
 		}
@@ -1299,7 +1299,7 @@ func (sys *NotificationSys) ProcInfo(ctx context.Context) []madmin.ServerProcInf
 			addr := sys.peerClients[index].host.String()
 			reqInfo := (&logger.ReqInfo{}).AppendTags("remotePeer", addr)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			reply[index].Addr = addr
 			reply[index].Error = err.Error()
 		}
@@ -1539,7 +1539,7 @@ func (sys *NotificationSys) GetBandwidthReports(ctx context.Context, buckets ...
 		reqInfo := (&logger.ReqInfo{}).AppendTags("peerAddress",
 			sys.peerClients[index].host.String())
 		ctx := logger.SetReqInfo(ctx, reqInfo)
-		logger.LogOnceIf(ctx, err, sys.peerClients[index].host.String())
+		globalLogger.LogOnceIf(ctx, err, sys.peerClients[index].host.String())
 	}
 	reports = append(reports, globalBucketMonitor.GetReport(bucketBandwidth.SelectBuckets(buckets...)))
 	consolidatedReport := bandwidth.Report{
@@ -1589,7 +1589,7 @@ func (sys *NotificationSys) GetClusterMetrics(ctx context.Context) chan Metric {
 			sys.peerClients[index].host.String())
 		ctx := logger.SetReqInfo(ctx, reqInfo)
 		if err != nil {
-			logger.LogOnceIf(ctx, err, sys.peerClients[index].host.String())
+			globalLogger.LogOnceIf(ctx, err, sys.peerClients[index].host.String())
 			continue
 		}
 		wg.Add(1)

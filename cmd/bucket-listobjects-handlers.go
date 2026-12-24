@@ -23,8 +23,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openstor/openstor/internal/logger"
-
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
@@ -75,7 +73,7 @@ func validateListObjectsArgs(_, _, encodingType string, maxKeys int) APIErrorCod
 func (api objectAPIHandlers) ListObjectVersionsHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "ListObjectVersions")
 
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
 	bucket := urlVar(r, "bucket")
 
@@ -138,7 +136,7 @@ func (api objectAPIHandlers) ListObjectVersionsHandler(w http.ResponseWriter, r 
 func (api objectAPIHandlers) ListObjectsV2MHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "ListObjectsV2M")
 
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
 	bucket := urlVar(r, "bucket")
 
@@ -204,7 +202,7 @@ func (api objectAPIHandlers) ListObjectsV2MHandler(w http.ResponseWriter, r *htt
 func (api objectAPIHandlers) ListObjectsV2Handler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "ListObjectsV2")
 
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
 	bucket := urlVar(r, "bucket")
 
@@ -302,7 +300,7 @@ func proxyRequestByNodeIndex(ctx context.Context, w http.ResponseWriter, r *http
 func (api objectAPIHandlers) ListObjectsV1Handler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "ListObjectsV1")
 
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
 	bucket := urlVar(r, "bucket")
 

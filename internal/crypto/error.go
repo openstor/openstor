@@ -16,6 +16,8 @@ package crypto
 
 import (
 	"fmt"
+
+	"github.com/openstor/openstor/internal/logger"
 )
 
 // Error is the generic type for any error happening during decrypting
@@ -105,3 +107,12 @@ var (
 	// to produce enough random data. This is fatal error and should cause a panic.
 	errOutOfEntropy = Errorf("Unable to read enough randomness from the system")
 )
+
+// criticalIf aborts the current goroutine with logger.ErrCritical on a
+// non-recoverable internal crypto invariant failure. Callers and HTTP
+// boundary handlers own error reporting.
+func criticalIf(err error) {
+	if err != nil {
+		panic(logger.ErrCritical)
+	}
+}

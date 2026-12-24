@@ -20,7 +20,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -190,7 +189,7 @@ func (sys *IAMSys) replaceNativeBindings(kind, target, revision string, policies
 // never expands inherited group policies or accepts service/temporary targets.
 func (a adminAPIHandlers) IAMPolicyBindings(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMPolicyBindings")
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	kind, target := query.Get("kind"), query.Get("target")
 	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || len(query["target"]) != 1 || (kind != "user" && kind != "group") || !validIAMBindingName(target) {
@@ -334,7 +333,7 @@ func (sys *IAMSys) createNativeIAM(kind, target string, args iamCreateRequest, g
 // secrets remain encrypted; no secret is returned by the server.
 func (a adminAPIHandlers) IAMCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMCreate")
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	kind, target := query.Get("kind"), query.Get("target")
 	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || len(query["target"]) != 1 || (kind != "user" && kind != "group") || !validIAMBindingName(target) {
@@ -430,7 +429,7 @@ func (sys *IAMSys) rotateNativeIAMSecret(target, secret string, guards ...iamMut
 
 func (a adminAPIHandlers) IAMUserSecret(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMUserSecret")
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	target := query.Get("target")
 	if err != nil || len(query) != 2 || len(query["kind"]) != 1 || query.Get("kind") != "user" || len(query["target"]) != 1 || !validIAMBindingName(target) {

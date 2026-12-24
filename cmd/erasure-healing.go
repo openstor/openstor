@@ -496,7 +496,7 @@ func (er erasureObjects) healObject(ctx context.Context, bucket string, object s
 			err = disk.RenameData(ctx, openstorMetaTmpBucket, tmpID, partsMetadata[i], bucket, object)
 		}
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return result, toObjectErr(err, bucket, object)
 		}
 
@@ -587,7 +587,7 @@ func (er erasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 			case errDiskNotFound:
 				hr.After.Drives[i].State = madmin.DriveStateOffline
 			default:
-				logger.LogIf(ctx, merr)
+				globalLogger.LogIf(ctx, merr)
 				hr.After.Drives[i].State = madmin.DriveStateCorrupt
 			}
 		}

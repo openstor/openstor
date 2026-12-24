@@ -22,7 +22,6 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 )
@@ -60,7 +59,7 @@ type accessControlPolicy struct {
 func (api objectAPIHandlers) PutBucketACLHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "PutBucketACL")
 
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
 	bucket := urlVar(r, "bucket")
 
@@ -123,7 +122,7 @@ func (api objectAPIHandlers) PutBucketACLHandler(w http.ResponseWriter, r *http.
 func (api objectAPIHandlers) GetBucketACLHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "GetBucketACL")
 
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
 	bucket := urlVar(r, "bucket")
 
@@ -173,7 +172,7 @@ func (api objectAPIHandlers) GetBucketACLHandler(w http.ResponseWriter, r *http.
 func (api objectAPIHandlers) PutObjectACLHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "PutObjectACL")
 
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
 	bucket := urlVar(r, "bucket")
 	object, err := unescapePath(urlVar(r, "object"))
@@ -236,7 +235,7 @@ func (api objectAPIHandlers) PutObjectACLHandler(w http.ResponseWriter, r *http.
 func (api objectAPIHandlers) GetObjectACLHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "GetObjectACL")
 
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 
 	bucket := urlVar(r, "bucket")
 	object, err := unescapePath(urlVar(r, "object"))

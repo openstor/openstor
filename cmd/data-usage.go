@@ -23,7 +23,6 @@ import (
 	"net/http"
 
 	jsoniter "github.com/json-iterator/go"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -42,18 +41,18 @@ func storeDataUsageInBackend(ctx context.Context, objAPI ObjectLayer, dui <-chan
 	for dataUsageInfo := range dui {
 		dataUsageJSON, err := json.Marshal(dataUsageInfo)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		size := int64(len(dataUsageJSON))
 		r, err := hash.NewReader(bytes.NewReader(dataUsageJSON), size, "", "", size)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		_, err = objAPI.PutObject(ctx, dataUsageBucket, dataUsageObjName, NewPutObjReader(r), ObjectOptions{})
 		if !isErrBucketNotFound(err) {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 	}
 }

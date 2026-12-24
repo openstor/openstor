@@ -22,8 +22,6 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
-
-	"github.com/openstor/openstor/internal/logger"
 )
 
 // localMetacacheMgr is the *local* manager for this peer.
@@ -60,7 +58,7 @@ func (m *metacacheManager) initManager() {
 			objAPI = newObjectLayerFn()
 		}
 		if !globalIsErasure {
-			logger.Info("metacacheManager was initialized in non-erasure mode, skipping save")
+			globalLogger.Info("metacacheManager was initialized in non-erasure mode, skipping save")
 			return
 		}
 
@@ -80,7 +78,7 @@ func (m *metacacheManager) initManager() {
 				if !exit {
 					v.cleanup()
 				}
-				logger.LogIf(bg, v.save(bg))
+				globalLogger.LogIf(bg, v.save(bg))
 			}
 			m.mu.RUnlock()
 			m.mu.Lock()
@@ -145,7 +143,7 @@ func (m *metacacheManager) getBucket(ctx context.Context, bucket string) *bucket
 	m.mu.RUnlock()
 	if ok {
 		if b.bucket != bucket {
-			logger.Info("getBucket: cached bucket %s does not match this bucket %s", b.bucket, bucket)
+			globalLogger.Info("getBucket: cached bucket %s does not match this bucket %s", b.bucket, bucket)
 			debug.PrintStack()
 		}
 		return b
@@ -157,7 +155,7 @@ func (m *metacacheManager) getBucket(ctx context.Context, bucket string) *bucket
 	if ok {
 		m.mu.Unlock()
 		if b.bucket != bucket {
-			logger.Info("getBucket: newly cached bucket %s does not match this bucket %s", b.bucket, bucket)
+			globalLogger.Info("getBucket: newly cached bucket %s does not match this bucket %s", b.bucket, bucket)
 			debug.PrintStack()
 		}
 		return b
@@ -167,11 +165,11 @@ func (m *metacacheManager) getBucket(ctx context.Context, bucket string) *bucket
 	b, err := loadBucketMetaCache(ctx, bucket)
 	if err != nil {
 		m.mu.Unlock()
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return m.getTransient()
 	}
 	if b.bucket != bucket {
-		logger.LogIf(ctx, fmt.Errorf("getBucket: loaded bucket %s does not match this bucket %s", b.bucket, bucket))
+		globalLogger.LogIf(ctx, fmt.Errorf("getBucket: loaded bucket %s does not match this bucket %s", b.bucket, bucket))
 	}
 	m.buckets[bucket] = b
 	m.mu.Unlock()

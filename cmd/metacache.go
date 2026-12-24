@@ -23,8 +23,6 @@ import (
 	"path"
 	"strings"
 	"time"
-
-	"github.com/openstor/openstor/internal/logger"
 )
 
 type scanStatus uint8
@@ -235,16 +233,16 @@ func (m *metacache) update(update metacache) {
 // delete all cache data on disks.
 func (m *metacache) delete(ctx context.Context) {
 	if m.bucket == "" || m.id == "" {
-		logger.LogIf(ctx, fmt.Errorf("metacache.delete: bucket (%s) or id (%s) empty", m.bucket, m.id))
+		globalLogger.LogIf(ctx, fmt.Errorf("metacache.delete: bucket (%s) or id (%s) empty", m.bucket, m.id))
 	}
 	objAPI := newObjectLayerFn()
 	if objAPI == nil {
-		logger.LogIf(ctx, errors.New("metacache.delete: no object layer"))
+		globalLogger.LogIf(ctx, errors.New("metacache.delete: no object layer"))
 		return
 	}
 	ez, ok := objAPI.(*erasureServerPools)
 	if !ok {
-		logger.LogIf(ctx, errors.New("metacache.delete: expected objAPI to be *erasureServerPools"))
+		globalLogger.LogIf(ctx, errors.New("metacache.delete: expected objAPI to be *erasureServerPools"))
 		return
 	}
 	ez.deleteAll(ctx, openstorMetaBucket, metacachePrefixForID(m.bucket, m.id))

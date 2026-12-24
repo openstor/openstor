@@ -92,14 +92,17 @@ type StorageClass struct {
 	Parity int
 }
 
-// ConfigLock is a global lock for storage-class config
-var ConfigLock = sync.RWMutex{}
-
-// Config storage class configuration
+// Config storage class configuration snapshot.
 type Config struct {
 	Standard StorageClass `json:"standard"`
 	RRS      StorageClass `json:"rrs"`
 	DMA      string       `json:"dma"`
+}
+
+// Store owns synchronized storage-class configuration snapshots.
+type Store struct {
+	mu  sync.RWMutex
+	cfg Config
 }
 
 // UnmarshalJSON - Validate SS and RRS parity when unmarshalling JSON.
@@ -239,9 +242,7 @@ func validateParity(ssParity, rrsParity, setDriveCount int) (err error) {
 //
 //	is returned, the caller is expected to choose the right parity
 //	at that point.
-func (sCfg *Config) GetParityForSC(sc string) (parity int) {
-	ConfigLock.RLock()
-	defer ConfigLock.RUnlock()
+func (sCfg Config) GetParityForSC(sc string) (parity int) {
 	switch strings.TrimSpace(sc) {
 	case RRS:
 		// set the rrs parity if available
@@ -254,27 +255,37 @@ func (sCfg *Config) GetParityForSC(sc string) (parity int) {
 	}
 }
 
-// Update update storage-class with new config
-func (sCfg *Config) Update(newCfg Config) {
-	ConfigLock.Lock()
-	defer ConfigLock.Unlock()
-	sCfg.RRS = newCfg.RRS
-	sCfg.DMA = newCfg.DMA
-	sCfg.Standard = newCfg.Standard
-}
-
 // GetDMA - returns DMA configuration.
-func (sCfg *Config) GetDMA() string {
-	ConfigLock.RLock()
-	defer ConfigLock.RUnlock()
+func (sCfg Config) GetDMA() string {
 	return sCfg.DMA
 }
 
-// Snapshot returns a copy of the storage-class configuration under the read lock.
-func (sCfg *Config) Snapshot() Config {
-	ConfigLock.RLock()
-	defer ConfigLock.RUnlock()
-	return *sCfg
+// Update replaces the stored storage-class configuration.
+func (s *Store) Update(newCfg Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg = newCfg
+}
+
+// Snapshot returns an immutable copy of the stored storage-class configuration.
+func (s *Store) Snapshot() Config {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg
+}
+
+// GetParityForSC returns the parity for the requested storage class.
+func (s *Store) GetParityForSC(sc string) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.GetParityForSC(sc)
+}
+
+// GetDMA returns the stored DMA configuration.
+func (s *Store) GetDMA() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.GetDMA()
 }
 
 // Enabled returns whether storage class configuration is enabled.

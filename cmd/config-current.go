@@ -179,7 +179,7 @@ func validateConfig(s config.Config, setDriveCounts []int) error {
 	if _, err := logger.LookupConfig(s); err != nil {
 		return err
 	}
-	return notify.TestNotificationTargets(GlobalContext, s, NewHTTPTransport(), globalNotificationSys.ConfiguredTargetIDs())
+	return notify.TestNotificationTargets(GlobalContext, s, NewHTTPTransport(), globalNotificationSys.ConfiguredTargetIDs(), globalLogger)
 }
 
 func lookupConfigs(s config.Config, setDriveCounts []int) {
@@ -188,18 +188,18 @@ func lookupConfigs(s config.Config, setDriveCounts []int) {
 	if !globalActiveCred.IsValid() {
 		globalActiveCred, err = config.LookupCreds(s[config.CredentialsSubSys][config.Default])
 		if err != nil {
-			logger.LogIf(ctx, fmt.Errorf("Invalid credentials configuration: %w", err))
+			globalLogger.LogIf(ctx, fmt.Errorf("Invalid credentials configuration: %w", err))
 		}
 	}
 
 	globalServerRegion, err = config.LookupRegion(s[config.RegionSubSys][config.Default])
 	if err != nil {
-		logger.LogIf(ctx, fmt.Errorf("Invalid region configuration: %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Invalid region configuration: %w", err))
 	}
 
 	apiConfig, err := api.LookupConfig(s[config.APISubSys][config.Default])
 	if err != nil {
-		logger.LogIf(ctx, fmt.Errorf("Invalid api configuration: %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Invalid api configuration: %w", err))
 	}
 	globalAPIConfig.init(apiConfig, setDriveCounts)
 
@@ -207,7 +207,7 @@ func lookupConfigs(s config.Config, setDriveCounts []int) {
 		for i, setDriveCount := range setDriveCounts {
 			sc, err := storageclass.LookupConfig(s[config.StorageClassSubSys][config.Default], setDriveCount)
 			if err != nil {
-				logger.LogIf(ctx, fmt.Errorf("Unable to initialize storage class config: %w", err))
+				globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize storage class config: %w", err))
 				break
 			}
 			if i == len(setDriveCounts)-1 {
@@ -218,64 +218,66 @@ func lookupConfigs(s config.Config, setDriveCounts []int) {
 
 	GlobalKMS, err = crypto.NewKMSFromEnv()
 	if err != nil {
-		logger.LogIf(ctx, fmt.Errorf("Unable to setup KMS with current KMS config: %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Unable to setup KMS with current KMS config: %w", err))
 	}
 
 	globalOpenIDConfig, err = openid.LookupConfig(s[config.IdentityOpenIDSubSys][config.Default],
 		NewHTTPTransport(), xhttp.DrainBody)
 	if err != nil {
-		logger.LogIf(ctx, fmt.Errorf("Unable to initialize OpenID: %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize OpenID: %w", err))
 	}
 	globalOpenIDValidators = getOpenIDValidators(globalOpenIDConfig)
 
 	loggerCfg, err := logger.LookupConfig(s)
 	if err != nil {
-		logger.LogIf(ctx, fmt.Errorf("Unable to initialize logger: %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize logger: %w", err))
 	}
 	loggerUserAgent := getUserAgent(getOpenStorMode())
 	for k, l := range loggerCfg.HTTP {
 		if l.Enabled {
-			if err = logger.AddTarget(
+			if err = globalLogger.AddTarget(
 				http.New(
 					http.WithTargetName(k),
 					http.WithEndpoint(l.Endpoint),
 					http.WithAuthToken(l.AuthToken),
 					http.WithUserAgent(loggerUserAgent),
 					http.WithLogKind(string(logger.All)),
+					http.WithLogOnceFunc(globalLogger.LogOnceIf),
 					http.WithTransport(NewHTTPTransport()),
 				),
 			); err != nil {
-				logger.LogIf(ctx, fmt.Errorf("Unable to initialize console HTTP target: %w", err))
+				globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize console HTTP target: %w", err))
 			}
 		}
 	}
 	for k, l := range loggerCfg.Audit {
 		if l.Enabled {
-			if err = logger.AddAuditTarget(
+			if err = globalLogger.AddAuditTarget(
 				http.New(
 					http.WithTargetName(k),
 					http.WithEndpoint(l.Endpoint),
 					http.WithAuthToken(l.AuthToken),
 					http.WithUserAgent(loggerUserAgent),
 					http.WithLogKind(string(logger.All)),
+					http.WithLogOnceFunc(globalLogger.LogOnceIf),
 					http.WithTransport(NewHTTPTransportWithClientCerts(l.ClientCert, l.ClientKey)),
 				),
 			); err != nil {
-				logger.LogIf(ctx, fmt.Errorf("Unable to initialize audit HTTP target: %w", err))
+				globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize audit HTTP target: %w", err))
 			}
 		}
 	}
 
-	globalConfigTargetList, err = notify.GetNotificationTargets(GlobalContext, s, NewHTTPTransport(), false)
+	globalConfigTargetList, err = notify.GetNotificationTargets(GlobalContext, s, NewHTTPTransport(), false, globalLogger)
 	if err != nil {
-		logger.LogIf(ctx, fmt.Errorf("Unable to initialize notification target(s): %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize notification target(s): %w", err))
 	}
-	globalEnvTargetList, err = notify.GetNotificationTargets(GlobalContext, newServerConfig(), NewHTTPTransport(), true)
+	globalEnvTargetList, err = notify.GetNotificationTargets(GlobalContext, newServerConfig(), NewHTTPTransport(), true, globalLogger)
 	if err != nil {
-		logger.LogIf(ctx, fmt.Errorf("Unable to initialize notification target(s): %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize notification target(s): %w", err))
 	}
 
-	logger.LogIf(ctx, applyDynamicConfig(ctx, newObjectLayerFn(), s))
+	globalLogger.LogIf(ctx, applyDynamicConfig(ctx, newObjectLayerFn(), s))
 }
 
 // applyDynamicConfig will apply dynamic config values.
@@ -289,7 +291,7 @@ func applyDynamicConfig(ctx context.Context, objAPI ObjectLayer, s config.Config
 	// API
 	apiConfig, err := api.LookupConfig(s[config.APISubSys][config.Default])
 	if err != nil {
-		logger.LogIf(ctx, fmt.Errorf("Invalid api configuration: %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Invalid api configuration: %w", err))
 	}
 
 	// Compression
@@ -329,7 +331,7 @@ func applyDynamicConfig(ctx context.Context, objAPI ObjectLayer, s config.Config
 
 	// update dynamic scanner values.
 	scannerCycle.Update(scannerCfg.Cycle)
-	logger.LogIf(ctx, scannerSleeper.Update(scannerCfg.Delay, scannerCfg.MaxWait))
+	globalLogger.LogIf(ctx, scannerSleeper.Update(scannerCfg.Delay, scannerCfg.MaxWait))
 
 	// Update all dynamic config values in memory.
 	globalServerConfigMu.Lock()

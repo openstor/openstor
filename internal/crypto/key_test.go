@@ -20,8 +20,6 @@ import (
 	"encoding/hex"
 	"io"
 	"testing"
-
-	"github.com/openstor/openstor/internal/logger"
 )
 
 var shortRandom = func(limit int64) io.Reader { return io.LimitReader(rand.Reader, limit) }
@@ -46,9 +44,6 @@ var generateKeyTests = []struct {
 }
 
 func TestGenerateKey(t *testing.T) {
-	defer func(disableLog bool) { logger.Disable = disableLog }(logger.Disable)
-	logger.Disable = true
-
 	for i, test := range generateKeyTests {
 		i, test := i, test
 		func() {
@@ -72,9 +67,6 @@ var generateIVTests = []struct {
 }
 
 func TestGenerateIV(t *testing.T) {
-	defer func(disableLog bool) { logger.Disable = disableLog }(logger.Disable)
-	logger.Disable = true
-
 	for i, test := range generateIVTests {
 		i, test := i, test
 		func() {

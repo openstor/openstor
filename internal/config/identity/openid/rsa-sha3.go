@@ -27,29 +27,19 @@ import (
 	_ "golang.org/x/crypto/sha3" // There is no SHA-3 FIPS-140 2 compliant implementation
 )
 
-// Specific instances for RS256 and company
-var (
-	SigningMethodRS3256 *jwt.SigningMethodRSA
-	SigningMethodRS3384 *jwt.SigningMethodRSA
-	SigningMethodRS3512 *jwt.SigningMethodRSA
-)
-
 func init() {
-	// RS3256
-	SigningMethodRS3256 = &jwt.SigningMethodRSA{Name: "RS3256", Hash: crypto.SHA3_256}
-	jwt.RegisterSigningMethod(SigningMethodRS3256.Alg(), func() jwt.SigningMethod {
-		return SigningMethodRS3256
+	rs3256 := &jwt.SigningMethodRSA{Name: "RS3256", Hash: crypto.SHA3_256}
+	jwt.RegisterSigningMethod(rs3256.Alg(), func() jwt.SigningMethod {
+		return rs3256
 	})
 
-	// RS3384
-	SigningMethodRS3384 = &jwt.SigningMethodRSA{Name: "RS3384", Hash: crypto.SHA3_384}
-	jwt.RegisterSigningMethod(SigningMethodRS3384.Alg(), func() jwt.SigningMethod {
-		return SigningMethodRS3384
+	rs3384 := &jwt.SigningMethodRSA{Name: "RS3384", Hash: crypto.SHA3_384}
+	jwt.RegisterSigningMethod(rs3384.Alg(), func() jwt.SigningMethod {
+		return rs3384
 	})
 
-	// RS3512
-	SigningMethodRS3512 = &jwt.SigningMethodRSA{Name: "RS3512", Hash: crypto.SHA3_512}
-	jwt.RegisterSigningMethod(SigningMethodRS3512.Alg(), func() jwt.SigningMethod {
-		return SigningMethodRS3512
+	rs3512 := &jwt.SigningMethodRSA{Name: "RS3512", Hash: crypto.SHA3_512}
+	jwt.RegisterSigningMethod(rs3512.Alg(), func() jwt.SigningMethod {
+		return rs3512
 	})
 }

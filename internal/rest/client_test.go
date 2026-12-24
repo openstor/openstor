@@ -66,3 +66,26 @@ func TestNetworkError_Unwrap(t *testing.T) {
 		})
 	}
 }
+
+func TestMetricsLoadAndReset(t *testing.T) {
+	metrics := NewMetrics()
+	if got := metrics.NetworkErrs(); got != 0 {
+		t.Fatalf("initial network error count = %d, want 0", got)
+	}
+	metrics.incNetworkErr()
+	metrics.incNetworkErr()
+	if got := metrics.NetworkErrs(); got != 2 {
+		t.Fatalf("network error count = %d, want 2", got)
+	}
+	if got := metrics.LoadAndResetNetworkErrs(); got != 2 {
+		t.Fatalf("LoadAndResetNetworkErrs = %d, want 2", got)
+	}
+	if got := metrics.NetworkErrs(); got != 0 {
+		t.Fatalf("network error count after reset = %d, want 0", got)
+	}
+	metrics.incNetworkErr()
+	metrics.ResetNetworkErrs()
+	if got := metrics.NetworkErrs(); got != 0 {
+		t.Fatalf("network error count after ResetNetworkErrs = %d, want 0", got)
+	}
+}

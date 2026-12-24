@@ -27,7 +27,6 @@ import (
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/config"
-	"github.com/openstor/openstor/internal/logger"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 
@@ -38,7 +37,7 @@ var localIP4 = mustGetLocalIP4()
 func mustSplitHostPort(hostPort string) (host, port string) {
 	xh, err := xnet.ParseHost(hostPort)
 	if err != nil {
-		logger.FatalIf(err, "Unable to split host port %s", hostPort)
+		globalLogger.FatalIf(err, "Unable to split host port %s", hostPort)
 	}
 	return xh.Name, xh.Port.String()
 }
@@ -47,7 +46,7 @@ func mustSplitHostPort(hostPort string) (host, port string) {
 func mustGetLocalIP4() (ipList set.StringSet) {
 	ipList = set.NewStringSet()
 	addrs, err := net.InterfaceAddrs()
-	logger.FatalIf(err, "Unable to get IP addresses of this host")
+	globalLogger.FatalIf(err, "Unable to get IP addresses of this host")
 
 	for _, addr := range addrs {
 		var ip net.IP
@@ -70,7 +69,7 @@ func mustGetLocalIP4() (ipList set.StringSet) {
 func mustGetLocalIP6() (ipList set.StringSet) {
 	ipList = set.NewStringSet()
 	addrs, err := net.InterfaceAddrs()
-	logger.FatalIf(err, "Unable to get IP addresses of this host")
+	globalLogger.FatalIf(err, "Unable to get IP addresses of this host")
 
 	for _, addr := range addrs {
 		var ip net.IP

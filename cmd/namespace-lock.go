@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/lsync"
 )
@@ -99,7 +98,7 @@ func (n *nsLockMap) lock(ctx context.Context, volume string, path string, lockSo
 		n.lockMapMutex.Lock()
 		n.lockMap[resource].ref--
 		if n.lockMap[resource].ref < 0 {
-			logger.CriticalIf(GlobalContext, errors.New("resource reference count was lower than 0"))
+			globalLogger.CriticalIf(GlobalContext, errors.New("resource reference count was lower than 0"))
 		}
 		if n.lockMap[resource].ref == 0 {
 			// Remove from the map if there are no more references.
@@ -127,7 +126,7 @@ func (n *nsLockMap) unlock(volume string, path string, readLock bool) {
 	}
 	n.lockMap[resource].ref--
 	if n.lockMap[resource].ref < 0 {
-		logger.CriticalIf(GlobalContext, errors.New("resource reference count was lower than 0"))
+		globalLogger.CriticalIf(GlobalContext, errors.New("resource reference count was lower than 0"))
 	}
 	if n.lockMap[resource].ref == 0 {
 		// Remove from the map if there are no more references.

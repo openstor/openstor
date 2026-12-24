@@ -90,14 +90,9 @@ func TestDialContextWithDNSCache(t *testing.T) {
 		},
 	}
 
-	origFunc := randPerm
-	defer func() {
-		randPerm = origFunc
-	}()
-
 	for _, tc := range cases {
 		t.Run("", func(t *testing.T) {
-			randPerm = tc.permF
+			resolver.randPerm = tc.permF
 			if _, err := DialContextWithDNSCache(resolver, tc.dialF)(context.Background(), "tcp", "play.min.io:443"); err != nil {
 				t.Fatalf("err: %s", err)
 			}
@@ -179,13 +174,9 @@ func TestDialContextWithDNSCacheScenario3(t *testing.T) {
 		},
 	}
 
-	origFunc := randPerm
-	randPerm = func(_ int) []int {
+	resolver.randPerm = func(_ int) []int {
 		return []int{0, 1, 2}
 	}
-	defer func() {
-		randPerm = origFunc
-	}()
 
 	want := errors.New("error1")
 	dialF := func(_ context.Context, _, addr string) (net.Conn, error) {

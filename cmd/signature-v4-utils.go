@@ -27,7 +27,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 )
@@ -80,7 +79,7 @@ func getContentSha256Cksum(r *http.Request, stype serviceType) string {
 	if stype == serviceSTS {
 		payload, err := io.ReadAll(io.LimitReader(r.Body, stsRequestBodyLimit))
 		if err != nil {
-			logger.CriticalIf(GlobalContext, err)
+			globalLogger.CriticalIf(GlobalContext, err)
 		}
 		sum256 := sha256.Sum256(payload)
 		r.Body = io.NopCloser(bytes.NewReader(payload))

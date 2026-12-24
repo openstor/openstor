@@ -30,7 +30,9 @@ import (
 
 // Target implements loggerTarget to send log
 // in plain or json format to the standard output.
-type Target struct{}
+type Target struct {
+	runtime *logger.Runtime
+}
 
 // Validate - validate if the tty can be written to
 func (c *Target) Validate() error {
@@ -52,7 +54,7 @@ func (c *Target) Send(e interface{}, _ string) error {
 	if !ok {
 		return fmt.Errorf("Uexpected log entry structure %#v", e)
 	}
-	if logger.IsJSON() {
+	if c.runtime != nil && c.runtime.IsJSON() {
 		logJSON, err := json.Marshal(&entry)
 		if err != nil {
 			return err
@@ -131,6 +133,6 @@ func (c *Target) Send(e interface{}, _ string) error {
 // New initializes a new logger target
 // which prints log directly in the standard
 // output.
-func New() *Target {
-	return &Target{}
+func New(runtime *logger.Runtime) *Target {
+	return &Target{runtime: runtime}
 }

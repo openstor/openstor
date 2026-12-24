@@ -213,13 +213,13 @@ func (m *fsMetaV1) ReadFrom(ctx context.Context, lk *lock.LockedFile) (n int64, 
 	var fsMetaBuf []byte
 	fi, err := lk.Stat()
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return 0, err
 	}
 
 	fsMetaBuf, err = io.ReadAll(io.NewSectionReader(lk, 0, fi.Size()))
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return 0, err
 	}
 
@@ -236,7 +236,7 @@ func (m *fsMetaV1) ReadFrom(ctx context.Context, lk *lock.LockedFile) (n int64, 
 	// for unrecognized formats.
 	if !isFSMetaValid(m.Version) {
 		logger.GetReqInfo(ctx).AppendTags("file", lk.Name())
-		logger.LogIf(ctx, errCorruptedFormat)
+		globalLogger.LogIf(ctx, errCorruptedFormat)
 		return 0, errCorruptedFormat
 	}
 

@@ -26,14 +26,10 @@ import (
 	color "github.com/openstor/openstor/pkg/color"
 )
 
-// Extra ASN1 OIDs that we may need to handle
-var (
-	oidEmailAddress = []int{1, 2, 840, 113549, 1, 9, 1}
-)
-
 // printName prints the fields of a distinguished name, which include such
 // things as its common name and locality.
 func printName(names []pkix.AttributeTypeAndValue, buf *strings.Builder) []string {
+	oidEmailAddress := []int{1, 2, 840, 113549, 1, 9, 1}
 	values := []string{}
 	for _, name := range names {
 		oid := name.Type

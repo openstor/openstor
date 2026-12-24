@@ -1,5 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018 MinIO, Inc.
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,13 +36,13 @@ type Logger interface {
 	pretty(msg string, args ...interface{})
 }
 
-func consoleLog(console Logger, msg string, args ...interface{}) {
+func (r *Runtime) consoleLog(console Logger, msg string, args ...interface{}) {
 	switch {
-	case jsonFlag:
+	case r.IsJSON():
 		// Strip escape control characters from json message
 		msg = ansiRE.ReplaceAllLiteralString(msg, "")
 		console.json(msg, args...)
-	case quietFlag:
+	case r.IsQuiet():
 		console.quiet(msg, args...)
 	default:
 		console.pretty(msg, args...)
@@ -50,28 +51,34 @@ func consoleLog(console Logger, msg string, args ...interface{}) {
 
 // Fatal prints only fatal error message with no stack trace
 // it will be called for input validation failures
-func Fatal(err error, msg string, data ...interface{}) {
-	fatal(err, msg, data...)
+func (r *Runtime) Fatal(err error, msg string, data ...interface{}) {
+	r.fatal(err, msg, data...)
 }
 
-func fatal(err error, msg string, data ...interface{}) {
+func (r *Runtime) fatal(err error, msg string, data ...interface{}) {
+	r.mu.RLock()
+	errorFmtFunc := r.errorFmtFunc
+	jsonFlag := r.json
+	r.mu.RUnlock()
+
 	var errMsg string
 	if msg != "" {
 		errMsg = errorFmtFunc(fmt.Sprintf(msg, data...), err, jsonFlag)
 	} else {
 		errMsg = err.Error()
 	}
-	consoleLog(fatalMsg{}, errMsg)
+	r.consoleLog(fatalMsg{rt: r}, errMsg)
 }
 
 type fatalMsg struct {
+	rt *Runtime
 }
 
 func (f fatalMsg) json(msg string, args ...interface{}) {
 	logJSON, err := json.Marshal(&log.Entry{
 		Level: FatalLvl.String(),
 		Time:  time.Now().UTC().Format(time.RFC3339Nano),
-		Trace: &log.Trace{Message: fmt.Sprintf(msg, args...), Source: []string{getSource(6)}},
+		Trace: &log.Trace{Message: fmt.Sprintf(msg, args...), Source: []string{f.rt.getSource(6)}},
 	})
 	if err != nil {
 		panic(err)
@@ -79,21 +86,18 @@ func (f fatalMsg) json(msg string, args ...interface{}) {
 	fmt.Println(string(logJSON))
 
 	os.Exit(1)
-
 }
 
 func (f fatalMsg) quiet(msg string, args ...interface{}) {
 	f.pretty(msg, args...)
 }
 
-var (
-	logTag      = "ERROR"
-	logBanner   = color.BgRed(color.FgWhite(color.Bold(logTag))) + " "
-	emptyBanner = color.BgRed(strings.Repeat(" ", len(logTag))) + " "
-	bannerWidth = len(logTag) + 1
-)
-
 func (f fatalMsg) pretty(msg string, args ...interface{}) {
+	logTag := "ERROR"
+	logBanner := color.BgRed(color.FgWhite(color.Bold(logTag))) + " "
+	emptyBanner := color.BgRed(strings.Repeat(" ", len(logTag))) + " "
+	bannerWidth := len(logTag) + 1
+
 	// Build the passed error message
 	errMsg := fmt.Sprintf(msg, args...)
 
@@ -157,13 +161,12 @@ func (i infoMsg) pretty(msg string, args ...interface{}) {
 	c.Printf(msg, args...)
 }
 
-// Info :
-func Info(msg string, data ...interface{}) {
-	consoleLog(infoMsg{}, msg+"\n", data...)
+// Info logs an informational message.
+func (r *Runtime) Info(msg string, data ...interface{}) {
+	r.consoleLog(infoMsg{}, msg+"\n", data...)
 }
 
-type startUpMsg struct {
-}
+type startUpMsg struct{}
 
 func (s startUpMsg) json(_ string, _ ...interface{}) {
 }
@@ -175,7 +178,7 @@ func (s startUpMsg) pretty(msg string, args ...interface{}) {
 	c.Printf(msg, args...)
 }
 
-// StartupMessage :
-func StartupMessage(msg string, data ...interface{}) {
-	consoleLog(startUpMsg{}, msg+"\n", data...)
+// StartupMessage logs a startup message.
+func (r *Runtime) StartupMessage(msg string, data ...interface{}) {
+	r.consoleLog(startUpMsg{}, msg+"\n", data...)
 }

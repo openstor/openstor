@@ -28,29 +28,47 @@ type Target interface {
 	Send(entry interface{}, errKind string) error
 }
 
-// Targets is the set of enabled loggers
-var Targets = []Target{}
+// Targets returns the set of enabled loggers.
+func (r *Runtime) Targets() []Target {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]Target(nil), r.targets...)
+}
 
-// AuditTargets is the list of enabled audit loggers
-var AuditTargets = []Target{}
+// AuditTargets returns the list of enabled audit loggers.
+func (r *Runtime) AuditTargets() []Target {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]Target(nil), r.auditTargets...)
+}
+
+// HasAuditTargets reports whether any audit logger target is enabled.
+func (r *Runtime) HasAuditTargets() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.auditTargets) > 0
+}
 
 // AddAuditTarget adds a new audit logger target to the
 // list of enabled loggers
-func AddAuditTarget(t Target) error {
+func (r *Runtime) AddAuditTarget(t Target) error {
 	if err := t.Validate(); err != nil {
 		return err
 	}
-
-	AuditTargets = append(AuditTargets, t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.auditTargets = append(r.auditTargets, t)
 	return nil
 }
 
 // AddTarget adds a new logger target to the
 // list of enabled loggers
-func AddTarget(t Target) error {
+func (r *Runtime) AddTarget(t Target) error {
 	if err := t.Validate(); err != nil {
 		return err
 	}
-	Targets = append(Targets, t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.targets = append(r.targets, t)
 	return nil
 }

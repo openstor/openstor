@@ -32,7 +32,6 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/config"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/rest"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -138,21 +137,21 @@ func serverHandleCmdArgs(ctx *cli.Command) {
 	// Handle common command args.
 	handleCommonCmdArgs(ctx)
 
-	logger.FatalIf(CheckLocalServerAddr(globalCLIContext.Addr), "Unable to validate passed arguments")
+	globalLogger.FatalIf(CheckLocalServerAddr(globalCLIContext.Addr), "Unable to validate passed arguments")
 
 	var err error
 	var setupType SetupType
 
 	// Check and load TLS certificates.
 	globalPublicCerts, globalTLSCerts, globalIsTLS, err = getTLSConfig()
-	logger.FatalIf(err, "Unable to load the TLS configuration")
+	globalLogger.FatalIf(err, "Unable to load the TLS configuration")
 
 	// Optionally load a dedicated TLS keypair for the management listener.
-	logger.FatalIf(loadConsoleTLSConfig(), "Unable to load the console TLS configuration")
+	globalLogger.FatalIf(loadConsoleTLSConfig(), "Unable to load the console TLS configuration")
 
 	// Check and load Root CAs.
 	globalRootCAs, err = certs.GetRootCAs(globalCertsCADir.Get())
-	logger.FatalIf(err, "Failed to read root CAs (%v)", err)
+	globalLogger.FatalIf(err, "Failed to read root CAs (%v)", err)
 
 	// Add the global public crts as part of global root CAs
 	for _, publicCrt := range globalPublicCerts {
@@ -166,7 +165,7 @@ func serverHandleCmdArgs(ctx *cli.Command) {
 
 	globalOpenStorHost, globalOpenStorPort = mustSplitHostPort(globalOpenStorAddr)
 	globalEndpoints, setupType, err = createServerEndpoints(globalCLIContext.Addr, serverCmdArgs(ctx)...)
-	logger.FatalIf(err, "Invalid command line arguments")
+	globalLogger.FatalIf(err, "Invalid command line arguments")
 
 	globalLocalNodeName = GetLocalPeer(globalEndpoints, globalOpenStorHost, globalOpenStorPort)
 
@@ -198,20 +197,20 @@ func serverHandleCmdArgs(ctx *cli.Command) {
 	// to IPv6 address ie openstor will start listening on IPv6 address whereas another
 	// (non-)openstor process is listening on IPv4 of given port.
 	// To avoid this error situation we check for port availability.
-	logger.FatalIf(checkPortAvailability(globalOpenStorHost, globalOpenStorPort), "Unable to start the server")
+	globalLogger.FatalIf(checkPortAvailability(globalOpenStorHost, globalOpenStorPort), "Unable to start the server")
 
 	if consoleAddr := strings.TrimSpace(globalCLIContext.ConsoleAddr); consoleAddr != "" {
-		logger.FatalIf(CheckLocalServerAddr(consoleAddr), "Unable to validate --console-address")
+		globalLogger.FatalIf(CheckLocalServerAddr(consoleAddr), "Unable to validate --console-address")
 
 		globalOpenStorConsoleAddr = consoleAddr
 		globalOpenStorConsoleHost, globalOpenStorConsolePort = mustSplitHostPort(globalOpenStorConsoleAddr)
 
 		if globalOpenStorConsolePort == globalOpenStorPort {
-			logger.Fatal(errors.New("--console-address must use a port different from --address"),
+			globalLogger.Fatal(errors.New("--console-address must use a port different from --address"),
 				"Unable to start the server with the same port for S3 and console")
 		}
 
-		logger.FatalIf(checkPortAvailability(globalOpenStorConsoleHost, globalOpenStorConsolePort),
+		globalLogger.FatalIf(checkPortAvailability(globalOpenStorConsoleHost, globalOpenStorConsolePort),
 			"Unable to start the console listener")
 	}
 
@@ -349,7 +348,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 		// let one of the server acquire the lock, if not let them timeout.
 		// which shall be retried again by this loop.
 		if _, err = txnLk.GetLock(ctx, lockTimeout); err != nil {
-			logger.Info("Waiting for all OpenStor sub-systems to be initialized.. trying to acquire lock")
+			globalLogger.Info("Waiting for all OpenStor sub-systems to be initialized.. trying to acquire lock")
 
 			time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 			continue
@@ -357,7 +356,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 
 		// These messages only meant primarily for distributed setup, so only log during distributed setup.
 		if globalIsDistErasure {
-			logger.Info("Waiting for all OpenStor sub-systems to be initialized.. lock acquired")
+			globalLogger.Info("Waiting for all OpenStor sub-systems to be initialized.. lock acquired")
 		}
 
 		// Migrate all backend configs to encrypted backend configs, optionally
@@ -371,7 +370,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 				// All successful return.
 				if globalIsDistErasure {
 					// These messages only meant primarily for distributed setup, so only log during distributed setup.
-					logger.Info("All OpenStor sub-systems initialized successfully")
+					globalLogger.Info("All OpenStor sub-systems initialized successfully")
 				}
 				return nil
 			}
@@ -380,7 +379,7 @@ func initServer(ctx context.Context, newObject ObjectLayer) error {
 		txnLk.Unlock() // Unlock the transaction lock and allow other nodes to acquire the lock if possible.
 
 		if configRetriableErrors(err) {
-			logger.Info("Waiting for all OpenStor sub-systems to be initialized.. possible cause (%v)", err)
+			globalLogger.Info("Waiting for all OpenStor sub-systems to be initialized.. possible cause (%v)", err)
 			time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
 			continue
 		}
@@ -406,9 +405,9 @@ func initAllSubsystems(ctx context.Context, newObject ObjectLayer) (err error) {
 	if globalIsErasure {
 		if len(buckets) > 0 {
 			if len(buckets) == 1 {
-				logger.Info(fmt.Sprintf("Verifying if %d bucket is consistent across drives...", len(buckets)))
+				globalLogger.Info(fmt.Sprintf("Verifying if %d bucket is consistent across drives...", len(buckets)))
 			} else {
-				logger.Info(fmt.Sprintf("Verifying if %d buckets are consistent across drives...", len(buckets)))
+				globalLogger.Info(fmt.Sprintf("Verifying if %d buckets are consistent across drives...", len(buckets)))
 			}
 		}
 
@@ -434,7 +433,7 @@ func initAllSubsystems(ctx context.Context, newObject ObjectLayer) (err error) {
 			return fmt.Errorf("Unable to initialize config system: %w", err)
 		}
 		// Any other config errors we simply print a message and proceed forward.
-		logger.LogIf(ctx, fmt.Errorf("Unable to initialize config, some features may be missing %w", err))
+		globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize config, some features may be missing %w", err))
 	}
 
 	// Initialize bucket metadata sub-system.
@@ -462,7 +461,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 
 	// Initialize globalConsoleSys system
 	globalConsoleSys = NewConsoleLogger(GlobalContext)
-	logger.AddTarget(globalConsoleSys)
+	globalLogger.AddTarget(globalConsoleSys)
 
 	// Perform any self-tests
 	bitrotSelfTest()
@@ -495,15 +494,15 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	// Is distributed setup, error out if no certificates are found for HTTPS endpoints.
 	if globalIsDistErasure {
 		if globalEndpoints.HTTPS() && !globalIsTLS {
-			logger.Fatal(config.ErrNoCertsAndHTTPSEndpoints(nil), "Unable to start the server")
+			globalLogger.Fatal(config.ErrNoCertsAndHTTPSEndpoints(nil), "Unable to start the server")
 		}
 		if !globalEndpoints.HTTPS() && globalIsTLS {
-			logger.Fatal(config.ErrCertsAndHTTPEndpoints(nil), "Unable to start the server")
+			globalLogger.Fatal(config.ErrCertsAndHTTPEndpoints(nil), "Unable to start the server")
 		}
 	}
 
 	if !globalActiveCred.IsValid() && globalIsDistErasure {
-		logger.Fatal(config.ErrEnvCredentialsMissingDistributed(nil),
+		globalLogger.Fatal(config.ErrEnvCredentialsMissingDistributed(nil),
 			"Unable to initialize the server in distributed mode")
 	}
 
@@ -513,7 +512,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	// Configure server.
 	s3App, consoleApp, err := configureServerHandlers(globalEndpoints)
 	if err != nil {
-		logger.Fatal(config.ErrUnexpectedError(err), "Unable to configure one of server's RPC services")
+		globalLogger.Fatal(config.ErrUnexpectedError(err), "Unable to configure one of server's RPC services")
 	}
 
 	var getCert certs.GetCertificateFunc
@@ -566,7 +565,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 			if err == nil || errors.Is(err, context.Canceled) {
 				break
 			}
-			logger.LogIf(GlobalContext, err, "Unable to initialize distributed setup, retrying.. after 5 seconds")
+			globalLogger.LogIf(GlobalContext, err, "Unable to initialize distributed setup, retrying.. after 5 seconds")
 			select {
 			case <-GlobalContext.Done():
 				return nil
@@ -580,7 +579,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 		logFatalErrs(err, Endpoint{}, true)
 	}
 
-	logger.SetDeploymentID(globalDeploymentID)
+	globalLogger.SetDeploymentID(globalDeploymentID)
 
 	// Enable background operations for erasure coding
 	if globalIsErasure {
@@ -596,12 +595,12 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 		// For any config error, we don't need to drop into safe-mode
 		// instead its a user error and should be fixed by user.
 		if errors.As(err, &cerr) {
-			logger.FatalIf(err, "Unable to initialize the server")
+			globalLogger.FatalIf(err, "Unable to initialize the server")
 		}
 
 		// If context was canceled
 		if errors.Is(err, context.Canceled) {
-			logger.FatalIf(err, "Server startup canceled upon user request")
+			globalLogger.FatalIf(err, "Server startup canceled upon user request")
 		}
 	}
 
@@ -617,7 +616,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 
 	if globalActiveCred.Equal(auth.DefaultCredentials) {
 		msg := fmt.Sprintf("Detected default credentials '%s', please change the credentials immediately using 'OPENSTOR_ROOT_USER' and 'OPENSTOR_ROOT_PASSWORD'", globalActiveCred)
-		logger.StartupMessage(color.RedBold(msg))
+		globalLogger.StartupMessage(color.RedBold(msg))
 	}
 
 	<-globalOSSignalCh

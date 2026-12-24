@@ -193,7 +193,7 @@ func isDirEmpty(dirname string) bool {
 	entries, err := readDirN(dirname, 1)
 	if err != nil {
 		if err != errFileNotFound {
-			logger.LogIf(GlobalContext, err)
+			globalLogger.LogIf(GlobalContext, err)
 		}
 		return false
 	}
@@ -371,7 +371,7 @@ func (s *xlStorage) Healing() *healingTracker {
 	}
 	var h healingTracker
 	_, err = h.UnmarshalMsg(b)
-	logger.LogIf(GlobalContext, err)
+	globalLogger.LogIf(GlobalContext, err)
 	return &h
 }
 
@@ -543,12 +543,12 @@ func (s *xlStorage) GetDiskID() (string, error) {
 			} else if osIsPermission(err) {
 				return "", errDiskAccessDenied
 			}
-			logger.LogIf(GlobalContext, err) // log unexpected errors
+			globalLogger.LogIf(GlobalContext, err) // log unexpected errors
 			return "", errCorruptedFormat
 		} else if osIsPermission(err) {
 			return "", errDiskAccessDenied
 		}
-		logger.LogIf(GlobalContext, err) // log unexpected errors
+		globalLogger.LogIf(GlobalContext, err) // log unexpected errors
 		return "", errCorruptedFormat
 	}
 
@@ -573,19 +573,19 @@ func (s *xlStorage) GetDiskID() (string, error) {
 			} else if osIsPermission(err) {
 				return "", errDiskAccessDenied
 			}
-			logger.LogIf(GlobalContext, err) // log unexpected errors
+			globalLogger.LogIf(GlobalContext, err) // log unexpected errors
 			return "", errCorruptedFormat
 		} else if osIsPermission(err) {
 			return "", errDiskAccessDenied
 		}
-		logger.LogIf(GlobalContext, err) // log unexpected errors
+		globalLogger.LogIf(GlobalContext, err) // log unexpected errors
 		return "", errCorruptedFormat
 	}
 
 	format := &formatErasureV3{}
 	var json = jsoniter.ConfigCompatibleWithStandardLibrary
 	if err = json.Unmarshal(b, &format); err != nil {
-		logger.LogIf(GlobalContext, err) // log unexpected errors
+		globalLogger.LogIf(GlobalContext, err) // log unexpected errors
 		return "", errCorruptedFormat
 	}
 
@@ -965,7 +965,7 @@ func (s *xlStorage) UpdateMetadata(ctx context.Context, volume, path string, fi 
 
 	var xlMeta xlMetaV2
 	if err = xlMeta.Load(buf); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return errFileCorrupt
 	}
 
@@ -1022,7 +1022,7 @@ func (s *xlStorage) writeMetadata(ctx context.Context, volume, path string, fi F
 			}
 			exists = false
 		} else if err := xlMeta.Load(buf); err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			if !repair {
 				return errFileCorrupt
 			}
@@ -1033,16 +1033,16 @@ func (s *xlStorage) writeMetadata(ctx context.Context, volume, path string, fi F
 	if !exists {
 		xlMeta, err = newXLMetaV2(fi)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return err
 		}
 	} else if err = xlMeta.AddVersion(fi); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 	buf, err = xlMeta.AppendTo(nil)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 	if fi.TransitionStatus != "" {
@@ -1958,7 +1958,7 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 			return errFileCorrupt
 		}
 		if err = xlMeta.Load(dstBuf); err != nil {
-			logger.LogIf(s.ctx, err)
+			globalLogger.LogIf(s.ctx, err)
 			return errFileCorrupt
 		}
 	}
@@ -2026,7 +2026,7 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 
 	dstBuf, err = xlMeta.AppendTo(nil)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return errFileCorrupt
 	}
 
@@ -2043,20 +2043,20 @@ func (s *xlStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 		if len(fi.Data) == 0 && fi.Size > 0 {
 			renameAll(dstDataPath, pathutil.Join(s.diskPath, openstorMetaTmpDeletedBucket, mustGetUUID()))
 			if err = renameAll(srcDataPath, dstDataPath); err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return osErrToFileErr(err)
 			}
 		}
 
 		// Commit meta-file
 		if err = renameAll(srcFilePath, dstFilePath); err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return osErrToFileErr(err)
 		}
 	} else {
 		// Write meta-file directly, no data
 		if err = s.WriteAll(ctx, dstVolume, pathJoin(dstPath, xlStorageFormatFile), dstBuf); err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return err
 		}
 	}
@@ -2212,7 +2212,7 @@ func (s *xlStorage) VerifyFile(_ context.Context, volume, path string, fi FileIn
 				errFileCorrupt,
 			}...) {
 				logger.GetReqInfo(s.ctx).AppendTags("disk", s.String())
-				logger.LogIf(s.ctx, err)
+				globalLogger.LogIf(s.ctx, err)
 			}
 			return err
 		}

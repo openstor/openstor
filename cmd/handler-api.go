@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/config/api"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/sys"
 )
 
@@ -54,7 +53,7 @@ func (t *apiConfig) init(cfg api.Config, setDriveCounts []int) {
 	if cfg.RequestsMax <= 0 {
 		stats, err := sys.GetStats()
 		if err != nil {
-			logger.LogIf(GlobalContext, err)
+			globalLogger.LogIf(GlobalContext, err)
 			// Default to 8 GiB, not critical.
 			stats.TotalRAM = 8 << 30
 		}

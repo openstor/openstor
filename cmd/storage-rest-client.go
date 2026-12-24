@@ -30,7 +30,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/rest"
 	"github.com/openstor/openstor/internal/xhttp"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -433,7 +432,7 @@ func (client *storageRESTClient) CheckParts(ctx context.Context, volume string, 
 
 	var reader bytes.Buffer
 	if err := msgp.Encode(&reader, &fi); err != nil {
-		logger.LogIf(context.Background(), err)
+		globalLogger.LogIf(context.Background(), err)
 		return err
 	}
 
@@ -588,7 +587,7 @@ func (client *storageRESTClient) DeleteVersions(ctx context.Context, volume stri
 	for _, version := range versions {
 		version.EncodeMsg(encoder)
 	}
-	logger.LogIf(ctx, encoder.Flush())
+	globalLogger.LogIf(ctx, encoder.Flush())
 
 	errs = make([]error, len(versions))
 
@@ -679,11 +678,11 @@ func newStorageRESTClient(endpoint Endpoint, healthcheck bool) *storageRESTClien
 		Path:   path.Join(storageRESTPrefix, endpoint.Path, storageRESTVersion),
 	}
 
-	restClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken)
+	restClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)
 
 	if healthcheck {
 		// Use a separate client to avoid recursive calls.
-		healthClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken)
+		healthClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)
 		healthClient.ExpectTimeouts = true
 		restClient.HealthCheckFn = func() bool {
 			ctx, cancel := context.WithTimeout(context.Background(), restClient.HealthCheckTimeout)

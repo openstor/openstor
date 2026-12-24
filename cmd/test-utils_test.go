@@ -56,7 +56,6 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor/internal/config"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/rest"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -98,10 +97,10 @@ func TestMain(m *testing.M) {
 	if !testing.Verbose() {
 		// Disable printing console messages during tests.
 		color.Output = io.Discard
-		logger.Disable = true
+		globalLogger.SetDisabled(true)
 	}
 	// Uncomment the following line to see trace logs during unit tests.
-	// logger.AddTarget(console.New())
+	// globalLogger.AddTarget(console.New())
 
 	// Set system resources to maximum.
 	setMaxResources()
@@ -109,7 +108,7 @@ func TestMain(m *testing.M) {
 	// Initialize globalConsoleSys system
 	globalConsoleSys = NewConsoleLogger(GlobalContext)
 
-	globalDNSCache = xhttp.NewDNSCache(3*time.Second, 10*time.Second, logger.LogOnceIf)
+	globalDNSCache = xhttp.NewDNSCache(3*time.Second, 10*time.Second, globalLogger.LogOnceIf)
 
 	globalInternodeTransport = newInternodeHTTPTransport(nil, rest.DefaultTimeout)()
 
@@ -138,7 +137,7 @@ func TestMain(m *testing.M) {
 	if globalBucketMonitor != nil {
 		globalBucketMonitor.Stop()
 	}
-	logger.StopLogOnce()
+	globalLogger.StopLogOnce()
 	cancelGlobalContext()
 
 	os.Exit(exitCode)
@@ -2069,7 +2068,7 @@ func mustGetPoolEndpoints(args ...string) EndpointServerPools {
 
 func mustGetNewEndpoints(args ...string) (endpoints Endpoints) {
 	endpoints, err := NewEndpoints(args...)
-	logger.FatalIf(err, "unable to create new endpoint list")
+	globalLogger.FatalIf(err, "unable to create new endpoint list")
 	return endpoints
 }
 

@@ -23,7 +23,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
-	"github.com/openstor/openstor/internal/logger"
 )
 
 // Checks on GetObject arguments, bucket and object.
@@ -40,16 +39,16 @@ func checkDelObjArgs(ctx context.Context, bucket, object string) error {
 func checkBucketAndObjectNames(ctx context.Context, bucket, object string) error {
 	// Verify if bucket is valid.
 	if !isOpenStorMetaBucketName(bucket) && s3utils.CheckValidBucketName(bucket) != nil {
-		logger.LogIf(ctx, BucketNameInvalid{Bucket: bucket})
+		globalLogger.LogIf(ctx, BucketNameInvalid{Bucket: bucket})
 		return BucketNameInvalid{Bucket: bucket}
 	}
 	// Verify if object is valid.
 	if len(object) == 0 {
-		logger.LogIf(ctx, ObjectNameInvalid{Bucket: bucket, Object: object})
+		globalLogger.LogIf(ctx, ObjectNameInvalid{Bucket: bucket, Object: object})
 		return ObjectNameInvalid{Bucket: bucket, Object: object}
 	}
 	if !IsValidObjectPrefix(object) {
-		logger.LogIf(ctx, ObjectNameInvalid{Bucket: bucket, Object: object})
+		globalLogger.LogIf(ctx, ObjectNameInvalid{Bucket: bucket, Object: object})
 		return ObjectNameInvalid{Bucket: bucket, Object: object}
 	}
 	if runtime.GOOS == globalWindowsOSName && strings.Contains(object, "\\") {
@@ -71,7 +70,7 @@ func checkListObjsArgs(ctx context.Context, bucket, prefix, marker string, obj g
 	}
 	// Validates object prefix validity after bucket exists.
 	if !IsValidObjectPrefix(prefix) {
-		logger.LogIf(ctx, ObjectNameInvalid{
+		globalLogger.LogIf(ctx, ObjectNameInvalid{
 			Bucket: bucket,
 			Object: prefix,
 		})
@@ -82,7 +81,7 @@ func checkListObjsArgs(ctx context.Context, bucket, prefix, marker string, obj g
 	}
 	// Verify if marker has prefix.
 	if marker != "" && !HasPrefix(marker, prefix) {
-		logger.LogIf(ctx, InvalidMarkerPrefixCombination{
+		globalLogger.LogIf(ctx, InvalidMarkerPrefixCombination{
 			Marker: marker,
 			Prefix: prefix,
 		})
@@ -102,7 +101,7 @@ func checkListMultipartArgs(ctx context.Context, bucket, prefix, keyMarker, uplo
 	if uploadIDMarker != "" {
 		if HasSuffix(keyMarker, SlashSeparator) {
 
-			logger.LogIf(ctx, InvalidUploadIDKeyCombination{
+			globalLogger.LogIf(ctx, InvalidUploadIDKeyCombination{
 				UploadIDMarker: uploadIDMarker,
 				KeyMarker:      keyMarker,
 			})
@@ -112,7 +111,7 @@ func checkListMultipartArgs(ctx context.Context, bucket, prefix, keyMarker, uplo
 			}
 		}
 		if _, err := uuid.Parse(uploadIDMarker); err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return MalformedUploadID{
 				UploadID: uploadIDMarker,
 			}

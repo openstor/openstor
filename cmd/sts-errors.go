@@ -54,7 +54,7 @@ func writeSTSErrorResponse(ctx context.Context, w http.ResponseWriter, isErrCode
 	default:
 		logKind = logger.All
 	}
-	logger.LogIf(ctx, errCtxt, logKind)
+	globalLogger.LogIf(ctx, errCtxt, logKind)
 	encodedErrorResponse := encodeResponse(stsErrorResponse)
 	writeResponse(w, err.HTTPStatusCode, encodedErrorResponse, mimeXML)
 }

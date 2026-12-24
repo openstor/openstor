@@ -161,7 +161,7 @@ var (
 	// healthcheck readiness deadlines and cors settings.
 	globalAPIConfig = apiConfig{listQuorum: 3}
 
-	globalStorageClass storageclass.Config
+	globalStorageClass storageclass.Store
 	globalOpenIDConfig openid.Config
 
 	// CA root certificates, a nil value means system certs pool will be used

@@ -1,5 +1,6 @@
 /*
  * MinIO Cloud Storage, (C) 2018, 2019 MinIO, Inc.
+ * Modifications and additions (C) 2025-2026 soulteary, https://github.com/openstor/openstor
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -89,8 +90,12 @@ func (lrw *ResponseWriter) writeHeaders(w io.Writer, statusCode int, headers htt
 	}
 }
 
-// BodyPlaceHolder returns a dummy body placeholder
-var BodyPlaceHolder = []byte("<BODY>")
+const bodyPlaceHolder = "<BODY>"
+
+// BodyPlaceHolder returns a dummy body placeholder.
+func BodyPlaceHolder() []byte {
+	return []byte(bodyPlaceHolder)
+}
 
 // Body - Return response body.
 func (lrw *ResponseWriter) Body() []byte {
@@ -100,7 +105,7 @@ func (lrw *ResponseWriter) Body() []byte {
 		return lrw.body.Bytes()
 	}
 	// ... otherwise we return the <BODY> place holder
-	return BodyPlaceHolder
+	return BodyPlaceHolder()
 }
 
 // WriteHeader - writes http status code
@@ -124,9 +129,9 @@ func (lrw *ResponseWriter) Size() int {
 }
 
 // AuditLog - logs audit logs to all audit targets.
-func AuditLog(ctx context.Context, w http.ResponseWriter, r *http.Request, reqClaims map[string]interface{}, filterKeys ...string) {
-	// Fast exit if there is not audit target configured
-	if len(AuditTargets) == 0 {
+func (r *Runtime) AuditLog(ctx context.Context, w http.ResponseWriter, req *http.Request, reqClaims map[string]interface{}, filterKeys ...string) {
+	targets := r.AuditTargets()
+	if len(targets) == 0 {
 		return
 	}
 
@@ -148,7 +153,11 @@ func AuditLog(ctx context.Context, w http.ResponseWriter, r *http.Request, reqCl
 		return
 	}
 
-	entry := audit.ToEntry(w, r, reqClaims, globalDeploymentID)
+	r.mu.RLock()
+	deploymentID := r.deploymentID
+	r.mu.RUnlock()
+
+	entry := audit.ToEntry(w, req, reqClaims, deploymentID)
 	for _, filterKey := range filterKeys {
 		delete(entry.ReqClaims, filterKey)
 		delete(entry.ReqQuery, filterKey)
@@ -168,7 +177,7 @@ func AuditLog(ctx context.Context, w http.ResponseWriter, r *http.Request, reqCl
 	}
 
 	// Send audit logs only to http targets.
-	for _, t := range AuditTargets {
+	for _, t := range targets {
 		_ = t.Send(entry, string(All))
 	}
 }

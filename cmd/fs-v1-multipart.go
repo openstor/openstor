@@ -90,7 +90,7 @@ func (fs *FSObjects) backgroundAppend(ctx context.Context, bucket, object, uploa
 	entries, err := readDir(uploadIDDir)
 	if err != nil {
 		logger.GetReqInfo(ctx).AppendTags("uploadIDDir", uploadIDDir)
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return
 	}
 	sort.Strings(entries)
@@ -118,7 +118,7 @@ func (fs *FSObjects) backgroundAppend(ctx context.Context, bucket, object, uploa
 		if err != nil {
 			reqInfo := logger.GetReqInfo(ctx).AppendTags("partPath", partPath)
 			reqInfo.AppendTags("filepath", file.filePath)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return
 		}
 
@@ -151,7 +151,7 @@ func (fs *FSObjects) ListMultipartUploads(ctx context.Context, bucket, object, k
 			result.IsTruncated = false
 			return result, nil
 		}
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return result, toObjectErr(err)
 	}
 
@@ -226,7 +226,7 @@ func (fs *FSObjects) NewMultipartUpload(ctx context.Context, bucket, object stri
 
 	err := mkdirAll(uploadIDDir, 0755)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return "", err
 	}
 
@@ -236,12 +236,12 @@ func (fs *FSObjects) NewMultipartUpload(ctx context.Context, bucket, object stri
 
 	fsMetaBytes, err := json.Marshal(fsMeta)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return "", err
 	}
 
 	if err = os.WriteFile(pathJoin(uploadIDDir, fs.metaJSONFile), fsMetaBytes, 0644); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return "", err
 	}
 
@@ -298,7 +298,7 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 
 	// Validate input data size and it can never be less than -1.
 	if data.Size() < -1 {
-		logger.LogIf(ctx, errInvalidArgument, logger.Application)
+		globalLogger.LogIf(ctx, errInvalidArgument, logger.Application)
 		return pi, toObjectErr(errInvalidArgument)
 	}
 
@@ -392,7 +392,7 @@ func (fs *FSObjects) GetMultipartInfo(ctx context.Context, bucket, object, uploa
 
 	fsMetaBytes, err := xioutil.ReadFile(pathJoin(uploadIDDir, fs.metaJSONFile))
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return minfo, toObjectErr(err, bucket, object)
 	}
 
@@ -438,7 +438,7 @@ func (fs *FSObjects) ListObjectParts(ctx context.Context, bucket, object, upload
 
 	entries, err := readDir(uploadIDDir)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return result, toObjectErr(err, bucket)
 	}
 
@@ -585,7 +585,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	entries, err := readDir(uploadIDDir)
 	if err != nil {
 		logger.GetReqInfo(ctx).AppendTags("uploadIDDir", uploadIDDir)
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return oi, err
 	}
 
@@ -701,7 +701,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		for _, part := range parts {
 			partFile := getPartFile(entriesTrie, part.PartNumber, part.ETag)
 			if partFile == "" {
-				logger.LogIf(ctx, fmt.Errorf("%.5d.%s missing will not proceed",
+				globalLogger.LogIf(ctx, fmt.Errorf("%.5d.%s missing will not proceed",
 					part.PartNumber, part.ETag))
 				return oi, InvalidPart{
 					PartNumber: part.PartNumber,
@@ -709,7 +709,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 				}
 			}
 			if err = xioutil.AppendFile(appendFilePath, pathJoin(uploadIDDir, partFile), globalFSOSync); err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return oi, toObjectErr(err)
 			}
 		}
@@ -736,12 +736,12 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	var freshFile bool
 	if err != nil {
 		if !errors.Is(err, errFileNotFound) {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return oi, toObjectErr(err, bucket, object)
 		}
 		metaFile, err = fs.rwPool.Create(fsMetaPath)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return oi, toObjectErr(err, bucket, object)
 		}
 		freshFile = true
@@ -762,12 +762,12 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	// Read saved fs metadata for ongoing multipart.
 	fsMetaBuf, err := xioutil.ReadFile(pathJoin(uploadIDDir, fs.metaJSONFile))
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return oi, toObjectErr(err, bucket, object)
 	}
 	err = json.Unmarshal(fsMetaBuf, &fsMeta)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return oi, toObjectErr(err, bucket, object)
 	}
 	// Save additional metadata.
@@ -778,13 +778,13 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	// Save consolidated actual size.
 	fsMeta.Meta[ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 	if _, err = fsMeta.WriteTo(metaFile); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return oi, toObjectErr(err, bucket, object)
 	}
 
 	err = fsRenameFile(ctx, appendFilePath, pathJoin(fs.fsPath, bucket, object))
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return oi, toObjectErr(err, bucket, object)
 	}
 

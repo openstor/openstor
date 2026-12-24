@@ -33,7 +33,6 @@ import (
 
 	"github.com/bits-and-blooms/bloom/v3"
 	"github.com/openstor/openstor/internal/config/heal"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/color"
@@ -108,12 +107,12 @@ func runDataScanner(ctx context.Context, objAPI ObjectLayer) {
 	br, err := objAPI.GetObjectNInfo(ctx, dataUsageBucket, dataUsageBloomName, nil, http.Header{}, readLock, ObjectOptions{})
 	if err != nil {
 		if !isErrObjectNotFound(err) && !isErrBucketNotFound(err) {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 	} else {
 		if br.ObjInfo.Size == 8 {
 			if err = binary.Read(br, binary.LittleEndian, &nextBloomCycle); err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 		}
 		br.Close()
@@ -138,10 +137,10 @@ func runDataScanner(ctx context.Context, objAPI ObjectLayer) {
 			results := make(chan madmin.DataUsageInfo, 1)
 			go storeDataUsageInBackend(ctx, objAPI, results)
 			bf, err := globalNotificationSys.updateBloomFilter(ctx, nextBloomCycle)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			err = objAPI.NSScanner(ctx, bf, results)
 			close(results)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			if err == nil {
 				// Store new cycle...
 				nextBloomCycle++
@@ -149,13 +148,13 @@ func runDataScanner(ctx context.Context, objAPI ObjectLayer) {
 				binary.LittleEndian.PutUint64(tmp[:], nextBloomCycle)
 				r, err := hash.NewReader(bytes.NewReader(tmp[:]), int64(len(tmp)), "", "", int64(len(tmp)))
 				if err != nil {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 					continue
 				}
 
 				_, err = objAPI.PutObject(ctx, dataUsageBucket, dataUsageBloomName, NewPutObjReader(r), ObjectOptions{})
 				if !isErrBucketNotFound(err) {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 				}
 			}
 		}
@@ -242,7 +241,7 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 		s.withFilter = &bloomFilter{BloomFilter: &bloom.BloomFilter{}}
 		_, err := s.withFilter.ReadFrom(bytes.NewReader(cache.Info.BloomFilter))
 		if err != nil {
-			logger.LogIf(ctx, err, logPrefix+"Error reading bloom filter")
+			globalLogger.LogIf(ctx, err, logPrefix+"Error reading bloom filter")
 			s.withFilter = nil
 		}
 	}
@@ -289,7 +288,7 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 		}
 		du, err := s.deepScanFolder(ctx, folder, skipHeal)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		if du == nil {
@@ -349,11 +348,11 @@ func scanDataFolder(ctx context.Context, basePath string, cache dataUsageCache, 
 		// Update on this cycle...
 		du, err := s.deepScanFolder(ctx, folder, skipHeal)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		if du == nil {
-			logger.LogIf(ctx, errors.New("data-usage: no disk usage provided"))
+			globalLogger.LogIf(ctx, errors.New("data-usage: no disk usage provided"))
 			continue
 		}
 		s.newCache.replaceHashed(h, folder.parent, *du)
@@ -619,7 +618,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 							versionID: "",
 						}, madmin.HealItemObject)
 						if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
-							logger.LogIf(ctx, err)
+							globalLogger.LogIf(ctx, err)
 						}
 						foundObjs = foundObjs || err == nil
 						return
@@ -634,7 +633,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 							versionID: ver.VersionID,
 						}, madmin.HealItemObject)
 						if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
-							logger.LogIf(ctx, err)
+							globalLogger.LogIf(ctx, err)
 						}
 						foundObjs = foundObjs || err == nil
 					}
@@ -758,7 +757,7 @@ func (f *folderScanner) deepScanFolder(ctx context.Context, folder cachedFolder,
 			return nil
 		}
 
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		cache.addSizes(sizeSummary)
 		cache.Objects++
 		cache.ObjSizes.add(sizeSummary.totalSize)
@@ -837,7 +836,7 @@ func (i *scannerItem) applyHealing(ctx context.Context, o ObjectLayer, meta acti
 		return 0
 	}
 	if err != nil && !errors.Is(err, NotImplemented{}) {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return 0
 	}
 	return res.ObjectSize
@@ -846,7 +845,7 @@ func (i *scannerItem) applyHealing(ctx context.Context, o ObjectLayer, meta acti
 func (i *scannerItem) applyLifecycle(ctx context.Context, o ObjectLayer, meta actionMeta) (applied bool, size int64) {
 	size, err := meta.oi.GetActualSize()
 	if i.debug {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 	}
 	// Pending transitions, permanent deletes and restored-copy expiry outlive the lifecycle
 	// document that initiated them. Continue checking these persisted states
@@ -860,7 +859,7 @@ func (i *scannerItem) applyLifecycle(ctx context.Context, o ObjectLayer, meta ac
 	scanned.Name = i.objectPath()
 	deletionPending, err := transitionDeletionPending(scanned)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return false, size
 	}
 	action := lifecycleActionForObject(lc, scanned)
@@ -899,7 +898,7 @@ func (i *scannerItem) applyLifecycle(ctx context.Context, o ObjectLayer, meta ac
 		case MethodNotAllowed: // This happens usually for a delete marker
 			if !obj.DeleteMarker { // if this is not a delete marker log and return
 				// Do nothing - heal in the future.
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return false, size
 			}
 		case ObjectNotFound, VersionNotFound:
@@ -907,14 +906,14 @@ func (i *scannerItem) applyLifecycle(ctx context.Context, o ObjectLayer, meta ac
 			return false, 0
 		default:
 			// All other errors proceed.
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return false, size
 		}
 	}
 
 	deletionPending, err = transitionDeletionPending(obj)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return false, size
 	}
 	if deletionPending {
@@ -1027,7 +1026,7 @@ func applyTransitionAction(ctx context.Context, _ lifecycle.Action, objLayer Obj
 	queued, err := prepareTransition(ctx, objLayer, obj)
 	if err != nil {
 		if !isErrObjectNotFound(err) && !isErrVersionNotFound(err) {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return false
 	}
@@ -1150,7 +1149,7 @@ func applyExpiryRule(ctx context.Context, objLayer ObjectLayer, obj ObjectInfo, 
 	applied, err := executeExpiry(ctx, objLayer, obj, restoredObject, applyOnVersion, &obj)
 	if err != nil && !isErrObjectNotFound(err) && !isErrVersionNotFound(err) && !isErrPreconditionFailed(err) {
 		if _, missing := err.(BucketLifecycleNotFound); !missing {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 	}
 	return applied

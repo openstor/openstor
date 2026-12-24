@@ -27,7 +27,6 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/reedsolomon"
-	"github.com/openstor/openstor/internal/logger"
 )
 
 // Erasure - erasure encoding details.
@@ -82,11 +81,11 @@ func (e *Erasure) EncodeData(ctx context.Context, data []byte) ([][]byte, error)
 	}
 	encoded, err := e.encoder().Split(data)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return nil, err
 	}
 	if err = e.encoder().Encode(encoded); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return nil, err
 	}
 	return encoded, nil
@@ -114,7 +113,7 @@ func (e *Erasure) DecodeDataBlocks(data [][]byte) error {
 // It returns an error if the decoding failed.
 func (e *Erasure) DecodeDataAndParityBlocks(ctx context.Context, data [][]byte) error {
 	if err := e.encoder().Reconstruct(data); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 	return nil
@@ -178,7 +177,7 @@ func erasureSelfTest() {
 		for _, conf := range testConfigs {
 			failOnErr := func(err error) {
 				if err != nil {
-					logger.Fatal(errSelfTestFailure, "%v: error on self-test [d:%d,p:%d]: %v. Unsafe to start server.\n", algo, conf[0], conf[1], err)
+					globalLogger.Fatal(errSelfTestFailure, "%v: error on self-test [d:%d,p:%d]: %v. Unsafe to start server.\n", algo, conf[0], conf[1], err)
 				}
 			}
 			e, err := NewErasure(context.Background(), int(conf[0]), int(conf[1]), blockSizeV2)
@@ -213,6 +212,6 @@ func erasureSelfTest() {
 		}
 	}
 	if !ok {
-		logger.Fatal(errSelfTestFailure, "Erasure Coding self test failed")
+		globalLogger.Fatal(errSelfTestFailure, "Erasure Coding self test failed")
 	}
 }

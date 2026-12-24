@@ -2044,7 +2044,7 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 			// Make sure to log the errors which we cannot translate
 			// to a meaningful S3 API errors. This is added to aid in
 			// debugging unexpected/unhandled errors.
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		} else if ie > iw {
 			apiErr = ErrIncompleteBody
 		} else {
@@ -2052,7 +2052,7 @@ func toAPIErrorCode(ctx context.Context, err error) (apiErr APIErrorCode) {
 			// Make sure to log the errors which we cannot translate
 			// to a meaningful S3 API errors. This is added to aid in
 			// debugging unexpected/unhandled errors.
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 	}
 

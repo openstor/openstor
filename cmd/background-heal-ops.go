@@ -21,7 +21,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -85,7 +84,7 @@ func waitForLowHTTPReq(maxIO int, maxWait time.Duration) {
 			}
 			if tmpMaxWait <= 0 {
 				if intDataUpdateTracker.debug {
-					logger.Info("waitForLowHTTPReq: waited max %s, resuming", maxWait)
+					globalLogger.Info("waitForLowHTTPReq: waited max %s, resuming", maxWait)
 				}
 				break
 			}

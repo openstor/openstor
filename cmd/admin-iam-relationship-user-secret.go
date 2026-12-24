@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -86,7 +85,7 @@ func (sys *IAMSys) rotateNativeRelationshipUserSecret(ctx context.Context, targe
 
 func (a adminAPIHandlers) IAMRelationshipUserSecret(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMRelationshipUserSecret")
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	w.Header().Set("Cache-Control", "no-store")
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	target := query.Get("target")

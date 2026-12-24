@@ -22,7 +22,6 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -54,7 +53,7 @@ func getLocalServerProperty(endpointServerPools EndpointServerPools, r *http.Req
 				} else {
 					network[nodeName] = string(madmin.ItemOffline)
 					// log once the error
-					logger.LogOnceIf(context.Background(), err, nodeName)
+					globalLogger.LogOnceIf(context.Background(), err, nodeName)
 				}
 			}
 		}

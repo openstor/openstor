@@ -50,7 +50,7 @@ func parseLocationConstraint(r *http.Request) (location string, s3Error APIError
 	locationConstraint := createBucketLocationConfiguration{}
 	err := xmlDecoder(r.Body, &locationConstraint, r.ContentLength)
 	if err != nil && r.ContentLength != 0 {
-		logger.LogIf(GlobalContext, err)
+		globalLogger.LogIf(GlobalContext, err)
 		// Treat all other failures as XML parsing errors.
 		return "", ErrMalformedXML
 	} // else for both err as nil or io.EOF
@@ -162,7 +162,7 @@ func extractMetadata(ctx context.Context, r *http.Request) (metadata map[string]
 // extractMetadata extracts metadata from map values.
 func extractMetadataFromMime(ctx context.Context, v textproto.MIMEHeader, m map[string]string) error {
 	if v == nil {
-		logger.LogIf(ctx, errInvalidArgument)
+		globalLogger.LogIf(ctx, errInvalidArgument)
 		return errInvalidArgument
 	}
 
@@ -293,7 +293,7 @@ func validateFormFieldSize(ctx context.Context, formValues http.Header) error {
 	for k := range formValues {
 		// Check if value's field exceeds S3 limit
 		if int64(len(formValues.Get(k))) > maxFormFieldSize {
-			logger.LogIf(ctx, errSizeUnexpected)
+			globalLogger.LogIf(ctx, errSizeUnexpected)
 			return errSizeUnexpected
 		}
 	}
@@ -336,7 +336,7 @@ func extractPostPolicyFormValues(ctx context.Context, form *multipart.Form) (fil
 		canonicalFormName := http.CanonicalHeaderKey(k)
 		if canonicalFormName == "File" {
 			if len(v) == 0 {
-				logger.LogIf(ctx, errInvalidArgument)
+				globalLogger.LogIf(ctx, errInvalidArgument)
 				return nil, "", 0, nil, errInvalidArgument
 			}
 			// Fetch fileHeader which has the uploaded file information
@@ -346,19 +346,19 @@ func extractPostPolicyFormValues(ctx context.Context, form *multipart.Form) (fil
 			// Open the uploaded part
 			filePart, err = fileHeader.Open()
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return nil, "", 0, nil, err
 			}
 			// Compute file size
 			fileSize, err = filePart.(io.Seeker).Seek(0, 2)
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return nil, "", 0, nil, err
 			}
 			// Reset Seek to the beginning
 			_, err = filePart.(io.Seeker).Seek(0, 0)
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return nil, "", 0, nil, err
 			}
 			// File found and ready for reading
@@ -423,7 +423,7 @@ func getResource(path string, host string, domains []string) (string, error) {
 			reqInfo := (&logger.ReqInfo{}).AppendTags("host", host)
 			reqInfo.AppendTags("path", path)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return "", err
 		}
 	}
@@ -577,7 +577,7 @@ func proxyRequest(_ context.Context, w http.ResponseWriter, r *http.Request, ep 
 		ErrorHandler: func(_ http.ResponseWriter, _ *http.Request, err error) {
 			success = false
 			if err != nil && !errors.Is(err, context.Canceled) {
-				logger.LogIf(GlobalContext, err)
+				globalLogger.LogIf(GlobalContext, err)
 			}
 		},
 	})

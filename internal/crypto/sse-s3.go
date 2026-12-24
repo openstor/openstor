@@ -17,13 +17,11 @@
 package crypto
 
 import (
-	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
 	"path"
 
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
@@ -86,7 +84,7 @@ func (s3 sses3) UnsealObjectKey(kms KMS, metadata map[string]string, bucket, obj
 // is nil.
 func (sses3) CreateMetadata(metadata map[string]string, keyID string, kmsKey []byte, sealedKey SealedKey) map[string]string {
 	if sealedKey.Algorithm != SealAlgorithm {
-		logger.CriticalIf(context.Background(), Errorf("The seal algorithm '%s' is invalid for SSE-S3", sealedKey.Algorithm))
+		criticalIf(Errorf("The seal algorithm '%s' is invalid for SSE-S3", sealedKey.Algorithm))
 	}
 
 	// There are two possibilities:
@@ -94,10 +92,10 @@ func (sses3) CreateMetadata(metadata map[string]string, keyID string, kmsKey []b
 	// - We use a K/V -> There must be no key ID and no KMS data key.
 	// Otherwise, the caller has passed an invalid argument combination.
 	if keyID == "" && len(kmsKey) != 0 {
-		logger.CriticalIf(context.Background(), errors.New("The key ID must not be empty if a KMS data key is present"))
+		criticalIf(errors.New("The key ID must not be empty if a KMS data key is present"))
 	}
 	if keyID != "" && len(kmsKey) == 0 {
-		logger.CriticalIf(context.Background(), errors.New("The KMS data key must not be empty if a key ID is present"))
+		criticalIf(errors.New("The KMS data key must not be empty if a key ID is present"))
 	}
 
 	if metadata == nil {

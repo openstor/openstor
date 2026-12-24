@@ -31,7 +31,6 @@ import (
 	"github.com/openstor/openstor-kits/sio"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
-	"github.com/openstor/openstor/internal/logger"
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -116,7 +115,7 @@ func newBucketMetadata(name string) BucketMetadata {
 // If an error is returned the returned metadata will be default initialized.
 func (b *BucketMetadata) Load(ctx context.Context, api ObjectLayer, name string) error {
 	if name == "" {
-		logger.LogIf(ctx, errors.New("bucket name cannot be empty"))
+		globalLogger.LogIf(ctx, errors.New("bucket name cannot be empty"))
 		return errors.New("bucket name cannot be empty")
 	}
 	configFile := path.Join(bucketConfigPrefix, name, bucketMetadataFile)

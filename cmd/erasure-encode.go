@@ -21,8 +21,6 @@ import (
 	"io"
 
 	"sync"
-
-	"github.com/openstor/openstor/internal/logger"
 )
 
 // Writes in parallel to writers
@@ -81,7 +79,7 @@ func (e *Erasure) Encode(ctx context.Context, src io.Reader, writers []io.Writer
 		var blocks [][]byte
 		n, err := io.ReadFull(src, buf)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return 0, err
 		}
 		eof := err == io.EOF || err == io.ErrUnexpectedEOF
@@ -92,12 +90,12 @@ func (e *Erasure) Encode(ctx context.Context, src io.Reader, writers []io.Writer
 		// We take care of the situation where if n == 0 and total == 0 by creating empty data and parity files.
 		blocks, err = e.EncodeData(ctx, buf[:n])
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return 0, err
 		}
 
 		if err = writer.Write(ctx, blocks); err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return 0, err
 		}
 		total += int64(n)

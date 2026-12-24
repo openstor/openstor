@@ -29,7 +29,6 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/compress/zstd"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -234,18 +233,18 @@ func (d *dataUsageCache) deleteRecursive(h dataUsageHash) {
 func (d *dataUsageCache) replaceRootChild(other dataUsageCache) {
 	otherRoot := other.root()
 	if otherRoot == nil {
-		logger.LogIf(GlobalContext, errors.New("replaceRootChild: Source has no root"))
+		globalLogger.LogIf(GlobalContext, errors.New("replaceRootChild: Source has no root"))
 		return
 	}
 	thisRoot := d.root()
 	if thisRoot == nil {
-		logger.LogIf(GlobalContext, errors.New("replaceRootChild: Root of current not found"))
+		globalLogger.LogIf(GlobalContext, errors.New("replaceRootChild: Root of current not found"))
 		return
 	}
 	thisRootHash := d.rootHash()
 	otherRootHash := other.rootHash()
 	if thisRootHash == otherRootHash {
-		logger.LogIf(GlobalContext, errors.New("replaceRootChild: Root of child matches root of destination"))
+		globalLogger.LogIf(GlobalContext, errors.New("replaceRootChild: Root of child matches root of destination"))
 		return
 	}
 	d.deleteRecursive(other.rootHash())
@@ -349,7 +348,7 @@ func (d *dataUsageCache) copyWithChildren(src *dataUsageCache, hash dataUsageHas
 	d.Cache[hash.Key()] = e
 	for ch := range e.Children {
 		if ch == hash.Key() {
-			logger.LogIf(GlobalContext, errors.New("dataUsageCache.copyWithChildren: Circular reference"))
+			globalLogger.LogIf(GlobalContext, errors.New("dataUsageCache.copyWithChildren: Circular reference"))
 			return
 		}
 		d.copyWithChildren(src, dataUsageHash(ch), &hash)
@@ -549,7 +548,7 @@ func (d *dataUsageCache) load(ctx context.Context, store objectIO, name string) 
 	defer r.Close()
 	if err := d.deserialize(r); err != nil {
 		*d = dataUsageCache{}
-		logger.LogOnceIf(ctx, err, err.Error())
+		globalLogger.LogOnceIf(ctx, err, err.Error())
 	}
 	return nil
 }

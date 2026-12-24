@@ -30,7 +30,6 @@ import (
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/event"
@@ -146,7 +145,7 @@ func (t *transitionState) addWorker(ctx context.Context, objectAPI ObjectLayer) 
 					return
 				}
 				if err := transitionObject(ctx, objectAPI, oi); err != nil {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 				}
 			}
 		}

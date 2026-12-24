@@ -10,7 +10,6 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/google/uuid"
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/osxl"
@@ -783,7 +782,7 @@ func (z xlMetaV2) ListVersions(volume, path string) ([]FileInfo, time.Time, erro
 func (z xlMetaV2) ToFileInfo(volume, path, versionID string) (fi FileInfo, err error) {
 	_, id, parseErr := versionIDBytes(versionID)
 	if parseErr != nil {
-		logger.LogIf(GlobalContext, fmt.Errorf("invalid versionID specified %s", versionID))
+		globalLogger.LogIf(GlobalContext, fmt.Errorf("invalid versionID specified %s", versionID))
 		return FileInfo{}, errFileVersionNotFound
 	}
 	if versionID == "" {

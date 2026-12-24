@@ -42,7 +42,6 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/logger"
-	"github.com/openstor/openstor/internal/rest"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/certs"
 	"github.com/openstor/openstor/pkg/handlers"
@@ -72,7 +71,7 @@ func IsErr(err error, errs ...error) bool {
 func request2BucketObjectName(r *http.Request) (bucketName, objectName string) {
 	path, err := getResource(r.URL.Path, r.Host, globalDomainNames)
 	if err != nil {
-		logger.CriticalIf(GlobalContext, err)
+		globalLogger.CriticalIf(GlobalContext, err)
 	}
 
 	return path2BucketObject(path)
@@ -611,7 +610,7 @@ func NewHTTPTransportWithClientCerts(clientCert, clientKey string) *http.Transpo
 		defer cancel()
 		c, err := certs.NewManager(ctx, clientCert, clientKey, tls.LoadX509KeyPair)
 		if err != nil {
-			logger.LogIf(ctx, fmt.Errorf("failed to load client key and cert, please check your endpoint configuration: %s",
+			globalLogger.LogIf(ctx, fmt.Errorf("failed to load client key and cert, please check your endpoint configuration: %s",
 				err.Error()))
 		}
 		if c != nil {
@@ -954,6 +953,5 @@ func decodeDirObject(object string) string {
 // This is used by metrics to show the number of failed RPC calls
 // between internodes
 func loadAndResetRPCNetworkErrsCounter() uint64 {
-	defer rest.ResetNetworkErrsCounter()
-	return rest.GetNetworkErrsCounter()
+	return globalRESTMetrics.LoadAndResetNetworkErrs()
 }

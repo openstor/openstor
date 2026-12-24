@@ -17,7 +17,6 @@ import (
 	"time"
 
 	jsoniter "github.com/json-iterator/go"
-	"github.com/openstor/openstor/internal/logger"
 )
 
 // Verifies if the backend format metadata is sane by validating
@@ -119,7 +118,7 @@ func (c *ChecksumInfo) UnmarshalJSON(data []byte) error {
 	}
 
 	if !c.Algorithm.Available() {
-		logger.LogIf(GlobalContext, errBitrotHashAlgoInvalid)
+		globalLogger.LogIf(GlobalContext, errBitrotHashAlgoInvalid)
 		return errBitrotHashAlgoInvalid
 	}
 	return nil

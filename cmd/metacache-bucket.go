@@ -30,7 +30,6 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/s2"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/tinylib/msgp/msgp"
@@ -93,7 +92,7 @@ func loadBucketMetaCache(ctx context.Context, bucket string) (*bucketMetacache, 
 		}
 		objAPI = newObjectLayerFn()
 		if objAPI == nil {
-			logger.LogIf(ctx, fmt.Errorf("loadBucketMetaCache: object layer not ready. bucket: %q", bucket))
+			globalLogger.LogIf(ctx, fmt.Errorf("loadBucketMetaCache: object layer not ready. bucket: %q", bucket))
 		}
 	}
 
@@ -117,7 +116,7 @@ func loadBucketMetaCache(ctx context.Context, bucket string) (*bucketMetacache, 
 			// Cache is likely lost. Clean up and return new.
 			return newBucketMetacache(bucket, true), nil
 		default:
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return newBucketMetacache(bucket, false), err
 	}
@@ -127,12 +126,12 @@ func loadBucketMetaCache(ctx context.Context, bucket string) (*bucketMetacache, 
 		}
 		// Log the error, but assume the data is lost and return a fresh bucket.
 		// Otherwise a broken cache will never recover.
-		logger.LogIf(ctx, decErr)
+		globalLogger.LogIf(ctx, decErr)
 		return newBucketMetacache(bucket, true), nil
 	}
 	// Sanity check...
 	if meta.bucket != bucket {
-		logger.Info("loadBucketMetaCache: loaded cache name mismatch, want %s, got %s. Discarding.", bucket, meta.bucket)
+		globalLogger.Info("loadBucketMetaCache: loaded cache name mismatch, want %s, got %s. Discarding.", bucket, meta.bucket)
 		return newBucketMetacache(bucket, true), nil
 	}
 	meta.cachesRoot = make(map[string][]string, len(meta.caches)/10)
@@ -181,7 +180,7 @@ func (b *bucketMetacache) save(ctx context.Context) error {
 		return err
 	}
 	_, err = objAPI.PutObject(ctx, openstorMetaBucket, pathJoin("buckets", b.bucket, ".metacache", "index.s2"), NewPutObjReader(hr), ObjectOptions{})
-	logger.LogIf(ctx, err)
+	globalLogger.LogIf(ctx, err)
 	return err
 }
 
@@ -190,12 +189,12 @@ func (b *bucketMetacache) save(ctx context.Context) error {
 // If none can be found a new is created with the provided ID.
 func (b *bucketMetacache) findCache(o listPathOptions) metacache {
 	if b == nil {
-		logger.Info("bucketMetacache.findCache: nil cache for bucket %s", o.Bucket)
+		globalLogger.Info("bucketMetacache.findCache: nil cache for bucket %s", o.Bucket)
 		return metacache{}
 	}
 
 	if o.Bucket != b.bucket && !b.transient {
-		logger.Info("bucketMetacache.findCache: bucket %s does not match this bucket %s", o.Bucket, b.bucket)
+		globalLogger.Info("bucketMetacache.findCache: bucket %s does not match this bucket %s", o.Bucket, b.bucket)
 		debug.PrintStack()
 		return metacache{}
 	}
@@ -303,12 +302,12 @@ func (b *bucketMetacache) cleanup() {
 			continue
 		}
 		if cache.id != id {
-			logger.Info("cache ID mismatch %s != %s", id, cache.id)
+			globalLogger.Info("cache ID mismatch %s != %s", id, cache.id)
 			remove[id] = struct{}{}
 			continue
 		}
 		if cache.bucket != b.bucket && !b.transient {
-			logger.Info("cache bucket mismatch %s != %s", b.bucket, cache.bucket)
+			globalLogger.Info("cache bucket mismatch %s != %s", b.bucket, cache.bucket)
 			remove[id] = struct{}{}
 			continue
 		}
@@ -457,7 +456,7 @@ func (b *bucketMetacache) deleteAll() {
 	ctx := context.Background()
 	ez, ok := newObjectLayerFn().(*erasureServerPools)
 	if !ok {
-		logger.LogIf(ctx, errors.New("bucketMetacache: expected objAPI to be *erasurePools"))
+		globalLogger.LogIf(ctx, errors.New("bucketMetacache: expected objAPI to be *erasurePools"))
 		return
 	}
 

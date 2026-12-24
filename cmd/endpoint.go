@@ -301,7 +301,7 @@ func (l EndpointServerPools) hostsSorted() []*xnet.Host {
 		}
 		host, err := xnet.ParseHost(hostStr)
 		if err != nil {
-			logger.LogIf(GlobalContext, err)
+			globalLogger.LogIf(GlobalContext, err)
 			continue
 		}
 		hosts[i] = host
@@ -368,7 +368,7 @@ func hostResolveToLocalhost(endpoint Endpoint) bool {
 			endpoint.Hostname(),
 		)
 		ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-		logger.LogIf(ctx, err, logger.Application)
+		globalLogger.LogIf(ctx, err, logger.Application)
 		return false
 	}
 	var loopback int
@@ -438,7 +438,7 @@ func (endpoints Endpoints) UpdateIsLocal(foundPrevLocal bool) error {
 								"elapsed",
 								""))
 						ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-						logger.LogIf(ctx, err, logger.Application)
+						globalLogger.LogIf(ctx, err, logger.Application)
 					}
 					continue
 				}
@@ -466,7 +466,7 @@ func (endpoints Endpoints) UpdateIsLocal(foundPrevLocal bool) error {
 							))
 						ctx := logger.SetReqInfo(GlobalContext,
 							reqInfo)
-						logger.LogIf(ctx, err, logger.Application)
+						globalLogger.LogIf(ctx, err, logger.Application)
 					}
 				} else {
 					resolvedList[i] = true
@@ -497,7 +497,7 @@ func (endpoints Endpoints) UpdateIsLocal(foundPrevLocal bool) error {
 								))
 							ctx := logger.SetReqInfo(GlobalContext,
 								reqInfo)
-							logger.LogIf(ctx, err, logger.Application)
+							globalLogger.LogIf(ctx, err, logger.Application)
 						}
 						continue
 					}

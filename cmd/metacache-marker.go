@@ -20,8 +20,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-
-	"github.com/openstor/openstor/internal/logger"
 )
 
 // markerTagVersion is the marker version.
@@ -64,7 +62,7 @@ func encodeMarker(marker, uuid string) string {
 		return marker
 	}
 	if strings.ContainsAny(uuid, "[:,") {
-		logger.LogIf(context.Background(), fmt.Errorf("encodeMarker: uuid %s contained invalid characters", uuid))
+		globalLogger.LogIf(context.Background(), fmt.Errorf("encodeMarker: uuid %s contained invalid characters", uuid))
 	}
 	return fmt.Sprintf("%s[openstor_cache:%s,id:%s]", marker, markerTagVersion, uuid)
 }

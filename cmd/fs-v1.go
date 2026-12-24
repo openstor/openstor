@@ -216,7 +216,7 @@ func (fs *FSObjects) Shutdown(ctx context.Context) error {
 	select {
 	case <-waitDone:
 	case <-time.After(30 * time.Second):
-		logger.LogIf(ctx, errors.New("FSObjects.Shutdown: timed out waiting for background goroutines"))
+		globalLogger.LogIf(ctx, errors.New("FSObjects.Shutdown: timed out waiting for background goroutines"))
 	}
 
 	fs.fsFormatRlk.Close()
@@ -303,20 +303,20 @@ func (fs *FSObjects) NSScanner(ctx context.Context, bf *bloomFilter, updates cha
 			return ctx.Err()
 		default:
 		}
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		cache.Info.BloomFilter = nil
 
 		if cache.root() == nil {
 			if intDataUpdateTracker.debug {
-				logger.Info(color.Green("NSScanner:") + " No root added. Adding empty")
+				globalLogger.Info(color.Green("NSScanner:") + " No root added. Adding empty")
 			}
 			cache.replace(cache.Info.Name, dataUsageRoot, dataUsageEntry{})
 		}
 		if cache.Info.LastUpdate.After(bCache.Info.LastUpdate) {
 			if intDataUpdateTracker.debug {
-				logger.Info(color.Green("NSScanner:")+" Saving bucket %q cache with %d entries", b.Name, len(cache.Cache))
+				globalLogger.Info(color.Green("NSScanner:")+" Saving bucket %q cache with %d entries", b.Name, len(cache.Cache))
 			}
-			logger.LogIf(ctx, cache.save(ctx, fs, path.Join(b.Name, dataUsageCacheName)))
+			globalLogger.LogIf(ctx, cache.save(ctx, fs, path.Join(b.Name, dataUsageCacheName)))
 		}
 		// Merge, save and send update.
 		// We do it even if unchanged.
@@ -324,10 +324,10 @@ func (fs *FSObjects) NSScanner(ctx context.Context, bf *bloomFilter, updates cha
 		entry := cl.flatten(*cl.root())
 		totalCache.replace(cl.Info.Name, dataUsageRoot, entry)
 		if intDataUpdateTracker.debug {
-			logger.Info(color.Green("NSScanner:")+" Saving totals cache with %d entries", len(totalCache.Cache))
+			globalLogger.Info(color.Green("NSScanner:")+" Saving totals cache with %d entries", len(totalCache.Cache))
 		}
 		totalCache.Info.LastUpdate = time.Now()
-		logger.LogIf(ctx, totalCache.save(ctx, fs, dataUsageCacheName))
+		globalLogger.LogIf(ctx, totalCache.save(ctx, fs, dataUsageCacheName))
 		cloned := totalCache.clone()
 		updates <- cloned.dui(dataUsageRoot, buckets)
 		enforceFIFOQuotaBucket(ctx, fs, b.Name, cloned.bucketUsageInfo(b.Name))
@@ -345,7 +345,7 @@ func (fs *FSObjects) scanBucket(ctx context.Context, bucket string, cache dataUs
 	lc, err := globalLifecycleSys.Get(bucket)
 	if err == nil && lc.HasActiveRules("", true) {
 		if intDataUpdateTracker.debug {
-			logger.Info(color.Green("scanBucket:") + " lifecycle: Active rules found")
+			globalLogger.Info(color.Green("scanBucket:") + " lifecycle: Active rules found")
 		}
 		cache.Info.lifeCycle = lc
 	}
@@ -356,7 +356,7 @@ func (fs *FSObjects) scanBucket(ctx context.Context, bucket string, cache dataUs
 		fsMetaBytes, err := xioutil.ReadFile(pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile))
 		if err != nil && !osIsNotExist(err) {
 			if intDataUpdateTracker.debug {
-				logger.Info(color.Green("scanBucket:")+" object return unexpected error: %v/%v: %w", item.bucket, item.objectPath(), err)
+				globalLogger.Info(color.Green("scanBucket:")+" object return unexpected error: %v/%v: %w", item.bucket, item.objectPath(), err)
 			}
 			return sizeSummary{}, errSkipFile
 		}
@@ -377,7 +377,7 @@ func (fs *FSObjects) scanBucket(ctx context.Context, bucket string, cache dataUs
 		fi, fiErr := os.Stat(item.Path)
 		if fiErr != nil {
 			if intDataUpdateTracker.debug {
-				logger.Info(color.Green("scanBucket:")+" object path missing: %v: %w", item.Path, fiErr)
+				globalLogger.Info(color.Green("scanBucket:")+" object path missing: %v: %w", item.Path, fiErr)
 			}
 			return sizeSummary{}, errSkipFile
 		}
@@ -496,7 +496,7 @@ func (fs *FSObjects) GetBucketInfo(ctx context.Context, bucket string) (bi Bucke
 // ListBuckets - list all s3 compatible buckets (directories) at fsPath.
 func (fs *FSObjects) ListBuckets(ctx context.Context) ([]BucketInfo, error) {
 	if err := checkPathLength(fs.fsPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return nil, err
 	}
 
@@ -507,7 +507,7 @@ func (fs *FSObjects) ListBuckets(ctx context.Context) ([]BucketInfo, error) {
 
 	entries, err := readDir(fs.fsPath)
 	if err != nil {
-		logger.LogIf(ctx, errDiskNotFound)
+		globalLogger.LogIf(ctx, errDiskNotFound)
 		return nil, toObjectErr(errDiskNotFound)
 	}
 
@@ -671,7 +671,7 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 		if err != nil {
 			wlk, err = fs.rwPool.Create(fsMetaPath)
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return oi, toObjectErr(err, srcBucket, srcObject)
 			}
 		}
@@ -788,7 +788,7 @@ func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, 
 		fsMetaPath := pathJoin(fs.fsPath, openstorMetaBucket, bucketMetaPrefix, bucket, object, fs.metaJSONFile)
 		_, err = fs.rwPool.Open(fsMetaPath)
 		if err != nil && err != errFileNotFound {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			nsUnlocker()
 			return nil, toObjectErr(err, bucket, object)
 		}
@@ -819,7 +819,7 @@ func (fs *FSObjects) GetObjectNInfo(ctx context.Context, bucket, object string, 
 	// Check if range is valid
 	if off > size || off+length > size {
 		err = InvalidRange{off, length, size}
-		logger.LogIf(ctx, err, logger.Application)
+		globalLogger.LogIf(ctx, err, logger.Application)
 		closeFn()
 		rwPoolUnlocker()
 		nsUnlocker()
@@ -839,20 +839,20 @@ func (fs *FSObjects) getObject(ctx context.Context, bucket, object string, offse
 
 	// Offset cannot be negative.
 	if offset < 0 {
-		logger.LogIf(ctx, errUnexpected, logger.Application)
+		globalLogger.LogIf(ctx, errUnexpected, logger.Application)
 		return toObjectErr(errUnexpected, bucket, object)
 	}
 
 	// Writer cannot be nil.
 	if writer == nil {
-		logger.LogIf(ctx, errUnexpected, logger.Application)
+		globalLogger.LogIf(ctx, errUnexpected, logger.Application)
 		return toObjectErr(errUnexpected, bucket, object)
 	}
 
 	// If its a directory request, we return an empty body.
 	if HasSuffix(object, SlashSeparator) {
 		_, err = writer.Write([]byte(""))
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return toObjectErr(err, bucket, object)
 	}
 
@@ -861,7 +861,7 @@ func (fs *FSObjects) getObject(ctx context.Context, bucket, object string, offse
 		if lock {
 			_, err = fs.rwPool.Open(fsMetaPath)
 			if err != nil && err != errFileNotFound {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return toObjectErr(err, bucket, object)
 			}
 			defer fs.rwPool.Close(fsMetaPath)
@@ -874,7 +874,7 @@ func (fs *FSObjects) getObject(ctx context.Context, bucket, object string, offse
 			return toObjectErr(perr, bucket, object)
 		}
 		if objEtag != etag {
-			logger.LogIf(ctx, InvalidETag{}, logger.Application)
+			globalLogger.LogIf(ctx, InvalidETag{}, logger.Application)
 			return toObjectErr(InvalidETag{}, bucket, object)
 		}
 	}
@@ -895,7 +895,7 @@ func (fs *FSObjects) getObject(ctx context.Context, bucket, object string, offse
 	// Reply back invalid range if the input offset and length fall out of range.
 	if offset > size || offset+length > size {
 		err = InvalidRange{offset, length, size}
-		logger.LogIf(ctx, err, logger.Application)
+		globalLogger.LogIf(ctx, err, logger.Application)
 		return err
 	}
 
@@ -970,7 +970,7 @@ func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object s
 
 	// Ignore if `fs.json` is not available, this is true for pre-existing data.
 	if err != nil && err != errFileNotFound {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return oi, err
 	}
 
@@ -1020,7 +1020,7 @@ func (fs *FSObjects) getObjectInfo(ctx context.Context, bucket, object string) (
 
 	// Ignore if `fs.json` is not available, this is true for pre-existing data.
 	if err != nil && err != errFileNotFound {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return oi, err
 	}
 
@@ -1133,7 +1133,7 @@ func (fs *FSObjects) PutObject(ctx context.Context, bucket string, object string
 	lk := fs.NewNSLock(bucket, object)
 	ctx, err = lk.GetLock(ctx, globalOperationTimeout)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return objInfo, err
 	}
 	defer lk.Unlock()
@@ -1179,7 +1179,7 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 			return ObjectInfo{}, toObjectErr(errFileParentIsFile, bucket, object)
 		}
 		if err = mkdirAll(pathJoin(fs.fsPath, bucket, object), 0777); err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return ObjectInfo{}, toObjectErr(err, bucket, object)
 		}
 		var fi os.FileInfo
@@ -1196,7 +1196,7 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 
 	// Validate input data size and it can never be less than zero.
 	if data.Size() < -1 {
-		logger.LogIf(ctx, errInvalidArgument, logger.Application)
+		globalLogger.LogIf(ctx, errInvalidArgument, logger.Application)
 		return ObjectInfo{}, errInvalidArgument
 	}
 
@@ -1209,7 +1209,7 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 		if err != nil {
 			wlk, err = fs.rwPool.Create(fsMetaPath)
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return ObjectInfo{}, toObjectErr(err, bucket, object)
 			}
 			freshFile = true
@@ -1353,7 +1353,7 @@ func (fs *FSObjects) DeleteObject(ctx context.Context, bucket, object string, op
 	if bucket != openstorMetaBucket {
 		rwlk, err = fs.rwPool.Write(fsMetaPath)
 		if err != nil && err != errFileNotFound {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return objInfo, toObjectErr(err, bucket, object)
 		}
 	}
@@ -1398,7 +1398,7 @@ func (fs *FSObjects) listDirFactory() ListDirFunc {
 		var err error
 		entries, err = readDir(pathJoin(fs.fsPath, bucket, prefixDir))
 		if err != nil && err != errFileNotFound {
-			logger.LogIf(GlobalContext, err)
+			globalLogger.LogIf(GlobalContext, err)
 			return false, nil, false
 		}
 		if len(entries) == 0 {
@@ -1439,7 +1439,7 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 		rlk, err := fs.rwPool.Open(fsMetaPath)
 		// Ignore if `fs.json` is not available, this is true for pre-existing data.
 		if err != nil && err != errFileNotFound {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return "", toObjectErr(err, bucket, entry)
 		}
 
@@ -1454,7 +1454,7 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 		// Fetch the size of the underlying file.
 		fi, err = rlk.LockedFile.Stat()
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return "", toObjectErr(err, bucket, entry)
 		}
 
@@ -1477,7 +1477,7 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 
 	fsMetaBuf, err := io.ReadAll(reader)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return "", toObjectErr(err, bucket, entry)
 	}
 
@@ -1489,7 +1489,7 @@ func (fs *FSObjects) getObjectETag(ctx context.Context, bucket, entry string, lo
 
 	// Check if FS metadata is valid, if not return error.
 	if !isFSMetaValid(fsMeta.Version) {
-		logger.LogIf(ctx, errCorruptedFormat)
+		globalLogger.LogIf(ctx, errCorruptedFormat)
 		return "", toObjectErr(errCorruptedFormat, bucket, entry)
 	}
 
@@ -1533,7 +1533,7 @@ func (fs *FSObjects) PutObjectMetadata(ctx context.Context, bucket, object strin
 	if err != nil {
 		wlk, err = fs.rwPool.Create(fsMetaPath)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return ObjectInfo{}, toObjectErr(err, bucket, object)
 		}
 	}
@@ -1606,7 +1606,7 @@ func (fs *FSObjects) PutObjectTags(ctx context.Context, bucket, object string, t
 	if err != nil {
 		wlk, err = fs.rwPool.Create(fsMetaPath)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return ObjectInfo{}, toObjectErr(err, bucket, object)
 		}
 	}
@@ -1676,13 +1676,13 @@ func (fs *FSObjects) Walk(ctx context.Context, bucket, prefix string, results ch
 
 // HealObjects - no-op for fs. Valid only for Erasure.
 func (fs *FSObjects) HealObjects(ctx context.Context, _, _ string, _ madmin.HealOpts, _ HealObjectFn) (e error) {
-	logger.LogIf(ctx, NotImplemented{})
+	globalLogger.LogIf(ctx, NotImplemented{})
 	return NotImplemented{}
 }
 
 // GetMetrics - no op
 func (fs *FSObjects) GetMetrics(ctx context.Context) (*BackendMetrics, error) {
-	logger.LogIf(ctx, NotImplemented{})
+	globalLogger.LogIf(ctx, NotImplemented{})
 	return &BackendMetrics{}, NotImplemented{}
 }
 

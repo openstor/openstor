@@ -24,7 +24,6 @@ import (
 	jwtgo "github.com/dgrijalva/jwt-go"
 	jwtreq "github.com/dgrijalva/jwt-go/request"
 	xjwt "github.com/openstor/openstor/internal/jwt"
-	"github.com/openstor/openstor/internal/logger"
 )
 
 const (
@@ -95,6 +94,6 @@ func authenticateBearerRequest(req *http.Request) (*xjwt.MapClaims, bool, error)
 func newAuthToken(audience string) string {
 	cred := globalActiveCred
 	token, err := authenticateNode(cred.AccessKey, cred.SecretKey, audience)
-	logger.CriticalIf(GlobalContext, err)
+	globalLogger.CriticalIf(GlobalContext, err)
 	return token
 }

@@ -27,7 +27,6 @@ import (
 	jsoniter "github.com/json-iterator/go"
 	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
@@ -51,7 +50,7 @@ func (sys *PolicySys) IsAllowed(args policy.Args) bool {
 
 	// Log unhandled errors.
 	if _, ok := err.(BucketPolicyNotFound); !ok {
-		logger.LogIf(GlobalContext, err)
+		globalLogger.LogIf(GlobalContext, err)
 	}
 
 	// As policy is not available for given bucket name, returns IsOwner i.e.

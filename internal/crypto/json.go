@@ -21,7 +21,7 @@ import (
 
 // Adapted from Go stdlib.
 
-var hexTable = "0123456789abcdef"
+const hexTable = "0123456789abcdef"
 
 // EscapeStringJSON will escape a string for JSON and write it to dst.
 func EscapeStringJSON(dst *bytes.Buffer, s string) {

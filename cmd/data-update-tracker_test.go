@@ -27,7 +27,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/logger/message/log"
 )
 
@@ -71,7 +70,7 @@ func (t *testingLogger) Send(entry interface{}, errKind string) error {
 
 func addTestingLogging(t testLoggerI) func() {
 	tl := &testingLogger{t: t}
-	logger.AddTarget(tl)
+	globalLogger.AddTarget(tl)
 	return func() {
 		tl.mu.Lock()
 		defer tl.mu.Unlock()

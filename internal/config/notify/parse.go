@@ -41,10 +41,10 @@ var ErrTargetsOffline = errors.New("one or more targets are offline. Please use 
 
 // TestNotificationTargets is similar to GetNotificationTargets()
 // avoids explicit registration.
-func TestNotificationTargets(ctx context.Context, cfg config.Config, transport *http.Transport, targetIDs []event.TargetID) error {
+func TestNotificationTargets(ctx context.Context, cfg config.Config, transport *http.Transport, targetIDs []event.TargetID, logger *logger.Runtime) error {
 	test := true
 	returnOnTargetError := true
-	targets, err := RegisterNotificationTargets(ctx, cfg, transport, targetIDs, test, returnOnTargetError)
+	targets, err := RegisterNotificationTargets(ctx, cfg, transport, targetIDs, test, returnOnTargetError, logger)
 	if err == nil {
 		// Close all targets since we are only testing connections.
 		for _, t := range targets.TargetMap() {
@@ -57,9 +57,9 @@ func TestNotificationTargets(ctx context.Context, cfg config.Config, transport *
 
 // GetNotificationTargets registers and initializes all notification
 // targets, returns error if any.
-func GetNotificationTargets(ctx context.Context, cfg config.Config, transport *http.Transport, test bool) (*event.TargetList, error) {
+func GetNotificationTargets(ctx context.Context, cfg config.Config, transport *http.Transport, test bool, logger *logger.Runtime) (*event.TargetList, error) {
 	returnOnTargetError := false
-	return RegisterNotificationTargets(ctx, cfg, transport, nil, test, returnOnTargetError)
+	return RegisterNotificationTargets(ctx, cfg, transport, nil, test, returnOnTargetError, logger)
 }
 
 // RegisterNotificationTargets - returns TargetList which contains enabled targets in serverConfig.
@@ -67,8 +67,8 @@ func GetNotificationTargets(ctx context.Context, cfg config.Config, transport *h
 // * Add a new target in pkg/event/target package.
 // * Add newly added target configuration to serverConfig.Notify.<TARGET_NAME>.
 // * Handle the configuration in this function to create/add into TargetList.
-func RegisterNotificationTargets(ctx context.Context, cfg config.Config, transport *http.Transport, targetIDs []event.TargetID, test bool, returnOnTargetError bool) (*event.TargetList, error) {
-	targetList, err := FetchRegisteredTargets(ctx, cfg, transport, test, returnOnTargetError)
+func RegisterNotificationTargets(ctx context.Context, cfg config.Config, transport *http.Transport, targetIDs []event.TargetID, test bool, returnOnTargetError bool, logger *logger.Runtime) (*event.TargetList, error) {
+	targetList, err := FetchRegisteredTargets(ctx, cfg, transport, test, returnOnTargetError, logger)
 	if err != nil {
 		return targetList, err
 	}
@@ -91,7 +91,7 @@ func RegisterNotificationTargets(ctx context.Context, cfg config.Config, transpo
 // FetchRegisteredTargets - Returns a set of configured TargetList
 // If `returnOnTargetError` is set to true, The function returns when a target initialization fails
 // Else, the function will return a complete TargetList irrespective of errors
-func FetchRegisteredTargets(ctx context.Context, cfg config.Config, transport *http.Transport, test bool, returnOnTargetError bool) (_ *event.TargetList, err error) {
+func FetchRegisteredTargets(ctx context.Context, cfg config.Config, transport *http.Transport, test bool, returnOnTargetError bool, log *logger.Runtime) (_ *event.TargetList, err error) {
 	targetList := event.NewTargetList()
 	var targetsOffline bool
 
@@ -119,7 +119,11 @@ func FetchRegisteredTargets(ctx context.Context, cfg config.Config, transport *h
 		if !args.Enable {
 			continue
 		}
-		newTarget, err := target.NewWebhookTarget(ctx, id, args, logger.LogOnceIf, transport, test)
+		var loggerOnce func(ctx context.Context, err error, id interface{}, kind ...interface{})
+		if log != nil {
+			loggerOnce = log.LogOnceIf
+		}
+		newTarget, err := target.NewWebhookTarget(ctx, id, args, loggerOnce, transport, test)
 		if err != nil {
 			targetsOffline = true
 			if returnOnTargetError {
@@ -128,7 +132,9 @@ func FetchRegisteredTargets(ctx context.Context, cfg config.Config, transport *h
 			_ = newTarget.Close()
 		}
 		if err = targetList.Add(newTarget); err != nil {
-			logger.LogIf(context.Background(), err)
+			if log != nil {
+				log.LogIf(context.Background(), err)
+			}
 			if returnOnTargetError {
 				return nil, err
 			}

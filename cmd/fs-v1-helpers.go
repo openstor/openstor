@@ -24,7 +24,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/lock"
 )
 
@@ -33,18 +32,18 @@ import (
 // windows automatically.
 func fsRemoveFile(ctx context.Context, filePath string) (err error) {
 	if filePath == "" {
-		logger.LogIf(ctx, errInvalidArgument)
+		globalLogger.LogIf(ctx, errInvalidArgument)
 		return errInvalidArgument
 	}
 
 	if err = checkPathLength(filePath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
 	if err = os.Remove(filePath); err != nil {
 		if err = osErrToFileErr(err); err != errFileNotFound {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 	}
 
@@ -55,24 +54,24 @@ func fsRemoveFile(ctx context.Context, filePath string) (err error) {
 // long paths for windows automatically.
 func fsRemoveAll(ctx context.Context, dirPath string) (err error) {
 	if dirPath == "" {
-		logger.LogIf(ctx, errInvalidArgument)
+		globalLogger.LogIf(ctx, errInvalidArgument)
 		return errInvalidArgument
 	}
 
 	if err = checkPathLength(dirPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
 	if err = removeAll(dirPath); err != nil {
 		if osIsPermission(err) {
-			logger.LogIf(ctx, errVolumeAccessDenied)
+			globalLogger.LogIf(ctx, errVolumeAccessDenied)
 			return errVolumeAccessDenied
 		} else if isSysErrNotEmpty(err) {
-			logger.LogIf(ctx, errVolumeNotEmpty)
+			globalLogger.LogIf(ctx, errVolumeNotEmpty)
 			return errVolumeNotEmpty
 		}
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
@@ -83,12 +82,12 @@ func fsRemoveAll(ctx context.Context, dirPath string) (err error) {
 // paths for windows automatically.
 func fsRemoveDir(ctx context.Context, dirPath string) (err error) {
 	if dirPath == "" {
-		logger.LogIf(ctx, errInvalidArgument)
+		globalLogger.LogIf(ctx, errInvalidArgument)
 		return errInvalidArgument
 	}
 
 	if err = checkPathLength(dirPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
@@ -98,7 +97,7 @@ func fsRemoveDir(ctx context.Context, dirPath string) (err error) {
 		} else if isSysErrNotEmpty(err) {
 			return errVolumeNotEmpty
 		}
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
@@ -111,12 +110,12 @@ func fsRemoveDir(ctx context.Context, dirPath string) (err error) {
 // are handled automatically.
 func fsMkdir(ctx context.Context, dirPath string) (err error) {
 	if dirPath == "" {
-		logger.LogIf(ctx, errInvalidArgument)
+		globalLogger.LogIf(ctx, errInvalidArgument)
 		return errInvalidArgument
 	}
 
 	if err = checkPathLength(dirPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
@@ -125,19 +124,19 @@ func fsMkdir(ctx context.Context, dirPath string) (err error) {
 		case osIsExist(err):
 			return errVolumeExists
 		case osIsPermission(err):
-			logger.LogIf(ctx, errDiskAccessDenied)
+			globalLogger.LogIf(ctx, errDiskAccessDenied)
 			return errDiskAccessDenied
 		case isSysErrNotDir(err):
 			// File path cannot be verified since
 			// one of the parents is a file.
-			logger.LogIf(ctx, errDiskAccessDenied)
+			globalLogger.LogIf(ctx, errDiskAccessDenied)
 			return errDiskAccessDenied
 		case isSysErrPathNotFound(err):
 			// Add specific case for windows.
-			logger.LogIf(ctx, errDiskAccessDenied)
+			globalLogger.LogIf(ctx, errDiskAccessDenied)
 			return errDiskAccessDenied
 		default:
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return err
 		}
 	}
@@ -152,11 +151,11 @@ func fsMkdir(ctx context.Context, dirPath string) (err error) {
 // fsStatFileDir, fsStatFile, fsStatDir.
 func fsStat(ctx context.Context, statLoc string) (os.FileInfo, error) {
 	if statLoc == "" {
-		logger.LogIf(ctx, errInvalidArgument)
+		globalLogger.LogIf(ctx, errInvalidArgument)
 		return nil, errInvalidArgument
 	}
 	if err := checkPathLength(statLoc); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return nil, err
 	}
 	fi, err := os.Stat(statLoc)
@@ -192,7 +191,7 @@ func fsStatDir(ctx context.Context, statDir string) (os.FileInfo, error) {
 	if err != nil {
 		err = osErrToFileErr(err)
 		if err != errFileNotFound {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return nil, err
 	}
@@ -208,7 +207,7 @@ func fsStatFile(ctx context.Context, statFile string) (os.FileInfo, error) {
 	if err != nil {
 		err = osErrToFileErr(err)
 		if err != errFileNotFound {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return nil, err
 	}
@@ -231,11 +230,11 @@ func fsIsFile(ctx context.Context, filePath string) bool {
 // a readable stream and the size of the readable stream.
 func fsOpenFile(ctx context.Context, readPath string, offset int64) (io.ReadCloser, int64, error) {
 	if readPath == "" || offset < 0 {
-		logger.LogIf(ctx, errInvalidArgument)
+		globalLogger.LogIf(ctx, errInvalidArgument)
 		return nil, 0, errInvalidArgument
 	}
 	if err := checkPathLength(readPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return nil, 0, err
 	}
 
@@ -249,7 +248,7 @@ func fsOpenFile(ctx context.Context, readPath string, offset int64) (io.ReadClos
 	if err != nil {
 		err = osErrToFileErr(err)
 		if err != errFileNotFound {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return nil, 0, err
 	}
@@ -263,7 +262,7 @@ func fsOpenFile(ctx context.Context, readPath string, offset int64) (io.ReadClos
 	if offset > 0 {
 		_, err = fr.Seek(offset, io.SeekStart)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return nil, 0, err
 		}
 	}
@@ -275,12 +274,12 @@ func fsOpenFile(ctx context.Context, readPath string, offset int64) (io.ReadClos
 // Creates a file and copies data from incoming reader.
 func fsCreateFile(ctx context.Context, filePath string, reader io.Reader, fallocSize int64) (int64, error) {
 	if filePath == "" || reader == nil {
-		logger.LogIf(ctx, errInvalidArgument)
+		globalLogger.LogIf(ctx, errInvalidArgument)
 		return 0, errInvalidArgument
 	}
 
 	if err := checkPathLength(filePath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return 0, err
 	}
 
@@ -313,14 +312,14 @@ func fsCreateFile(ctx context.Context, filePath string, reader io.Reader, falloc
 	// Fallocate only if the size is final object is known.
 	if fallocSize > 0 {
 		if err = fsFAllocate(int(writer.Fd()), 0, fallocSize); err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return 0, err
 		}
 	}
 
 	bytesWritten, err := io.Copy(writer, reader)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return 0, err
 	}
 
@@ -357,16 +356,16 @@ func fsFAllocate(fd int, offset int64, length int64) (err error) {
 // parents are not already created.
 func fsSimpleRenameFile(ctx context.Context, sourcePath, destPath string) error {
 	if err := checkPathLength(sourcePath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 	if err := checkPathLength(destPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
 	if err := os.Rename(sourcePath, destPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return osErrToFileErr(err)
 	}
 
@@ -377,16 +376,16 @@ func fsSimpleRenameFile(ctx context.Context, sourcePath, destPath string) error 
 // missing parents if they don't exist.
 func fsRenameFile(ctx context.Context, sourcePath, destPath string) error {
 	if err := checkPathLength(sourcePath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 	if err := checkPathLength(destPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
 	if err := renameAll(sourcePath, destPath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
@@ -445,18 +444,18 @@ func deleteFile(basePath, deletePath string, recursive bool) error {
 // fsDeleteFile is a wrapper for deleteFile(), after checking the path length.
 func fsDeleteFile(ctx context.Context, basePath, deletePath string) error {
 	if err := checkPathLength(basePath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
 	if err := checkPathLength(deletePath); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 
 	if err := deleteFile(basePath, deletePath, false); err != nil {
 		if err != errFileNotFound {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}

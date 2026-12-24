@@ -17,7 +17,6 @@
 package lock
 
 import (
-	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -27,7 +26,6 @@ import (
 	"time"
 
 	"github.com/beevik/ntp"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/env"
 )
 
@@ -146,7 +144,6 @@ type Retention struct {
 func (r Retention) Retain(created time.Time) bool {
 	t, err := UTCNowNTP()
 	if err != nil {
-		logger.LogIf(context.Background(), err)
 		// Retain
 		return true
 	}
@@ -249,7 +246,6 @@ func (config *Config) ToRetention() Retention {
 
 		t, err := UTCNowNTP()
 		if err != nil {
-			logger.LogIf(context.Background(), err)
 			// Do not change any configuration
 			// upon NTP failure.
 			return r
@@ -351,7 +347,6 @@ func ParseObjectRetention(reader io.Reader) (*ObjectRetention, error) {
 
 	t, err := UTCNowNTP()
 	if err != nil {
-		logger.LogIf(context.Background(), err)
 		return &ret, ErrPastObjectLockRetainDate
 	}
 
@@ -413,7 +408,6 @@ func ParseObjectLockRetentionHeaders(h http.Header) (rmode RetMode, r RetentionD
 
 	t, err := UTCNowNTP()
 	if err != nil {
-		logger.LogIf(context.Background(), err)
 		return rmode, r, ErrPastObjectLockRetainDate
 	}
 

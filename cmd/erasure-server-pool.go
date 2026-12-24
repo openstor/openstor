@@ -187,7 +187,7 @@ func (z *erasureServerPools) getAvailablePoolIdx(ctx context.Context, size int64
 		}
 	}
 	// Should not happen, but print values just in case.
-	logger.LogIf(ctx, fmt.Errorf("reached end of serverPools (total: %v, atTotal: %v, choose: %v)", total, atTotal, choose))
+	globalLogger.LogIf(ctx, fmt.Errorf("reached end of serverPools (total: %v, atTotal: %v, choose: %v)", total, atTotal, choose))
 	return -1
 }
 
@@ -362,7 +362,7 @@ func (z *erasureServerPools) Shutdown(ctx context.Context) error {
 
 	for _, err := range g.Wait() {
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		// let's the rest shutdown
 	}
@@ -491,7 +491,7 @@ func (z *erasureServerPools) NSScanner(ctx context.Context, bf *bloomFilter, upd
 				// Start scanner. Blocks until done.
 				err := erObj.nsScanner(ctx, allBuckets, bf, updates)
 				if err != nil {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 					mu.Lock()
 					if firstErr == nil {
 						firstErr = err
@@ -1017,7 +1017,7 @@ func (z *erasureServerPools) ListObjects(ctx context.Context, bucket, prefix, ma
 		AskDisks:    globalAPIConfig.getListQuorum(),
 	})
 	if err != nil && err != io.EOF {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return loi, err
 	}
 	marker, _ = parseMarker(marker)
@@ -1403,7 +1403,7 @@ func (z *erasureServerPools) ListBuckets(ctx context.Context) (buckets []BucketI
 		for _, pool := range z.serverPools {
 			buckets, err = pool.ListBuckets(ctx)
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				continue
 			}
 			break
@@ -1440,7 +1440,7 @@ func (z *erasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmi
 	for _, pool := range z.serverPools {
 		result, err := pool.HealFormat(ctx, dryRun)
 		if err != nil && !errors.Is(err, errNoHealRequired) {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		// Count errNoHealRequired across all serverPools,
@@ -1683,7 +1683,7 @@ func (z *erasureServerPools) HealObject(ctx context.Context, bucket, object, ver
 
 // GetMetrics - returns metrics of local disks
 func (z *erasureServerPools) GetMetrics(ctx context.Context) (*BackendMetrics, error) {
-	logger.LogIf(ctx, NotImplemented{})
+	globalLogger.LogIf(ctx, NotImplemented{})
 	return &BackendMetrics{}, NotImplemented{}
 }
 
@@ -1730,7 +1730,7 @@ func (z *erasureServerPools) ReadHealth(ctx context.Context) bool {
 		for _, id := range localDiskIDs {
 			poolIdx, setIdx, _, err := z.getPoolAndSet(id)
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				continue
 			}
 			erasureSetUpCount[poolIdx][setIdx]++
@@ -1769,7 +1769,7 @@ func (z *erasureServerPools) Health(ctx context.Context, opts HealthOptions) Hea
 		for _, id := range localDiskIDs {
 			poolIdx, setIdx, _, err := z.getPoolAndSet(id)
 			if err != nil {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				continue
 			}
 			erasureSetUpCount[poolIdx][setIdx]++
@@ -1792,21 +1792,21 @@ func (z *erasureServerPools) Health(ctx context.Context, opts HealthOptions) Hea
 		var err error
 		aggHealStateResult, err = getAggregatedBackgroundHealState(ctx, nil)
 		if err != nil {
-			logger.LogIf(logger.SetReqInfo(ctx, reqInfo), fmt.Errorf("Unable to verify global heal status: %w", err))
+			globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo), fmt.Errorf("Unable to verify global heal status: %w", err))
 			return HealthResult{
 				Healthy: false,
 			}
 		}
 
 		if len(aggHealStateResult.HealDisks) > 0 {
-			logger.LogIf(logger.SetReqInfo(ctx, reqInfo), fmt.Errorf("Total drives to be healed %d", len(aggHealStateResult.HealDisks)))
+			globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo), fmt.Errorf("Total drives to be healed %d", len(aggHealStateResult.HealDisks)))
 		}
 	}
 
 	for poolIdx := range erasureSetUpCount {
 		for setIdx := range erasureSetUpCount[poolIdx] {
 			if erasureSetUpCount[poolIdx][setIdx] < writeQuorum {
-				logger.LogIf(logger.SetReqInfo(ctx, reqInfo),
+				globalLogger.LogIf(logger.SetReqInfo(ctx, reqInfo),
 					fmt.Errorf("Write quorum may be lost on pool: %d, set: %d, expected write quorum: %d",
 						poolIdx, setIdx, writeQuorum))
 				return HealthResult{

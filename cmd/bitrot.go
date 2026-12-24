@@ -25,7 +25,6 @@ import (
 	"io"
 
 	"github.com/openstor/openstor-kits/highwayhash"
-	"github.com/openstor/openstor/internal/logger"
 	"golang.org/x/crypto/blake2b"
 )
 
@@ -54,7 +53,7 @@ func (a BitrotAlgorithm) New() hash.Hash {
 		hh, _ := highwayhash.New(magicHighwayHash256Key) // New will never return error since key is 256 bit
 		return hh
 	default:
-		logger.CriticalIf(GlobalContext, errors.New("Unsupported bitrot algorithm"))
+		globalLogger.CriticalIf(GlobalContext, errors.New("Unsupported bitrot algorithm"))
 		return nil
 	}
 }
@@ -70,7 +69,7 @@ func (a BitrotAlgorithm) Available() bool {
 func (a BitrotAlgorithm) String() string {
 	name, ok := bitrotAlgorithms[a]
 	if !ok {
-		logger.CriticalIf(GlobalContext, errors.New("Unsupported bitrot algorithm"))
+		globalLogger.CriticalIf(GlobalContext, errors.New("Unsupported bitrot algorithm"))
 	}
 	return name
 }
@@ -240,7 +239,7 @@ func bitrotSelfTest() {
 
 		checksum, err := hex.DecodeString(checksums[algorithm])
 		if err != nil {
-			logger.Fatal(errSelfTestFailure, "bitrot: failed to decode %v checksum %s for selftest: %v", algorithm, checksums[algorithm], err)
+			globalLogger.Fatal(errSelfTestFailure, "bitrot: failed to decode %v checksum %s for selftest: %v", algorithm, checksums[algorithm], err)
 		}
 		var (
 			hash = algorithm.New()
@@ -254,7 +253,7 @@ func bitrotSelfTest() {
 			hash.Reset()
 		}
 		if !bytes.Equal(sum, checksum) {
-			logger.Fatal(errSelfTestFailure, "bitrot: %v selftest checksum mismatch: got %x - want %x", algorithm, sum, checksum)
+			globalLogger.Fatal(errSelfTestFailure, "bitrot: %v selftest checksum mismatch: got %x - want %x", algorithm, sum, checksum)
 		}
 	}
 }

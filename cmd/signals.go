@@ -22,8 +22,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-
-	"github.com/openstor/openstor/internal/logger"
 )
 
 func handleSignals() {
@@ -55,14 +53,14 @@ func handleSignals() {
 
 		shutdownErr := shutdownAllHTTPServers()
 		if shutdownErr != nil && !errors.Is(shutdownErr, http.ErrServerClosed) {
-			logger.LogIf(context.Background(), shutdownErr)
+			globalLogger.LogIf(context.Background(), shutdownErr)
 		} else {
 			shutdownErr = nil
 		}
 
 		if objAPI := newObjectLayerFn(); objAPI != nil {
 			oerr = objAPI.Shutdown(context.Background())
-			logger.LogIf(context.Background(), oerr)
+			globalLogger.LogIf(context.Background(), oerr)
 		}
 
 		return (shutdownErr == nil && oerr == nil)
@@ -73,18 +71,18 @@ func handleSignals() {
 		case <-globalHTTPServerErrorCh:
 			exit(stopProcess())
 		case osSignal := <-globalOSSignalCh:
-			logger.Info("Exiting on signal: %s", strings.ToUpper(osSignal.String()))
+			globalLogger.Info("Exiting on signal: %s", strings.ToUpper(osSignal.String()))
 			exit(stopProcess())
 		case signal := <-globalServiceSignalCh:
 			switch signal {
 			case serviceRestart:
-				logger.Info("Restarting on service signal")
+				globalLogger.Info("Restarting on service signal")
 				stop := stopProcess()
 				rerr := restartProcess()
-				logger.LogIf(context.Background(), rerr)
+				globalLogger.LogIf(context.Background(), rerr)
 				exit(stop && rerr == nil)
 			case serviceStop:
-				logger.Info("Stopping on service signal")
+				globalLogger.Info("Stopping on service signal")
 				exit(stopProcess())
 			}
 		}

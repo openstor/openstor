@@ -23,7 +23,6 @@ import (
 	"io"
 
 	"github.com/klauspost/reedsolomon"
-	"github.com/openstor/openstor/internal/logger"
 )
 
 // getDataBlockLen - get length of data blocks from encoded blocks.
@@ -41,19 +40,19 @@ func getDataBlockLen(enBlocks [][]byte, dataBlocks int) int {
 func writeDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, dataBlocks int, offset int64, length int64) (int64, error) {
 	// Offset and out size cannot be negative.
 	if offset < 0 || length < 0 {
-		logger.LogIf(ctx, errUnexpected)
+		globalLogger.LogIf(ctx, errUnexpected)
 		return 0, errUnexpected
 	}
 
 	// Do we have enough blocks?
 	if len(enBlocks) < dataBlocks {
-		logger.LogIf(ctx, fmt.Errorf("diskBlocks(%d)/dataBlocks(%d) - %w", len(enBlocks), dataBlocks, reedsolomon.ErrTooFewShards))
+		globalLogger.LogIf(ctx, fmt.Errorf("diskBlocks(%d)/dataBlocks(%d) - %w", len(enBlocks), dataBlocks, reedsolomon.ErrTooFewShards))
 		return 0, reedsolomon.ErrTooFewShards
 	}
 
 	// Do we have enough data?
 	if int64(getDataBlockLen(enBlocks, dataBlocks)) < length {
-		logger.LogIf(ctx, fmt.Errorf("getDataBlockLen(enBlocks, dataBlocks)(%d)/length(%d) - %w", getDataBlockLen(enBlocks, dataBlocks), length, reedsolomon.ErrShortData))
+		globalLogger.LogIf(ctx, fmt.Errorf("getDataBlockLen(enBlocks, dataBlocks)(%d)/length(%d) - %w", getDataBlockLen(enBlocks, dataBlocks), length, reedsolomon.ErrShortData))
 		return 0, reedsolomon.ErrShortData
 	}
 
@@ -83,7 +82,7 @@ func writeDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, data
 			n, err := io.Copy(dst, bytes.NewReader(block[:write]))
 			if err != nil {
 				if err != io.ErrClosedPipe {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 				}
 				return 0, err
 			}
@@ -96,7 +95,7 @@ func writeDataBlocks(ctx context.Context, dst io.Writer, enBlocks [][]byte, data
 		if err != nil {
 			// The writer will be closed incase of range queries, which will emit ErrClosedPipe.
 			if err != io.ErrClosedPipe {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 			return 0, err
 		}

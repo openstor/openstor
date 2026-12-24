@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	"github.com/openstor/openstor/internal/config"
-	"github.com/openstor/openstor/internal/logger"
 	color "github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
@@ -209,7 +208,7 @@ func getStorageInfoMsg(storageInfo StorageInfo) string {
 func printStorageInfo(storageInfo StorageInfo) {
 	if msg := getStorageInfoMsg(storageInfo); msg != "" {
 		if globalCLIContext.Quiet {
-			logger.Info(msg)
+			globalLogger.Info(msg)
 		}
 		logStartupMessage(msg)
 	}

@@ -30,7 +30,6 @@ import (
 	"time"
 
 	jsoniter "github.com/json-iterator/go"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/hash"
@@ -220,7 +219,7 @@ func (o *listPathOptions) findFirstPart(fi FileInfo) (int, error) {
 		}
 		err := json.Unmarshal([]byte(v), &tmp)
 		if !ok {
-			logger.LogIf(context.Background(), err)
+			globalLogger.LogIf(context.Background(), err)
 			return -1, err
 		}
 		if tmp.First == "" && tmp.Last == "" && tmp.EOS {
@@ -469,7 +468,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o listPathOpt
 				}
 				loadedPart = partN
 				bi, err := getMetacacheBlockInfo(fi, partN)
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				if err == nil {
 					if bi.pastPrefix(o.Prefix) {
 						return entries, io.EOF
@@ -489,7 +488,7 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o listPathOpt
 					time.Sleep(retryDelay)
 					continue
 				default:
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 					return entries, err
 				}
 			}
@@ -508,14 +507,14 @@ func (er *erasureObjects) streamMetadataParts(ctx context.Context, o listPathOpt
 				return entries, nil
 			}
 			if !errors.Is(err, io.EOF) {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				return entries, err
 			}
 
 			// We finished at the end of the block.
 			// And should not expect any more results.
 			bi, err := getMetacacheBlockInfo(fi, partN)
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			if err != nil || bi.EOS {
 				// We are done and there are no more parts.
 				return entries, io.EOF
@@ -548,7 +547,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 
 		if !errors.Is(err, io.EOF) { // io.EOF is expected and should be returned but no need to log it.
 			// Log an return errors on unexpected errors.
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 
 		return entries, err
@@ -591,7 +590,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 
 	if len(disks) < askDisks {
 		err = InsufficientReadQuorum{}
-		logger.LogIf(ctx, fmt.Errorf("listPath: Insufficient disks, %d of %d needed are available", len(disks), askDisks))
+		globalLogger.LogIf(ctx, fmt.Errorf("listPath: Insufficient disks, %d of %d needed are available", len(disks), askDisks))
 		cancel()
 		return
 	}
@@ -640,7 +639,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 				meta.endedCycle = intDataUpdateTracker.current()
 				meta, err = o.updateMetacacheListing(meta, rpc)
 				if meta.status == scanStateError {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 					cancel()
 					exit = true
 				}
@@ -663,7 +662,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 				}
 				o.debugln(color.Green("listPath:")+" saving block", b.n, "to", o.objectPath(b.n))
 				r, err := hash.NewReader(bytes.NewReader(b.data), int64(len(b.data)), "", "", int64(len(b.data)))
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				custom := b.headerKV()
 				_, err = er.putObject(ctx, openstorMetaBucket, o.objectPath(b.n), NewPutObjReader(r), ObjectOptions{
 					UserDefined:    custom,
@@ -702,7 +701,7 @@ func (er *erasureObjects) listPath(ctx context.Context, o listPathOptions) (entr
 						return err
 					case InsufficientReadQuorum:
 					default:
-						logger.LogIf(ctx, err)
+						globalLogger.LogIf(ctx, err)
 					}
 					if retries >= maxTries {
 						return err
@@ -848,7 +847,7 @@ func listPathRaw(ctx context.Context, opts listPathRawOptions) (err error) {
 				werr.Error() != errFileNotFound.Error() &&
 				werr.Error() != errVolumeNotFound.Error() &&
 				!errors.Is(werr, context.Canceled) {
-				logger.LogIf(ctx, werr)
+				globalLogger.LogIf(ctx, werr)
 			}
 		}()
 	}

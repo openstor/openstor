@@ -3853,6 +3853,324 @@
         "file": "internal/clisupport/help.go",
         "name": "booleanUsageError",
         "reason": "compiled error-message sentinel regexp; immutable in practice"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/config.go",
+        "name": "SubSystems",
+        "reason": "immutable set of supported configuration subsystem names"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/config.go",
+        "name": "SubSystemsDynamic",
+        "reason": "immutable set of supported configuration subsystem names"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/config.go",
+        "name": "SubSystemsSingleTargets",
+        "reason": "immutable set of supported configuration subsystem names"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/config.go",
+        "name": "DefaultKVS",
+        "reason": "startup-registered default config table; immutable after initHelp wiring"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/config.go",
+        "name": "HelpSubSysMap",
+        "reason": "startup-registered help map; immutable after initHelp wiring"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/config.go",
+        "name": "DefaultCredentialKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/config.go",
+        "name": "DefaultRegionKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/config.go",
+        "name": "validRegionRegex",
+        "reason": "compiled immutable validation/rendering regexp"
+      },
+      {
+        "package": "internal/config",
+        "file": "internal/config/help.go",
+        "name": "RegionHelp",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/api",
+        "file": "internal/config/api/api.go",
+        "name": "DefaultKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/api",
+        "file": "internal/config/api/help.go",
+        "name": "Help",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/compress",
+        "file": "internal/config/compress/compress.go",
+        "name": "DefaultKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/compress",
+        "file": "internal/config/compress/help.go",
+        "name": "Help",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/heal",
+        "file": "internal/config/heal/heal.go",
+        "name": "DefaultKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/heal",
+        "file": "internal/config/heal/heal.go",
+        "name": "Help",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/identity/openid",
+        "file": "internal/config/identity/openid/help.go",
+        "name": "Help",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/identity/openid",
+        "file": "internal/config/identity/openid/jwks.go",
+        "name": "errMalformedJWKRSAKey",
+        "reason": "static error sentinel value"
+      },
+      {
+        "package": "internal/config/identity/openid",
+        "file": "internal/config/identity/openid/jwks.go",
+        "name": "errMalformedJWKECKey",
+        "reason": "static error sentinel value"
+      },
+      {
+        "package": "internal/config/identity/openid",
+        "file": "internal/config/identity/openid/jwt.go",
+        "name": "DefaultKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/identity/openid",
+        "file": "internal/config/identity/openid/validators.go",
+        "name": "ErrTokenExpired",
+        "reason": "static error sentinel value"
+      },
+      {
+        "package": "internal/config/notify",
+        "file": "internal/config/notify/help.go",
+        "name": "HelpWebhook",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/notify",
+        "file": "internal/config/notify/parse.go",
+        "name": "ErrTargetsOffline",
+        "reason": "static error sentinel value"
+      },
+      {
+        "package": "internal/config/notify",
+        "file": "internal/config/notify/parse.go",
+        "name": "DefaultNotificationKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/notify",
+        "file": "internal/config/notify/parse.go",
+        "name": "DefaultWebhookKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/scanner",
+        "file": "internal/config/scanner/scanner.go",
+        "name": "DefaultKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/scanner",
+        "file": "internal/config/scanner/scanner.go",
+        "name": "Help",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/storageclass",
+        "file": "internal/config/storageclass/help.go",
+        "name": "Help",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/config/storageclass",
+        "file": "internal/config/storageclass/storage-class.go",
+        "name": "DefaultKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrInvalidEncryptionMethod",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrInvalidCustomerAlgorithm",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrMissingCustomerKey",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrMissingCustomerKeyMD5",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrInvalidCustomerKey",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrSecretKeyMismatch",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrCustomerKeyMD5Mismatch",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrIncompatibleEncryptionMethod",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "errMissingInternalIV",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "errMissingInternalSealAlgorithm",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "errInvalidInternalIV",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "errInvalidInternalSealAlgorithm",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "errKMSContextBindingConflict",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "ErrKMSContextBindingConflict",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/error.go",
+        "name": "errOutOfEntropy",
+        "reason": "static crypto error sentinel value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/header.go",
+        "name": "SSECopy",
+        "reason": "immutable zero-size SSE protocol selector value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/json.go",
+        "name": "htmlSafeSet",
+        "reason": "immutable JSON ASCII escaping lookup table"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/sse-c.go",
+        "name": "SSEC",
+        "reason": "immutable zero-size SSE protocol selector value"
+      },
+      {
+        "package": "internal/crypto",
+        "file": "internal/crypto/sse-s3.go",
+        "name": "S3",
+        "reason": "immutable zero-size SSE protocol selector value"
+      },
+      {
+        "package": "internal/logger",
+        "file": "internal/logger/config.go",
+        "name": "DefaultKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/logger",
+        "file": "internal/logger/config.go",
+        "name": "DefaultAuditKVS",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/logger",
+        "file": "internal/logger/help.go",
+        "name": "Help",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/logger",
+        "file": "internal/logger/help.go",
+        "name": "HelpAudit",
+        "reason": "default immutable configuration table or help map"
+      },
+      {
+        "package": "internal/logger",
+        "file": "internal/logger/logger.go",
+        "name": "ErrCritical",
+        "reason": "static panic sentinel token compared by identity"
+      },
+      {
+        "package": "internal/logger",
+        "file": "internal/logger/utils.go",
+        "name": "ansiRE",
+        "reason": "compiled immutable validation/rendering regexp"
       }
     ],
     "serviceLocatorAllowlist": []

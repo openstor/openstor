@@ -29,7 +29,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
 	"github.com/openstor/openstor/internal/crypto"
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
@@ -224,7 +223,7 @@ func getOpts(ctx context.Context, r *http.Request, bucket, object string) (Objec
 	if vid != "" && vid != nullVersionID {
 		_, err := uuid.Parse(vid)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return opts, InvalidVersionID{
 				Bucket:    bucket,
 				Object:    object,
@@ -248,7 +247,7 @@ func getOpts(ctx context.Context, r *http.Request, bucket, object string) (Objec
 		case "false":
 		default:
 			err = fmt.Errorf("Unable to parse %s, failed with %w", xhttp.OpenStorSourceDeleteMarker, fmt.Errorf("DeleteMarker should be true or false"))
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return opts, InvalidArgument{
 				Bucket: bucket,
 				Object: object,
@@ -284,7 +283,7 @@ func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts 
 		case "false":
 		default:
 			err = fmt.Errorf("Unable to parse %s, failed with %w", xhttp.OpenStorSourceDeleteMarker, fmt.Errorf("DeleteMarker should be true or false"))
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return opts, InvalidArgument{
 				Bucket: bucket,
 				Object: object,
@@ -301,7 +300,7 @@ func delOpts(ctx context.Context, r *http.Request, bucket, object string) (opts 
 		case "false":
 		default:
 			err = fmt.Errorf("Unable to parse %s, failed with %w", xhttp.OpenStorSourceDeleteMarkerDelete, fmt.Errorf("DeleteMarkerPurge should be true or false"))
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return opts, InvalidArgument{
 				Bucket: bucket,
 				Object: object,
@@ -336,7 +335,7 @@ func putOpts(ctx context.Context, r *http.Request, bucket, object string, metada
 	if vid != "" && vid != nullVersionID {
 		_, err := uuid.Parse(vid)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return opts, InvalidVersionID{
 				Bucket:    bucket,
 				Object:    object,

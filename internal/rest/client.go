@@ -41,19 +41,6 @@ const (
 	closed
 )
 
-// Hold the number of failed RPC calls due to networking errors
-var networkErrsCounter uint64
-
-// GetNetworkErrsCounter returns the number of failed RPC requests
-func GetNetworkErrsCounter() uint64 {
-	return atomic.LoadUint64(&networkErrsCounter)
-}
-
-// ResetNetworkErrsCounter resets the number of failed RPC requests
-func ResetNetworkErrsCounter() {
-	atomic.StoreUint64(&networkErrsCounter, 0)
-}
-
 // NetworkError - error type in case of errors related to http/transport
 // for ex. connection refused, connection reset, dns resolution failure etc.
 // All errors returned by storage-rest-server (ex errFileNotFound, errDiskNotFound) are not considered to be network errors.
@@ -98,6 +85,8 @@ type Client struct {
 	httpClient   *http.Client
 	url          *url.URL
 	newAuthToken func(audience string) string
+	logger       *logger.Runtime
+	metrics      *Metrics
 }
 
 // URL query separator constants
@@ -132,9 +121,9 @@ func (c *Client) Call(ctx context.Context, method string, values url.Values, bod
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		if c.HealthCheckFn != nil && xnet.IsNetworkOrHostDown(err, c.ExpectTimeouts) {
-			atomic.AddUint64(&networkErrsCounter, 1)
-			if c.MarkOffline() {
-				logger.LogIf(ctx, fmt.Errorf("Marking %s temporary offline; caused by %w", c.url.String(), err))
+			c.metrics.incNetworkErr()
+			if c.MarkOffline() && c.logger != nil {
+				c.logger.LogIf(ctx, fmt.Errorf("Marking %s temporary offline; caused by %w", c.url.String(), err))
 			}
 		}
 		return nil, &NetworkError{err}
@@ -157,7 +146,9 @@ func (c *Client) Call(ctx context.Context, method string, values url.Values, bod
 		// fully it should make sure to respond with '412'
 		// instead, see cmd/storage-rest-server.go for ideas.
 		if c.HealthCheckFn != nil && resp.StatusCode == http.StatusPreconditionFailed {
-			logger.LogIf(ctx, fmt.Errorf("Marking %s temporary offline; caused by PreconditionFailed with disk ID mismatch", c.url.String()))
+			if c.logger != nil {
+				c.logger.LogIf(ctx, fmt.Errorf("Marking %s temporary offline; caused by PreconditionFailed with disk ID mismatch", c.url.String()))
+			}
 			c.MarkOffline()
 		}
 		defer xhttp.DrainBody(resp.Body)
@@ -165,8 +156,8 @@ func (c *Client) Call(ctx context.Context, method string, values url.Values, bod
 		b, err := io.ReadAll(io.LimitReader(resp.Body, c.MaxErrResponseSize))
 		if err != nil {
 			if c.HealthCheckFn != nil && xnet.IsNetworkOrHostDown(err, c.ExpectTimeouts) {
-				if c.MarkOffline() {
-					logger.LogIf(ctx, fmt.Errorf("Marking %s temporary offline; caused by %w", c.url.String(), err))
+				if c.MarkOffline() && c.logger != nil {
+					c.logger.LogIf(ctx, fmt.Errorf("Marking %s temporary offline; caused by %w", c.url.String(), err))
 				}
 			}
 			return nil, err
@@ -185,13 +176,18 @@ func (c *Client) Close() {
 }
 
 // NewClient - returns new REST client.
-func NewClient(url *url.URL, tr http.RoundTripper, newAuthToken func(aud string) string) *Client {
+func NewClient(url *url.URL, tr http.RoundTripper, newAuthToken func(aud string) string, logger *logger.Runtime, metrics *Metrics) *Client {
+	if metrics == nil {
+		metrics = NewMetrics()
+	}
 	// Transport is exactly same as Go default in https://golang.org/pkg/net/http/#RoundTripper
 	// except custom DialContext and TLSClientConfig.
 	return &Client{
 		httpClient:          &http.Client{Transport: tr},
 		url:                 url,
 		newAuthToken:        newAuthToken,
+		logger:              logger,
+		metrics:             metrics,
 		connected:           online,
 		MaxErrResponseSize:  4096,
 		HealthCheckInterval: 200 * time.Millisecond,
@@ -219,7 +215,9 @@ func (c *Client) MarkOffline() bool {
 				}
 				if c.HealthCheckFn() {
 					if atomic.CompareAndSwapInt32(&c.connected, offline, online) {
-						logger.Info("Client %s online", c.url.String())
+						if c.logger != nil {
+							c.logger.Info("Client %s online", c.url.String())
+						}
 					}
 					return
 				}

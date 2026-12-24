@@ -51,21 +51,19 @@ var serverDebugLog = env.Get("_OPENSTOR_SERVER_DEBUG", config.EnableOff) == conf
 func init() {
 	rand.Seed(time.Now().UTC().UnixNano())
 
-	logger.Init(GOPATH, GOROOT)
-	logger.RegisterError(config.FmtError)
+	globalLogger.Init(GOPATH, GOROOT)
+	globalLogger.RegisterError(config.FmtError)
 
 	// Inject into config package.
-	config.Logger.Info = logger.Info
-	config.Logger.LogIf = logger.LogIf
 
 	if IsKubernetes() || IsDocker() || IsBOSH() || IsDCOS() || IsKubernetesReplicaSet() || IsPCFTile() {
 		// 30 seconds matches the orchestrator DNS TTLs, have
 		// a 5 second timeout to lookup from DNS servers.
-		globalDNSCache = xhttp.NewDNSCache(30*time.Second, 5*time.Second, logger.LogOnceIf)
+		globalDNSCache = xhttp.NewDNSCache(30*time.Second, 5*time.Second, globalLogger.LogOnceIf)
 	} else {
 		// On bare-metals DNS do not change often, so it is
 		// safe to assume a higher timeout upto 10 minutes.
-		globalDNSCache = xhttp.NewDNSCache(10*time.Minute, 5*time.Second, logger.LogOnceIf)
+		globalDNSCache = xhttp.NewDNSCache(10*time.Minute, 5*time.Second, globalLogger.LogOnceIf)
 	}
 
 	initGlobalContext()
@@ -75,7 +73,7 @@ func init() {
 		RoundTripper: newHTTPTransport(1 * time.Hour),
 		Logger: func(err error) {
 			if err != nil && !errors.Is(err, context.Canceled) {
-				logger.LogIf(GlobalContext, err)
+				globalLogger.LogIf(GlobalContext, err)
 			}
 		},
 	})
@@ -89,13 +87,13 @@ func init() {
 
 func verifyObjectLayerFeatures(name string, objAPI ObjectLayer) {
 	if (GlobalKMS != nil) && !objAPI.IsEncryptionSupported() {
-		logger.Fatal(errInvalidArgument,
+		globalLogger.Fatal(errInvalidArgument,
 			"Encryption support is requested but '%s' does not support encryption", name)
 	}
 
 	globalCompressConfigMu.Lock()
 	if globalCompressConfig.Enabled && !objAPI.IsCompressionSupported() {
-		logger.Fatal(errInvalidArgument,
+		globalLogger.Fatal(errInvalidArgument,
 			"Compression support is requested but '%s' does not support compression", name)
 	}
 	globalCompressConfigMu.Unlock()
@@ -125,19 +123,19 @@ func newConfigDirFromCtx(ctx *cli.Command, option string, getDefaultDir func() s
 		// default directory.
 		dir = getDefaultDir()
 		if dir == "" {
-			logger.FatalIf(errInvalidArgument, "%s option must be provided", option)
+			globalLogger.FatalIf(errInvalidArgument, "%s option must be provided", option)
 		}
 	}
 
 	if dir == "" {
-		logger.FatalIf(errors.New("empty directory"), "%s directory cannot be empty", option)
+		globalLogger.FatalIf(errors.New("empty directory"), "%s directory cannot be empty", option)
 	}
 
 	// Resolve relative directories against the working directory.
 	dirAbs, err := filepath.Abs(dir)
-	logger.FatalIf(err, "Unable to fetch absolute path for %s=%s", option, dir)
+	globalLogger.FatalIf(err, "Unable to fetch absolute path for %s=%s", option, dir)
 
-	logger.FatalIf(mkdirAllIgnorePerm(dirAbs), "Unable to create directory specified %s=%s", option, dir)
+	globalLogger.FatalIf(mkdirAllIgnorePerm(dirAbs), "Unable to create directory specified %s=%s", option, dir)
 
 	return &ConfigDir{path: dirAbs}, dirSet
 }
@@ -148,19 +146,19 @@ func handleCommonCmdArgs(ctx *cli.Command) {
 	// enable json and quite modes if json flag is turned on.
 	globalCLIContext.JSON = ctx.IsSet("json") || cliParentIsSet(ctx, "json")
 	if globalCLIContext.JSON {
-		logger.EnableJSON()
+		globalLogger.EnableJSON()
 	}
 
 	// Get quiet flag from command line argument.
 	globalCLIContext.Quiet = ctx.IsSet("quiet") || cliParentIsSet(ctx, "quiet")
 	if globalCLIContext.Quiet {
-		logger.EnableQuiet()
+		globalLogger.EnableQuiet()
 	}
 
 	// Get anonymous flag from command line argument.
 	globalCLIContext.Anonymous = ctx.IsSet("anonymous") || cliParentIsSet(ctx, "anonymous")
 	if globalCLIContext.Anonymous {
-		logger.EnableAnonymous()
+		globalLogger.EnableAnonymous()
 	}
 
 	// Fetch address option
@@ -201,14 +199,14 @@ func handleCommonCmdArgs(ctx *cli.Command) {
 
 	globalCertsCADir = &ConfigDir{path: filepath.Join(globalCertsDir.Get(), certsCADir)}
 
-	logger.FatalIf(mkdirAllIgnorePerm(globalCertsCADir.Get()), "Unable to create certs CA directory at %s", globalCertsCADir.Get())
+	globalLogger.FatalIf(mkdirAllIgnorePerm(globalCertsCADir.Get()), "Unable to create certs CA directory at %s", globalCertsCADir.Get())
 
 	// If --console-certs-dir is provided, validate and stash it. The actual TLS
 	// material is loaded later inside loadConsoleTLSConfig once we know whether
 	// --console-address was supplied.
 	if dir := strings.TrimSpace(globalCLIContext.ConsoleCertsDir); dir != "" {
 		abs, err := filepath.Abs(dir)
-		logger.FatalIf(err, "Unable to resolve --console-certs-dir %q", dir)
+		globalLogger.FatalIf(err, "Unable to resolve --console-certs-dir %q", dir)
 		globalConsoleCertsDir = &ConfigDir{path: abs}
 	}
 }
@@ -217,14 +215,14 @@ func handleCommonEnvVars() {
 	var err error
 	globalFSOSync, err = config.ParseBool(env.Get(config.EnvFSOSync, config.EnableOff))
 	if err != nil {
-		logger.Fatal(config.ErrInvalidFSOSyncValue(err), "Invalid OPENSTOR_FS_OSYNC value in environment variable")
+		globalLogger.Fatal(config.ErrInvalidFSOSyncValue(err), "Invalid OPENSTOR_FS_OSYNC value in environment variable")
 	}
 
 	domains := env.Get(config.EnvDomain, "")
 	if len(domains) != 0 {
 		for _, domainName := range strings.Split(domains, config.ValueSeparator) {
 			if _, ok := dns2.IsDomainName(domainName); !ok {
-				logger.Fatal(config.ErrInvalidDomainValue(nil).Msg("Unknown value `%s`", domainName),
+				globalLogger.Fatal(config.ErrInvalidDomainValue(nil).Msg("Unknown value `%s`", domainName),
 					"Invalid OPENSTOR_DOMAIN value in environment variable")
 			}
 			globalDomainNames = append(globalDomainNames, domainName)
@@ -233,7 +231,7 @@ func handleCommonEnvVars() {
 		lcpSuf := lcpSuffix(globalDomainNames)
 		for _, domainName := range globalDomainNames {
 			if domainName == lcpSuf && len(globalDomainNames) > 1 {
-				logger.Fatal(config.ErrOverlappingDomainValue(nil).Msg("Overlapping domains `%s` not allowed", globalDomainNames),
+				globalLogger.Fatal(config.ErrOverlappingDomainValue(nil).Msg("Overlapping domains `%s` not allowed", globalDomainNames),
 					"Invalid OPENSTOR_DOMAIN value in environment variable")
 			}
 		}
@@ -248,7 +246,7 @@ func handleCommonEnvVars() {
 				// Checking if the IP is a DNS entry.
 				addrs, err := net.LookupHost(endpoint)
 				if err != nil {
-					logger.FatalIf(err, "Unable to initialize OpenStor server with [%s] invalid entry found in OPENSTOR_PUBLIC_IPS", endpoint)
+					globalLogger.FatalIf(err, "Unable to initialize OpenStor server with [%s] invalid entry found in OPENSTOR_PUBLIC_IPS", endpoint)
 				}
 				for _, addr := range addrs {
 					domainIPs.Add(addr)
@@ -270,7 +268,7 @@ func handleCommonEnvVars() {
 	if env.IsSet(config.EnvRootUser) || env.IsSet(config.EnvRootPassword) {
 		cred, err := auth.CreateCredentials(env.Get(config.EnvRootUser, ""), env.Get(config.EnvRootPassword, ""))
 		if err != nil {
-			logger.Fatal(config.ErrInvalidCredentials(err),
+			globalLogger.Fatal(config.ErrInvalidCredentials(err),
 				"Unable to validate credentials inherited from the shell environment")
 		}
 		globalActiveCred = cred
@@ -283,7 +281,7 @@ func logStartupMessage(msg string) {
 	if globalConsoleSys != nil {
 		globalConsoleSys.Send(msg, string(logger.All))
 	}
-	logger.StartupMessage(msg)
+	globalLogger.StartupMessage(msg)
 }
 
 func getTLSConfig() (x509Certs []*x509.Certificate, manager *certs.Manager, secureConn bool, err error) {
@@ -357,7 +355,7 @@ func getTLSConfig() (x509Certs []*x509.Certificate, manager *certs.Manager, secu
 		}
 		if err = manager.AddCertificate(certFile, keyFile); err != nil {
 			err = fmt.Errorf("Unable to load TLS certificate '%s,%s': %w", certFile, keyFile, err)
-			logger.LogIf(GlobalContext, err, logger.OpenStor)
+			globalLogger.LogIf(GlobalContext, err, logger.OpenStor)
 		}
 	}
 	secureConn = true
@@ -393,7 +391,7 @@ func loadConsoleTLSConfig() error {
 		mainAbs, mErr := filepath.Abs(mainDir)
 		consoleAbs, cErr := filepath.Abs(dir)
 		if mErr == nil && cErr == nil && mainAbs == consoleAbs {
-			logger.Info("--console-certs-dir matches --certs-dir, console listener will reuse the S3 TLS keypair")
+			globalLogger.Info("--console-certs-dir matches --certs-dir, console listener will reuse the S3 TLS keypair")
 			return nil
 		}
 	}

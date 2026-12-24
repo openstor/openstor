@@ -135,7 +135,7 @@ func validateAdminSignature(ctx context.Context, r *http.Request, region string)
 	if s3Err != ErrNone {
 		reqInfo := (&logger.ReqInfo{}).AppendTags("requestHeaders", dumpRequest(r))
 		ctx := logger.SetReqInfo(ctx, reqInfo)
-		logger.LogIf(ctx, errors.New(getAPIError(s3Err).Description), logger.Application)
+		globalLogger.LogIf(ctx, errors.New(getAPIError(s3Err).Description), logger.Application)
 		return cred, nil, owner, s3Err
 	}
 
@@ -225,7 +225,7 @@ func getClaimsFromToken(token string) (map[string]interface{}, error) {
 	if err != nil {
 		// Base64 decoding fails, we should log to indicate
 		// something is malforming the request sent by client.
-		logger.LogIf(GlobalContext, err, logger.Application)
+		globalLogger.LogIf(GlobalContext, err, logger.Application)
 		return nil, errAuthentication
 	}
 	claims.MapClaims[iampolicy.SessionPolicyName] = string(spBytes)
@@ -306,7 +306,7 @@ func checkRequestAuthTypeCredential(ctx context.Context, r *http.Request, action
 		// To extract region from XML in request body, get copy of request body.
 		payload, err := io.ReadAll(io.LimitReader(r.Body, maxLocationConstraintSize))
 		if err != nil {
-			logger.LogIf(ctx, err, logger.Application)
+			globalLogger.LogIf(ctx, err, logger.Application)
 			return cred, owner, ErrMalformedXML
 		}
 

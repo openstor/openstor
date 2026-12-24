@@ -40,7 +40,6 @@ import (
 	"github.com/openstor/openstor/internal/config/compress"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/crypto"
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
@@ -236,7 +235,7 @@ func pathJoin(elem ...string) string {
 func mustGetUUID() string {
 	u, err := uuid.NewRandom()
 	if err != nil {
-		logger.CriticalIf(GlobalContext, err)
+		globalLogger.CriticalIf(GlobalContext, err)
 	}
 
 	return u.String()
@@ -511,7 +510,7 @@ func getCompressedOffsets(objectInfo ObjectInfo, offset int64) (compressedOffset
 
 	if isEncryptedMultipart(objectInfo) && firstPartIdx > 0 {
 		off, _, _, _, _, err := objectInfo.GetDecryptedRange(partNumberToRangeSpec(objectInfo, firstPartIdx))
-		logger.LogIf(context.Background(), err)
+		globalLogger.LogIf(context.Background(), err)
 		compressedOffset += off
 	}
 	return compressedOffset, offset - skipLength, firstPartIdx
@@ -945,7 +944,7 @@ func compressSelfTest() {
 	}
 	failOnErr := func(err error) {
 		if err != nil {
-			logger.Fatal(errSelfTestFailure, "compress: error on self-test: %v", err)
+			globalLogger.Fatal(errSelfTestFailure, "compress: error on self-test: %v", err)
 		}
 	}
 	const skip = 2<<20 + 511
@@ -960,7 +959,7 @@ func compressSelfTest() {
 	got, err := io.ReadAll(s2Reader)
 	failOnErr(err)
 	if !bytes.Equal(got, data[skip:]) {
-		logger.Fatal(errSelfTestFailure, "compress: self-test roundtrip mismatch.")
+		globalLogger.Fatal(errSelfTestFailure, "compress: self-test roundtrip mismatch.")
 
 	}
 }

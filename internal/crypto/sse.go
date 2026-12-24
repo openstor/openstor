@@ -16,14 +16,12 @@
 package crypto
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
 	"github.com/openstor/openstor-kits/sio"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/fips"
 	"github.com/openstor/openstor/pkg/ioutil"
 )
@@ -94,7 +92,7 @@ func unsealObjectKey(clientKey []byte, metadata map[string]string, bucket, objec
 func EncryptSinglePart(r io.Reader, key ObjectKey) io.Reader {
 	r, err := sio.EncryptReader(r, sio.Config{MinVersion: sio.Version20, Key: key[:], CipherSuites: fips.CipherSuitesDARE()})
 	if err != nil {
-		logger.CriticalIf(context.Background(), errors.New("Unable to encrypt io.Reader using object key"))
+		criticalIf(errors.New("Unable to encrypt io.Reader using object key"))
 	}
 	return r
 }
@@ -116,7 +114,7 @@ func DecryptSinglePart(w io.Writer, offset, length int64, key ObjectKey) io.Writ
 
 	decWriter, err := sio.DecryptWriter(w, sio.Config{Key: key[:], CipherSuites: fips.CipherSuitesDARE()})
 	if err != nil {
-		logger.CriticalIf(context.Background(), errors.New("Unable to decrypt io.Writer using object key"))
+		criticalIf(errors.New("Unable to decrypt io.Writer using object key"))
 	}
 	return decWriter
 }

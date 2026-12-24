@@ -47,7 +47,7 @@ func NewConsoleLogger(_ context.Context) *HTTPConsoleLoggerSys {
 	ps := pubsub.New()
 	return &HTTPConsoleLoggerSys{
 		pubsub:  ps,
-		console: console.New(),
+		console: console.New(globalLogger),
 		logBuf:  ring.New(defaultLogBufferCount),
 	}
 }
@@ -61,7 +61,7 @@ func (sys *HTTPConsoleLoggerSys) SetNodeName(_ string) {
 
 	host, err := xnet.ParseHost(globalLocalNodeName)
 	if err != nil {
-		logger.FatalIf(err, "Unable to start console logging subsystem")
+		globalLogger.FatalIf(err, "Unable to start console logging subsystem")
 	}
 
 	sys.nodeName = host.Name
@@ -77,7 +77,7 @@ func (sys *HTTPConsoleLoggerSys) HasLogListeners() bool {
 func (sys *HTTPConsoleLoggerSys) Subscribe(subCh chan interface{}, doneCh <-chan struct{}, node string, last int, logKind string, filter func(entry interface{}) bool) {
 	// Enable console logging for remote client.
 	if !sys.HasLogListeners() {
-		logger.AddTarget(sys)
+		globalLogger.AddTarget(sys)
 	}
 
 	cnt := 0

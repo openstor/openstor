@@ -204,7 +204,7 @@ func (er erasureObjects) ListMultipartUploads(ctx context.Context, bucket, objec
 			if err == errFileNotFound {
 				return result, nil
 			}
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			return result, toObjectErr(err, bucket, object)
 		}
 		break
@@ -393,7 +393,7 @@ func (er erasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	data := r.Reader
 	// Validate input data size and it can never be less than zero.
 	if data.Size() < -1 {
-		logger.LogIf(ctx, errInvalidArgument, logger.Application)
+		globalLogger.LogIf(ctx, errInvalidArgument, logger.Application)
 		return pi, toObjectErr(errInvalidArgument)
 	}
 

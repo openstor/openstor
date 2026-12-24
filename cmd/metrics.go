@@ -22,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -564,13 +563,13 @@ func metricsHandler() http.Handler {
 	registry := prometheus.NewRegistry()
 
 	err := registry.Register(openstorVersionInfo)
-	logger.LogIf(GlobalContext, err)
+	globalLogger.LogIf(GlobalContext, err)
 
 	err = registry.Register(httpRequestsDuration)
-	logger.LogIf(GlobalContext, err)
+	globalLogger.LogIf(GlobalContext, err)
 
 	err = registry.Register(newOpenStorCollector())
-	logger.LogIf(GlobalContext, err)
+	globalLogger.LogIf(GlobalContext, err)
 
 	gatherers := prometheus.Gatherers{
 		prometheus.DefaultGatherer,

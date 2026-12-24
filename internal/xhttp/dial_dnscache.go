@@ -24,10 +24,6 @@ import (
 	"time"
 )
 
-var randPerm = func(n int) []int {
-	return rand.Perm(n)
-}
-
 // DialContextWithDNSCache is a helper function which returns `net.DialContext` function.
 // It randomly fetches an IP from the DNS cache and dials it by the given dial
 // function. It dials one by one and returns first connected `net.Conn`.
@@ -62,8 +58,12 @@ func DialContextWithDNSCache(cache *DNSCache, baseDialCtx DialContext) DialConte
 			return nil, err
 		}
 
+		perm := cache.randPerm
+		if perm == nil {
+			perm = rand.Perm
+		}
 		var firstErr error
-		for _, randomIndex := range randPerm(len(addrs)) {
+		for _, randomIndex := range perm(len(addrs)) {
 			conn, err := baseDialCtx(ctx, "tcp", net.JoinHostPort(addrs[randomIndex], p))
 			if err == nil {
 				return conn, nil
@@ -95,6 +95,7 @@ type DNSCache struct {
 	lookupHostFn  func(ctx context.Context, host string) ([]string, error)
 	lookupTimeout time.Duration
 	loggerOnce    func(ctx context.Context, err error, id interface{}, errKind ...interface{})
+	randPerm      func(int) []int
 
 	cache    map[string][]string
 	doneOnce sync.Once
@@ -117,6 +118,7 @@ func NewDNSCache(freq time.Duration, lookupTimeout time.Duration, loggerOnce fun
 		lookupHostFn:  net.DefaultResolver.LookupHost,
 		lookupTimeout: lookupTimeout,
 		loggerOnce:    loggerOnce,
+		randPerm:      rand.Perm,
 		cache:         make(map[string][]string, cacheSize),
 		doneCh:        make(chan struct{}),
 	}

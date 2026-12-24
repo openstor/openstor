@@ -21,7 +21,6 @@ import (
 	"errors"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
@@ -51,7 +50,7 @@ func (er erasureObjects) MakeBucketWithLocation(ctx context.Context, bucket stri
 			if storageDisks[index] != nil {
 				if err := storageDisks[index].MakeVol(ctx, bucket); err != nil {
 					if !errors.Is(err, errVolumeExists) {
-						logger.LogIf(ctx, err)
+						globalLogger.LogIf(ctx, err)
 					}
 					return err
 				}

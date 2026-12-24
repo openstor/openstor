@@ -25,7 +25,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	dto "github.com/prometheus/client_model/go"
@@ -829,33 +828,33 @@ func getOpenStorProcMetrics() MetricsGroup {
 			metrics = make([]Metric, 0, 20)
 			p, err := procfs.Self()
 			if err != nil {
-				logger.LogOnceIf(ctx, err, nodeMetricNamespace)
+				globalLogger.LogOnceIf(ctx, err, nodeMetricNamespace)
 				return
 			}
 			var openFDs int
 			openFDs, err = p.FileDescriptorsLen()
 			if err != nil {
-				logger.LogOnceIf(ctx, err, getOpenStorFDOpenMD())
+				globalLogger.LogOnceIf(ctx, err, getOpenStorFDOpenMD())
 				return
 			}
 			l, err := p.Limits()
 			if err != nil {
-				logger.LogOnceIf(ctx, err, getOpenStorFDLimitMD())
+				globalLogger.LogOnceIf(ctx, err, getOpenStorFDLimitMD())
 				return
 			}
 			io, err := p.IO()
 			if err != nil {
-				logger.LogOnceIf(ctx, err, ioSubsystem)
+				globalLogger.LogOnceIf(ctx, err, ioSubsystem)
 				return
 			}
 			stat, err := p.Stat()
 			if err != nil {
-				logger.LogOnceIf(ctx, err, processSubsystem)
+				globalLogger.LogOnceIf(ctx, err, processSubsystem)
 				return
 			}
 			startTime, err := stat.StartTime()
 			if err != nil {
-				logger.LogOnceIf(ctx, err, startTime)
+				globalLogger.LogOnceIf(ctx, err, startTime)
 				return
 			}
 
@@ -945,7 +944,7 @@ func getS3TTFBMetric() MetricsGroup {
 					dtoMetric := &dto.Metric{}
 					err := promMetric.Write(dtoMetric)
 					if err != nil {
-						logger.LogIf(GlobalContext, err)
+						globalLogger.LogIf(GlobalContext, err)
 						return
 					}
 					h := dtoMetric.GetHistogram()
@@ -1562,7 +1561,7 @@ func metricsServerHandler() http.Handler {
 	// Report all other metrics
 	err := registry.Register(newOpenStorClusterCollector())
 	if err != nil {
-		logger.CriticalIf(GlobalContext, err)
+		globalLogger.CriticalIf(GlobalContext, err)
 	}
 	// DefaultGatherers include golang metrics and process metrics.
 	gatherers := prometheus.Gatherers{
@@ -1583,18 +1582,18 @@ func metricsNodeHandler() http.Handler {
 
 	err := registry.Register(newOpenStorCollectorV2(GetSingleNodeGenerators))
 	if err != nil {
-		logger.CriticalIf(GlobalContext, err)
+		globalLogger.CriticalIf(GlobalContext, err)
 	}
 	err = registry.Register(prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{
 		Namespace:    openstorNamespace,
 		ReportErrors: true,
 	}))
 	if err != nil {
-		logger.CriticalIf(GlobalContext, err)
+		globalLogger.CriticalIf(GlobalContext, err)
 	}
 	err = registry.Register(prometheus.NewGoCollector())
 	if err != nil {
-		logger.CriticalIf(GlobalContext, err)
+		globalLogger.CriticalIf(GlobalContext, err)
 	}
 	gatherers := prometheus.Gatherers{
 		registry,

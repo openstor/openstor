@@ -26,7 +26,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
@@ -45,9 +44,10 @@ type Target struct {
 	// Authorization token for `endpoint`
 	authToken string
 	// User-Agent to be set on each log to `endpoint`
-	userAgent string
-	logKind   string
-	client    http.Client
+	userAgent  string
+	logKind    string
+	client     http.Client
+	loggerOnce func(ctx context.Context, err error, id interface{}, errKind ...interface{})
 }
 
 // Endpoint returns the backend endpoint
@@ -130,21 +130,23 @@ func (h *Target) startHTTPLogger() {
 			resp, err := h.client.Do(req)
 			cancel()
 			if err != nil {
-				logger.LogOnceIf(ctx, fmt.Errorf("%s returned '%w', please check your endpoint configuration",
-					h.endpoint, err), h.endpoint)
+				if h.loggerOnce != nil {
+					h.loggerOnce(ctx, fmt.Errorf("%s returned '%w', please check your endpoint configuration",
+						h.endpoint, err), h.endpoint)
+				}
 				continue
 			}
 
 			// Drain any response.
 			xhttp.DrainBody(resp.Body)
 
-			if resp.StatusCode != http.StatusOK {
+			if resp.StatusCode != http.StatusOK && h.loggerOnce != nil {
 				switch resp.StatusCode {
 				case http.StatusForbidden:
-					logger.LogOnceIf(ctx, fmt.Errorf("%s returned '%s', please check if your auth token is correctly set",
+					h.loggerOnce(ctx, fmt.Errorf("%s returned '%s', please check if your auth token is correctly set",
 						h.endpoint, resp.Status), h.endpoint)
 				default:
-					logger.LogOnceIf(ctx, fmt.Errorf("%s returned '%s', please check your endpoint configuration",
+					h.loggerOnce(ctx, fmt.Errorf("%s returned '%s', please check your endpoint configuration",
 						h.endpoint, resp.Status), h.endpoint)
 				}
 			}
@@ -196,6 +198,13 @@ func WithTransport(transport *http.Transport) Option {
 		t.client = http.Client{
 			Transport: transport,
 		}
+	}
+}
+
+// WithLogOnceFunc sets the de-duplicated error logging callback.
+func WithLogOnceFunc(loggerOnce func(ctx context.Context, err error, id interface{}, errKind ...interface{})) Option {
+	return func(t *Target) {
+		t.loggerOnce = loggerOnce
 	}
 }
 

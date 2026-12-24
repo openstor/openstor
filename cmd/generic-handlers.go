@@ -452,7 +452,7 @@ func addSecurityHeaders(h http.Handler) http.Handler {
 }
 
 // criticalErrorHandler handles critical server failures caused by
-// `panic(logger.ErrCritical)` as done by `logger.CriticalIf`.
+// `panic(logger.ErrCritical)` as done by `globalLogger.CriticalIf`.
 //
 // It should be always the first / highest HTTP handler.
 //

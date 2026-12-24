@@ -30,7 +30,6 @@ import (
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/config/storageclass"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/color"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
@@ -563,7 +562,7 @@ func formatErasureFixLocalDeploymentID(endpoints Endpoints, storageDisks []Stora
 				format.ID = refFormat.ID
 				// Heal the drive if we fixed its deployment ID.
 				if err := saveFormatErasure(storageDisks[index], format, true); err != nil {
-					logger.LogIf(GlobalContext, err)
+					globalLogger.LogIf(GlobalContext, err)
 					return fmt.Errorf("Unable to save format.json, %w", err)
 				}
 			}
@@ -859,13 +858,13 @@ func initFormatErasure(ctx context.Context, storageDisks []StorageAPI, setCount,
 						if len(hostCount) == 1 {
 							return
 						}
-						logger.Info(" * Set %v:", i+1)
+						globalLogger.Info(" * Set %v:", i+1)
 						for j := 0; j < setDriveCount; j++ {
 							disk := storageDisks[i*setDriveCount+j]
-							logger.Info("   - Drive: %s", disk.String())
+							globalLogger.Info("   - Drive: %s", disk.String())
 						}
 					})
-					logger.Info(color.Yellow("WARNING:")+" Host %v has more than %v drives of set. "+
+					globalLogger.Info(color.Yellow("WARNING:")+" Host %v has more than %v drives of set. "+
 						"A host failure will result in data becoming unavailable.", host, wantAtMost)
 				}
 			}

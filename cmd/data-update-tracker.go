@@ -32,7 +32,6 @@ import (
 	"time"
 
 	"github.com/bits-and-blooms/bloom/v3"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 )
@@ -140,7 +139,7 @@ func (b *bloomFilter) bytes() []byte {
 	var buf bytes.Buffer
 	_, err := b.WriteTo(&buf)
 	if err != nil {
-		logger.LogIf(GlobalContext, err)
+		globalLogger.LogIf(GlobalContext, err)
 		return nil
 	}
 	return buf.Bytes()
@@ -227,7 +226,7 @@ func (d *dataUpdateTracker) latestWithDir(dir string) uint64 {
 // All of these will exit when the context is canceled.
 func (d *dataUpdateTracker) start(ctx context.Context, drives ...string) {
 	if len(drives) <= 0 {
-		logger.LogIf(ctx, errors.New("dataUpdateTracker.start: No drives specified"))
+		globalLogger.LogIf(ctx, errors.New("dataUpdateTracker.start: No drives specified"))
 		return
 	}
 	d.load(ctx, drives...)
@@ -244,7 +243,7 @@ func (d *dataUpdateTracker) start(ctx context.Context, drives ...string) {
 // If object is shared the caller should lock it.
 func (d *dataUpdateTracker) load(ctx context.Context, drives ...string) {
 	if len(drives) <= 0 {
-		logger.LogIf(ctx, errors.New("dataUpdateTracker.load: No drives specified"))
+		globalLogger.LogIf(ctx, errors.New("dataUpdateTracker.load: No drives specified"))
 		return
 	}
 	for _, drive := range drives {
@@ -255,12 +254,12 @@ func (d *dataUpdateTracker) load(ctx context.Context, drives ...string) {
 			if osIsNotExist(err) {
 				continue
 			}
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		err = d.deserialize(f, d.Saved)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		f.Close()
 	}
@@ -303,14 +302,14 @@ func (d *dataUpdateTracker) startSaver(ctx context.Context, interval time.Durati
 		d.dirty = false
 		d.mu.Unlock()
 		if err != nil {
-			logger.LogIf(ctx, err, "Error serializing usage tracker data")
+			globalLogger.LogIf(ctx, err, "Error serializing usage tracker data")
 			if exit {
 				return
 			}
 			continue
 		}
 		if buf.Len() == 0 {
-			logger.LogIf(ctx, errors.New("zero sized output, skipping save"))
+			globalLogger.LogIf(ctx, errors.New("zero sized output, skipping save"))
 			continue
 		}
 		for _, drive := range drives {
@@ -320,7 +319,7 @@ func (d *dataUpdateTracker) startSaver(ctx context.Context, interval time.Durati
 				if osIsNotExist(err) {
 					continue
 				}
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				continue
 			}
 		}
@@ -346,7 +345,7 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 	// Version
 	if err := o.WriteByte(dataUpdateTrackerVersion); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
@@ -354,7 +353,7 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 	binary.LittleEndian.PutUint64(tmp[:], uint64(d.Saved.Unix()))
 	if _, err := o.Write(tmp[:]); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
@@ -363,14 +362,14 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 	binary.LittleEndian.PutUint64(tmp[:], d.Current.idx)
 	if _, err := o.Write(tmp[:]); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
 
 	if _, err := d.Current.bf.WriteTo(o); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
@@ -379,7 +378,7 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 	binary.LittleEndian.PutUint64(tmp[:], uint64(len(d.History)))
 	if _, err := o.Write(tmp[:]); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
@@ -389,14 +388,14 @@ func (d *dataUpdateTracker) serialize(dst io.Writer) (err error) {
 		binary.LittleEndian.PutUint64(tmp[:], bf.idx)
 		if _, err := o.Write(tmp[:]); err != nil {
 			if d.debug {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 			return err
 		}
 
 		if _, err := bf.bf.WriteTo(o); err != nil {
 			if d.debug {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 			return err
 		}
@@ -414,7 +413,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 	if _, err := io.ReadFull(src, tmp[:1]); err != nil {
 		if d.debug {
 			if err != io.EOF {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 		}
 		return err
@@ -430,7 +429,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 	// Timestamp.
 	if _, err := io.ReadFull(src, tmp[:8]); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
@@ -442,7 +441,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 	// Current
 	if _, err := io.ReadFull(src, tmp[:8]); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
@@ -450,7 +449,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 	dst.Current.bf = emptyBloomFilter()
 	if _, err := dst.Current.bf.ReadFrom(src); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
@@ -458,7 +457,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 	// History
 	if _, err := io.ReadFull(src, tmp[:8]); err != nil {
 		if d.debug {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 		}
 		return err
 	}
@@ -467,7 +466,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 	for i, e := range dst.History {
 		if _, err := io.ReadFull(src, tmp[:8]); err != nil {
 			if d.debug {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 			return err
 		}
@@ -475,7 +474,7 @@ func (d *dataUpdateTracker) deserialize(src io.Reader, newerThan time.Time) erro
 		e.bf = emptyBloomFilter()
 		if _, err := e.bf.ReadFrom(src); err != nil {
 			if d.debug {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 			return err
 		}
@@ -591,7 +590,7 @@ func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint6
 			if d.Current.idx == idx {
 				// Merge current.
 				err := bf.Merge(d.Current.bf.BloomFilter)
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 				if err != nil {
 					bfr.Complete = false
 				}
@@ -605,7 +604,7 @@ func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint6
 		err := bf.Merge(v.bf.BloomFilter)
 		if err != nil {
 			bfr.Complete = false
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		bfr.NewestIdx = idx
@@ -613,7 +612,7 @@ func (d *dataUpdateTracker) filterFrom(ctx context.Context, oldest, newest uint6
 	var dst bytes.Buffer
 	_, err := bf.WriteTo(&dst)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return nil
 	}
 	bfr.Filter = dst.Bytes()

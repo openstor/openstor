@@ -36,7 +36,6 @@ import (
 	jwtreq "github.com/dgrijalva/jwt-go/request"
 	"github.com/openstor/openstor/internal/config"
 	xjwt "github.com/openstor/openstor/internal/jwt"
-	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
@@ -152,7 +151,7 @@ func (s *storageRESTServer) DiskInfoHandler(w http.ResponseWriter, r *http.Reque
 		info.Error = err.Error()
 	}
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(r.Context(), msgp.Encode(w, &info))
+	globalLogger.LogIf(r.Context(), msgp.Encode(w, &info))
 }
 
 func (s *storageRESTServer) NSScannerHandler(w http.ResponseWriter, r *http.Request) {
@@ -165,7 +164,7 @@ func (s *storageRESTServer) NSScannerHandler(w http.ResponseWriter, r *http.Requ
 	var cache dataUsageCache
 	err := cache.deserialize(r.Body)
 	if err != nil {
-		logger.LogIf(r.Context(), err)
+		globalLogger.LogIf(r.Context(), err)
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -214,7 +213,7 @@ func (s *storageRESTServer) ListVolsHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(r.Context(), msgp.Encode(w, VolsInfo(infos)))
+	globalLogger.LogIf(r.Context(), msgp.Encode(w, VolsInfo(infos)))
 }
 
 // StatVolHandler - stat a volume.
@@ -229,7 +228,7 @@ func (s *storageRESTServer) StatVolHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer w.(http.Flusher).Flush()
-	logger.LogIf(r.Context(), msgp.Encode(w, &info))
+	globalLogger.LogIf(r.Context(), msgp.Encode(w, &info))
 }
 
 // DeleteVolumeHandler - delete a volume.
@@ -338,7 +337,7 @@ func (s *storageRESTServer) ReadVersionHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	logger.LogIf(r.Context(), msgp.Encode(w, &fi))
+	globalLogger.LogIf(r.Context(), msgp.Encode(w, &fi))
 }
 
 // WriteMetadata write new updated metadata.
@@ -570,7 +569,7 @@ func (s *storageRESTServer) ReadFileStreamHandler(w http.ResponseWriter, r *http
 	w.Header().Set(xhttp.ContentLength, strconv.Itoa(length))
 	if _, err = io.Copy(w, rc); err != nil {
 		if !xnet.IsNetworkOrHostDown(err, true) { // do not need to log disconnected clients
-			logger.LogIf(r.Context(), err)
+			globalLogger.LogIf(r.Context(), err)
 		}
 		return
 	}
@@ -1006,7 +1005,7 @@ func (s *storageRESTServer) VerifyFileHandler(w http.ResponseWriter, r *http.Req
 // Do not like it :-(
 func logFatalErrs(err error, endpoint Endpoint, exit bool) {
 	if errors.Is(err, errMinDiskSize) {
-		logger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", err.Error()), "Unable to initialize backend")
+		globalLogger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", err.Error()), "Unable to initialize backend")
 	} else if errors.Is(err, errUnsupportedDisk) {
 		var hint string
 		if endpoint.URL != nil {
@@ -1014,7 +1013,7 @@ func logFatalErrs(err error, endpoint Endpoint, exit bool) {
 		} else {
 			hint = "Disks do not support O_DIRECT flags, OpenStor erasure coding requires filesystems with O_DIRECT support"
 		}
-		logger.Fatal(config.ErrUnsupportedBackend(err).Hint("%s", hint), "Unable to initialize backend")
+		globalLogger.Fatal(config.ErrUnsupportedBackend(err).Hint("%s", hint), "Unable to initialize backend")
 	} else if errors.Is(err, errDiskNotDir) {
 		var hint string
 		if endpoint.URL != nil {
@@ -1022,7 +1021,7 @@ func logFatalErrs(err error, endpoint Endpoint, exit bool) {
 		} else {
 			hint = "Disks are not directories, OpenStor erasure coding needs directories"
 		}
-		logger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", hint), "Unable to initialize backend")
+		globalLogger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", hint), "Unable to initialize backend")
 	} else if errors.Is(err, errFileAccessDenied) {
 		// Show a descriptive error with a hint about how to fix it.
 		var username string
@@ -1038,24 +1037,24 @@ func logFatalErrs(err error, endpoint Endpoint, exit bool) {
 		} else {
 			hint = fmt.Sprintf("Run the following command to add write permissions: `sudo chown -R %s. <path> && sudo chmod u+rxw <path>`", username)
 		}
-		logger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", hint), "Unable to initialize backend")
+		globalLogger.Fatal(config.ErrUnableToWriteInBackend(err).Hint("%s", hint), "Unable to initialize backend")
 	} else if errors.Is(err, errFaultyDisk) {
 		if !exit {
-			logger.LogIf(GlobalContext, fmt.Errorf("disk is faulty at %s, please replace the drive - disk will be offline", endpoint))
+			globalLogger.LogIf(GlobalContext, fmt.Errorf("disk is faulty at %s, please replace the drive - disk will be offline", endpoint))
 		} else {
-			logger.Fatal(err, "Unable to initialize backend")
+			globalLogger.Fatal(err, "Unable to initialize backend")
 		}
 	} else if errors.Is(err, errDiskFull) {
 		if !exit {
-			logger.LogIf(GlobalContext, fmt.Errorf("disk is already full at %s, incoming I/O will fail - disk will be offline", endpoint))
+			globalLogger.LogIf(GlobalContext, fmt.Errorf("disk is already full at %s, incoming I/O will fail - disk will be offline", endpoint))
 		} else {
-			logger.Fatal(err, "Unable to initialize backend")
+			globalLogger.Fatal(err, "Unable to initialize backend")
 		}
 	} else {
 		if !exit {
-			logger.LogIf(GlobalContext, fmt.Errorf("disk returned an unexpected error at %s, please investigate - disk will be offline", endpoint))
+			globalLogger.LogIf(GlobalContext, fmt.Errorf("disk returned an unexpected error at %s, please investigate - disk will be offline", endpoint))
 		} else {
-			logger.Fatal(err, "Unable to initialize backend")
+			globalLogger.Fatal(err, "Unable to initialize backend")
 		}
 	}
 }

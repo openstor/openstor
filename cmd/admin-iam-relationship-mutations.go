@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -121,7 +120,7 @@ func signedRelationshipCondition(r *http.Request) (string, string, time.Time, er
 }
 func (a adminAPIHandlers) IAMRelationshipBindings(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMRelationshipBindings")
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	w.Header().Set("Cache-Control", "no-store")
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	kind, target := query.Get("kind"), query.Get("target")

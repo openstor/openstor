@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
@@ -148,7 +147,7 @@ func (sys *IAMSys) nativeRelationshipsLocked(kind, target string, now time.Time)
 
 func (a adminAPIHandlers) IAMRelationships(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMRelationships")
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	w.Header().Set("Cache-Control", "no-store")
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	kind, target := query.Get("kind"), query.Get("target")

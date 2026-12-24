@@ -52,7 +52,7 @@ func (fsi *fsIOPool) lookupToRead(path string) (*lock.RLockedFile, bool) {
 			// Log this as an error.
 			reqInfo := (&logger.ReqInfo{}).AppendTags("path", path)
 			ctx := logger.SetReqInfo(GlobalContext, reqInfo)
-			logger.LogIf(ctx, errUnexpected)
+			globalLogger.LogIf(ctx, errUnexpected)
 
 			// Purge the cached lock path from map.
 			delete(fsi.readersMap, path)

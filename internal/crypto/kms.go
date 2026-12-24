@@ -16,7 +16,6 @@ package crypto
 
 import (
 	"bytes"
-	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -25,7 +24,6 @@ import (
 	"path"
 
 	"github.com/openstor/openstor-kits/sio"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/kms"
 )
 
@@ -74,7 +72,7 @@ func (m *masterKeyKMS) GenerateKey(keyID string, ctx Context) (kms.DEK, error) {
 
 	var key [32]byte
 	if _, err := io.ReadFull(rand.Reader, key[:]); err != nil {
-		logger.CriticalIf(context.Background(), errOutOfEntropy)
+		criticalIf(errOutOfEntropy)
 	}
 
 	var (
@@ -82,7 +80,7 @@ func (m *masterKeyKMS) GenerateKey(keyID string, ctx Context) (kms.DEK, error) {
 		derivedKey = m.deriveKey(keyID, ctx)
 	)
 	if n, err := sio.Encrypt(&buffer, bytes.NewReader(key[:]), sio.Config{Key: derivedKey[:]}); err != nil || n != 64 {
-		logger.CriticalIf(context.Background(), errors.New("KMS: unable to encrypt data key"))
+		criticalIf(errors.New("KMS: unable to encrypt data key"))
 	}
 	return kms.DEK{
 		KeyID:      m.keyID,

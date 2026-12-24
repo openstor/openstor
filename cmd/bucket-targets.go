@@ -32,7 +32,6 @@ import (
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor/internal/crypto"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/versioning"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -506,7 +505,7 @@ func (sys *BucketTargetSys) load(ctx context.Context, buckets []BucketInfo, _ Ob
 	for _, bucket := range buckets {
 		cfg, err := globalBucketMetadataSys.GetBucketTargetsConfig(bucket.Name)
 		if err != nil {
-			logger.LogIf(ctx, err)
+			globalLogger.LogIf(ctx, err)
 			continue
 		}
 		sys.UpdateAllTargets(bucket.Name, cfg)

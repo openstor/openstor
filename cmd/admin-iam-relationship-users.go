@@ -14,7 +14,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
@@ -239,7 +238,7 @@ func (sys *IAMSys) mutateNativeRelationshipUser(ctx context.Context, args iamRel
 }
 func (a adminAPIHandlers) IAMRelationshipUsers(w http.ResponseWriter, r *http.Request) {
 	ctx := newContext(r, w, "IAMRelationshipUsers")
-	defer logger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
+	defer globalLogger.AuditLog(ctx, w, r, mustGetClaimsFromToken(r))
 	w.Header().Set("Cache-Control", "no-store")
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	target := query.Get("target")

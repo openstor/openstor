@@ -30,7 +30,6 @@ import (
 
 	"github.com/dustin/go-humanize"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -254,7 +253,7 @@ func initAutoHeal(ctx context.Context, objAPI ObjectLayer) {
 	globalBackgroundHealState.pushHealLocalDisks(getLocalDisksToHeal()...)
 
 	if drivesToHeal := globalBackgroundHealState.healDriveCount(); drivesToHeal > 0 {
-		logger.Info(fmt.Sprintf("Found drives to heal %d, waiting until %s to heal the content...",
+		globalLogger.Info(fmt.Sprintf("Found drives to heal %d, waiting until %s to heal the content...",
 			drivesToHeal, defaultMonitorNewDiskInterval))
 
 		// Heal any disk format and metadata early, if possible.
@@ -263,7 +262,7 @@ func initAutoHeal(ctx context.Context, objAPI ObjectLayer) {
 			if newObjectLayerFn() != nil {
 				// log only in situations, when object layer
 				// has fully initialized.
-				logger.LogIf(bgSeq.ctx, err)
+				globalLogger.LogIf(bgSeq.ctx, err)
 			}
 		}
 	}
@@ -272,7 +271,7 @@ func initAutoHeal(ctx context.Context, objAPI ObjectLayer) {
 		if newObjectLayerFn() != nil {
 			// log only in situations, when object layer
 			// has fully initialized.
-			logger.LogIf(bgSeq.ctx, err)
+			globalLogger.LogIf(bgSeq.ctx, err)
 		}
 	}
 
@@ -333,7 +332,7 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 				// Ensure that reformatting disks is finished
 				bgSeq.sourceCh <- healSource{bucket: nopHeal}
 
-				logger.Info(fmt.Sprintf("Found drives to heal %d, proceeding to heal content...",
+				globalLogger.Info(fmt.Sprintf("Found drives to heal %d, proceeding to heal content...",
 					len(healDisks)))
 
 				erasureSetInPoolDisksToHeal = make([]map[int][]StorageAPI, len(z.serverPools))
@@ -406,19 +405,19 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 					go func(setIndex int, disks []StorageAPI) {
 						defer wg.Done()
 						for _, disk := range disks {
-							logger.Info("Healing disk '%v' on %s pool", disk, humanize.Ordinal(i+1))
+							globalLogger.Info("Healing disk '%v' on %s pool", disk, humanize.Ordinal(i+1))
 
 							// So someone changed the drives underneath, healing tracker missing.
 							tracker, err := loadHealingTracker(ctx, disk)
 							if err != nil {
-								logger.Info("Healing tracker missing on '%s', disk was swapped again on %s pool", disk, humanize.Ordinal(i+1))
+								globalLogger.Info("Healing tracker missing on '%s', disk was swapped again on %s pool", disk, humanize.Ordinal(i+1))
 								tracker = newHealingTracker(disk)
 							}
 
 							tracker.PoolIndex, tracker.SetIndex, tracker.DiskIndex = disk.GetDiskLoc()
 							tracker.setQueuedBuckets(buckets)
 							if err := tracker.save(ctx); err != nil {
-								logger.LogIf(ctx, err)
+								globalLogger.LogIf(ctx, err)
 								// Unable to write healing tracker, permission denied or some
 								// other unexpected error occurred. Proceed to look for new
 								// disks to be healed again, we cannot proceed further.
@@ -427,15 +426,15 @@ func monitorLocalDisksAndHeal(ctx context.Context, z *erasureServerPools, bgSeq 
 
 							err = z.serverPools[i].sets[setIndex].healErasureSet(ctx, buckets, tracker)
 							if err != nil {
-								logger.LogIf(ctx, err)
+								globalLogger.LogIf(ctx, err)
 								continue
 							}
 
-							logger.Info("Healing disk '%s' on %s pool complete", disk, humanize.Ordinal(i+1))
+							globalLogger.Info("Healing disk '%s' on %s pool complete", disk, humanize.Ordinal(i+1))
 							var buf bytes.Buffer
 							tracker.printTo(&buf)
-							logger.Info("Summary:\n%s", buf.String())
-							logger.LogIf(ctx, tracker.delete(ctx))
+							globalLogger.Info("Summary:\n%s", buf.String())
+							globalLogger.LogIf(ctx, tracker.delete(ctx))
 
 							// Only upon success pop the healed disk.
 							globalBackgroundHealState.popHealLocalDisks(disk.Endpoint())

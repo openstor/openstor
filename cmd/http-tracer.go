@@ -76,7 +76,7 @@ func (r *recordRequest) Data() []byte {
 		return r.buf.Bytes()
 	}
 	// ... otherwise we return <BODY> placeholder
-	return logger.BodyPlaceHolder
+	return logger.BodyPlaceHolder()
 }
 
 // getOpName sanitizes the operation name for mc
@@ -240,7 +240,7 @@ func TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) trace.Info {
 	// 415 side-effect for unsupported encodings.
 	rawReqBody := c.Request().Body()
 	reqBodyLen := len(rawReqBody)
-	reqBody := logger.BodyPlaceHolder
+	reqBody := logger.BodyPlaceHolder()
 	if logBody {
 		cp := make([]byte, len(rawReqBody))
 		copy(cp, rawReqBody)
@@ -267,7 +267,7 @@ func TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) trace.Info {
 		status = http.StatusOK
 	}
 
-	respBody := logger.BodyPlaceHolder
+	respBody := logger.BodyPlaceHolder()
 	respBodyLen := 0
 	// Avoid touching the buffered body when the response is streamed
 	// (SetBodyStream); reading it there would drain the stream before the

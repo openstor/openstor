@@ -27,7 +27,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openstor/openstor/internal/logger"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 )
 
@@ -118,7 +117,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 		if err != nil {
 			// Folder could have gone away in-between
 			if err != errVolumeNotFound && err != errFileNotFound {
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 			if opts.ReportNotFound && err == errFileNotFound && current == opts.BaseDir {
 				return errFileNotFound
@@ -157,7 +156,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 				var meta metaCacheEntry
 				meta.metadata, err = xioutil.ReadFile(pathJoin(volumeDir, current, entry))
 				if err != nil {
-					logger.LogIf(ctx, err)
+					globalLogger.LogIf(ctx, err)
 					continue
 				}
 				meta.metadata = xlMetaV2TrimData(meta.metadata)
@@ -195,7 +194,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 					if len(opts.ForwardTo) > 0 && strings.HasPrefix(opts.ForwardTo, pop) {
 						forward = strings.TrimPrefix(opts.ForwardTo, pop)
 					}
-					logger.LogIf(ctx, scanDir(pop))
+					globalLogger.LogIf(ctx, scanDir(pop))
 				}
 				dirStack = dirStack[:len(dirStack)-1]
 			}
@@ -226,7 +225,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 			case isSysErrNotDir(err):
 				// skip
 			default:
-				logger.LogIf(ctx, err)
+				globalLogger.LogIf(ctx, err)
 			}
 		}
 		// If directory entry left on stack, pop it now.
@@ -239,7 +238,7 @@ func (s *xlStorage) WalkDir(ctx context.Context, opts WalkDirOptions, wr io.Writ
 				if len(opts.ForwardTo) > 0 && strings.HasPrefix(opts.ForwardTo, pop) {
 					forward = strings.TrimPrefix(opts.ForwardTo, pop)
 				}
-				logger.LogIf(ctx, scanDir(pop))
+				globalLogger.LogIf(ctx, scanDir(pop))
 			}
 			dirStack = dirStack[:len(dirStack)-1]
 		}
@@ -270,7 +269,7 @@ func (client *storageRESTClient) WalkDir(ctx context.Context, opts WalkDirOption
 	values.Set(storageRESTForwardFilter, opts.ForwardTo)
 	respBody, err := client.call(ctx, storageRESTMethodWalkDir, values, nil, -1)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return err
 	}
 	return waitForHTTPStream(respBody, wr)

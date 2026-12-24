@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -134,7 +133,7 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI ObjectLayer, bucket s
 
 	// Walk through all objects
 	if err := objectAPI.Walk(ctx, bucket, "", objInfoCh, ObjectOptions{WalkVersions: versioned}); err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return
 	}
 
@@ -144,7 +143,7 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI ObjectLayer, bucket s
 	// irrelevant.
 	scorer, err := newQuotaObjectScorer(toFree, time.Now().Unix(), 1)
 	if err != nil {
-		logger.LogIf(ctx, err)
+		globalLogger.LogIf(ctx, err)
 		return
 	}
 
@@ -199,7 +198,7 @@ func enforceFIFOQuotaBucket(ctx context.Context, objectAPI ObjectLayer, bucket s
 		})
 		for i := range deleteErrs {
 			if deleteErrs[i] != nil {
-				logger.LogIf(ctx, deleteErrs[i])
+				globalLogger.LogIf(ctx, deleteErrs[i])
 				continue
 			}
 

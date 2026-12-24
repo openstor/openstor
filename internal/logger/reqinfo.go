@@ -18,7 +18,6 @@ package logger
 
 import (
 	"context"
-	"fmt"
 	"sync"
 )
 
@@ -122,7 +121,6 @@ func (r *ReqInfo) GetTagsMap() map[string]interface{} {
 // SetReqInfo sets ReqInfo in the context.
 func SetReqInfo(ctx context.Context, req *ReqInfo) context.Context {
 	if ctx == nil {
-		LogIf(context.Background(), fmt.Errorf("context is nil"))
 		return nil
 	}
 	return context.WithValue(ctx, contextLogKey, req)
