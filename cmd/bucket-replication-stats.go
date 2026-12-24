@@ -18,6 +18,7 @@ package cmd
 
 import (
 	"context"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"sync"
 	"sync/atomic"
 
@@ -25,20 +26,11 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/replication"
 )
 
-func (b *BucketReplicationStats) hasReplicationUsage() bool {
-	return b.PendingSize > 0 ||
-		b.FailedSize > 0 ||
-		b.ReplicatedSize > 0 ||
-		b.ReplicaSize > 0 ||
-		b.PendingCount > 0 ||
-		b.FailedCount > 0
-}
-
 // ReplicationStats holds the global in-memory replication stats
 type ReplicationStats struct {
 	sync.RWMutex
-	Cache      map[string]*BucketReplicationStats
-	UsageCache map[string]*BucketReplicationStats // initial usage
+	Cache      map[string]*xl.BucketReplicationStats
+	UsageCache map[string]*xl.BucketReplicationStats // initial usage
 }
 
 // Delete deletes in-memory replication statistics for a bucket.
@@ -63,7 +55,7 @@ func (r *ReplicationStats) Update(bucket string, n int64, status, prevStatus rep
 	r.RLock()
 	b, ok := r.Cache[bucket]
 	if !ok {
-		b = &BucketReplicationStats{}
+		b = &xl.BucketReplicationStats{}
 	}
 	r.RUnlock()
 	switch status {
@@ -112,9 +104,9 @@ func (r *ReplicationStats) Update(bucket string, n int64, status, prevStatus rep
 }
 
 // GetInitialUsage get replication metrics available at the time of cluster initialization
-func (r *ReplicationStats) GetInitialUsage(bucket string) BucketReplicationStats {
+func (r *ReplicationStats) GetInitialUsage(bucket string) xl.BucketReplicationStats {
 	if r == nil {
-		return BucketReplicationStats{}
+		return xl.BucketReplicationStats{}
 	}
 
 	r.RLock()
@@ -122,9 +114,9 @@ func (r *ReplicationStats) GetInitialUsage(bucket string) BucketReplicationStats
 
 	st, ok := r.UsageCache[bucket]
 	if !ok {
-		return BucketReplicationStats{}
+		return xl.BucketReplicationStats{}
 	}
-	return BucketReplicationStats{
+	return xl.BucketReplicationStats{
 		PendingSize:    atomic.LoadUint64(&st.PendingSize),
 		FailedSize:     atomic.LoadUint64(&st.FailedSize),
 		ReplicatedSize: atomic.LoadUint64(&st.ReplicatedSize),
@@ -135,9 +127,9 @@ func (r *ReplicationStats) GetInitialUsage(bucket string) BucketReplicationStats
 }
 
 // Get replication metrics for a bucket from this node since this node came up.
-func (r *ReplicationStats) Get(bucket string) BucketReplicationStats {
+func (r *ReplicationStats) Get(bucket string) xl.BucketReplicationStats {
 	if r == nil {
-		return BucketReplicationStats{}
+		return xl.BucketReplicationStats{}
 	}
 
 	r.RLock()
@@ -145,10 +137,10 @@ func (r *ReplicationStats) Get(bucket string) BucketReplicationStats {
 
 	st, ok := r.Cache[bucket]
 	if !ok {
-		return BucketReplicationStats{}
+		return xl.BucketReplicationStats{}
 	}
 
-	return BucketReplicationStats{
+	return xl.BucketReplicationStats{
 		PendingSize:    atomic.LoadUint64(&st.PendingSize),
 		FailedSize:     atomic.LoadUint64(&st.FailedSize),
 		ReplicatedSize: atomic.LoadUint64(&st.ReplicatedSize),
@@ -161,8 +153,8 @@ func (r *ReplicationStats) Get(bucket string) BucketReplicationStats {
 // NewReplicationStats initialize in-memory replication statistics
 func NewReplicationStats(ctx context.Context, objectAPI types.ObjectLayer) *ReplicationStats {
 	st := &ReplicationStats{
-		Cache:      make(map[string]*BucketReplicationStats),
-		UsageCache: make(map[string]*BucketReplicationStats),
+		Cache:      make(map[string]*xl.BucketReplicationStats),
+		UsageCache: make(map[string]*xl.BucketReplicationStats),
 	}
 
 	dataUsageInfo, err := cmdXLRuntime().LoadDataUsageFromBackend(ctx, objectAPI)
@@ -176,7 +168,7 @@ func NewReplicationStats(ctx context.Context, objectAPI types.ObjectLayer) *Repl
 	}
 
 	for bucket, usage := range dataUsageInfo.BucketsUsage {
-		b := &BucketReplicationStats{
+		b := &xl.BucketReplicationStats{
 			PendingSize:    usage.ReplicationPendingSize,
 			FailedSize:     usage.ReplicationFailedSize,
 			ReplicatedSize: usage.ReplicatedSize,
@@ -184,7 +176,7 @@ func NewReplicationStats(ctx context.Context, objectAPI types.ObjectLayer) *Repl
 			PendingCount:   usage.ReplicationPendingCount,
 			FailedCount:    usage.ReplicationFailedCount,
 		}
-		if b.hasReplicationUsage() {
+		if b.HasReplicationUsage() {
 			st.UsageCache[bucket] = b
 		}
 	}

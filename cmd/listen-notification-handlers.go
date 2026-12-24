@@ -67,39 +67,39 @@ func (api objectAPIHandlers) ListenNotificationHandler(w http.ResponseWriter, r 
 	values := r.URL.Query()
 
 	var prefix string
-	if len(values[peerRESTListenPrefix]) > 1 {
+	if len(values[xl.PeerRESTListenPrefix]) > 1 {
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrFilterNamePrefix), r.URL)
 		return
 	}
 
-	if len(values[peerRESTListenPrefix]) == 1 {
-		if err := event.ValidateFilterRuleValue(values[peerRESTListenPrefix][0]); err != nil {
+	if len(values[xl.PeerRESTListenPrefix]) == 1 {
+		if err := event.ValidateFilterRuleValue(values[xl.PeerRESTListenPrefix][0]); err != nil {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
 		}
 
-		prefix = values[peerRESTListenPrefix][0]
+		prefix = values[xl.PeerRESTListenPrefix][0]
 	}
 
 	var suffix string
-	if len(values[peerRESTListenSuffix]) > 1 {
+	if len(values[xl.PeerRESTListenSuffix]) > 1 {
 		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrFilterNameSuffix), r.URL)
 		return
 	}
 
-	if len(values[peerRESTListenSuffix]) == 1 {
-		if err := event.ValidateFilterRuleValue(values[peerRESTListenSuffix][0]); err != nil {
+	if len(values[xl.PeerRESTListenSuffix]) == 1 {
+		if err := event.ValidateFilterRuleValue(values[xl.PeerRESTListenSuffix][0]); err != nil {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
 			return
 		}
 
-		suffix = values[peerRESTListenSuffix][0]
+		suffix = values[xl.PeerRESTListenSuffix][0]
 	}
 
 	pattern := event.NewPattern(prefix, suffix)
 
 	var eventNames []event.Name
-	for _, s := range values[peerRESTListenEvents] {
+	for _, s := range values[xl.PeerRESTListenEvents] {
 		eventName, err := event.ParseName(s)
 		if err != nil {
 			writeErrorResponse(ctx, w, toAPIError(ctx, err), r.URL)
@@ -124,7 +124,7 @@ func (api objectAPIHandlers) ListenNotificationHandler(w http.ResponseWriter, r 
 	// Use buffered channel to take care of burst sends or slow w.Write()
 	listenCh := make(chan interface{}, 4000)
 
-	peers, _ := newPeerRestClients(globalEndpoints)
+	peers, _ := xl.NewPeerRestClients(cmdXLRuntime(), globalEndpoints)
 
 	globalHTTPListen.Subscribe(listenCh, ctx.Done(), func(evI interface{}) bool {
 		ev, ok := evI.(event.Event)
@@ -140,7 +140,7 @@ func (api objectAPIHandlers) ListenNotificationHandler(w http.ResponseWriter, r 
 	})
 
 	if bucketName != "" {
-		values.Set(peerRESTListenBucket, bucketName)
+		values.Set(xl.PeerRESTListenBucket, bucketName)
 	}
 	for _, peer := range peers {
 		if peer == nil {

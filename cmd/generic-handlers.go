@@ -229,7 +229,7 @@ func guessIsRPCReq(req *http.Request) bool {
 	if req == nil || req.Method != http.MethodPost {
 		return false
 	}
-	for _, prefix := range []string{xl.StorageRESTPrefix, peerRESTPrefix, xl.LockRESTPrefix, bootstrapRESTPrefix} {
+	for _, prefix := range []string{xl.StorageRESTPrefix, xl.PeerRESTPrefix, xl.LockRESTPrefix, bootstrapRESTPrefix} {
 		if strings.HasPrefix(req.URL.Path, prefix+types.SlashSeparator) {
 			return true
 		}

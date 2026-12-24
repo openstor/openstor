@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	jwtgo "github.com/dgrijalva/jwt-go"
+	jwtreq "github.com/dgrijalva/jwt-go/request"
 	"time"
 
 	xjwt "github.com/openstor/openstor/internal/jwt"
@@ -30,6 +31,20 @@ var securityTestCred = auth.Credentials{AccessKey: "security-root", SecretKey: "
 func securityTestRuntime() *Runtime {
 	rt := testRuntime()
 	rt.ActiveCredentials = func() auth.Credentials { return securityTestCred }
+	rt.ValidateRequest = func(r *http.Request) error {
+		token, err := jwtreq.AuthorizationHeaderExtractor.ExtractToken(r)
+		if err != nil {
+			return ErrNoAuthToken
+		}
+		claims := xjwt.NewStandardClaims()
+		if err = xjwt.ParseWithStandardClaims(token, claims, []byte(securityTestCred.SecretKey)); err != nil {
+			return ErrAuthentication
+		}
+		if claims.AccessKey != securityTestCred.AccessKey || claims.Audience != r.URL.RawQuery {
+			return ErrAuthentication
+		}
+		return nil
+	}
 	return rt
 }
 

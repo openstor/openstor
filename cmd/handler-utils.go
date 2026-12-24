@@ -460,8 +460,8 @@ func methodNotAllowedHandler(_ string) func(w http.ResponseWriter, r *http.Reque
 		}
 		version := extractAPIVersion(r)
 		switch {
-		case strings.HasPrefix(r.URL.Path, peerRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", peerRESTVersion, version, ReleaseTag)
+		case strings.HasPrefix(r.URL.Path, xl.PeerRESTPrefix):
+			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.PeerRESTVersion, version, ReleaseTag)
 			writeErrorResponseString(r.Context(), w, APIError{
 				Code:           "XOpenStorPeerVersionMismatch",
 				Description:    desc,
@@ -507,8 +507,8 @@ func errorResponseHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	version := extractAPIVersion(r)
 	switch {
-	case strings.HasPrefix(r.URL.Path, peerRESTPrefix):
-		desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", peerRESTVersion, version, ReleaseTag)
+	case strings.HasPrefix(r.URL.Path, xl.PeerRESTPrefix):
+		desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.PeerRESTVersion, version, ReleaseTag)
 		writeErrorResponseString(r.Context(), w, APIError{
 			Code:           "XOpenStorPeerVersionMismatch",
 			Description:    desc,

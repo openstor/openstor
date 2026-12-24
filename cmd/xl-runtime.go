@@ -40,6 +40,23 @@ func init() {
 	intDataUpdateTracker = xl.NewDataUpdateTracker(cmdXLRuntime(), serverDebugLog)
 }
 
+// localMetacacheMgr is the local manager for this peer. Buckets are
+// distributed deterministically, so no cluster locks are required.
+var localMetacacheMgr = xl.NewLocalMetacacheManager(metacache.Config{
+	Logger:                    globalLogger,
+	DebugEnabled:              func() bool { return serverDebugLog },
+	ExtendListLife:            func() time.Duration { return globalAPIConfig.getExtendListLife() },
+	CurrentCycle:              func() uint64 { return intDataUpdateTracker.CurrentIndex() },
+	IsReservedOrInvalidBucket: types.IsReservedOrInvalidBucket,
+	IsErasure:                 func() bool { return globalIsErasure },
+	ContextFunc:               func() context.Context { return GlobalContext },
+}, xl.NewRuntime(xl.Config{
+	Logger:      globalLogger,
+	ObjectLayer: newObjectLayerFn,
+	ContextFunc: func() context.Context { return GlobalContext },
+	IsErasure:   func() bool { return globalIsErasure },
+}, xl.Deps{}))
+
 // startSharedDataUpdateTracker starts the shared, package-level data update
 // tracker exactly once for the lifetime of the process.
 func startSharedDataUpdateTracker(ctx context.Context, drives ...string) {
@@ -91,18 +108,23 @@ func cmdXLRuntime() *xl.Runtime {
 		HealConfig:              cmdHealConfig,
 		ObjectLayer:             newObjectLayerFn,
 		Metacache:               localMetacacheMgr,
-		ListingRPC:              func(s string) metacache.ListingRPC { return metacacheRPC(globalNotificationSys.restClientFromHash(s)) },
-		NewContext:              newContext,
-		ActiveCredentials:       func() auth.Credentials { return globalActiveCred },
-		NewAuthToken:            newAuthToken,
-		ValidateRequest:         storageServerRequestValidate,
-		InternodeTransport:      func() http.RoundTripper { return globalInternodeTransport }(),
-		RESTMetrics:             globalRESTMetrics,
-		LocalPort:               func() string { return globalOpenStorPort },
-		LocalProxyIndex:         func() int { return GetProxyEndpointLocalIndex(globalProxyEndpoints) },
-		BucketVersioned:         func(bucket string) bool { return globalBucketVersioningSys.Enabled(bucket) },
-		BucketVersionSuspended:  func(bucket string) bool { return globalBucketVersioningSys.Suspended(bucket) },
-		DefaultStorageClass:     globalOpenStorDefaultStorageClass,
+		ListingRPC: func(s string) metacache.ListingRPC {
+			if client := globalNotificationSys.restClientFromHash(s); client != nil {
+				return client
+			}
+			return nil
+		},
+		NewContext:             newContext,
+		ActiveCredentials:      func() auth.Credentials { return globalActiveCred },
+		NewAuthToken:           newAuthToken,
+		ValidateRequest:        storageServerRequestValidate,
+		InternodeTransport:     func() http.RoundTripper { return globalInternodeTransport }(),
+		RESTMetrics:            globalRESTMetrics,
+		LocalPort:              func() string { return globalOpenStorPort },
+		LocalProxyIndex:        func() int { return GetProxyEndpointLocalIndex(globalProxyEndpoints) },
+		BucketVersioned:        func(bucket string) bool { return globalBucketVersioningSys.Enabled(bucket) },
+		BucketVersionSuspended: func(bucket string) bool { return globalBucketVersioningSys.Suspended(bucket) },
+		DefaultStorageClass:    globalOpenStorDefaultStorageClass,
 		ListQuorum: func() int {
 			return globalAPIConfig.getListQuorum()
 		},
@@ -283,6 +305,7 @@ func cmdXLDeps() xl.Deps {
 		GetLocalDiskIDs: func(ctx context.Context) [][]string {
 			return globalNotificationSys.GetLocalDiskIDs(ctx)
 		},
+		Peer: cmdPeerHooks(),
 	}
 }
 

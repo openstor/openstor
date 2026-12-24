@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"context"
@@ -28,10 +28,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -39,43 +37,50 @@ import (
 	"github.com/tinylib/msgp/msgp"
 )
 
-// To abstract a node over network.
-type peerRESTServer struct{}
+// PeerRESTServer abstracts a node over the network.
+type PeerRESTServer struct {
+	rt *Runtime
+}
+
+// NewPeerRESTServer creates a peer REST handler over the given runtime.
+func NewPeerRESTServer(rt *Runtime) *PeerRESTServer {
+	return &PeerRESTServer{rt: rt}
+}
 
 // GetLocksHandler - returns list of older lock from the server.
-func (s *peerRESTServer) GetLocksHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) GetLocksHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	ctx := newContext(r, w, "GetLocks")
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(globalLockServer.DupLockMap()))
+	ctx := s.rt.newContext(r, w, "GetLocks")
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(s.rt.peerHook().LocalLockServer().DupLockMap()))
 
 	w.(http.Flusher).Flush()
 
 }
 
 // DeletePolicyHandler - deletes a policy on the server.
-func (s *peerRESTServer) DeletePolicyHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) DeletePolicyHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	policyName := r.URL.Query().Get(peerRESTPolicy)
+	policyName := r.URL.Query().Get(PeerRESTPolicy)
 	if policyName == "" {
 		s.writeErrorResponse(w, errors.New("policyName is missing"))
 		return
 	}
 
-	if err := globalIAMSys.DeletePolicy(policyName); err != nil {
+	if err := s.rt.peerHook().DeletePolicy(policyName); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -84,25 +89,25 @@ func (s *peerRESTServer) DeletePolicyHandler(w http.ResponseWriter, r *http.Requ
 }
 
 // LoadPolicyHandler - reloads a policy on the server.
-func (s *peerRESTServer) LoadPolicyHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) LoadPolicyHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	policyName := r.URL.Query().Get(peerRESTPolicy)
+	policyName := r.URL.Query().Get(PeerRESTPolicy)
 	if policyName == "" {
 		s.writeErrorResponse(w, errors.New("policyName is missing"))
 		return
 	}
 
-	if err := globalIAMSys.LoadPolicy(objAPI, policyName); err != nil {
+	if err := s.rt.peerHook().LoadPolicy(r.Context(), objAPI, policyName); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -111,26 +116,26 @@ func (s *peerRESTServer) LoadPolicyHandler(w http.ResponseWriter, r *http.Reques
 }
 
 // LoadPolicyMappingHandler - reloads a policy mapping on the server.
-func (s *peerRESTServer) LoadPolicyMappingHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) LoadPolicyMappingHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	userOrGroup := r.URL.Query().Get(peerRESTUserOrGroup)
+	userOrGroup := r.URL.Query().Get(PeerRESTUserOrGroup)
 	if userOrGroup == "" {
 		s.writeErrorResponse(w, errors.New("user-or-group is missing"))
 		return
 	}
-	isGroup := r.URL.Query().Get(peerRESTIsGroup) == "true"
+	isGroup := r.URL.Query().Get(PeerRESTIsGroup) == "true"
 
-	if err := globalIAMSys.LoadPolicyMapping(objAPI, userOrGroup, isGroup); err != nil {
+	if err := s.rt.peerHook().LoadPolicyMapping(r.Context(), objAPI, userOrGroup, isGroup); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -139,25 +144,25 @@ func (s *peerRESTServer) LoadPolicyMappingHandler(w http.ResponseWriter, r *http
 }
 
 // DeleteServiceAccountHandler - deletes a service account on the server.
-func (s *peerRESTServer) DeleteServiceAccountHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) DeleteServiceAccountHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	accessKey := r.URL.Query().Get(peerRESTUser)
+	accessKey := r.URL.Query().Get(PeerRESTUser)
 	if accessKey == "" {
 		s.writeErrorResponse(w, errors.New("service account name is missing"))
 		return
 	}
 
-	if err := globalIAMSys.DeleteServiceAccount(r.Context(), accessKey); err != nil {
+	if err := s.rt.peerHook().DeleteServiceAccount(r.Context(), accessKey); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -166,25 +171,25 @@ func (s *peerRESTServer) DeleteServiceAccountHandler(w http.ResponseWriter, r *h
 }
 
 // LoadServiceAccountHandler - reloads a service account on the server.
-func (s *peerRESTServer) LoadServiceAccountHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) LoadServiceAccountHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	accessKey := r.URL.Query().Get(peerRESTUser)
+	accessKey := r.URL.Query().Get(PeerRESTUser)
 	if accessKey == "" {
 		s.writeErrorResponse(w, errors.New("service account parameter is missing"))
 		return
 	}
 
-	if err := globalIAMSys.LoadServiceAccount(accessKey); err != nil {
+	if err := s.rt.peerHook().LoadServiceAccount(accessKey); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -193,25 +198,25 @@ func (s *peerRESTServer) LoadServiceAccountHandler(w http.ResponseWriter, r *htt
 }
 
 // DeleteUserHandler - deletes a user on the server.
-func (s *peerRESTServer) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	accessKey := r.URL.Query().Get(peerRESTUser)
+	accessKey := r.URL.Query().Get(PeerRESTUser)
 	if accessKey == "" {
 		s.writeErrorResponse(w, errors.New("username is missing"))
 		return
 	}
 
-	if err := globalIAMSys.DeleteUser(accessKey); err != nil {
+	if err := s.rt.peerHook().DeleteUser(accessKey); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -220,36 +225,31 @@ func (s *peerRESTServer) DeleteUserHandler(w http.ResponseWriter, r *http.Reques
 }
 
 // LoadUserHandler - reloads a user on the server.
-func (s *peerRESTServer) LoadUserHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) LoadUserHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	accessKey := r.URL.Query().Get(peerRESTUser)
+	accessKey := r.URL.Query().Get(PeerRESTUser)
 	if accessKey == "" {
 		s.writeErrorResponse(w, errors.New("username is missing"))
 		return
 	}
 
-	temp, err := strconv.ParseBool(r.URL.Query().Get(peerRESTUserTemp))
+	temp, err := strconv.ParseBool(r.URL.Query().Get(PeerRESTUserTemp))
 	if err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
 
-	var userType = regularUser
-	if temp {
-		userType = stsUser
-	}
-
-	if err = globalIAMSys.LoadUser(objAPI, accessKey, userType); err != nil {
+	if err = s.rt.peerHook().LoadUser(r.Context(), objAPI, accessKey, temp); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
@@ -258,20 +258,20 @@ func (s *peerRESTServer) LoadUserHandler(w http.ResponseWriter, r *http.Request)
 }
 
 // LoadGroupHandler - reloads group along with members list.
-func (s *peerRESTServer) LoadGroupHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) LoadGroupHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	group := r.URL.Query().Get(peerRESTGroup)
-	err := globalIAMSys.LoadGroup(objAPI, group)
+	group := r.URL.Query().Get(PeerRESTGroup)
+	err := s.rt.peerHook().LoadGroup(r.Context(), objAPI, group)
 	if err != nil {
 		s.writeErrorResponse(w, err)
 		return
@@ -281,79 +281,59 @@ func (s *peerRESTServer) LoadGroupHandler(w http.ResponseWriter, r *http.Request
 }
 
 // StartProfilingHandler - Issues the start profiling command.
-func (s *peerRESTServer) StartProfilingHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) StartProfilingHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	profiles := strings.Split(r.URL.Query().Get(peerRESTProfiler), ",")
+	profiles := strings.Split(r.URL.Query().Get(PeerRESTProfiler), ",")
 	if len(profiles) == 0 {
 		s.writeErrorResponse(w, errors.New("profiler name is missing"))
 		return
 	}
-	globalProfilerMu.Lock()
-	defer globalProfilerMu.Unlock()
-	if globalProfiler == nil {
-		globalProfiler = make(map[string]openstorProfiler, 10)
-	}
-
-	// Stop profiler of all types if already running
-	for k, v := range globalProfiler {
-		for _, p := range profiles {
-			if p == k {
-				v.Stop()
-				delete(globalProfiler, k)
-			}
-		}
-	}
-
-	for _, profiler := range profiles {
-		prof, err := startProfiler(profiler)
-		if err != nil {
-			s.writeErrorResponse(w, err)
-			return
-		}
-		globalProfiler[profiler] = prof
+	if err := s.rt.peerHook().StartProfiling(profiles); err != nil {
+		s.writeErrorResponse(w, err)
+		return
 	}
 
 	w.(http.Flusher).Flush()
 }
 
 // DownloadProfilingDataHandler - returns profiled data.
-func (s *peerRESTServer) DownloadProfilingDataHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) DownloadProfilingDataHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	ctx := newContext(r, w, "DownloadProfiling")
-	profileData, err := getProfileData()
+	ctx := s.rt.newContext(r, w, "DownloadProfiling")
+	profileData, err := s.rt.peerHook().DownloadProfileData()
 	if err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
 
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(profileData))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(profileData))
 }
 
 // ServerInfoHandler - returns Server Info
-func (s *peerRESTServer) ServerInfoHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) ServerInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	ctx := newContext(r, w, "ServerInfo")
-	info := getLocalServerProperty(globalEndpoints, r)
+	ctx := s.rt.newContext(r, w, "ServerInfo")
+	info := s.rt.peerHook().LocalServerProperty(r)
 
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
-func (s *peerRESTServer) NetInfoHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := newContext(r, w, "NetInfo")
+func (s *PeerRESTServer) NetInfoHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := s.rt.newContext(r, w, "NetInfo")
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
@@ -371,14 +351,14 @@ func (s *peerRESTServer) NetInfoHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err != nil && err != io.EOF {
-		globalLogger.LogIf(ctx, err)
+		s.rt.logIf(ctx, err)
 		w.Header().Set("FinalStatus", err.Error())
 		return
 	}
 	if n != r.ContentLength {
 		err := fmt.Errorf("Subnet health: short read: expected %d found %d", r.ContentLength, n)
 
-		globalLogger.LogIf(ctx, err)
+		s.rt.logIf(ctx, err)
 		w.Header().Set("FinalStatus", err.Error())
 		return
 	}
@@ -386,33 +366,33 @@ func (s *peerRESTServer) NetInfoHandler(w http.ResponseWriter, r *http.Request) 
 	w.(http.Flusher).Flush()
 }
 
-func (s *peerRESTServer) DispatchNetInfoHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) DispatchNetInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	done := xl.KeepHTTPResponseAlive(w)
+	done := KeepHTTPResponseAlive(w)
 
-	ctx := newContext(r, w, "DispatchNetInfo")
-	info := globalNotificationSys.NetInfo(ctx)
+	ctx := s.rt.newContext(r, w, "DispatchNetInfo")
+	info := s.rt.peerHook().DispatchNetInfo(ctx)
 
 	done(nil)
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(info))
 	w.(http.Flusher).Flush()
 }
 
 // DriveInfoHandler - returns Drive info.
-func (s *peerRESTServer) DriveInfoHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) DriveInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	ctx, cancel := context.WithCancel(newContext(r, w, "DriveInfo"))
+	ctx, cancel := context.WithCancel(s.rt.newContext(r, w, "DriveInfo"))
 	defer cancel()
-	infoSerial := getLocalDrives(ctx, false, globalEndpoints, r)
-	infoParallel := getLocalDrives(ctx, true, globalEndpoints, r)
+	infoSerial := s.rt.peerHook().LocalDrives(ctx, false, r)
+	infoParallel := s.rt.peerHook().LocalDrives(ctx, true, r)
 
 	errStr := ""
 	if infoSerial.Error != "" {
@@ -428,11 +408,11 @@ func (s *peerRESTServer) DriveInfoHandler(w http.ResponseWriter, r *http.Request
 		Error:    errStr,
 	}
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // CPUInfoHandler - returns CPU info.
-func (s *peerRESTServer) CPUInfoHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) CPUInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
@@ -441,14 +421,14 @@ func (s *peerRESTServer) CPUInfoHandler(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	info := getLocalCPUInfo(ctx, r)
+	info := s.rt.peerHook().CPUInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // DiskHwInfoHandler - returns Disk HW info.
-func (s *peerRESTServer) DiskHwInfoHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) DiskHwInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
@@ -457,14 +437,14 @@ func (s *peerRESTServer) DiskHwInfoHandler(w http.ResponseWriter, r *http.Reques
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	info := getLocalDiskHwInfo(ctx, r)
+	info := s.rt.peerHook().DiskHwInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // OsInfoHandler - returns Os info.
-func (s *peerRESTServer) OsInfoHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) OsInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
@@ -473,14 +453,14 @@ func (s *peerRESTServer) OsInfoHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	info := getLocalOsInfo(ctx, r)
+	info := s.rt.peerHook().OsInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // ProcInfoHandler - returns Proc info.
-func (s *peerRESTServer) ProcInfoHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) ProcInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
@@ -489,14 +469,14 @@ func (s *peerRESTServer) ProcInfoHandler(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	info := getLocalProcInfo(ctx, r)
+	info := s.rt.peerHook().ProcInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // MemInfoHandler - returns Memory info.
-func (s *peerRESTServer) MemInfoHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) MemInfoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
@@ -505,95 +485,80 @@ func (s *peerRESTServer) MemInfoHandler(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	info := getLocalMemInfo(ctx, r)
+	info := s.rt.peerHook().MemInfo(ctx, r)
 
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(info))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(info))
 }
 
 // DeleteBucketMetadataHandler - Delete in memory bucket metadata
-func (s *peerRESTServer) DeleteBucketMetadataHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) DeleteBucketMetadataHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	bucketName := r.URL.Query().Get(peerRESTBucket)
+	bucketName := r.URL.Query().Get(PeerRESTBucket)
 	if bucketName == "" {
 		s.writeErrorResponse(w, errors.New("Bucket name is missing"))
 		return
 	}
 
-	globalReplicationStats.Delete(bucketName)
-	globalBucketMetadataSys.Remove(bucketName)
-	if localMetacacheMgr != nil {
-		localMetacacheMgr.DeleteBucketCache(bucketName)
-	}
+	s.rt.peerHook().DeleteBucketMetadata(bucketName)
 }
 
 // GetBucketStatsHandler - fetches current in-memory bucket stats, currently only
 // returns BucketReplicationStatus
-func (s *peerRESTServer) GetBucketStatsHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) GetBucketStatsHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	bucketName := r.URL.Query().Get(peerRESTBucket)
+	bucketName := r.URL.Query().Get(PeerRESTBucket)
 	if bucketName == "" {
 		s.writeErrorResponse(w, errors.New("Bucket name is missing"))
 		return
 	}
 
-	bs := BucketStats{
-		ReplicationStats: globalReplicationStats.Get(bucketName),
-	}
+	bs := s.rt.peerHook().GetBucketStats(bucketName)
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(r.Context(), msgp.Encode(w, &bs))
+	s.rt.logIf(r.Context(), msgp.Encode(w, &bs))
 }
 
 // LoadBucketMetadataHandler - reloads in memory bucket metadata
-func (s *peerRESTServer) LoadBucketMetadataHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) LoadBucketMetadataHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	bucketName := r.URL.Query().Get(peerRESTBucket)
+	bucketName := r.URL.Query().Get(PeerRESTBucket)
 	if bucketName == "" {
 		s.writeErrorResponse(w, errors.New("Bucket name is missing"))
 		return
 	}
 
-	objAPI := newObjectLayerFn()
+	objAPI := s.rt.objectLayer()
 	if objAPI == nil {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
-	meta, err := globalBucketMetadataSys.loadConfig(r.Context(), objAPI, bucketName)
-	if err != nil {
+	if err := s.rt.peerHook().LoadBucketMetadata(r.Context(), objAPI, bucketName); err != nil {
 		s.writeErrorResponse(w, err)
 		return
-	}
-
-	if meta.notificationConfig != nil {
-		globalNotificationSys.AddRulesMap(bucketName, meta.notificationConfig.ToRulesMap())
-	}
-
-	if meta.bucketTargetConfig != nil {
-		globalBucketTargetSys.UpdateAllTargets(bucketName, meta.bucketTargetConfig)
 	}
 }
 
 // CycleServerBloomFilterHandler cycles bloom filter on server.
-func (s *peerRESTServer) CycleServerBloomFilterHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) CycleServerBloomFilterHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	ctx := newContext(r, w, "CycleServerBloomFilter")
+	ctx := s.rt.newContext(r, w, "CycleServerBloomFilter")
 
 	var req types.BloomFilterRequest
 	err := gob.NewDecoder(r.Body).Decode(&req)
@@ -601,21 +566,26 @@ func (s *peerRESTServer) CycleServerBloomFilterHandler(w http.ResponseWriter, r 
 		s.writeErrorResponse(w, err)
 		return
 	}
-	bf, err := intDataUpdateTracker.CycleFilter(ctx, req)
+	tracker := s.rt.dataUpdateTracker()
+	if tracker == nil {
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
+		return
+	}
+	bf, err := tracker.CycleFilter(ctx, req)
 	if err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
 
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(bf))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(bf))
 }
 
-func (s *peerRESTServer) GetMetacacheListingHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) GetMetacacheListingHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
-	ctx := newContext(r, w, "GetMetacacheListing")
+	ctx := s.rt.newContext(r, w, "GetMetacacheListing")
 
 	var opts metacache.ListPathOptions
 	err := gob.NewDecoder(r.Body).Decode(&opts)
@@ -623,17 +593,21 @@ func (s *peerRESTServer) GetMetacacheListingHandler(w http.ResponseWriter, r *ht
 		s.writeErrorResponse(w, err)
 		return
 	}
-	opts.SetLogger(globalLogger, serverDebugLog)
-	resp := localMetacacheMgr.GetBucket(ctx, opts.Bucket).FindCache(opts)
-	globalLogger.LogIf(ctx, msgp.Encode(w, &resp))
+	opts.SetLogger(s.rt.logger(), s.rt.debug())
+	if s.rt.Metacache == nil {
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
+		return
+	}
+	resp := s.rt.Metacache.GetBucket(ctx, opts.Bucket).FindCache(opts)
+	s.rt.logIf(ctx, msgp.Encode(w, &resp))
 }
 
-func (s *peerRESTServer) UpdateMetacacheListingHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) UpdateMetacacheListingHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
-	ctx := newContext(r, w, "UpdateMetacacheListing")
+	ctx := s.rt.newContext(r, w, "UpdateMetacacheListing")
 
 	var req metacache.Cache
 	err := msgp.Decode(r.Body, &req)
@@ -641,23 +615,27 @@ func (s *peerRESTServer) UpdateMetacacheListingHandler(w http.ResponseWriter, r 
 		s.writeErrorResponse(w, err)
 		return
 	}
-	cache, err := localMetacacheMgr.UpdateCacheEntry(req)
+	if s.rt.Metacache == nil {
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
+		return
+	}
+	cache, err := s.rt.Metacache.UpdateCacheEntry(req)
 	if err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
 	// Return updated metadata.
-	globalLogger.LogIf(ctx, msgp.Encode(w, &cache))
+	s.rt.logIf(ctx, msgp.Encode(w, &cache))
 }
 
 // PutBucketNotificationHandler - Set bucket policy.
-func (s *peerRESTServer) PutBucketNotificationHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) PutBucketNotificationHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	bucketName := r.URL.Query().Get(peerRESTBucket)
+	bucketName := r.URL.Query().Get(PeerRESTBucket)
 	if bucketName == "" {
 		s.writeErrorResponse(w, errors.New("Bucket name is missing"))
 		return
@@ -675,25 +653,25 @@ func (s *peerRESTServer) PutBucketNotificationHandler(w http.ResponseWriter, r *
 		return
 	}
 
-	globalNotificationSys.AddRulesMap(bucketName, rulesMap)
+	s.rt.peerHook().AddNotificationRules(bucketName, rulesMap)
 	w.(http.Flusher).Flush()
 }
 
 // HealthHandler - returns true of health
-func (s *peerRESTServer) HealthHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) HealthHandler(w http.ResponseWriter, r *http.Request) {
 	s.IsValid(w, r)
 }
 
 // GetLocalDiskIDs - Return disk IDs of all the local disks.
-func (s *peerRESTServer) GetLocalDiskIDs(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) GetLocalDiskIDs(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	ctx := newContext(r, w, "GetLocalDiskIDs")
+	ctx := s.rt.newContext(r, w, "GetLocalDiskIDs")
 
-	objLayer := newObjectLayerFn()
+	objLayer := s.rt.objectLayer()
 
 	// Service not initialized yet
 	if objLayer == nil {
@@ -701,27 +679,25 @@ func (s *peerRESTServer) GetLocalDiskIDs(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	z, ok := objLayer.(*xl.ErasureServerPools)
+	z, ok := objLayer.(*ErasureServerPools)
 	if !ok {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
 	ids := z.LocalDiskIDs()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(ids))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(ids))
 	w.(http.Flusher).Flush()
 }
 
-var errUnsupportedSignal = fmt.Errorf("unsupported signal: only restart and stop signals are supported")
-
 // SignalServiceHandler - signal service handler.
-func (s *peerRESTServer) SignalServiceHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) SignalServiceHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
 	}
 
-	signalString := r.URL.Query().Get(peerRESTSignal)
+	signalString := r.URL.Query().Get(PeerRESTSignal)
 	if signalString == "" {
 		s.writeErrorResponse(w, errors.New("signal name is missing"))
 		return
@@ -731,36 +707,15 @@ func (s *peerRESTServer) SignalServiceHandler(w http.ResponseWriter, r *http.Req
 		s.writeErrorResponse(w, err)
 		return
 	}
-	signal := serviceSignal(si)
 	defer w.(http.Flusher).Flush()
-	switch signal {
-	case serviceRestart:
-		globalServiceSignalCh <- signal
-	case serviceStop:
-		globalServiceSignalCh <- signal
-	case serviceReloadDynamic:
-		objAPI := newObjectLayerFn()
-		if objAPI == nil {
-			s.writeErrorResponse(w, types.ErrServerNotInitialized)
-			return
-		}
-		srvCfg, err := getValidConfig(objAPI)
-		if err != nil {
-			s.writeErrorResponse(w, err)
-			return
-		}
-		if err = applyDynamicConfig(r.Context(), objAPI, srvCfg); err != nil {
-			s.writeErrorResponse(w, err)
-		}
-		return
-	default:
-		s.writeErrorResponse(w, errUnsupportedSignal)
+	if err = s.rt.peerHook().SignalService(r.Context(), s.rt.objectLayer(), si); err != nil {
+		s.writeErrorResponse(w, err)
 		return
 	}
 }
 
 // ListenHandler sends http trace messages back to peer rest client
-func (s *peerRESTServer) ListenHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) ListenHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("invalid request"))
 		return
@@ -769,39 +724,39 @@ func (s *peerRESTServer) ListenHandler(w http.ResponseWriter, r *http.Request) {
 	values := r.URL.Query()
 
 	var prefix string
-	if len(values[peerRESTListenPrefix]) > 1 {
+	if len(values[PeerRESTListenPrefix]) > 1 {
 		s.writeErrorResponse(w, errors.New("invalid request"))
 		return
 	}
 
-	if len(values[peerRESTListenPrefix]) == 1 {
-		if err := event.ValidateFilterRuleValue(values[peerRESTListenPrefix][0]); err != nil {
+	if len(values[PeerRESTListenPrefix]) == 1 {
+		if err := event.ValidateFilterRuleValue(values[PeerRESTListenPrefix][0]); err != nil {
 			s.writeErrorResponse(w, err)
 			return
 		}
 
-		prefix = values[peerRESTListenPrefix][0]
+		prefix = values[PeerRESTListenPrefix][0]
 	}
 
 	var suffix string
-	if len(values[peerRESTListenSuffix]) > 1 {
+	if len(values[PeerRESTListenSuffix]) > 1 {
 		s.writeErrorResponse(w, errors.New("invalid request"))
 		return
 	}
 
-	if len(values[peerRESTListenSuffix]) == 1 {
-		if err := event.ValidateFilterRuleValue(values[peerRESTListenSuffix][0]); err != nil {
+	if len(values[PeerRESTListenSuffix]) == 1 {
+		if err := event.ValidateFilterRuleValue(values[PeerRESTListenSuffix][0]); err != nil {
 			s.writeErrorResponse(w, err)
 			return
 		}
 
-		suffix = values[peerRESTListenSuffix][0]
+		suffix = values[PeerRESTListenSuffix][0]
 	}
 
 	pattern := event.NewPattern(prefix, suffix)
 
 	var eventNames []event.Name
-	for _, ev := range values[peerRESTListenEvents] {
+	for _, ev := range values[PeerRESTListenEvents] {
 		eventName, err := event.ParseName(ev)
 		if err != nil {
 			s.writeErrorResponse(w, err)
@@ -823,13 +778,13 @@ func (s *peerRESTServer) ListenHandler(w http.ResponseWriter, r *http.Request) {
 	// Use buffered channel to take care of burst sends or slow w.Write()
 	ch := make(chan interface{}, 2000)
 
-	globalHTTPListen.Subscribe(ch, doneCh, func(evI interface{}) bool {
+	s.rt.peerHook().SubscribeHTTPListen(ch, doneCh, func(evI interface{}) bool {
 		ev, ok := evI.(event.Event)
 		if !ok {
 			return false
 		}
-		if ev.S3.Bucket.Name != "" && values.Get(peerRESTListenBucket) != "" {
-			if ev.S3.Bucket.Name != values.Get(peerRESTListenBucket) {
+		if ev.S3.Bucket.Name != "" && values.Get(PeerRESTListenBucket) != "" {
+			if ev.S3.Bucket.Name != values.Get(PeerRESTListenBucket) {
 				return false
 			}
 		}
@@ -859,13 +814,13 @@ func (s *peerRESTServer) ListenHandler(w http.ResponseWriter, r *http.Request) {
 func extractTraceOptsFromPeerRequest(r *http.Request) (opts madmin.ServiceTraceOpts, err error) {
 
 	q := r.URL.Query()
-	opts.OnlyErrors = q.Get(peerRESTTraceErr) == "true"
-	opts.Storage = q.Get(peerRESTTraceStorage) == "true"
-	opts.Internal = q.Get(peerRESTTraceInternal) == "true"
-	opts.S3 = q.Get(peerRESTTraceS3) == "true"
-	opts.OS = q.Get(peerRESTTraceOS) == "true"
+	opts.OnlyErrors = q.Get(PeerRESTTraceErr) == "true"
+	opts.Storage = q.Get(PeerRESTTraceStorage) == "true"
+	opts.Internal = q.Get(PeerRESTTraceInternal) == "true"
+	opts.S3 = q.Get(PeerRESTTraceS3) == "true"
+	opts.OS = q.Get(PeerRESTTraceOS) == "true"
 
-	if t := q.Get(peerRESTTraceThreshold); t != "" {
+	if t := q.Get(PeerRESTTraceThreshold); t != "" {
 		d, err := time.ParseDuration(t)
 		if err != nil {
 			return opts, err
@@ -876,7 +831,7 @@ func extractTraceOptsFromPeerRequest(r *http.Request) (opts madmin.ServiceTraceO
 }
 
 // TraceHandler sends http trace messages back to peer rest client
-func (s *peerRESTServer) TraceHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) TraceHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
@@ -898,9 +853,7 @@ func (s *peerRESTServer) TraceHandler(w http.ResponseWriter, r *http.Request) {
 	// Use buffered channel to take care of burst sends or slow w.Write()
 	ch := make(chan interface{}, 2000)
 
-	globalTrace.Subscribe(ch, doneCh, func(entry interface{}) bool {
-		return mustTrace(entry, traceOpts)
-	})
+	s.rt.peerHook().SubscribeTrace(ch, doneCh, traceOpts)
 
 	keepAliveTicker := time.NewTicker(500 * time.Millisecond)
 	defer keepAliveTicker.Stop()
@@ -922,25 +875,25 @@ func (s *peerRESTServer) TraceHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *peerRESTServer) BackgroundHealStatusHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) BackgroundHealStatusHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("invalid request"))
 		return
 	}
-	ctx := newContext(r, w, "BackgroundHealStatus")
+	ctx := s.rt.newContext(r, w, "BackgroundHealStatus")
 
-	state, ok := getBackgroundHealStatus(ctx, newObjectLayerFn())
+	state, ok := s.rt.peerHook().BackgroundHealStatus(ctx, s.rt.objectLayer())
 	if !ok {
 		s.writeErrorResponse(w, types.ErrServerNotInitialized)
 		return
 	}
 
 	defer w.(http.Flusher).Flush()
-	globalLogger.LogIf(ctx, gob.NewEncoder(w).Encode(state))
+	s.rt.logIf(ctx, gob.NewEncoder(w).Encode(state))
 }
 
 // ConsoleLogHandler sends console logs of this node back to peer rest client
-func (s *peerRESTServer) ConsoleLogHandler(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) ConsoleLogHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("Invalid request"))
 		return
@@ -954,7 +907,7 @@ func (s *peerRESTServer) ConsoleLogHandler(w http.ResponseWriter, r *http.Reques
 	defer close(doneCh)
 
 	ch := make(chan interface{}, 2000)
-	globalConsoleSys.Subscribe(ch, doneCh, "", 0, string(logger.All), nil)
+	s.rt.peerHook().SubscribeConsoleLog(ch, doneCh)
 
 	enc := gob.NewEncoder(w)
 	for {
@@ -970,14 +923,14 @@ func (s *peerRESTServer) ConsoleLogHandler(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-func (s *peerRESTServer) writeErrorResponse(w http.ResponseWriter, err error) {
+func (s *PeerRESTServer) writeErrorResponse(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusForbidden)
 	w.Write([]byte(err.Error()))
 }
 
 // IsValid - To authenticate and verify the time difference.
-func (s *peerRESTServer) IsValid(w http.ResponseWriter, r *http.Request) bool {
-	if err := cmdXLRuntime().ValidateInternalRequest(r); err != nil {
+func (s *PeerRESTServer) IsValid(w http.ResponseWriter, r *http.Request) bool {
+	if err := s.rt.ValidateInternalRequest(r); err != nil {
 		s.writeErrorResponse(w, err)
 		return false
 	}
@@ -985,7 +938,7 @@ func (s *peerRESTServer) IsValid(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // GetBandwidth gets the bandwidth for the buckets requested.
-func (s *peerRESTServer) GetBandwidth(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) GetBandwidth(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("invalid request"))
 		return
@@ -998,7 +951,7 @@ func (s *peerRESTServer) GetBandwidth(w http.ResponseWriter, r *http.Request) {
 	defer close(doneCh)
 
 	selectBuckets := b.SelectBuckets(strings.Split(bucketsString, ",")...)
-	report := globalBucketMonitor.GetReport(selectBuckets)
+	report := s.rt.peerHook().BandwidthReport(selectBuckets)
 
 	enc := gob.NewEncoder(w)
 	if err := enc.Encode(report); err != nil {
@@ -1009,7 +962,7 @@ func (s *peerRESTServer) GetBandwidth(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetPeerMetrics gets the metrics to be federated across peers.
-func (s *peerRESTServer) GetPeerMetrics(w http.ResponseWriter, r *http.Request) {
+func (s *PeerRESTServer) GetPeerMetrics(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {
 		s.writeErrorResponse(w, errors.New("invalid request"))
 	}
@@ -1021,7 +974,7 @@ func (s *peerRESTServer) GetPeerMetrics(w http.ResponseWriter, r *http.Request) 
 
 	enc := gob.NewEncoder(w)
 
-	ch := ReportMetrics(r.Context(), GetGeneratorsForPeer)
+	ch := s.rt.peerHook().PeerMetrics(r.Context())
 	for m := range ch {
 		if err := enc.Encode(m); err != nil {
 			s.writeErrorResponse(w, errors.New("Encoding metric failed: "+err.Error()))

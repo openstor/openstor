@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cmd
+package xl
 
 import (
 	"bytes"
@@ -22,21 +22,26 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"math"
+	"net"
+	stdhttp "net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/set"
+
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 
 	"github.com/dustin/go-humanize"
+	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/rest"
 	http "github.com/openstor/openstor/internal/xhttp"
@@ -49,27 +54,41 @@ import (
 )
 
 // client to talk to peer Nodes.
-type peerRESTClient struct {
-	host       *xnet.Host
-	restClient *rest.Client
+type PeerRESTClient struct {
+	Host       *xnet.Host
+	RestClient *rest.Client
+	rt         *Runtime
+}
+
+func (client *PeerRESTClient) ctx() context.Context {
+	if client != nil && client.rt != nil {
+		return client.rt.context()
+	}
+	return context.Background()
+}
+
+func (client *PeerRESTClient) logIf(ctx context.Context, err error) {
+	if client != nil && client.rt != nil {
+		client.rt.logIf(ctx, err)
+	}
 }
 
 // Wrapper to restClient.Call to handle network errors, in case of network error the connection is marked disconnected
 // permanently. The only way to restore the connection is at the xl-sets layer by xlsets.monitorAndConnectEndpoints()
 // after verifying format.json
-func (client *peerRESTClient) call(method string, values url.Values, body io.Reader, length int64) (respBody io.ReadCloser, err error) {
-	return client.callWithContext(GlobalContext, method, values, body, length)
+func (client *PeerRESTClient) call(method string, values url.Values, body io.Reader, length int64) (respBody io.ReadCloser, err error) {
+	return client.callWithContext(client.ctx(), method, values, body, length)
 }
 
 // Wrapper to restClient.Call to handle network errors, in case of network error the connection is marked disconnected
 // permanently. The only way to restore the connection is at the xl-sets layer by xlsets.monitorAndConnectEndpoints()
 // after verifying format.json
-func (client *peerRESTClient) callWithContext(ctx context.Context, method string, values url.Values, body io.Reader, length int64) (respBody io.ReadCloser, err error) {
+func (client *PeerRESTClient) callWithContext(ctx context.Context, method string, values url.Values, body io.Reader, length int64) (respBody io.ReadCloser, err error) {
 	if values == nil {
 		values = make(url.Values)
 	}
 
-	respBody, err = client.restClient.Call(ctx, method, values, body, length)
+	respBody, err = client.RestClient.Call(ctx, method, values, body, length)
 	if err == nil {
 		return respBody, nil
 	}
@@ -78,24 +97,24 @@ func (client *peerRESTClient) callWithContext(ctx context.Context, method string
 }
 
 // Stringer provides a canonicalized representation of node.
-func (client *peerRESTClient) String() string {
-	return client.host.String()
+func (client *PeerRESTClient) String() string {
+	return client.Host.String()
 }
 
 // IsOnline returns true if the peer client is online.
-func (client *peerRESTClient) IsOnline() bool {
-	return client.restClient.IsOnline()
+func (client *PeerRESTClient) IsOnline() bool {
+	return client.RestClient.IsOnline()
 }
 
 // Close - marks the client as closed.
-func (client *peerRESTClient) Close() error {
-	client.restClient.Close()
+func (client *PeerRESTClient) Close() error {
+	client.RestClient.Close()
 	return nil
 }
 
 // GetLocks - fetch older locks for a remote node.
-func (client *peerRESTClient) GetLocks() (lockMap map[string][]storagelock.LockRequesterInfo, err error) {
-	respBody, err := client.call(peerRESTMethodGetLocks, nil, nil, -1)
+func (client *PeerRESTClient) GetLocks() (lockMap map[string][]storagelock.LockRequesterInfo, err error) {
+	respBody, err := client.call(PeerRESTMethodGetLocks, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -106,8 +125,8 @@ func (client *peerRESTClient) GetLocks() (lockMap map[string][]storagelock.LockR
 }
 
 // ServerInfo - fetch server information for a remote node.
-func (client *peerRESTClient) ServerInfo() (info madmin.ServerProperties, err error) {
-	respBody, err := client.call(peerRESTMethodServerInfo, nil, nil, -1)
+func (client *PeerRESTClient) ServerInfo() (info madmin.ServerProperties, err error) {
+	respBody, err := client.call(PeerRESTMethodServerInfo, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -117,8 +136,6 @@ func (client *peerRESTClient) ServerInfo() (info madmin.ServerProperties, err er
 }
 
 type networkOverloadedErr struct{}
-
-var networkOverloaded networkOverloadedErr
 
 func (n networkOverloadedErr) Error() string {
 	return "network overloaded"
@@ -130,7 +147,7 @@ func (r *nullReader) Read(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (client *peerRESTClient) doNetTest(ctx context.Context, dataSize int64, threadCount uint) (info madmin.NetPerfInfo, err error) {
+func (client *PeerRESTClient) doNetTest(ctx context.Context, dataSize int64, threadCount uint) (info madmin.NetPerfInfo, err error) {
 	var mu sync.Mutex // mutex used to protect these slices in go-routines
 	latencies := []float64{}
 	throughputs := []float64{}
@@ -152,7 +169,7 @@ func (client *peerRESTClient) doNetTest(ctx context.Context, dataSize int64, thr
 			return
 		}
 		if atomic.AddInt32(&slowSamples, 1) >= maxSlowSamples {
-			errChan <- networkOverloaded
+			errChan <- networkOverloadedErr{}
 			cancel()
 		}
 	}
@@ -186,10 +203,10 @@ func (client *peerRESTClient) doNetTest(ctx context.Context, dataSize int64, thr
 				progress := io.LimitReader(&nullReader{}, dataSize)
 
 				// Turn off healthCheckFn for health tests to cater for higher load on the peers.
-				clnt := newPeerRESTClient(client.host)
-				clnt.restClient.HealthCheckFn = nil
+				clnt := NewPeerRESTClient(client.rt, client.Host)
+				clnt.RestClient.HealthCheckFn = nil
 
-				respBody, err := clnt.callWithContext(ctx, peerRESTMethodNetInfo, nil, progress, dataSize)
+				respBody, err := clnt.callWithContext(ctx, PeerRESTMethodNetInfo, nil, progress, dataSize)
 				if err != nil {
 					if errors.Is(err, context.DeadlineExceeded) {
 						slowSample()
@@ -281,7 +298,7 @@ func maxLatencyForSizeThreads(size int64, threadCount uint) float64 {
 }
 
 // NetInfo - fetch Net information for a remote node.
-func (client *peerRESTClient) NetInfo(ctx context.Context) (info madmin.NetPerfInfo, err error) {
+func (client *PeerRESTClient) NetInfo(ctx context.Context) (info madmin.NetPerfInfo, err error) {
 
 	// 100 Gbit ->  256 MiB  *  50 threads
 	// 40 Gbit  ->  256 MiB  *  20 threads
@@ -321,7 +338,7 @@ func (client *peerRESTClient) NetInfo(ctx context.Context) (info madmin.NetPerfI
 		threads := steps[i].threads
 
 		if info, err = client.doNetTest(ctx, size, threads); err != nil {
-			if err == networkOverloaded {
+			if err == (networkOverloadedErr{}) {
 				continue
 			}
 
@@ -335,13 +352,13 @@ func (client *peerRESTClient) NetInfo(ctx context.Context) (info madmin.NetPerfI
 }
 
 // DispatchNetInfo - dispatch other nodes to run Net info.
-func (client *peerRESTClient) DispatchNetInfo(ctx context.Context) (info madmin.ServerNetHealthInfo, err error) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodDispatchNetInfo, nil, nil, -1)
+func (client *PeerRESTClient) DispatchNetInfo(ctx context.Context) (info madmin.ServerNetHealthInfo, err error) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodDispatchNetInfo, nil, nil, -1)
 	if err != nil {
 		return
 	}
 	defer http.DrainBody(respBody)
-	waitReader, err := xl.WaitForHTTPResponse(respBody)
+	waitReader, err := WaitForHTTPResponse(respBody)
 	if err != nil {
 		return
 	}
@@ -350,8 +367,8 @@ func (client *peerRESTClient) DispatchNetInfo(ctx context.Context) (info madmin.
 }
 
 // DriveInfo - fetch Drive information for a remote node.
-func (client *peerRESTClient) DriveInfo(ctx context.Context) (info madmin.ServerDrivesInfo, err error) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodDriveInfo, nil, nil, -1)
+func (client *PeerRESTClient) DriveInfo(ctx context.Context) (info madmin.ServerDrivesInfo, err error) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodDriveInfo, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -361,8 +378,8 @@ func (client *peerRESTClient) DriveInfo(ctx context.Context) (info madmin.Server
 }
 
 // CPUInfo - fetch CPU information for a remote node.
-func (client *peerRESTClient) CPUInfo(ctx context.Context) (info madmin.ServerCPUInfo, err error) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodCPUInfo, nil, nil, -1)
+func (client *PeerRESTClient) CPUInfo(ctx context.Context) (info madmin.ServerCPUInfo, err error) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodCPUInfo, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -372,8 +389,8 @@ func (client *peerRESTClient) CPUInfo(ctx context.Context) (info madmin.ServerCP
 }
 
 // DiskHwInfo - fetch Disk HW information for a remote node.
-func (client *peerRESTClient) DiskHwInfo(ctx context.Context) (info madmin.ServerDiskHwInfo, err error) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodDiskHwInfo, nil, nil, -1)
+func (client *PeerRESTClient) DiskHwInfo(ctx context.Context) (info madmin.ServerDiskHwInfo, err error) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodDiskHwInfo, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -383,8 +400,8 @@ func (client *peerRESTClient) DiskHwInfo(ctx context.Context) (info madmin.Serve
 }
 
 // OsInfo - fetch OS information for a remote node.
-func (client *peerRESTClient) OsInfo(ctx context.Context) (info madmin.ServerOsInfo, err error) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodOsInfo, nil, nil, -1)
+func (client *PeerRESTClient) OsInfo(ctx context.Context) (info madmin.ServerOsInfo, err error) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodOsInfo, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -394,8 +411,8 @@ func (client *peerRESTClient) OsInfo(ctx context.Context) (info madmin.ServerOsI
 }
 
 // MemInfo - fetch Memory information for a remote node.
-func (client *peerRESTClient) MemInfo(ctx context.Context) (info madmin.ServerMemInfo, err error) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodMemInfo, nil, nil, -1)
+func (client *PeerRESTClient) MemInfo(ctx context.Context) (info madmin.ServerMemInfo, err error) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodMemInfo, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -405,8 +422,8 @@ func (client *peerRESTClient) MemInfo(ctx context.Context) (info madmin.ServerMe
 }
 
 // ProcInfo - fetch Process information for a remote node.
-func (client *peerRESTClient) ProcInfo(ctx context.Context) (info madmin.ServerProcInfo, err error) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodProcInfo, nil, nil, -1)
+func (client *PeerRESTClient) ProcInfo(ctx context.Context) (info madmin.ServerProcInfo, err error) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodProcInfo, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -416,10 +433,10 @@ func (client *peerRESTClient) ProcInfo(ctx context.Context) (info madmin.ServerP
 }
 
 // StartProfiling - Issues profiling command on the peer node.
-func (client *peerRESTClient) StartProfiling(profiler string) error {
+func (client *PeerRESTClient) StartProfiling(profiler string) error {
 	values := make(url.Values)
-	values.Set(peerRESTProfiler, profiler)
-	respBody, err := client.call(peerRESTMethodStartProfiling, values, nil, -1)
+	values.Set(PeerRESTProfiler, profiler)
+	respBody, err := client.call(PeerRESTMethodStartProfiling, values, nil, -1)
 	if err != nil {
 		return err
 	}
@@ -428,8 +445,8 @@ func (client *peerRESTClient) StartProfiling(profiler string) error {
 }
 
 // DownloadProfileData - download profiled data from a remote node.
-func (client *peerRESTClient) DownloadProfileData() (data map[string][]byte, err error) {
-	respBody, err := client.call(peerRESTMethodDownloadProfilingData, nil, nil, -1)
+func (client *PeerRESTClient) DownloadProfileData() (data map[string][]byte, err error) {
+	respBody, err := client.call(PeerRESTMethodDownloadProfilingData, nil, nil, -1)
 	if err != nil {
 		return
 	}
@@ -439,10 +456,10 @@ func (client *peerRESTClient) DownloadProfileData() (data map[string][]byte, err
 }
 
 // GetBucketStats - load bucket statistics
-func (client *peerRESTClient) GetBucketStats(bucket string) (BucketStats, error) {
+func (client *PeerRESTClient) GetBucketStats(bucket string) (BucketStats, error) {
 	values := make(url.Values)
-	values.Set(peerRESTBucket, bucket)
-	respBody, err := client.call(peerRESTMethodGetBucketStats, values, nil, -1)
+	values.Set(PeerRESTBucket, bucket)
+	respBody, err := client.call(PeerRESTMethodGetBucketStats, values, nil, -1)
 	if err != nil {
 		return BucketStats{}, err
 	}
@@ -453,14 +470,14 @@ func (client *peerRESTClient) GetBucketStats(bucket string) (BucketStats, error)
 }
 
 // LoadBucketMetadata - load bucket metadata
-func (client *peerRESTClient) LoadBucketMetadata(bucket string) error {
-	return client.loadBucketMetadataWithContext(GlobalContext, bucket)
+func (client *PeerRESTClient) LoadBucketMetadata(bucket string) error {
+	return client.LoadBucketMetadataWithContext(client.ctx(), bucket)
 }
 
-func (client *peerRESTClient) loadBucketMetadataWithContext(ctx context.Context, bucket string) error {
+func (client *PeerRESTClient) LoadBucketMetadataWithContext(ctx context.Context, bucket string) error {
 	values := make(url.Values)
-	values.Set(peerRESTBucket, bucket)
-	respBody, err := client.callWithContext(ctx, peerRESTMethodLoadBucketMetadata, values, nil, -1)
+	values.Set(PeerRESTBucket, bucket)
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodLoadBucketMetadata, values, nil, -1)
 	if err != nil {
 		return err
 	}
@@ -469,10 +486,10 @@ func (client *peerRESTClient) loadBucketMetadataWithContext(ctx context.Context,
 }
 
 // DeleteBucketMetadata - Delete bucket metadata
-func (client *peerRESTClient) DeleteBucketMetadata(bucket string) error {
+func (client *PeerRESTClient) DeleteBucketMetadata(bucket string) error {
 	values := make(url.Values)
-	values.Set(peerRESTBucket, bucket)
-	respBody, err := client.call(peerRESTMethodDeleteBucketMetadata, values, nil, -1)
+	values.Set(PeerRESTBucket, bucket)
+	respBody, err := client.call(PeerRESTMethodDeleteBucketMetadata, values, nil, -1)
 	if err != nil {
 		return err
 	}
@@ -480,17 +497,17 @@ func (client *peerRESTClient) DeleteBucketMetadata(bucket string) error {
 	return nil
 }
 
-// cycleServerBloomFilter will cycle the bloom filter to start recording to index y if not already.
+// CycleServerBloomFilter will cycle the bloom filter to start recording to index y if not already.
 // The response will contain a bloom filter starting at index x up to, but not including index y.
 // If y is 0, the response will not update y, but return the currently recorded information
 // from the current x to y-1.
-func (client *peerRESTClient) cycleServerBloomFilter(ctx context.Context, req types.BloomFilterRequest) (*types.BloomFilterResponse, error) {
+func (client *PeerRESTClient) CycleServerBloomFilter(ctx context.Context, req types.BloomFilterRequest) (*types.BloomFilterResponse, error) {
 	var reader bytes.Buffer
 	err := gob.NewEncoder(&reader).Encode(req)
 	if err != nil {
 		return nil, err
 	}
-	respBody, err := client.callWithContext(ctx, peerRESTMethodCycleBloom, nil, &reader, -1)
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodCycleBloom, nil, &reader, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -500,11 +517,11 @@ func (client *peerRESTClient) cycleServerBloomFilter(ctx context.Context, req ty
 }
 
 // DeletePolicy - delete a specific canned policy.
-func (client *peerRESTClient) DeletePolicy(policyName string) (err error) {
+func (client *PeerRESTClient) DeletePolicy(policyName string) (err error) {
 	values := make(url.Values)
-	values.Set(peerRESTPolicy, policyName)
+	values.Set(PeerRESTPolicy, policyName)
 
-	respBody, err := client.call(peerRESTMethodDeletePolicy, values, nil, -1)
+	respBody, err := client.call(PeerRESTMethodDeletePolicy, values, nil, -1)
 	if err != nil {
 		return
 	}
@@ -513,11 +530,11 @@ func (client *peerRESTClient) DeletePolicy(policyName string) (err error) {
 }
 
 // LoadPolicy - reload a specific canned policy.
-func (client *peerRESTClient) LoadPolicy(policyName string) (err error) {
+func (client *PeerRESTClient) LoadPolicy(policyName string) (err error) {
 	values := make(url.Values)
-	values.Set(peerRESTPolicy, policyName)
+	values.Set(PeerRESTPolicy, policyName)
 
-	respBody, err := client.call(peerRESTMethodLoadPolicy, values, nil, -1)
+	respBody, err := client.call(PeerRESTMethodLoadPolicy, values, nil, -1)
 	if err != nil {
 		return
 	}
@@ -526,14 +543,14 @@ func (client *peerRESTClient) LoadPolicy(policyName string) (err error) {
 }
 
 // LoadPolicyMapping - reload a specific policy mapping
-func (client *peerRESTClient) LoadPolicyMapping(userOrGroup string, isGroup bool) error {
+func (client *PeerRESTClient) LoadPolicyMapping(userOrGroup string, isGroup bool) error {
 	values := make(url.Values)
-	values.Set(peerRESTUserOrGroup, userOrGroup)
+	values.Set(PeerRESTUserOrGroup, userOrGroup)
 	if isGroup {
-		values.Set(peerRESTIsGroup, "")
+		values.Set(PeerRESTIsGroup, "")
 	}
 
-	respBody, err := client.call(peerRESTMethodLoadPolicyMapping, values, nil, -1)
+	respBody, err := client.call(PeerRESTMethodLoadPolicyMapping, values, nil, -1)
 	if err != nil {
 		return err
 	}
@@ -542,11 +559,11 @@ func (client *peerRESTClient) LoadPolicyMapping(userOrGroup string, isGroup bool
 }
 
 // DeleteUser - delete a specific user.
-func (client *peerRESTClient) DeleteUser(accessKey string) (err error) {
+func (client *PeerRESTClient) DeleteUser(accessKey string) (err error) {
 	values := make(url.Values)
-	values.Set(peerRESTUser, accessKey)
+	values.Set(PeerRESTUser, accessKey)
 
-	respBody, err := client.call(peerRESTMethodDeleteUser, values, nil, -1)
+	respBody, err := client.call(PeerRESTMethodDeleteUser, values, nil, -1)
 	if err != nil {
 		return
 	}
@@ -555,11 +572,11 @@ func (client *peerRESTClient) DeleteUser(accessKey string) (err error) {
 }
 
 // DeleteServiceAccount - delete a specific service account.
-func (client *peerRESTClient) DeleteServiceAccount(accessKey string) (err error) {
+func (client *PeerRESTClient) DeleteServiceAccount(accessKey string) (err error) {
 	values := make(url.Values)
-	values.Set(peerRESTUser, accessKey)
+	values.Set(PeerRESTUser, accessKey)
 
-	respBody, err := client.call(peerRESTMethodDeleteServiceAccount, values, nil, -1)
+	respBody, err := client.call(PeerRESTMethodDeleteServiceAccount, values, nil, -1)
 	if err != nil {
 		return
 	}
@@ -568,16 +585,16 @@ func (client *peerRESTClient) DeleteServiceAccount(accessKey string) (err error)
 }
 
 // LoadUser - reload a specific user.
-func (client *peerRESTClient) LoadUser(accessKey string, temp bool) error {
-	return client.loadUserWithContext(GlobalContext, accessKey, temp)
+func (client *PeerRESTClient) LoadUser(accessKey string, temp bool) error {
+	return client.LoadUserWithContext(client.ctx(), accessKey, temp)
 }
 
-func (client *peerRESTClient) loadUserWithContext(ctx context.Context, accessKey string, temp bool) (err error) {
+func (client *PeerRESTClient) LoadUserWithContext(ctx context.Context, accessKey string, temp bool) (err error) {
 	values := make(url.Values)
-	values.Set(peerRESTUser, accessKey)
-	values.Set(peerRESTUserTemp, strconv.FormatBool(temp))
+	values.Set(PeerRESTUser, accessKey)
+	values.Set(PeerRESTUserTemp, strconv.FormatBool(temp))
 
-	respBody, err := client.callWithContext(ctx, peerRESTMethodLoadUser, values, nil, -1)
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodLoadUser, values, nil, -1)
 	if err != nil {
 		return
 	}
@@ -586,11 +603,11 @@ func (client *peerRESTClient) loadUserWithContext(ctx context.Context, accessKey
 }
 
 // LoadServiceAccount - reload a specific service account.
-func (client *peerRESTClient) LoadServiceAccount(accessKey string) (err error) {
+func (client *PeerRESTClient) LoadServiceAccount(accessKey string) (err error) {
 	values := make(url.Values)
-	values.Set(peerRESTUser, accessKey)
+	values.Set(PeerRESTUser, accessKey)
 
-	respBody, err := client.call(peerRESTMethodLoadServiceAccount, values, nil, -1)
+	respBody, err := client.call(PeerRESTMethodLoadServiceAccount, values, nil, -1)
 	if err != nil {
 		return
 	}
@@ -599,10 +616,10 @@ func (client *peerRESTClient) LoadServiceAccount(accessKey string) (err error) {
 }
 
 // LoadGroup - send load group command to peers.
-func (client *peerRESTClient) LoadGroup(group string) error {
+func (client *PeerRESTClient) LoadGroup(group string) error {
 	values := make(url.Values)
-	values.Set(peerRESTGroup, group)
-	respBody, err := client.call(peerRESTMethodLoadGroup, values, nil, -1)
+	values.Set(PeerRESTGroup, group)
+	respBody, err := client.call(PeerRESTMethodLoadGroup, values, nil, -1)
 	if err != nil {
 		return err
 	}
@@ -611,10 +628,10 @@ func (client *peerRESTClient) LoadGroup(group string) error {
 }
 
 // SignalService - sends signal to peer nodes.
-func (client *peerRESTClient) SignalService(sig serviceSignal) error {
+func (client *PeerRESTClient) SignalService(sig int) error {
 	values := make(url.Values)
-	values.Set(peerRESTSignal, strconv.Itoa(int(sig)))
-	respBody, err := client.call(peerRESTMethodSignalService, values, nil, -1)
+	values.Set(PeerRESTSignal, strconv.Itoa(sig))
+	respBody, err := client.call(PeerRESTMethodSignalService, values, nil, -1)
 	if err != nil {
 		return err
 	}
@@ -622,8 +639,8 @@ func (client *peerRESTClient) SignalService(sig serviceSignal) error {
 	return nil
 }
 
-func (client *peerRESTClient) BackgroundHealStatus() (madmin.BgHealState, error) {
-	respBody, err := client.call(peerRESTMethodBackgroundHealStatus, nil, nil, -1)
+func (client *PeerRESTClient) BackgroundHealStatus() (madmin.BgHealState, error) {
+	respBody, err := client.call(PeerRESTMethodBackgroundHealStatus, nil, nil, -1)
 	if err != nil {
 		return madmin.BgHealState{}, err
 	}
@@ -635,30 +652,30 @@ func (client *peerRESTClient) BackgroundHealStatus() (madmin.BgHealState, error)
 }
 
 // GetLocalDiskIDs - get a peer's local disks' IDs.
-func (client *peerRESTClient) GetLocalDiskIDs(ctx context.Context) (diskIDs []string) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodGetLocalDiskIDs, nil, nil, -1)
+func (client *PeerRESTClient) GetLocalDiskIDs(ctx context.Context) (diskIDs []string) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodGetLocalDiskIDs, nil, nil, -1)
 	if err != nil {
-		globalLogger.LogIf(ctx, err)
+		client.logIf(ctx, err)
 		return nil
 	}
 	defer http.DrainBody(respBody)
 	if err = gob.NewDecoder(respBody).Decode(&diskIDs); err != nil {
-		globalLogger.LogIf(ctx, err)
+		client.logIf(ctx, err)
 		return nil
 	}
 	return diskIDs
 }
 
 // GetMetacacheListing - get a new or existing metacache.
-func (client *peerRESTClient) GetMetacacheListing(ctx context.Context, o metacache.ListPathOptions) (*metacache.Cache, error) {
+func (client *PeerRESTClient) GetMetacacheListing(ctx context.Context, o metacache.ListPathOptions) (*metacache.Cache, error) {
 	var reader bytes.Buffer
 	err := gob.NewEncoder(&reader).Encode(o)
 	if err != nil {
 		return nil, err
 	}
-	respBody, err := client.callWithContext(ctx, peerRESTMethodGetMetacacheListing, nil, &reader, int64(reader.Len()))
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodGetMetacacheListing, nil, &reader, int64(reader.Len()))
 	if err != nil {
-		globalLogger.LogIf(ctx, err)
+		client.logIf(ctx, err)
 		return nil, err
 	}
 	var resp metacache.Cache
@@ -667,14 +684,14 @@ func (client *peerRESTClient) GetMetacacheListing(ctx context.Context, o metacac
 }
 
 // UpdateMetacacheListing - update an existing metacache.Cache it will unconditionally be updated to the new state.
-func (client *peerRESTClient) UpdateMetacacheListing(ctx context.Context, m metacache.Cache) (metacache.Cache, error) {
+func (client *PeerRESTClient) UpdateMetacacheListing(ctx context.Context, m metacache.Cache) (metacache.Cache, error) {
 	b, err := m.MarshalMsg(nil)
 	if err != nil {
 		return m, err
 	}
-	respBody, err := client.callWithContext(ctx, peerRESTMethodUpdateMetacacheListing, nil, bytes.NewBuffer(b), int64(len(b)))
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodUpdateMetacacheListing, nil, bytes.NewBuffer(b), int64(len(b)))
 	if err != nil {
-		globalLogger.LogIf(ctx, err)
+		client.logIf(ctx, err)
 		return m, err
 	}
 	defer http.DrainBody(respBody)
@@ -683,17 +700,17 @@ func (client *peerRESTClient) UpdateMetacacheListing(ctx context.Context, m meta
 
 }
 
-func (client *peerRESTClient) doTrace(traceCh chan interface{}, doneCh <-chan struct{}, traceOpts madmin.ServiceTraceOpts) {
+func (client *PeerRESTClient) doTrace(traceCh chan interface{}, doneCh <-chan struct{}, traceOpts madmin.ServiceTraceOpts) {
 	values := make(url.Values)
-	values.Set(peerRESTTraceErr, strconv.FormatBool(traceOpts.OnlyErrors))
-	values.Set(peerRESTTraceS3, strconv.FormatBool(traceOpts.S3))
-	values.Set(peerRESTTraceStorage, strconv.FormatBool(traceOpts.Storage))
-	values.Set(peerRESTTraceOS, strconv.FormatBool(traceOpts.OS))
-	values.Set(peerRESTTraceInternal, strconv.FormatBool(traceOpts.Internal))
-	values.Set(peerRESTTraceThreshold, traceOpts.Threshold.String())
+	values.Set(PeerRESTTraceErr, strconv.FormatBool(traceOpts.OnlyErrors))
+	values.Set(PeerRESTTraceS3, strconv.FormatBool(traceOpts.S3))
+	values.Set(PeerRESTTraceStorage, strconv.FormatBool(traceOpts.Storage))
+	values.Set(PeerRESTTraceOS, strconv.FormatBool(traceOpts.OS))
+	values.Set(PeerRESTTraceInternal, strconv.FormatBool(traceOpts.Internal))
+	values.Set(PeerRESTTraceThreshold, traceOpts.Threshold.String())
 
 	// To cancel the REST request in case doneCh gets closed.
-	ctx, cancel := context.WithCancel(GlobalContext)
+	ctx, cancel := context.WithCancel(client.ctx())
 
 	cancelCh := make(chan struct{})
 	defer close(cancelCh)
@@ -706,7 +723,7 @@ func (client *peerRESTClient) doTrace(traceCh chan interface{}, doneCh <-chan st
 		cancel()
 	}()
 
-	respBody, err := client.callWithContext(ctx, peerRESTMethodTrace, values, nil, -1)
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodTrace, values, nil, -1)
 	defer http.DrainBody(respBody)
 
 	if err != nil {
@@ -729,9 +746,9 @@ func (client *peerRESTClient) doTrace(traceCh chan interface{}, doneCh <-chan st
 	}
 }
 
-func (client *peerRESTClient) doListen(listenCh chan interface{}, doneCh <-chan struct{}, v url.Values) {
+func (client *PeerRESTClient) doListen(listenCh chan interface{}, doneCh <-chan struct{}, v url.Values) {
 	// To cancel the REST request in case doneCh gets closed.
-	ctx, cancel := context.WithCancel(GlobalContext)
+	ctx, cancel := context.WithCancel(client.ctx())
 
 	cancelCh := make(chan struct{})
 	defer close(cancelCh)
@@ -744,7 +761,7 @@ func (client *peerRESTClient) doListen(listenCh chan interface{}, doneCh <-chan 
 		cancel()
 	}()
 
-	respBody, err := client.callWithContext(ctx, peerRESTMethodListen, v, nil, -1)
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodListen, v, nil, -1)
 	defer http.DrainBody(respBody)
 
 	if err != nil {
@@ -768,7 +785,7 @@ func (client *peerRESTClient) doListen(listenCh chan interface{}, doneCh <-chan 
 }
 
 // Listen - listen on peers.
-func (client *peerRESTClient) Listen(listenCh chan interface{}, doneCh <-chan struct{}, v url.Values) {
+func (client *PeerRESTClient) Listen(listenCh chan interface{}, doneCh <-chan struct{}, v url.Values) {
 	go func() {
 		for {
 			client.doListen(listenCh, doneCh, v)
@@ -784,7 +801,7 @@ func (client *peerRESTClient) Listen(listenCh chan interface{}, doneCh <-chan st
 }
 
 // Trace - send http trace request to peer nodes
-func (client *peerRESTClient) Trace(traceCh chan interface{}, doneCh <-chan struct{}, traceOpts madmin.ServiceTraceOpts) {
+func (client *PeerRESTClient) Trace(traceCh chan interface{}, doneCh <-chan struct{}, traceOpts madmin.ServiceTraceOpts) {
 	go func() {
 		for {
 			client.doTrace(traceCh, doneCh, traceOpts)
@@ -800,12 +817,12 @@ func (client *peerRESTClient) Trace(traceCh chan interface{}, doneCh <-chan stru
 }
 
 // ConsoleLog - sends request to peer nodes to get console logs
-func (client *peerRESTClient) ConsoleLog(logCh chan interface{}, doneCh <-chan struct{}) {
+func (client *PeerRESTClient) ConsoleLog(logCh chan interface{}, doneCh <-chan struct{}) {
 	go func() {
 		for {
 			// get cancellation context to properly unsubscribe peers
-			ctx, cancel := context.WithCancel(GlobalContext)
-			respBody, err := client.callWithContext(ctx, peerRESTMethodLog, nil, nil, -1)
+			ctx, cancel := context.WithCancel(client.ctx())
+			respBody, err := client.callWithContext(ctx, PeerRESTMethodLog, nil, nil, -1)
 			if err != nil {
 				// Retry the failed request.
 				time.Sleep(5 * time.Second)
@@ -841,66 +858,126 @@ func (client *peerRESTClient) ConsoleLog(logCh chan interface{}, doneCh <-chan s
 	}()
 }
 
-// newPeerRestClients creates new peer clients.
+func endpointServerPoolsHostsSorted(rt *Runtime, l types.EndpointServerPools) []*xnet.Host {
+	allSet := set.NewStringSet()
+	var local string
+	localPort := ""
+	if rt != nil && rt.LocalPort != nil {
+		localPort = rt.LocalPort()
+	}
+	for _, ep := range l {
+		for _, endpoint := range ep.Endpoints {
+			if endpoint.Type() != types.URLEndpointType {
+				continue
+			}
+			peer := endpoint.Host
+			if endpoint.IsLocal {
+				if _, port, err := net.SplitHostPort(peer); err == nil && port == localPort {
+					local = peer
+				}
+			}
+			allSet.Add(peer)
+		}
+	}
+	peers := allSet.ToSlice()
+	sort.Strings(peers)
+	hosts := make([]*xnet.Host, len(peers))
+	for i, hostStr := range peers {
+		if hostStr == local {
+			continue
+		}
+		host, err := xnet.ParseHost(hostStr)
+		if err != nil {
+			if rt != nil {
+				rt.logIf(rt.context(), err)
+			}
+			continue
+		}
+		hosts[i] = host
+	}
+	return hosts
+}
+
+func clientOrRuntimeLog(rt *Runtime, err error) {
+	if rt != nil {
+		rt.logIf(rt.context(), err)
+	}
+}
+
+// NewPeerRestClients creates new peer clients.
 // The two slices will point to the same clients,
 // but 'all' will contain nil entry for local client.
 // The 'all' slice will be in the same order across the cluster.
-func newPeerRestClients(endpoints types.EndpointServerPools) (remote, all []*peerRESTClient) {
-	if !globalIsDistErasure {
+func NewPeerRestClients(rt *Runtime, endpoints types.EndpointServerPools) (remote, all []*PeerRESTClient) {
+	if rt == nil || !rt.isDistErasure() {
 		// Only useful in distributed setups
 		return nil, nil
 	}
-	hosts := endpointServerPoolsHostsSorted(endpoints)
-	remote = make([]*peerRESTClient, 0, len(hosts))
-	all = make([]*peerRESTClient, len(hosts))
+	hosts := endpointServerPoolsHostsSorted(rt, endpoints)
+	remote = make([]*PeerRESTClient, 0, len(hosts))
+	all = make([]*PeerRESTClient, len(hosts))
 	for i, host := range hosts {
 		if host == nil {
 			continue
 		}
-		all[i] = newPeerRESTClient(host)
+		all[i] = NewPeerRESTClient(rt, host)
 		remote = append(remote, all[i])
 	}
 	if len(all) != len(remote)+1 {
-		globalLogger.LogIf(context.Background(), fmt.Errorf("WARNING: Expected number of all hosts (%v) to be remote +1 (%v)", len(all), len(remote)))
+		clientOrRuntimeLog(rt, fmt.Errorf("WARNING: Expected number of all hosts (%v) to be remote +1 (%v)", len(all), len(remote)))
 	}
 	return remote, all
 }
 
-// Returns a peer rest client.
-func newPeerRESTClient(peer *xnet.Host) *peerRESTClient {
+// NewPeerRESTClient returns a peer rest client.
+func NewPeerRESTClient(rt *Runtime, peer *xnet.Host) *PeerRESTClient {
 	scheme := "http"
-	if globalIsTLS {
+	if rt != nil && rt.IsTLS != nil && rt.IsTLS() {
 		scheme = "https"
 	}
 
 	serverURL := &url.URL{
 		Scheme: scheme,
 		Host:   peer.String(),
-		Path:   peerRESTPath,
+		Path:   PeerRESTPath,
+	}
+	var (
+		transport stdhttp.RoundTripper
+		tokenFn   = func(string) string { return "" }
+		log       = (*logger.Runtime)(nil)
+		metrics   *rest.Metrics
+	)
+	if rt != nil {
+		transport = rt.InternodeTransport
+		if rt.NewAuthToken != nil {
+			tokenFn = rt.NewAuthToken
+		}
+		log = rt.logger()
+		metrics = rt.RESTMetrics
 	}
 
-	restClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)
+	restClient := rest.NewClient(serverURL, transport, tokenFn, log, metrics)
 	// Use a separate client to avoid recursive calls.
-	healthClient := rest.NewClient(serverURL, globalInternodeTransport, newAuthToken, globalLogger, globalRESTMetrics)
+	healthClient := rest.NewClient(serverURL, transport, tokenFn, log, metrics)
 	healthClient.ExpectTimeouts = true
 
 	// Construct a new health function.
 	restClient.HealthCheckFn = func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), restClient.HealthCheckTimeout)
 		defer cancel()
-		respBody, err := healthClient.Call(ctx, peerRESTMethodHealth, nil, nil, -1)
+		respBody, err := healthClient.Call(ctx, PeerRESTMethodHealth, nil, nil, -1)
 		xhttp.DrainBody(respBody)
-		return !xl.IsNetworkError(err)
+		return !IsNetworkError(err)
 	}
 
-	return &peerRESTClient{host: peer, restClient: restClient}
+	return &PeerRESTClient{Host: peer, RestClient: restClient, rt: rt}
 }
 
 // MonitorBandwidth - send http trace request to peer nodes
-func (client *peerRESTClient) MonitorBandwidth(ctx context.Context, buckets []string) (*bandwidth.Report, error) {
+func (client *PeerRESTClient) MonitorBandwidth(ctx context.Context, buckets []string) (*bandwidth.Report, error) {
 	values := make(url.Values)
-	values.Set(peerRESTBuckets, strings.Join(buckets, ","))
-	respBody, err := client.callWithContext(ctx, peerRESTMethodGetBandwidth, values, nil, -1)
+	values.Set(PeerRESTBuckets, strings.Join(buckets, ","))
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodGetBandwidth, values, nil, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -912,8 +989,8 @@ func (client *peerRESTClient) MonitorBandwidth(ctx context.Context, buckets []st
 	return &bandwidthReport, err
 }
 
-func (client *peerRESTClient) GetPeerMetrics(ctx context.Context) (<-chan Metric, error) {
-	respBody, err := client.callWithContext(ctx, peerRESTMethodGetPeerMetrics, nil, nil, -1)
+func (client *PeerRESTClient) GetPeerMetrics(ctx context.Context) (<-chan Metric, error) {
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodGetPeerMetrics, nil, nil, -1)
 	if err != nil {
 		return nil, err
 	}

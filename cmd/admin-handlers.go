@@ -990,7 +990,7 @@ func (a adminAPIHandlers) TraceHandler(w http.ResponseWriter, r *http.Request) {
 	// Use buffered channel to take care of burst sends or slow w.Write()
 	traceCh := make(chan interface{}, 4000)
 
-	peers, _ := newPeerRestClients(globalEndpoints)
+	peers, _ := xl.NewPeerRestClients(cmdXLRuntime(), globalEndpoints)
 
 	globalTrace.Subscribe(traceCh, ctx.Done(), func(entry interface{}) bool {
 		return mustTrace(entry, traceOpts)
@@ -1058,7 +1058,7 @@ func (a adminAPIHandlers) ConsoleLogHandler(w http.ResponseWriter, r *http.Reque
 
 	logCh := make(chan interface{}, 4000)
 
-	peers, _ := newPeerRestClients(globalEndpoints)
+	peers, _ := xl.NewPeerRestClients(cmdXLRuntime(), globalEndpoints)
 
 	globalConsoleSys.Subscribe(logCh, ctx.Done(), node, limitLines, logKind, nil)
 
@@ -1066,7 +1066,7 @@ func (a adminAPIHandlers) ConsoleLogHandler(w http.ResponseWriter, r *http.Reque
 		if peer == nil {
 			continue
 		}
-		if node == "" || strings.EqualFold(peer.host.Name, node) {
+		if node == "" || strings.EqualFold(peer.Host.Name, node) {
 			peer.ConsoleLog(logCh, ctx.Done())
 		}
 	}

@@ -288,8 +288,8 @@ func methodNotAllowedHandlerFiber(_ string) OpenStorHandler {
 		version := extractAPIVersionFiber(c)
 		reqURL := requestURL(c)
 		switch {
-		case strings.HasPrefix(c.Path(), peerRESTPrefix):
-			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", peerRESTVersion, version, ReleaseTag)
+		case strings.HasPrefix(c.Path(), xl.PeerRESTPrefix):
+			desc := fmt.Sprintf("Server expects 'peer' API version '%s', instead found '%s' - *rolling upgrade is not allowed* - please make sure all servers are running the same OpenStor version (%s)", xl.PeerRESTVersion, version, ReleaseTag)
 			writeErrorResponseStringFiber(c.Context(), c, APIError{
 				Code:           "XOpenStorPeerVersionMismatch",
 				Description:    desc,

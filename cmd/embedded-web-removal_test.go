@@ -24,7 +24,7 @@ import (
 func TestEmbeddedWebRemovalReservedRPCNamespaces(t *testing.T) {
 	for _, path := range []string{
 		xl.StorageRESTPrefix + "/mnt/data" + xl.StorageRESTVersionPrefix + xl.StorageRESTMethodHealth,
-		peerRESTPrefix + peerRESTVersionPrefix + peerRESTMethodHealth,
+		xl.PeerRESTPrefix + xl.PeerRESTVersionPrefix + xl.PeerRESTMethodHealth,
 		xl.LockRESTPrefix + xl.LockRESTVersionPrefix + xl.LockRESTMethodHealth,
 		bootstrapRESTPrefix + bootstrapRESTVersionPrefix + bootstrapRESTMethodHealth,
 	} {

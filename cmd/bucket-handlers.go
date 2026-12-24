@@ -25,6 +25,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
 	"net/textproto"
@@ -1407,7 +1408,7 @@ func (api objectAPIHandlers) GetBucketReplicationMetricsHandler(w http.ResponseW
 	}
 
 	bucketStats := globalNotificationSys.GetClusterBucketStats(r.Context(), bucket)
-	bucketReplStats := BucketReplicationStats{}
+	bucketReplStats := xl.BucketReplicationStats{}
 	// sum up metrics from each node in the cluster
 	for _, bucketStat := range bucketStats {
 		bucketReplStats.FailedCount += bucketStat.ReplicationStats.FailedCount

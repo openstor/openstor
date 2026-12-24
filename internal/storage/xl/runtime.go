@@ -155,6 +155,7 @@ type Deps struct {
 	EnforceFIFOQuota             func(context.Context, types.ObjectLayer, string, madmin.BucketUsageInfo)
 	BucketMetadataTransactionKey func(string) string
 	GetLocalDiskIDs              func(context.Context) [][]string
+	Peer                         PeerHooks
 }
 
 // Runtime combines configuration and explicit collaborators for XL instances.

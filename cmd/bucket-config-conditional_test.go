@@ -533,7 +533,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 		}
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), ContentLength: 0, Request: r}, nil
 	})
-	globalNotificationSys.peerClients = []*peerRESTClient{{host: host, restClient: rest.NewClient(&url.URL{Scheme: "http", Host: host.String(), Path: peerRESTPath}, peerTransport, func(string) string { return "fixture-token" }, globalLogger, globalRESTMetrics)}}
+	globalNotificationSys.peerClients = []*xl.PeerRESTClient{{Host: host, RestClient: rest.NewClient(&url.URL{Scheme: "http", Host: host.String(), Path: xl.PeerRESTPath}, peerTransport, func(string) string { return "fixture-token" }, globalLogger, globalRESTMetrics)}}
 	peerCtx, peerCancel := context.WithTimeout(ctx, time.Second)
 	peerStart := time.Now()
 	err = globalBucketMetadataSys.UpdateWithContext(peerCtx, bucket, bucketPolicyConfig, policyData("peer-reload-committed"), "")
