@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "module": "github.com/openstor/openstor",
+  "cliModule": "github.com/openstor/openstor-cli",
+  "directPublicPackages": [
+    "pkg/auth",
+    "pkg/certs",
+    "pkg/console",
+    "pkg/iam/policy",
+    "pkg/madmin",
+    "pkg/mimedb",
+    "pkg/safe",
+    "pkg/trace",
+    "pkg/trie",
+    "pkg/wildcard",
+    "pkg/words"
+  ],
+  "forbiddenDirectPrefixes": [
+    "cmd/"
+  ],
+  "futurePublicPackages": [
+    {
+      "path": "pkg/osxl",
+      "requiredFromPhase": 1,
+      "consumer": "openstor/migrator",
+      "note": "Future standalone migrator import contract; not a Phase 0 existing package."
+    }
+  ],
+  "approvedPublicInternalEdges": [
+    {
+      "source": "pkg/auth",
+      "target": "internal/jwt",
+      "phase": 2
+    },
+    {
+      "source": "pkg/bucket/object/lock",
+      "target": "internal/logger",
+      "phase": 2
+    }
+  ],
+  "cliGate": {
+    "requireExactDirectPublicPackages": true,
+    "requireZeroDirectServerCmdImports": true,
+    "requireAllRequiredPackagesPresent": true,
+    "transitiveCmdAllowedByMode": {
+      "baseline": [
+        "cmd/jwt"
+      ],
+      "0": [
+        "cmd/jwt"
+      ],
+      "1": [
+        "cmd/jwt"
+      ],
+      "2": [],
+      "3": [],
+      "4": [],
+      "5": [],
+      "target": []
+    },
+    "approvedInternalFoundation": [
+      "internal/jwt"
+    ],
+    "requiredCommands": [
+      "go list -deps ./...",
+      "go build ./...",
+      "go test ./..."
+    ]
+  }
+}
