@@ -17,7 +17,7 @@ import (
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func newBucketSys() *bucketpkg.Sys {
+func newBucketSys() (*bucketpkg.Sys, error) {
 	sys, err := bucketpkg.NewSys(GlobalContext, bucketpkg.Deps{
 		ObjectLayerFunc:     newObjectLayerFn,
 		Context:             GlobalContext,
@@ -93,7 +93,7 @@ func newBucketSys() *bucketpkg.Sys {
 		BucketMetadataErasureBackend:       bucketMetadataErasureBackend,
 	})
 	if err != nil {
-		globalLogger.FatalIf(err, "Unable to initialize bucket subsystem")
+		return nil, err
 	}
-	return sys
+	return sys, nil
 }

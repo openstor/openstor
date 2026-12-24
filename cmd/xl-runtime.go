@@ -28,12 +28,6 @@ import (
 )
 
 var (
-	globalHealConfig   heal.Config
-	globalHealConfigMu sync.Mutex
-
-	scannerSleeper = xl.NewDynamicSleeper(10, 10*time.Second)
-	scannerCycle   = &xl.SafeDuration{}
-
 	intDataUpdateTracker *xl.DataUpdateTracker
 
 	dataUpdateTrackerStartOnce sync.Once
@@ -76,9 +70,7 @@ func ObjectPathUpdated(s string) {
 }
 
 func cmdHealConfig() heal.Config {
-	globalHealConfigMu.Lock()
-	defer globalHealConfigMu.Unlock()
-	return globalHealConfig
+	return currentRuntimeConfig().Heal()
 }
 
 func cmdXLRuntime() *xl.Runtime {
@@ -86,11 +78,12 @@ func cmdXLRuntime() *xl.Runtime {
 }
 
 func cmdXLConfig() xl.Config {
+	rc := currentRuntimeConfig()
 	return xl.Config{
 		Logger:                 globalLogger,
 		OperationTimeout:       globalOperationTimeout,
 		DeleteOperationTimeout: globalDeleteOperationTimeout,
-		StorageClass:           &globalStorageClass,
+		StorageClass:           rc,
 		ContextFunc:            func() context.Context { return GlobalContext },
 		DebugFunc:              func() bool { return serverDebugLog },
 		LocalNodeName:          func() string { return globalLocalNodeName },
@@ -136,8 +129,8 @@ func cmdXLConfig() xl.Config {
 			return globalAPIConfig.getListQuorum()
 		},
 		DataUpdateTracker: intDataUpdateTracker,
-		ScannerSleeper:    scannerSleeper,
-		ScannerCycle:      scannerCycle,
+		ScannerSleeper:    rc.scannerSleeper,
+		ScannerCycle:      rc.scannerCycle,
 	}
 }
 

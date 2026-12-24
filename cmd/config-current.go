@@ -205,15 +205,19 @@ func lookupConfigs(s config.Config, setDriveCounts []int) {
 	globalAPIConfig.init(apiConfig, setDriveCounts)
 
 	if globalIsErasure {
-		for i, setDriveCount := range setDriveCounts {
-			sc, err := storageclass.LookupConfig(s[config.StorageClassSubSys][config.Default], setDriveCount)
-			if err != nil {
-				globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize storage class config: %w", err))
+		var sc storageclass.Config
+		for _, setDriveCount := range setDriveCounts {
+			var scErr error
+			sc, scErr = storageclass.LookupConfig(s[config.StorageClassSubSys][config.Default], setDriveCount)
+			if scErr != nil {
+				globalLogger.LogIf(ctx, fmt.Errorf("Unable to initialize storage class config: %w", scErr))
 				break
 			}
-			if i == len(setDriveCounts)-1 {
-				globalStorageClass.Update(sc)
-			}
+		}
+		next := currentRuntimeConfig().Snapshot()
+		next.StorageClass = sc
+		if _, scErr := currentRuntimeConfig().Apply(next); scErr != nil {
+			globalLogger.LogIf(ctx, fmt.Errorf("Unable to apply storage class snapshot: %w", scErr))
 		}
 	}
 
@@ -318,6 +322,15 @@ func applyDynamicConfig(ctx context.Context, objAPI types.ObjectLayer, s config.
 		return fmt.Errorf("Unable to apply scanner config: %w", err)
 	}
 
+	// Validate and publish the immutable heal/scanner snapshot before
+	// mutating any other live configuration.
+	nextSnapshot := currentRuntimeConfig().Snapshot()
+	nextSnapshot.Heal = healCfg
+	nextSnapshot.Scanner = scannerCfg
+	if err := nextSnapshot.Validate(); err != nil {
+		return fmt.Errorf("Unable to apply runtime snapshot: %w", err)
+	}
+
 	// Apply configurations.
 	// We should not fail after this.
 	globalAPIConfig.init(apiConfig, objAPI.SetDriveCounts())
@@ -326,13 +339,9 @@ func applyDynamicConfig(ctx context.Context, objAPI types.ObjectLayer, s config.
 	globalCompressConfig = cmpCfg
 	globalCompressConfigMu.Unlock()
 
-	globalHealConfigMu.Lock()
-	globalHealConfig = healCfg
-	globalHealConfigMu.Unlock()
-
-	// update dynamic scanner values.
-	scannerCycle.Update(scannerCfg.Cycle)
-	globalLogger.LogIf(ctx, scannerSleeper.Update(scannerCfg.Delay, scannerCfg.MaxWait))
+	if _, err := currentRuntimeConfig().Apply(nextSnapshot); err != nil {
+		return fmt.Errorf("Unable to apply runtime snapshot: %w", err)
+	}
 
 	// Update all dynamic config values in memory.
 	globalServerConfigMu.Lock()

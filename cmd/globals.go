@@ -37,7 +37,6 @@ import (
 	"github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/config/compress"
 	"github.com/openstor/openstor/internal/config/identity/openid"
-	"github.com/openstor/openstor/internal/config/storageclass"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/kms"
 
@@ -160,7 +159,6 @@ var (
 	// healthcheck readiness deadlines and cors settings.
 	globalAPIConfig = apiConfig{listQuorum: 3}
 
-	globalStorageClass storageclass.Store
 	globalOpenIDConfig openid.Config
 
 	// CA root certificates, a nil value means system certs pool will be used

@@ -176,7 +176,11 @@ func registerBootstrapRESTHandlersFiber(app *fiber.App) {
 }
 
 func registerLockRESTHandlersFiber(app *fiber.App) {
-	ll := storagelock.NewLocalLocker(globalEndpoints.Localhost())
+	ll := globalLockServer
+	if ll == nil {
+		ll = storagelock.NewLocalLocker(globalEndpoints.Localhost())
+		globalLockServer = ll
+	}
 	lockServer := xl.NewLockRESTServer(ll, cmdXLRuntime())
 
 	base := xl.LockRESTPrefix + xl.LockRESTVersionPrefix

@@ -207,12 +207,12 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 
 func TestErasureDeleteObjectDiskNotFound(t *testing.T) {
 	skipIfWindowsErasureExec(t)
-	restoreGlobalStorageClass := globalStorageClass.Snapshot()
+	restoreGlobalStorageClass := testStorageClassSnapshot()
 	defer func() {
-		globalStorageClass.Update(restoreGlobalStorageClass)
+		testSetStorageClass(restoreGlobalStorageClass)
 	}()
 
-	globalStorageClass.Update(storageclass.Config{})
+	testSetStorageClass(storageclass.Config{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -587,12 +587,12 @@ func TestObjectQuorumFromMeta(t *testing.T) {
 }
 
 func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t TestErrHandler) {
-	restoreGlobalStorageClass := globalStorageClass.Snapshot()
+	restoreGlobalStorageClass := testStorageClassSnapshot()
 	defer func() {
-		globalStorageClass.Update(restoreGlobalStorageClass)
+		testSetStorageClass(restoreGlobalStorageClass)
 	}()
 
-	globalStorageClass.Update(storageclass.Config{})
+	testSetStorageClass(storageclass.Config{})
 
 	bucket := getRandomBucketName()
 
@@ -621,7 +621,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 	}
 
 	parts1, errs1 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object1, "", false)
-	parts1SC := globalStorageClass.Snapshot()
+	parts1SC := testStorageClassSnapshot()
 
 	// Object for test case 2 - No StorageClass defined, MetaData in PutObject requesting RRS Class
 	object2 := "object2"
@@ -633,7 +633,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 	}
 
 	parts2, errs2 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object2, "", false)
-	parts2SC := globalStorageClass.Snapshot()
+	parts2SC := testStorageClassSnapshot()
 
 	// Object for test case 3 - No StorageClass defined, MetaData in PutObject requesting Standard Storage Class
 	object3 := "object3"
@@ -645,13 +645,13 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 	}
 
 	parts3, errs3 := xl.ReadAllFileInfo(ctx, erasureDisks, bucket, object3, "", false)
-	parts3SC := globalStorageClass.Snapshot()
+	parts3SC := testStorageClassSnapshot()
 
 	// Object for test case 4 - Standard StorageClass defined as Parity 6, MetaData in PutObject requesting Standard Storage Class
 	object4 := "object4"
 	metadata4 := make(map[string]string)
 	metadata4["x-amz-storage-class"] = storageclass.STANDARD
-	globalStorageClass.Update(storageclass.Config{
+	testSetStorageClass(storageclass.Config{
 		Standard: storageclass.StorageClass{
 			Parity: 6,
 		},
@@ -674,7 +674,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 	object5 := "object5"
 	metadata5 := make(map[string]string)
 	metadata5["x-amz-storage-class"] = storageclass.RRS
-	globalStorageClass.Update(storageclass.Config{
+	testSetStorageClass(storageclass.Config{
 		RRS: storageclass.StorageClass{
 			Parity: 2,
 		},
@@ -696,7 +696,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 	object6 := "object6"
 	metadata6 := make(map[string]string)
 	metadata6["x-amz-storage-class"] = storageclass.STANDARD
-	globalStorageClass.Update(storageclass.Config{
+	testSetStorageClass(storageclass.Config{
 		RRS: storageclass.StorageClass{
 			Parity: 2,
 		},
@@ -719,7 +719,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 	object7 := "object7"
 	metadata7 := make(map[string]string)
 	metadata7["x-amz-storage-class"] = storageclass.STANDARD
-	globalStorageClass.Update(storageclass.Config{
+	testSetStorageClass(storageclass.Config{
 		Standard: storageclass.StorageClass{
 			Parity: 5,
 		},
@@ -756,7 +756,7 @@ func testObjectQuorumFromMeta(obj types.ObjectLayer, _ string, _ []string, t Tes
 	for _, tt := range tests {
 		tt := tt
 		t.(*testing.T).Run("", func(t *testing.T) {
-			globalStorageClass.Update(tt.storageClassCfg)
+			testSetStorageClass(tt.storageClassCfg)
 			actualReadQuorum, actualWriteQuorum, err := xl.NewRuntime(xl.Config{StorageClass: &globalStorageClass}, xl.Deps{}).ObjectQuorumFromMeta(ctx, tt.parts, tt.errs, types.GetDefaultParityBlocks(len(erasureDisks)))
 			if tt.expectedError != nil && err == nil {
 				t.Errorf("Expected %s, got %s", tt.expectedError, err)

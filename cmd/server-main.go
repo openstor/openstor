@@ -234,7 +234,10 @@ func serverHandleEnvVars() {
 
 var globalHealStateLK sync.RWMutex
 
-func newAllSubsystems() {
+func newAllSubsystems() error {
+	if serverState.config == nil {
+		serverState.config = mustNewRuntimeConfigController(defaultRuntimeSnapshot())
+	}
 	if globalIsErasure {
 		globalHealStateLK.Lock()
 		// New global heal state
@@ -250,7 +253,11 @@ func newAllSubsystems() {
 	}
 
 	// Create new notification system and initialize notification targets
-	serverState.notify = NewNotificationSys(globalEndpoints)
+	notifySys, notifyErr := NewNotificationSys(globalEndpoints)
+	if notifyErr != nil {
+		return notifyErr
+	}
+	serverState.notify = notifySys
 
 	// Stop the previous bucket bandwidth monitor (if any) before replacing it,
 	// to avoid leaking trackEWMA goroutines across repeated test setups.
@@ -262,7 +269,11 @@ func newAllSubsystems() {
 	globalBucketMonitor = bandwidth.NewMonitor(GlobalContext, GlobalServiceDoneCh)
 
 	// Create the bucket control-plane system.
-	serverState.bucket = newBucketSys()
+	bucketSys, bucketErr := newBucketSys()
+	if bucketErr != nil {
+		return bucketErr
+	}
+	serverState.bucket = bucketSys
 	globalBucketMetadataSys = serverState.bucket.Metadata
 	globalPolicySys = serverState.bucket.Policy
 	globalLifecycleSys = serverState.bucket.Lifecycle
@@ -282,10 +293,10 @@ func newAllSubsystems() {
 	// Create new IAM system.
 	sys, err := iam.NewSys(GlobalContext, iam.Deps{RootCreds: serverState.activeCred, OIDCConfig: globalOpenIDConfig, EncryptConfig: serverState.configEncrypted, Logger: globalLogger, Context: GlobalContext, IsDistErasure: globalIsDistErasure, RetriableError: configRetriableErrors, AcquireInitLock: acquireIAMInitLock})
 	if err != nil {
-		globalLogger.FatalIf(err, "Unable to initialize IAM system")
+		return err
 	}
 	serverState.iam = sys
-
+	return nil
 }
 
 func configRetriableErrors(err error) bool {
@@ -472,8 +483,9 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	// Initialize all help
 	initHelp()
 
-	// Initialize all sub-systems
-	newAllSubsystems()
+	// Phase 1: immutable configuration snapshots and support/storage objects.
+	serverState.config = mustNewRuntimeConfigController(defaultRuntimeSnapshot())
+	globalLockServer = storagelock.NewLocalLocker(globalEndpoints.Localhost())
 
 	globalOpenStorEndpoint = func() string {
 		host := globalOpenStorHost
@@ -501,9 +513,92 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	// Set system resources to maximum.
 	setMaxResources()
 
-	// Configure server.
+	if globalIsDistErasure && globalEndpoints.FirstLocal() {
+		for {
+			// Additionally in distributed setup, validate the setup and configuration.
+			err := verifyServerSystemConfig(GlobalContext, globalEndpoints)
+			if err == nil || errors.Is(err, context.Canceled) {
+				break
+			}
+			globalLogger.LogIf(GlobalContext, err, "Unable to initialize distributed setup, retrying.. after 5 seconds")
+			select {
+			case <-GlobalContext.Done():
+				return nil
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+	}
+
+	newObject, err := newObjectLayer(GlobalContext, globalEndpoints)
+	if err != nil {
+		xl.LogFatalErrs(cmdXLRuntime(), err, types.Endpoint{}, true)
+	}
+	boot := &runtimeBootstrap{}
+	boot.Add("object-layer", func(ctx context.Context) error {
+		if newObject != nil {
+			return newObject.Shutdown(ctx)
+		}
+		return nil
+	})
+	setObjectLayer(newObject)
+
+	globalLogger.SetDeploymentID(globalDeploymentID)
+
+	// Phase 2: construct the control-plane graph against the resulting storage.
+	if err = newAllSubsystems(); err != nil {
+		_ = boot.Rollback(context.Background())
+		globalLogger.FatalIf(err, "Unable to initialize server subsystems")
+	}
+	boot.Add("notification", func(ctx context.Context) error {
+		if serverState.notify != nil {
+			serverState.notify.Shutdown(ctx)
+		}
+		return nil
+	})
+	boot.Add("bucket-monitor", func(ctx context.Context) error {
+		if globalBucketMonitor != nil {
+			globalBucketMonitor.Stop()
+		}
+		return nil
+	})
+	if err = boot.BindHooks(func() error { return bindRuntimeHooks(newObject) }); err != nil {
+		_ = boot.Rollback(context.Background())
+		globalLogger.FatalIf(err, "Unable to bind runtime hooks")
+	}
+
+	if err = initServer(GlobalContext, newObject); err != nil {
+		_ = boot.Rollback(context.Background())
+		var cerr config.Err
+		// For any config error, we don't need to drop into safe-mode
+		// instead its a user error and should be fixed by user.
+		if errors.As(err, &cerr) {
+			globalLogger.FatalIf(err, "Unable to initialize the server")
+		}
+
+		// If context was canceled
+		if errors.Is(err, context.Canceled) {
+			globalLogger.FatalIf(err, "Server startup canceled upon user request")
+		}
+	}
+
+	// Start background workers only after the complete graph is initialized.
+	if globalIsErasure {
+		initAutoHeal(GlobalContext, newObject)
+		initBackgroundTransition(GlobalContext, newObject)
+	}
+	initBackgroundExpiry(GlobalContext, newObject)
+	cmdXLRuntime().InitDataScanner(GlobalContext, newObject)
+	if globalIsErasure {
+		initBackgroundReplication(GlobalContext, newObject)
+	}
+
+	// Initialize users credentials and policies in background right after config has initialized.
+	go serverState.iam.Init(GlobalContext, newObject)
+
+	// Configure and start listeners after all services and workers are ready.
 	s3App, consoleApp, err := configureServerHandlers(globalEndpoints)
 	if err != nil {
+		_ = boot.Rollback(context.Background())
 		globalLogger.Fatal(config.ErrUnexpectedError(err), "Unable to configure one of server's RPC services")
 	}
 
@@ -519,7 +614,6 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	go func() {
 		globalHTTPServerErrorCh <- httpServer.Start()
 	}()
-
 	setHTTPServer(httpServer)
 
 	if consoleApp != nil {
@@ -546,64 +640,10 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 		go func() {
 			globalHTTPServerErrorCh <- consoleServer.Start()
 		}()
-
 		setConsoleHTTPServer(consoleServer)
 	}
 
-	if globalIsDistErasure && globalEndpoints.FirstLocal() {
-		for {
-			// Additionally in distributed setup, validate the setup and configuration.
-			err := verifyServerSystemConfig(GlobalContext, globalEndpoints)
-			if err == nil || errors.Is(err, context.Canceled) {
-				break
-			}
-			globalLogger.LogIf(GlobalContext, err, "Unable to initialize distributed setup, retrying.. after 5 seconds")
-			select {
-			case <-GlobalContext.Done():
-				return nil
-			case <-time.After(500 * time.Millisecond):
-			}
-		}
-	}
-
-	newObject, err := newObjectLayer(GlobalContext, globalEndpoints)
-	if err != nil {
-		xl.LogFatalErrs(cmdXLRuntime(), err, types.Endpoint{}, true)
-	}
-
-	globalLogger.SetDeploymentID(globalDeploymentID)
-
-	// Enable background operations for erasure coding
-	if globalIsErasure {
-		initAutoHeal(GlobalContext, newObject)
-		initBackgroundTransition(GlobalContext, newObject)
-	}
-
-	initBackgroundExpiry(GlobalContext, newObject)
-	cmdXLRuntime().InitDataScanner(GlobalContext, newObject)
-
-	if err = initServer(GlobalContext, newObject); err != nil {
-		var cerr config.Err
-		// For any config error, we don't need to drop into safe-mode
-		// instead its a user error and should be fixed by user.
-		if errors.As(err, &cerr) {
-			globalLogger.FatalIf(err, "Unable to initialize the server")
-		}
-
-		// If context was canceled
-		if errors.Is(err, context.Canceled) {
-			globalLogger.FatalIf(err, "Server startup canceled upon user request")
-		}
-	}
-
-	if globalIsErasure { // to be done after config init
-		initBackgroundReplication(GlobalContext, newObject)
-	}
-
-	// Initialize users credentials and policies in background right after config has initialized.
-	go serverState.iam.Init(GlobalContext, newObject)
-
-	// Prints the formatted startup message, if err is not nil then it prints additional information as well.
+	// Prints the formatted startup message.
 	printStartupMessage(getAPIEndpoints(), err)
 
 	if serverState.activeCred.Equal(auth.DefaultCredentials) {
@@ -612,6 +652,7 @@ func serverMain(_ context.Context, ctx *cli.Command) error {
 	}
 
 	<-globalOSSignalCh
+	_ = boot.Rollback(context.Background())
 	return nil
 }
 

@@ -1155,9 +1155,10 @@ func (sys *NotificationSys) restClientFromHash(s string) (client *xl.PeerRESTCli
 }
 
 // NewNotificationSys - creates new notification system object.
-func NewNotificationSys(endpoints types.EndpointServerPools) *NotificationSys {
+func NewNotificationSys(endpoints types.EndpointServerPools) (*NotificationSys, error) {
 	remote, all := xl.NewPeerRestClients(cmdXLRuntime(), endpoints)
 	sys, err := notifypkg.NewSys(GlobalContext, notifypkg.Deps{
+		ObjectLayer:     newObjectLayerFn(),
 		ObjectLayerFunc: newObjectLayerFn,
 		Context:         GlobalContext,
 		Logger:          globalLogger,
@@ -1189,9 +1190,9 @@ func NewNotificationSys(endpoints types.EndpointServerPools) *NotificationSys {
 		},
 	})
 	if err != nil {
-		globalLogger.FatalIf(err, "Unable to initialize notification system")
+		return nil, err
 	}
-	return &NotificationSys{Sys: sys, peerClients: remote, allPeerClients: all}
+	return &NotificationSys{Sys: sys, peerClients: remote, allPeerClients: all}, nil
 }
 
 // GetPeerOnlineCount gets the count of online and offline nodes.

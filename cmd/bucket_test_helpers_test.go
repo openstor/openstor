@@ -9,7 +9,10 @@ import (
 )
 
 func newTestBucketSys() *bucketpkg.Sys {
-	sys := newBucketSys()
+	sys, err := newBucketSys()
+	if err != nil {
+		panic(err)
+	}
 	serverState.bucket = sys
 	globalBucketMetadataSys = sys.Metadata
 	globalPolicySys = sys.Policy
