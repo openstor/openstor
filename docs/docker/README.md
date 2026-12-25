@@ -1,6 +1,6 @@
 # OpenStor Docker Quickstart Guide
 
-[Documentation index](../README.md) · [简体中文](../zh_CN/docker/README.md)
+[Documentation index](../documentation.md) · [简体中文](../zh_CN/docker/README.md)
 
 ## Prerequisites and images
 

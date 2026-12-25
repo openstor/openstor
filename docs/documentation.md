@@ -26,7 +26,7 @@ Feature availability depends on backend topology, configuration, and permissions
 ## Security
 
 - [Private vulnerability reporting and supported versions](../SECURITY.md)
-- [Internal storage hardening](security/sn-2026-002-storage-hardening.md)
+- [Internal storage hardening](https://github.com/openstor/openstor/blob/main/docs/security/sn-2026-002-storage-hardening.md)
 - [Container credentials and non-root storage permissions](../README_DOCKER_SECURITY.md)
 
 ## Development and release maintenance

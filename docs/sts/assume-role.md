@@ -127,4 +127,4 @@ $ aws --profile foobar --endpoint-url http://localhost:9000 sts assume-role --po
 
 ## Explore Further
 - [OpenStor Admin Complete Guide](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
-- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/documentation.md)

@@ -91,4 +91,4 @@ These credentials can now be used to perform OpenStor API operations, these cred
 
 ## Explore Further
 - [OpenStor STS Quickstart Guide](https://github.com/openstor/openstor/blob/main/docs/sts/README.md)
-- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/documentation.md)

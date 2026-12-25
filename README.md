@@ -4,6 +4,9 @@
 
 # OpenStor
 
+[docs.openstor.dev](https://openstor.dev) · [Documentation](docs/documentation.md)
+
+
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg?logo=go&logoColor=white)](./go.mod)
 [![Go checks](https://github.com/openstor/openstor/actions/workflows/go.yml/badge.svg)](https://github.com/openstor/openstor/actions/workflows/go.yml)
@@ -114,7 +117,7 @@ Use the root credentials configured at startup. Other S3 clients and the OpenSto
 
 ## Documentation
 
-- [Documentation index](./docs/README.md)
+- [Documentation index](./docs/documentation.md)
 - [Docker guide](./docs/docker/README.md)
 - [Erasure coding](./docs/erasure/README.md)
 - [Distributed deployment](./docs/distributed/README.md)

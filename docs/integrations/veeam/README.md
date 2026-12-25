@@ -5,7 +5,7 @@ When using Veeam Backup and Replication, you can use S3 compatible object storag
 __Prerequisites__
 - One or both of Veeam Backup and Replication with support for S3 compatible object store (e.g. 9.5.4) and Veeam Backup for Office365 (VBO)
 - OpenStor object storage set up per https://github.com/openstor/openstor#quick-start
-- Veeam requires TLS connections to the object storage.  This can be configured per https://github.com/openstor/openstor/blob/main/docs/README.md
+- Veeam requires TLS connections to the object storage.  This can be configured per https://github.com/openstor/openstor/blob/main/docs/documentation.md
 - The S3 bucket, Access Key and Secret Key have to be created before and outside of Veeam.
 - Configure the openstor client for the Veeam OpenStor endpoint - https://github.com/openstor/openstor-cli#readme
 
@@ -23,7 +23,7 @@ openstor-cli mb myopenstor/veeambackup
 openstor-cli mb -l myopenstor/veeambackup
 ```
 
-> Object locking requires erasure coding enabled on the openstor server. For more information see https://github.com/openstor/openstor/blob/main/docs/README.md
+> Object locking requires erasure coding enabled on the openstor server. For more information see https://github.com/openstor/openstor/blob/main/docs/documentation.md
 
 ### Add OpenStor as an object store for Veeam
 Follow the steps from the Veeam documentation for adding OpenStor as an object store - https://helpcenter.veeam.com/docs/backup/vsphere/adding_s3c_object_storage.html?ver=100

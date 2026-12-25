@@ -125,7 +125,7 @@ the data directory to view the size of the object.
 ## Explore Further
 
 - [Use `openstor-cli` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
-- [Use `aws-cli` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
-- [Use `s3cmd` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [Use `aws-cli` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/documentation.md)
+- [Use `s3cmd` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/documentation.md)
 - [Use OpenStor SDK with OpenStor Server](https://github.com/openstor/openstor-sdk#readme)
-- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/documentation.md)

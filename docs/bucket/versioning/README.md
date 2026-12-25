@@ -82,4 +82,4 @@ operations against your OpenStor deployment.
 - [OpenStor Go SDK](https://github.com/openstor/openstor-sdk)
 - [Object retention](../retention/README.md)
 - [OpenStor Administration](https://github.com/openstor/openstor-cli/blob/main/docs/administration.md)
-- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/documentation.md)

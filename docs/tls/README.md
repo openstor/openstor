@@ -2,7 +2,7 @@
 
 This guide explains how to configure OpenStor Server with TLS certificates on Linux and Windows platforms.
 
-[简体中文](../zh_CN/tls/README.md) · [Documentation index](../README.md)
+[简体中文](../zh_CN/tls/README.md) · [Documentation index](../documentation.md)
 
 1. [Install OpenStor Server](#install-openstor-server)
 2. [Use an Existing Key and Certificate with OpenStor](#use-an-existing-key-and-certificate-with-openstor)

@@ -1,6 +1,6 @@
 # OpenStor 文档
 
-[项目 README](../../README_zh_CN.md) · [English](../README.md)
+[项目 README](../../README_zh_CN.md) · [English](../documentation.md)
 
 OpenStor 是服务端；[OpenStor CLI 与 Console](https://github.com/openstor/openstor-cli) 提供命令行与浏览器操作，[OpenStor SDK](https://github.com/openstor/openstor-sdk) 是 Go S3 客户端。
 

@@ -116,9 +116,9 @@ These credentials can now be used to perform OpenStor API operations.
 
 ### Browser access with OpenStor CLI OIDC
 
-OpenStor no longer serves an embedded OpenID login page. Use the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) from source or a release containing `--auth-mode oidc`. The administrator configures the fixed issuer/client ID, browser HTTPS origin and callback, and actual S3/Admin HTTPS URLs with independent CA trust. Register OpenStor CLI's callback with Keycloak and verify its discovery/token profile matches the selected OpenStor CLI version. Each browser user uses their own server-issued STS credentials and permissions; a shared administrator alias is not an independent-user login. The STS API examples above remain available. See [removal scope and release gates](../web-console-removal.md); older OpenStor CLI releases do not acquire these source features automatically.
+OpenStor no longer serves an embedded OpenID login page. Use the standalone [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) from source or a release containing `--auth-mode oidc`. The administrator configures the fixed issuer/client ID, browser HTTPS origin and callback, and actual S3/Admin HTTPS URLs with independent CA trust. Register OpenStor CLI's callback with Keycloak and verify its discovery/token profile matches the selected OpenStor CLI version. Each browser user uses their own server-issued STS credentials and permissions; a shared administrator alias is not an independent-user login. The STS API examples above remain available. See [removal scope and release gates](https://github.com/openstor/openstor/blob/main/docs/web-console-removal.md); older OpenStor CLI releases do not acquire these source features automatically.
 
 ## Explore Further
 
 - [OpenStor STS Quickstart Guide](https://github.com/openstor/openstor/blob/main/docs/sts/README.md)
-- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [OpenStor documentation](https://github.com/openstor/openstor/blob/main/docs/documentation.md)

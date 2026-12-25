@@ -1,6 +1,6 @@
 # Contributing to OpenStor
 
-Start with the [project README](README.md), [documentation index](docs/README.md)
+Start with the [project README](README.md), [documentation index](docs/documentation.md)
 and [security reporting policy](SECURITY.md). Report suspected vulnerabilities
 privately through that policy. This guide describes this fork's workflow;
 upstream OpenStor instructions may refer to different commands, APIs or dependencies.
@@ -76,7 +76,7 @@ that input may skip their real-binary cases. Consult
 
 For CLI behavior changes, use the archived contract and fixture checks in
 [CLI compatibility CI](.github/workflows/go.yml) and read the
-[CLI migration notes](docs/README.md). Do not regenerate a baseline merely
+[CLI migration notes](docs/documentation.md). Do not regenerate a baseline merely
 to hide a compatibility failure.
 
 For Web Console changes, follow the contribution and test instructions in

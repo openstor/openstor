@@ -1,0 +1,146 @@
+site_name: OpenStor
+site_url: https://openstor.dev/
+site_description: OpenStor is open source S3-compatible object storage with erasure coding, local encryption, IAM, lifecycle, and multi-pool scale.
+repo_url: https://github.com/openstor/openstor
+repo_name: openstor/openstor
+edit_uri: ""
+docs_dir: docs
+site_dir: site
+use_directory_urls: true
+hooks:
+  - website/hooks.py
+
+exclude_docs: |
+  acknowledgments/
+  releases/
+  development/
+  history/
+  console-*.md
+  web-console-removal*.md
+  web-console-deprecation.md
+  security/sigv4-header-coverage.md
+  security/sn-2026-002-storage-hardening.md
+  security/upstream-cve-backlog.md
+  **/*.json
+  **/*.log
+  **/*.gz
+  **/*.patch
+
+theme:
+  name: material
+  custom_dir: website/overrides
+  logo: assets/brand/logo-mark.svg
+  favicon: assets/brand/favicon.svg
+  language: en
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.tracking
+    - content.code.copy
+    - content.action.edit
+    - search.suggest
+    - search.highlight
+    - toc.follow
+
+extra_css:
+  - assets/css/openstor.css
+extra_javascript:
+  - assets/js/openstor.js
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/openstor
+    - icon: fontawesome/brands/docker
+      link: https://github.com/openstor/openstor/pkgs/container/openstor
+
+copyright: >
+  Copyright &copy; OpenStor contributors · Apache-2.0 licensed ·
+  <a href="https://github.com/openstor/openstor/blob/main/LICENSE">License</a> ·
+  <a href="https://github.com/openstor/openstor/blob/main/NOTICE">Notice</a>
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+validation:
+  links:
+    not_found: warn
+    anchors: ignore
+
+nav:
+  - Home: index.md
+  - Docs: documentation.md
+  - Get started:
+      - Docker: docker/README.md
+      - Configuration: config/README.md
+      - TLS certificates: tls/README.md
+      - 简体中文: zh_CN/README.md
+  - Storage:
+      - Erasure coding: erasure/README.md
+      - Storage classes: erasure/storage-class/README.md
+      - Distributed deployment: distributed/README.md
+      - Capacity sizing: distributed/SIZING.md
+      - Compression: compression/README.md
+  - Features:
+      - Users and IAM: multi-user/README.md
+      - Administration: multi-user/admin/README.md
+      - Temporary credentials (STS): sts/README.md
+      - Server-side encryption: security/README.md
+      - Versioning: bucket/versioning/README.md
+      - Lifecycle and ILM: bucket/lifecycle/README.md
+      - Replication: bucket/replication/README.md
+      - Bucket notifications: bucket/notifications/README.md
+      - Retention and Object Lock: bucket/retention/README.md
+      - Bucket quota: bucket/quota/README.md
+      - Multi-tenancy: multi-tenancy/README.md
+  - Operations:
+      - Metrics: metrics/README.md
+      - Prometheus: metrics/prometheus/README.md
+      - Health checks: metrics/healthcheck/README.md
+      - Logging: logging/README.md
+      - Debugging: debugging/README.md
+      - Throttling: throttle/README.md
+      - Service limits: openstor-limits.md
+  - Deploy:
+      - Docker Compose: orchestration/docker-compose/README.md
+      - Docker Swarm: orchestration/docker-swarm/README.md
+      - Orchestration guide: orchestration/README.md
+      - Chroot: chroot/README.md
+      - Veeam: integrations/veeam/README.md

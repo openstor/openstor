@@ -1,6 +1,6 @@
 # OpenStor server limits and S3 compatibility
 
-[简体中文](zh_CN/openstor-limits.md) · [Documentation index](README.md)
+[简体中文](zh_CN/openstor-limits.md) · [Documentation index](documentation.md)
 
 These limits describe this repository's server implementation. A gateway's
 upstream service, a client, a reverse proxy, available storage and configured
@@ -152,7 +152,7 @@ capability is newer than `RELEASE.2026-11-25T20-30-00Z`. Verify the selected rel
 Sources: [create-only contract](../internal/s3api/object-conditional-write.go),
 [match contract](../internal/s3api/object-conditional-match.go),
 [unsupported operation guards](../internal/s3api/object-write-condition-routes.go) and
-[create-only release review](releases/2026-10-08-release-review.md).
+[create-only release review](https://github.com/openstor/openstor/blob/main/docs/releases/2026-10-08-release-review.md).
 
 ### Conditional copy
 

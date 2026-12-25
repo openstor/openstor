@@ -122,7 +122,7 @@ RDMA 原生接口无法透传条件，携带 `If-Match` 或 `If-None-Match` 的�
 详见[条件创建契约](../../internal/s3api/object-conditional-write.go)、
 [匹配契约](../../internal/s3api/object-conditional-match.go)、
 [不支持操作的防护](../../internal/s3api/object-write-condition-routes.go)与
-[条件创建发布核对记录](../releases/2026-10-08-release-review.md)。
+[条件创建发布核对记录](https://github.com/openstor/openstor/blob/main/docs/releases/2026-10-08-release-review.md)。
 
 ### 条件复制
 

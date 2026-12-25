@@ -38,6 +38,6 @@ The instance's S3 endpoint is `http://127.0.0.1:9000`. Verify access with [OpenS
 ## Explore Further
 - [OpenStor Erasure Code QuickStart Guide](https://github.com/openstor/openstor/blob/main/docs/erasure/README.md)
 - [Use `openstor-cli` with OpenStor Server](https://github.com/openstor/openstor-cli#readme)
-- [Use `aws-cli` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
-- [Use `s3cmd` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/README.md)
+- [Use `aws-cli` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/documentation.md)
+- [Use `s3cmd` with OpenStor Server](https://github.com/openstor/openstor/blob/main/docs/documentation.md)
 - [Use OpenStor SDK with OpenStor Server](https://github.com/openstor/openstor-sdk#readme)

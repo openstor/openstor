@@ -8,7 +8,7 @@
 
 ## 准备工作负载
 
-- **镜像：** 使用 `openstor/openstor` 或 `ghcr.io/openstor/openstor`，固定经过评审的版本标签或 digest。发布产物见[发布指南](../../../releases/README.md)。
+- **镜像：** 使用 `openstor/openstor` 或 `ghcr.io/openstor/openstor`，固定经过评审的版本标签或 digest。发布产物见[发布指南](https://github.com/openstor/openstor/blob/main/docs/releases/README.md)。
 - **凭据：** 通过 Kubernetes Secret 提供 `OPENSTOR_ROOT_USER` 和 `OPENSTOR_ROOT_PASSWORD`，或挂载 Secret 文件，并将 `OPENSTOR_ROOT_USER_FILE` 和 `OPENSTOR_ROOT_PASSWORD_FILE` 设置为容器内的文件路径。文件变量由镜像入口脚本读取，设置容器参数时请保留该入口脚本。详见 [Docker 凭据规则](../../../../README_DOCKER_SECURITY.md)和 Kubernetes [Secret 文档](https://kubernetes.io/docs/concepts/configuration/secret/)。
 - **存储：** 将持久化存储挂载到 `server` 参数指定的路径。临时单节点实例可使用 `server /data`；分布式部署需要按照[分布式指南](../../distributed/README.md)和[纠删码指南](../../erasure/README.md)规划磁盘及节点端点。增加单节点工作负载的副本数不会自动组成分布式 OpenStor 集群。Kubernetes [StatefulSet](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/)可提供稳定身份和持久卷关联，但不会替你配置 OpenStor 的存储拓扑。
 - **端口：** 使用 `server --address :9000 --console-address :9001 /data` 时，S3 监听 9000，Admin API 监听 9001。根据流量用途配置 Service 和访问控制，并按[服务端 README](../../../../README_zh_CN.md#拆分-s3-与-admin-端口)为 OpenStor CLI 设置实际的 S3 和管理接口地址。Web Console 是独立的 `openstor-console` 服务，使用自己的浏览器监听地址；这些示例端口不能替代现有部署端口或代理映射。
