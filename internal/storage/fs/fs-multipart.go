@@ -617,8 +617,18 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	}
 	defer fs.objectPathUpdated(pathutil.Join(bucket, object))
 
+	// Lock the destination object before its upload so a self UploadPartCopy
+	// can finish its post-stream commit and close the source object reader.
+	destLock := fs.NewNSLock(bucket, object)
+	lockCtx, lockErr := destLock.GetLock(ctx, fs.cfg.OperationTimeout)
+	if lockErr != nil {
+		return oi, lockErr
+	}
+	ctx = lockCtx
+	defer destLock.Unlock()
+
 	uploadLock := fs.newMultipartUploadLock(bucket, object, uploadID)
-	lockCtx, lockErr := uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
+	lockCtx, lockErr = uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
 	if lockErr != nil {
 		return oi, types.ToObjectErr(lockErr, bucket, object, uploadID)
 	}
@@ -785,13 +795,6 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		}
 	}
 
-	// Hold write lock on the object.
-	destLock := fs.NewNSLock(bucket, object)
-	ctx, err = destLock.GetLock(ctx, fs.cfg.OperationTimeout)
-	if err != nil {
-		return oi, err
-	}
-	defer destLock.Unlock()
 	if opts.RequireNewObject || opts.IfMatch != nil {
 		if fs.cfg.Runtime == nil {
 			return oi, types.NotImplemented{}

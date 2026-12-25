@@ -741,6 +741,15 @@ func (er ErasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 //
 // Implements S3 compatible Complete multipart API.
 func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket string, object string, uploadID string, parts []types.CompletePart, opts types.ObjectOptions) (oi types.ObjectInfo, err error) {
+	// Lock the destination object before its upload so a self UploadPartCopy
+	// can finish its post-stream commit and close the source object reader.
+	lk := er.NewNSLock(bucket, object)
+	ctx, err = lk.GetLock(ctx, er.rt.operationTimeout())
+	if err != nil {
+		return oi, err
+	}
+	defer lk.Unlock()
+
 	// Completion consumes the upload metadata and parts. Serialize other
 	// completions as well as part uploads and aborts, so a second completion
 	// cannot recreate metadata for data already committed by the first.
@@ -875,15 +884,8 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	// Save the consolidated actual size.
 	fi.Metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 
-	// Hold the destination namespace lock through the final commit. Evaluate
-	// conditions before rewriting upload metadata or removing unused parts, so a
-	// failed condition leaves the upload intact and can be retried.
-	lk := er.NewNSLock(bucket, object)
-	ctx, err = lk.GetLock(ctx, er.rt.operationTimeout())
-	if err != nil {
-		return oi, err
-	}
-	defer lk.Unlock()
+	// Evaluate conditions before rewriting upload metadata or removing unused
+	// parts, so a failed condition leaves the upload intact and can be retried.
 	if opts.RequireNewObject || opts.IfMatch != nil {
 		if err = er.rt.CheckWritePreconditions(ctx, bucket, object, opts, er.getObjectInfo); err != nil {
 			return oi, err
