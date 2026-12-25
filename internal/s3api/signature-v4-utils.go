@@ -69,9 +69,14 @@ func (s3 *Handler) skipContentSha256Cksum(r *http.Request) bool {
 		// missing on a signed request.
 		return true
 	}
-	// If x-amz-content-sha256 is set and the value is not
-	// 'UNSIGNED-PAYLOAD' we should validate the content sha256.
-	return value == unsignedPayload
+	// Streaming markers describe framed payloads and must be classified before
+	// generic SHA256 verification tries to hex-decode them.
+	switch value {
+	case unsignedPayload, streamingContentSHA256, streamingContentSHA256Trailer, unsignedPayloadTrailer:
+		return true
+	default:
+		return false
+	}
 }
 
 // Returns SHA256 for calculating canonical-request.

@@ -281,9 +281,11 @@ func (s3 *Handler) trimAwsChunkedContentEncoding(contentEnc string) (trimmedCont
 	}
 	var newEncs []string
 	for _, enc := range strings.Split(contentEnc, ",") {
-		if enc != streamingContentEncoding {
-			newEncs = append(newEncs, enc)
+		enc = strings.TrimSpace(enc)
+		if enc == "" || strings.EqualFold(enc, streamingContentEncoding) {
+			continue
 		}
+		newEncs = append(newEncs, enc)
 	}
 	return strings.Join(newEncs, ",")
 }

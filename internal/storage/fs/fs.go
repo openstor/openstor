@@ -1187,6 +1187,12 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 	// with a slash separator, we treat it like a valid operation
 	// and return success.
 	if types.IsObjectDir(object, data.Size()) {
+		if _, err = io.Copy(io.Discard, data); err != nil {
+			return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+		}
+		if err = r.Finalize(fsMeta.Meta); err != nil {
+			return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+		}
 		// Check if an object is present as one of the parent dir.
 		if fs.parentDirIsObject(ctx, bucket, path.Dir(object)) {
 			return types.ObjectInfo{}, types.ToObjectErr(types.ErrFileParentIsFile, bucket, object)
@@ -1264,6 +1270,10 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 	// bytes than specified in request header.
 	if bytesWritten < data.Size() {
 		return types.ObjectInfo{}, types.IncompleteBody{Bucket: bucket, Object: object}
+	}
+
+	if err = r.Finalize(fsMeta.Meta); err != nil {
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
 	// Entire object was written to the temp location, now it's safe to rename it to the actual location.

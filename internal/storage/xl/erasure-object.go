@@ -797,6 +797,9 @@ func (er ErasureObjects) putObject(ctx context.Context, bucket string, object st
 	if n < data.Size() {
 		return types.ObjectInfo{}, types.IncompleteBody{Bucket: bucket, Object: object}
 	}
+	if err = r.Finalize(opts.UserDefined); err != nil {
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+	}
 
 	if !opts.NoLock {
 		var err error

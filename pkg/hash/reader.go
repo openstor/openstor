@@ -100,7 +100,9 @@ func NewReader(src io.Reader, size int64, md5Hex, sha256Hex string, actualSize i
 		r.checksum = etag.ETag(MD5)
 		r.contentSHA256 = SHA256
 		if r.size < 0 && size >= 0 {
-			r.src = etag.Wrap(io.LimitReader(r.src, size), r.src)
+			// Hash only the declared object bytes, but continue through the
+			// original reader so validation framed after those bytes is observed.
+			r.src = etag.NewReader(newDrainReader(r.src, size), r.checksum)
 			r.size = size
 		}
 		if r.actualSize <= 0 && actualSize >= 0 {
@@ -111,7 +113,7 @@ func NewReader(src io.Reader, size int64, md5Hex, sha256Hex string, actualSize i
 
 	var hash hash.Hash
 	if size >= 0 {
-		src = io.LimitReader(src, size)
+		src = newDrainReader(src, size)
 	}
 	if len(SHA256) != 0 {
 		hash = newSHA256()
@@ -124,6 +126,46 @@ func NewReader(src io.Reader, size int64, md5Hex, sha256Hex string, actualSize i
 		contentSHA256: SHA256,
 		sha256:        hash,
 	}, nil
+}
+
+// drainReader returns at most size bytes and then drains the source before
+// reporting EOF. A size-limited reader must not hide validation errors carried
+// by a final chunk or trailer after the last object byte.
+type drainReader struct {
+	src       io.Reader
+	remaining int64
+	err       error
+}
+
+func newDrainReader(src io.Reader, size int64) io.Reader {
+	return &drainReader{src: src, remaining: size}
+}
+
+func (r *drainReader) Read(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if r.remaining > 0 {
+		if int64(len(p)) > r.remaining {
+			p = p[:r.remaining]
+		}
+		n, err := r.src.Read(p)
+		r.remaining -= int64(n)
+		if err != nil {
+			r.err = err
+		}
+		return n, err
+	}
+
+	if _, err := io.Copy(io.Discard, r.src); err != nil {
+		r.err = err
+		return 0, err
+	}
+	r.err = io.EOF
+	return 0, io.EOF
 }
 
 func (r *Reader) Read(p []byte) (int, error) {

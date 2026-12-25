@@ -23,25 +23,37 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"hash"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
+	hashpkg "github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // Streaming AWS Signature Version '4' constants.
 const (
-	emptySHA256              = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	streamingContentSHA256   = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"
-	signV4ChunkedAlgorithm   = "AWS4-HMAC-SHA256-PAYLOAD"
-	streamingContentEncoding = "aws-chunked"
+	emptySHA256                   = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	streamingContentSHA256        = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"
+	streamingContentSHA256Trailer = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER"
+	unsignedPayloadTrailer        = "STREAMING-UNSIGNED-PAYLOAD-TRAILER"
+	signV4ChunkedAlgorithm        = "AWS4-HMAC-SHA256-PAYLOAD"
+	signV4ChunkedAlgorithmTrailer = "AWS4-HMAC-SHA256-TRAILER"
+	streamingContentEncoding      = "aws-chunked"
+	awsTrailerHeader              = "X-Amz-Trailer"
+	awsTrailerSignatureHeader     = "x-amz-trailer-signature"
 )
 
 // getChunkSignature - get chunk signature.
@@ -63,6 +75,19 @@ func (s3 *Handler) getChunkSignature(cred auth.Credentials, seedSignature string
 	return newSignature
 }
 
+// getTrailerChunkSignature signs the canonical trailing-header set and chains
+// it to the signature of the final zero-length payload chunk.
+func (s3 *Handler) getTrailerChunkSignature(cred auth.Credentials, previousSignature, region string, date time.Time, canonicalTrailer []byte) string {
+	hashedTrailer := sha256.Sum256(canonicalTrailer)
+	stringToSign := signV4ChunkedAlgorithmTrailer + "\n" +
+		date.Format(iso8601Format) + "\n" +
+		s3.getScope(date, region) + "\n" +
+		previousSignature + "\n" +
+		hex.EncodeToString(hashedTrailer[:])
+	signingKey := s3.getSigningKey(cred.SecretKey, date, region, serviceS3)
+	return s3.getSignature(signingKey, stringToSign)
+}
+
 // calculateSeedSignature - Calculate seed signature in accordance with
 //   - http://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-streaming.html
 //
@@ -81,11 +106,12 @@ func (s3 *Handler) calculateSeedSignature(r *http.Request) (cred auth.Credential
 		return cred, "", "", time.Time{}, errCode
 	}
 
-	// Payload streaming.
-	payload := streamingContentSHA256
-
-	// Payload for STREAMING signature should be 'STREAMING-AWS4-HMAC-SHA256-PAYLOAD'
-	if payload != req.Header.Get(xhttp.AmzContentSha256) {
+	// Streaming markers are canonical payload values, not hex-encoded SHA256
+	// digests. The marker also selects the chunk and trailer signature policy.
+	payload := req.Header.Get(xhttp.AmzContentSha256)
+	switch payload {
+	case streamingContentSHA256, streamingContentSHA256Trailer, unsignedPayloadTrailer:
+	default:
 		return cred, "", "", time.Time{}, ErrContentSHA256Mismatch
 	}
 
@@ -102,6 +128,9 @@ func (s3 *Handler) calculateSeedSignature(r *http.Request) (cred auth.Credential
 	// uploads, so a hard-reject here only fires on hand-rolled or
 	// hostile clients.
 	if !s3.contains(signV4Values.SignedHeaders, "x-amz-decoded-content-length") {
+		return cred, "", "", time.Time{}, ErrUnsignedHeaders
+	}
+	if payload != streamingContentSHA256 && !s3.contains(signV4Values.SignedHeaders, "x-amz-trailer") {
 		return cred, "", "", time.Time{}, ErrUnsignedHeaders
 	}
 
@@ -173,21 +202,94 @@ var errMalformedEncoding = errors.New("malformed chunked encoding")
 // NewChunkedReader is not needed by normal applications. The http package
 // automatically decodes chunking when reading response bodies.
 func (s3 *Handler) newSignV4ChunkedReader(req *http.Request) (io.ReadCloser, APIErrorCode) {
-	cred, seedSignature, region, seedDate, errCode := s3.calculateSeedSignature(req)
+	payload := req.Header.Get(xhttp.AmzContentSha256)
+	var (
+		cred          auth.Credentials
+		seedSignature string
+		region        string
+		seedDate      time.Time
+	)
+	if payload == unsignedPayloadTrailer && req.Header.Get(xhttp.Authorization) == "" {
+		region = s3.Config.ServerRegion
+	} else {
+		var errCode APIErrorCode
+		cred, seedSignature, region, seedDate, errCode = s3.calculateSeedSignature(req)
+		if errCode != ErrNone {
+			return nil, errCode
+		}
+	}
+
+	decodedLength, err := strconv.ParseInt(req.Header.Get(xhttp.AmzDecodedContentLength), 10, 64)
+	if err != nil || decodedLength < 0 {
+		return nil, ErrMissingContentLength
+	}
+
+	cr := &s3ChunkedReader{
+		s3h:           s3,
+		reader:        bufio.NewReader(req.Body),
+		cred:          cred,
+		seedSignature: seedSignature,
+		seedDate:      seedDate,
+		region:        region,
+		signedChunks:  payload != unsignedPayloadTrailer,
+		signedTrailer: payload == streamingContentSHA256Trailer,
+		decodedLength: decodedLength,
+		buffer:        make([]byte, 0, 64*1024),
+	}
+	if payload == streamingContentSHA256 {
+		if len(req.Header.Values(awsTrailerHeader)) != 0 {
+			return nil, ErrInvalidRequest
+		}
+		req.Trailer = nil
+		return cr, ErrNone
+	}
+
+	algorithm, header, errCode := streamingTrailerChecksum(req)
 	if errCode != ErrNone {
 		return nil, errCode
 	}
+	cr.trailerAlgorithm = algorithm
+	cr.trailerHeader = header
+	cr.trailerHasher = algorithm.New()
+	cr.trailers = req.Trailer
+	return cr, ErrNone
+}
 
-	return &s3ChunkedReader{
-		s3h:               s3,
-		reader:            bufio.NewReader(req.Body),
-		cred:              cred,
-		seedSignature:     seedSignature,
-		seedDate:          seedDate,
-		region:            region,
-		chunkSHA256Writer: sha256.New(),
-		buffer:            make([]byte, 64*1024),
-	}, ErrNone
+var streamingChecksumAlgorithms = []checksum.Algorithm{
+	checksum.CRC32,
+	checksum.CRC32C,
+	checksum.CRC64NVME,
+	checksum.SHA1,
+	checksum.SHA256,
+	checksum.SHA512,
+	checksum.MD5,
+	checksum.XXHASH3,
+	checksum.XXHASH64,
+	checksum.XXHASH128,
+}
+
+func streamingTrailerChecksum(req *http.Request) (checksum.Algorithm, string, APIErrorCode) {
+	var declared []string
+	for _, value := range req.Header.Values(awsTrailerHeader) {
+		for _, header := range strings.Split(value, ",") {
+			header = strings.ToLower(strings.TrimSpace(header))
+			if header != "" {
+				declared = append(declared, header)
+			}
+		}
+	}
+	if len(declared) != 1 {
+		return checksum.AlgorithmNone, "", ErrInvalidRequest
+	}
+	for _, algorithm := range streamingChecksumAlgorithms {
+		if declared[0] != algorithm.Header() {
+			continue
+		}
+		req.Trailer = make(http.Header, 1)
+		req.Trailer.Set(declared[0], "")
+		return algorithm, declared[0], ErrNone
+	}
+	return checksum.AlgorithmNone, "", ErrInvalidDigest
 }
 
 // Represents the overall state that is required for decoding a
@@ -200,185 +302,253 @@ type s3ChunkedReader struct {
 	seedDate      time.Time
 	region        string
 
-	chunkSHA256Writer hash.Hash // Calculates sha256 of chunk data.
-	buffer            []byte
-	offset            int
-	err               error
+	signedChunks  bool
+	signedTrailer bool
+	decodedLength int64
+	decodedRead   int64
+
+	trailerAlgorithm checksum.Algorithm
+	trailerHeader    string
+	trailerHasher    hash.Hash
+	trailers         http.Header
+
+	buffer []byte
+	offset int
+	err    error
 }
 
 func (cr *s3ChunkedReader) Close() (err error) {
 	return nil
 }
 
-// Read - implements `io.Reader`, which transparently decodes
-// the incoming AWS Signature V4 streaming signature.
-func (cr *s3ChunkedReader) Read(buf []byte) (n int, err error) {
-	// First, if there is any unread data, copy it to the client
-	// provided buffer.
-	if cr.offset > 0 {
-		n = copy(buf, cr.buffer[cr.offset:])
-		if n == len(buf) {
-			cr.offset += n
-			return n, nil
-		}
-		cr.offset = 0
-		buf = buf[n:]
+// Read decodes aws-chunked framing. Errors, including EOF, are sticky so a
+// caller cannot accidentally continue after failed finalization.
+func (cr *s3ChunkedReader) Read(buf []byte) (int, error) {
+	if cr.err != nil {
+		return 0, cr.err
+	}
+	if len(buf) == 0 {
+		return 0, nil
+	}
+	if cr.offset < len(cr.buffer) {
+		n := copy(buf, cr.buffer[cr.offset:])
+		cr.offset += n
+		return n, nil
 	}
 
-	// Now, we read one chunk from the underlying reader.
-	// A chunk has the following format:
-	//   <chunk-size-as-hex> + ";chunk-signature=" + <signature-as-hex> + "\r\n" + <payload> + "\r\n"
-	//
-	// First, we read the chunk size but fail if it is larger
-	// than 1 MB. We must not accept arbitrary large chunks.
-	// One 1 MB is a reasonable max limit.
-	//
-	// Then we read the signature and payload data. We compute the SHA256 checksum
-	// of the payload and verify that it matches the expected signature value.
-	//
-	// The last chunk is *always* 0-sized. So, we must only return io.EOF if we have encountered
-	// a chunk with a chunk size = 0. However, this chunk still has a signature and we must
-	// verify it.
-	const MaxSize = 1 << 20 // 1 MB
-	var size int
+	size, signature, err := cr.readChunkHeader()
+	if err == nil && int64(size) > cr.decodedLength-cr.decodedRead {
+		err = types.ErrDataTooLarge
+	}
+	if err == nil {
+		if cap(cr.buffer) < size {
+			cr.buffer = make([]byte, size)
+		} else {
+			cr.buffer = cr.buffer[:size]
+		}
+		cr.offset = 0
+		_, err = io.ReadFull(cr.reader, cr.buffer)
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+	}
+	if err == nil && size > 0 {
+		err = cr.readRequiredCRLF()
+	}
+	if err == nil && cr.signedChunks {
+		hashedChunk := sha256.Sum256(cr.buffer)
+		newSignature := cr.s3h.getChunkSignature(cr.cred, cr.seedSignature, cr.region, cr.seedDate, hex.EncodeToString(hashedChunk[:]))
+		if !cr.s3h.compareSignatureV4(string(signature), newSignature) {
+			err = types.ErrSignatureMismatch
+		} else {
+			cr.seedSignature = newSignature
+		}
+	}
+	if err != nil {
+		cr.err = err
+		return 0, err
+	}
+
+	if size == 0 {
+		switch {
+		case cr.decodedRead != cr.decodedLength:
+			err = types.IncompleteBody{}
+		case cr.trailerHeader != "":
+			err = cr.readAndVerifyTrailer()
+		default:
+			err = cr.readRequiredCRLF()
+			if err == nil {
+				err = cr.ensureEOF()
+			}
+		}
+		if err != nil {
+			cr.err = err
+			return 0, err
+		}
+		cr.err = io.EOF
+		return 0, io.EOF
+	}
+
+	if cr.trailerHasher != nil {
+		_, _ = cr.trailerHasher.Write(cr.buffer)
+	}
+	cr.decodedRead += int64(size)
+	cr.offset = copy(buf, cr.buffer)
+	return cr.offset, nil
+}
+
+func (cr *s3ChunkedReader) readChunkHeader() (int, []byte, error) {
+	line, err := cr.reader.ReadSlice('\n')
+	if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	} else if err == bufio.ErrBufferFull {
+		err = errLineTooLong
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(line) >= maxLineLength {
+		return 0, nil, errLineTooLong
+	}
+	if len(line) < 2 || line[len(line)-2] != '\r' {
+		return 0, nil, errMalformedEncoding
+	}
+	line = line[:len(line)-2]
+	if len(line) == 0 {
+		return 0, nil, errMalformedEncoding
+	}
+
+	var signature []byte
+	if cr.signedChunks {
+		parts := bytes.Split(line, []byte(s3ChunkSignatureStr))
+		if len(parts) != 2 || len(parts[1]) != 64 {
+			return 0, nil, errMalformedEncoding
+		}
+		line, signature = parts[0], append([]byte(nil), parts[1]...)
+		if _, err := hex.DecodeString(string(signature)); err != nil {
+			return 0, nil, errMalformedEncoding
+		}
+	} else if bytes.Contains(line, []byte(";")) {
+		return 0, nil, errMalformedEncoding
+	}
+	size, err := cr.s3h.parseHexUint(line)
+	if err != nil || size > 1<<20 {
+		return 0, nil, errMalformedEncoding
+	}
+	return int(size), signature, nil
+}
+
+func (cr *s3ChunkedReader) readRequiredCRLF() error {
+	err := cr.s3h.readCRLF(cr.reader)
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+// readLineToCRLF reads one wire line while retaining any canonical LF that
+// precedes the CRLF delimiter used by the OpenStor SDK trailer writer.
+func (cr *s3ChunkedReader) readLineToCRLF() ([]byte, error) {
+	var line []byte
 	for {
 		b, err := cr.reader.ReadByte()
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
 		if err != nil {
-			cr.err = err
-			return n, cr.err
+			return nil, err
 		}
-		if b == ';' { // separating character
-			break
+		if b == '\r' {
+			b, err = cr.reader.ReadByte()
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			if err != nil {
+				return nil, err
+			}
+			if b != '\n' {
+				return nil, errMalformedEncoding
+			}
+			return line, nil
 		}
-
-		// Manually deserialize the size since AWS specified
-		// the chunk size to be of variable width. In particular,
-		// a size of 16 is encoded as `10` while a size of 64 KB
-		// is `10000`.
-		switch {
-		case b >= '0' && b <= '9':
-			size = size<<4 | int(b-'0')
-		case b >= 'a' && b <= 'f':
-			size = size<<4 | int(b-('a'-10))
-		case b >= 'A' && b <= 'F':
-			size = size<<4 | int(b-('A'-10))
-		default:
-			cr.err = errMalformedEncoding
-			return n, cr.err
+		if len(line) >= maxLineLength {
+			return nil, errLineTooLong
 		}
-		if size > MaxSize {
-			cr.err = errMalformedEncoding
-			return n, cr.err
+		line = append(line, b)
+	}
+}
+
+func (cr *s3ChunkedReader) readAndVerifyTrailer() error {
+	raw, err := cr.readLineToCRLF()
+	if err != nil {
+		return err
+	}
+	if len(raw) == 0 {
+		return errMalformedEncoding
+	}
+	canonical := append([]byte(nil), raw...)
+	if canonical[len(canonical)-1] != '\n' {
+		canonical = append(canonical, '\n')
+	}
+	if bytes.Count(canonical, []byte{'\n'}) != 1 {
+		return errMalformedEncoding
+	}
+	name, value, ok := strings.Cut(string(canonical[:len(canonical)-1]), ":")
+	if !ok || strings.ToLower(name) != cr.trailerHeader {
+		return errMalformedEncoding
+	}
+	value = strings.TrimSpace(value)
+	canonical = []byte(cr.trailerHeader + ":" + value + "\n")
+
+	if cr.signedTrailer {
+		var signatureLine []byte
+		signatureLine, err = cr.readLineToCRLF()
+		if err != nil {
+			return err
+		}
+		name, signature, ok := strings.Cut(string(signatureLine), ":")
+		if !ok || strings.ToLower(name) != awsTrailerSignatureHeader || len(signature) != 64 {
+			return errMalformedEncoding
+		}
+		if _, decodeErr := hex.DecodeString(signature); decodeErr != nil {
+			return errMalformedEncoding
+		}
+		expected := cr.s3h.getTrailerChunkSignature(cr.cred, cr.seedSignature, cr.region, cr.seedDate, canonical)
+		if !cr.s3h.compareSignatureV4(signature, expected) {
+			return types.ErrSignatureMismatch
 		}
 	}
+	if err = cr.readRequiredCRLF(); err != nil {
+		return err
+	}
 
-	// Now, we read the signature of the following payload and expect:
-	//   chunk-signature=" + <signature-as-hex> + "\r\n"
-	//
-	// The signature is 64 bytes long (hex-encoded SHA256 hash) and
-	// starts with a 16 byte header: len("chunk-signature=") + 64 == 80.
-	var signature [80]byte
-	_, err = io.ReadFull(cr.reader, signature[:])
+	digest, err := cr.trailerAlgorithm.Decode(value)
+	if err != nil {
+		return hashpkg.BadDigest{ExpectedMD5: value}
+	}
+	computed := cr.trailerHasher.Sum(nil)
+	if subtle.ConstantTimeCompare(digest, computed) != 1 {
+		return hashpkg.BadDigest{
+			ExpectedMD5:   value,
+			CalculatedMD5: base64.StdEncoding.EncodeToString(computed),
+		}
+	}
+	if err = cr.ensureEOF(); err != nil {
+		return err
+	}
+	cr.trailers.Set(cr.trailerHeader, value)
+	return nil
+}
+
+func (cr *s3ChunkedReader) ensureEOF() error {
+	_, err := cr.reader.ReadByte()
 	if err == io.EOF {
-		err = io.ErrUnexpectedEOF
+		return nil
 	}
 	if err != nil {
-		cr.err = err
-		return n, cr.err
+		return err
 	}
-	if !bytes.HasPrefix(signature[:], []byte("chunk-signature=")) {
-		cr.err = errMalformedEncoding
-		return n, cr.err
-	}
-	b, err := cr.reader.ReadByte()
-	if err == io.EOF {
-		err = io.ErrUnexpectedEOF
-	}
-	if err != nil {
-		cr.err = err
-		return n, cr.err
-	}
-	if b != '\r' {
-		cr.err = errMalformedEncoding
-		return n, cr.err
-	}
-	b, err = cr.reader.ReadByte()
-	if err == io.EOF {
-		err = io.ErrUnexpectedEOF
-	}
-	if err != nil {
-		cr.err = err
-		return n, cr.err
-	}
-	if b != '\n' {
-		cr.err = errMalformedEncoding
-		return n, cr.err
-	}
-
-	if cap(cr.buffer) < size {
-		cr.buffer = make([]byte, size)
-	} else {
-		cr.buffer = cr.buffer[:size]
-	}
-
-	// Now, we read the payload and compute its SHA-256 hash.
-	_, err = io.ReadFull(cr.reader, cr.buffer)
-	if err == io.EOF && size != 0 {
-		err = io.ErrUnexpectedEOF
-	}
-	if err != nil && err != io.EOF {
-		cr.err = err
-		return n, cr.err
-	}
-	b, err = cr.reader.ReadByte()
-	if err == io.EOF {
-		err = io.ErrUnexpectedEOF
-	}
-	if err != nil {
-		cr.err = err
-		return n, cr.err
-	}
-	if b != '\r' {
-		cr.err = errMalformedEncoding
-		return n, cr.err
-	}
-	b, err = cr.reader.ReadByte()
-	if err == io.EOF {
-		err = io.ErrUnexpectedEOF
-	}
-	if err != nil {
-		cr.err = err
-		return n, cr.err
-	}
-	if b != '\n' {
-		cr.err = errMalformedEncoding
-		return n, cr.err
-	}
-
-	// Once we have read the entire chunk successfully, we verify
-	// that the received signature matches our computed signature.
-	cr.chunkSHA256Writer.Write(cr.buffer)
-	newSignature := cr.s3h.getChunkSignature(cr.cred, cr.seedSignature, cr.region, cr.seedDate, hex.EncodeToString(cr.chunkSHA256Writer.Sum(nil)))
-	if !cr.s3h.compareSignatureV4(string(signature[16:]), newSignature) {
-		cr.err = types.ErrSignatureMismatch
-		return n, cr.err
-	}
-	cr.seedSignature = newSignature
-	cr.chunkSHA256Writer.Reset()
-
-	// If the chunk size is zero we return io.EOF. As specified by AWS,
-	// only the last chunk is zero-sized.
-	if size == 0 {
-		cr.err = io.EOF
-		return n, cr.err
-	}
-
-	cr.offset = copy(buf, cr.buffer)
-	n += cr.offset
-	return n, err
+	return fmt.Errorf("%w: trailing data after final trailer", errMalformedEncoding)
 }
 
 // readCRLF - check if reader only has '\r\n' CRLF character.
@@ -457,6 +627,9 @@ func (s3 *Handler) parseChunkSignature(chunk []byte) []byte {
 
 // parse hex to uint64.
 func (s3 *Handler) parseHexUint(v []byte) (n uint64, err error) {
+	if len(v) == 0 {
+		return 0, errors.New("empty chunk length")
+	}
 	for i, b := range v {
 		switch {
 		case '0' <= b && b <= '9':

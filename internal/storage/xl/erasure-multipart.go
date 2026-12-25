@@ -494,6 +494,13 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	if n < data.Size() {
 		return pi, types.IncompleteBody{Bucket: bucket, Object: object}
 	}
+	finalizedMetadata := fi.Metadata
+	if finalizedMetadata == nil {
+		finalizedMetadata = make(map[string]string)
+	}
+	if err = r.Finalize(finalizedMetadata); err != nil {
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
 
 	for i := range writers {
 		if writers[i] == nil {
@@ -540,6 +547,7 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	}
 
 	// Once part is successfully committed, proceed with updating erasure metadata.
+	fi.Metadata = finalizedMetadata
 	fi.ModTime = types.UTCNow()
 
 	md5hex := r.MD5CurrentHexString()
@@ -553,6 +561,7 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 		}
 		partsMetadata[i].Size = fi.Size
 		partsMetadata[i].ModTime = fi.ModTime
+		partsMetadata[i].Metadata = fi.Metadata
 		partsMetadata[i].Parts = fi.Parts
 		partsMetadata[i].Erasure.AddChecksumInfo(types.ChecksumInfo{
 			PartNumber: partID,

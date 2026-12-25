@@ -61,6 +61,18 @@ type PutObjReader struct {
 	*hash.Reader
 	rawReader *hash.Reader
 	sealMD5Fn SealMD5CurrFn
+
+	// FinalizeMetadata adds verified stream metadata before the object or part
+	// is committed. Storage calls it only after the input reaches a normal EOF.
+	FinalizeMetadata func(map[string]string) error
+}
+
+// Finalize invokes the optional metadata finalizer.
+func (p *PutObjReader) Finalize(metadata map[string]string) error {
+	if p.FinalizeMetadata == nil {
+		return nil
+	}
+	return p.FinalizeMetadata(metadata)
 }
 
 // NewPutObjReader returns a new PutObjReader.
