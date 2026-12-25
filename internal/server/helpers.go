@@ -13,7 +13,9 @@ import (
 	"os"
 	"time"
 
+	jwtgo "github.com/golang-jwt/jwt/v5"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	xjwt "github.com/openstor/openstor/internal/jwt"
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/internal/s3api"
 	"github.com/openstor/openstor/internal/storage/types"
@@ -120,10 +122,21 @@ func (rt *App) newContext(r *http.Request, w http.ResponseWriter, api string) co
 }
 
 func (rt *App) newAuthToken(audience string) string {
-	if rt.s3 == nil {
+	if rt.s3 != nil {
+		return rt.s3.NewAuthToken(audience)
+	}
+	if !rt.activeCred.IsValid() {
 		return ""
 	}
-	return rt.s3.NewAuthToken(audience)
+	claims := xjwt.NewStandardClaims()
+	claims.SetExpiry(types.UTCNow().Add(15 * time.Minute))
+	claims.SetAccessKey(rt.activeCred.AccessKey)
+	claims.SetAudience(audience)
+	token, err := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, claims).SignedString([]byte(rt.activeCred.SecretKey))
+	if err != nil {
+		return ""
+	}
+	return token
 }
 
 func (rt *App) getURLScheme(tls bool) string {

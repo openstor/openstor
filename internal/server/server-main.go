@@ -138,6 +138,16 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	rt.config = mustNewRuntimeConfigController(defaultRuntimeSnapshot())
 	rt.lockServer = storagelock.NewLocalLocker(rt.endpoints.Localhost())
 	rt.initLocalCaches()
+	preStartREST, err := rt.startPreStartREST()
+	if err != nil {
+		rt.cancel()
+		return nil, err
+	}
+	defer func() {
+		if preStartREST != nil {
+			_ = preStartREST.Close()
+		}
+	}()
 
 	host := rt.openStorHost
 	if host == "" {
@@ -265,6 +275,14 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	var getCert certs.GetCertificateFunc
 	if rt.tlsCerts != nil {
 		getCert = rt.tlsCerts.GetCertificate
+	}
+	if preStartREST != nil {
+		if err := preStartREST.Close(); err != nil {
+			_ = boot.Rollback(context.Background())
+			rt.cancel()
+			return nil, err
+		}
+		preStartREST = nil
 	}
 	httpServer := xhttp.NewServer([]string{rt.openStorAddr}, s3App, getCert)
 	httpServer.BaseContext = func(_ net.Listener) context.Context { return rt.ctx }
