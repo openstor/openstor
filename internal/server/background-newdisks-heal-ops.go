@@ -104,7 +104,9 @@ func (rt *App) saveHealingTracker(ctx context.Context, h *types.HealingTracker) 
 	if err != nil {
 		return err
 	}
-	rt.backgroundHealState.UpdateHealStatus(h)
+	if state := rt.cmdBackgroundHealState(); state != nil {
+		state.UpdateHealStatus(h)
+	}
 	return h.Disk.WriteAll(ctx, types.OpenStorMetaBucket,
 		types.PathJoin(types.BucketMetaPrefix, types.SlashSeparator, types.HealingTrackerFilename),
 		htrackerBytes)
@@ -123,9 +125,13 @@ func (rt *App) initAutoHeal(ctx context.Context, objAPI types.ObjectLayer) {
 		return
 	}
 
-	rt.backgroundHealState.PushHealLocalDisks(rt.getLocalDisksToHeal()...)
+	state := rt.cmdBackgroundHealState()
+	if state == nil {
+		return
+	}
+	state.PushHealLocalDisks(rt.getLocalDisksToHeal()...)
 
-	if drivesToHeal := rt.backgroundHealState.HealDriveCount(); drivesToHeal > 0 {
+	if drivesToHeal := state.HealDriveCount(); drivesToHeal > 0 {
 		rt.logger.Info(fmt.Sprintf("Found drives to heal %d, waiting until %s to heal the content...",
 			drivesToHeal, defaultMonitorNewDiskInterval))
 
@@ -176,7 +182,9 @@ func (rt *App) initBackgroundHealing(ctx context.Context, objAPI types.ObjectLay
 	rt.backgroundHealRoutine = xl.NewHealRoutine()
 	go rt.backgroundHealRoutine.Run(ctx, objAPI)
 
-	rt.backgroundHealState.LaunchNewHealSequence(xl.NewBackgroundHealSequence(ctx, rt.cmdXLRuntime()), objAPI)
+	if state := rt.cmdBackgroundHealState(); state != nil {
+		state.LaunchNewHealSequence(xl.NewBackgroundHealSequence(ctx, rt.cmdXLRuntime()), objAPI)
+	}
 }
 
 // monitorLocalDisksAndHeal - ensures that detected new disks are healed
@@ -186,6 +194,10 @@ func (rt *App) monitorLocalDisksAndHeal(ctx context.Context, z *xl.ErasureServer
 	// Perform automatic disk healing when a disk is replaced locally.
 	diskCheckTimer := time.NewTimer(defaultMonitorNewDiskInterval)
 	defer diskCheckTimer.Stop()
+	bgState := rt.cmdBackgroundHealState()
+	if bgState == nil {
+		return
+	}
 
 	for {
 		select {
@@ -197,7 +209,7 @@ func (rt *App) monitorLocalDisksAndHeal(ctx context.Context, z *xl.ErasureServer
 
 			var erasureSetInPoolDisksToHeal []map[int][]types.StorageAPI
 
-			healDisks := rt.backgroundHealState.GetHealLocalDiskEndpoints()
+			healDisks := bgState.GetHealLocalDiskEndpoints()
 			if len(healDisks) > 0 {
 				// Reformat disks
 				bgSeq.EnqueueBucket(types.SlashSeparator)
@@ -308,7 +320,7 @@ func (rt *App) monitorLocalDisksAndHeal(ctx context.Context, z *xl.ErasureServer
 							rt.logger.LogIf(ctx, tracker.Delete(ctx))
 
 							// Only upon success pop the healed disk.
-							rt.backgroundHealState.PopHealLocalDisks(disk.Endpoint())
+							bgState.PopHealLocalDisks(disk.Endpoint())
 						}
 					}(setIndex, disks)
 				}

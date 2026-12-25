@@ -255,8 +255,8 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			return rt.protocolHandler().RequireNewErasureObject(ctx, bucket, object, opts, get)
 		},
 		QueueObjectHeal: func(bucket, object, versionID string, scan madmin.HealScanMode) {
-			if rt.backgroundHealState != nil {
-				rt.backgroundHealState.QueueHealObject(bucket, object, versionID, scan)
+			if state := rt.cmdBackgroundHealState(); state != nil {
+				state.QueueHealObject(bucket, object, versionID, scan)
 			}
 		},
 		CleanupTransitionBeforeDelete: func(ctx context.Context, oi types.ObjectInfo, opts types.ObjectOptions) error {
@@ -346,22 +346,22 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			return bucketpkg.MetadataTransactionKey(bucket)
 		},
 		PushHealLocalDisks: func(disks ...types.Endpoint) {
-			if rt.backgroundHealState != nil {
-				rt.backgroundHealState.PushHealLocalDisks(disks...)
+			if state := rt.cmdBackgroundHealState(); state != nil {
+				state.PushHealLocalDisks(disks...)
 			}
 		},
 		GetLocalHealingDisks: func() map[string]madmin.HealingDisk {
-			if rt.backgroundHealState == nil {
-				return map[string]madmin.HealingDisk{}
+			if state := rt.cmdBackgroundHealState(); state != nil {
+				return state.GetLocalHealingDisks()
 			}
-			return rt.backgroundHealState.GetLocalHealingDisks()
+			return map[string]madmin.HealingDisk{}
 		},
 		GetLocalDisksToHeal: func() types.Endpoints {
 			return rt.getLocalDisksToHeal()
 		},
 		UpdateHealingTracker: func(h *types.HealingTracker) {
-			if rt.backgroundHealState != nil {
-				rt.backgroundHealState.UpdateHealStatus(h)
+			if state := rt.cmdBackgroundHealState(); state != nil {
+				state.UpdateHealStatus(h)
 			}
 		},
 		LookupDiskLoc: func(diskID string) (int, int, int) {
