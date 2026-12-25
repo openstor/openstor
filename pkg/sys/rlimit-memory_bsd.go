@@ -1,5 +1,5 @@
-//go:build freebsd || dragonfly || darwin
-// +build freebsd dragonfly darwin
+//go:build freebsd || dragonfly
+// +build freebsd dragonfly
 
 /*
  * MinIO Cloud Storage, (C) 2017 MinIO, Inc.
