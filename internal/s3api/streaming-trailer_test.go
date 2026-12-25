@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,6 +35,8 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/hash"
+	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -517,6 +520,31 @@ func testAPIPutObjectStreamingTrailerHandler(obj types.ObjectLayer, instanceType
 	}
 }
 
+func TestStreamingTrailerRejectsQueryCredential(t *testing.T) {
+	payload := []byte("abc")
+	for _, marker := range []string{trailerTestSignedMarker, trailerTestUnsignedMarker} {
+		t.Run(marker, func(t *testing.T) {
+			query := url.Values{
+				xhttp.AmzCredential: {trailerTestAccessKey + "/" + trailerTestTime.Format(yyyymmdd) + "/" + trailerTestRegion + "/s3/aws4_request"},
+			}
+			req, api := newStreamingTrailerRequest(t, marker, payload, streamingTrailerFixtureOptions{
+				trailerValue: trailerTestCRC32C(payload),
+				requestURL:   "http://openstor.test/bucket/key?" + query.Encode(),
+			})
+			reader, code := api.newSignV4ChunkedReader(req)
+			if reader != nil {
+				_ = reader.Close()
+			}
+			if code != ErrInvalidRequest {
+				t.Fatalf("new streaming reader error = %v, want %v", code, ErrInvalidRequest)
+			}
+			if reader != nil {
+				t.Fatal("new streaming reader returned a reader for query credentials")
+			}
+		})
+	}
+}
+
 func TestAPIStreamingTrailerAuthentication(t *testing.T) {
 	ExecObjectLayerAPITest(t, testAPIStreamingTrailerAuthentication, []string{"PutObjectPart", "PutObject"})
 }
@@ -529,6 +557,30 @@ func testAPIStreamingTrailerAuthentication(obj types.ObjectLayer, instanceType, 
 	}
 	if err = globalBucketMetadataSys.Update(bucketName, bucketPolicyConfig, policyData); err != nil {
 		t.Fatalf("install anonymous write policy: %v", err)
+	}
+
+	serverState.iam.InitStore(obj)
+	lowPrivilege := auth.Credentials{
+		AccessKey: "streaming-low-" + strings.ToLower(instanceType),
+		SecretKey: "streaming-low-secret",
+	}
+	if err = serverState.iam.CreateUser(lowPrivilege.AccessKey, madmin.UserInfo{
+		SecretKey: lowPrivilege.SecretKey,
+		Status:    madmin.AccountEnabled,
+	}); err != nil {
+		t.Fatalf("create low-privilege user: %v", err)
+	}
+	var lowPrivilegePolicy iampolicy.Policy
+	policyDocument := fmt.Sprintf(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObject"],"Resource":["arn:aws:s3:::%s/low-*"]}]}`, bucketName)
+	if err = json.Unmarshal([]byte(policyDocument), &lowPrivilegePolicy); err != nil {
+		t.Fatalf("parse low-privilege policy: %v", err)
+	}
+	policyName := lowPrivilege.AccessKey + "-policy"
+	if err = serverState.iam.SetPolicy(policyName, lowPrivilegePolicy); err != nil {
+		t.Fatalf("install low-privilege policy: %v", err)
+	}
+	if err = serverState.iam.PolicyDBSet(lowPrivilege.AccessKey, policyName, false); err != nil {
+		t.Fatalf("bind low-privilege policy: %v", err)
 	}
 
 	payload := []byte("abc")
@@ -600,6 +652,56 @@ func testAPIStreamingTrailerAuthentication(obj types.ObjectLayer, instanceType, 
 			reject:       true,
 		},
 		{
+			name:         "privileged query credential and low privilege Authorization without query signature cannot commit",
+			keyPrefix:    "private-mixed-low-missing-signature",
+			mode:         "mixed-low-missing-signature",
+			marker:       trailerTestSignedMarker,
+			trailerValue: validChecksum,
+			reject:       true,
+		},
+		{
+			name:         "privileged query credential and low privilege Authorization with tampered query signature cannot commit",
+			keyPrefix:    "private-mixed-low-tampered-signature",
+			mode:         "mixed-low-tampered-signature",
+			marker:       trailerTestSignedMarker,
+			trailerValue: validChecksum,
+			reject:       true,
+		},
+		{
+			name:         "same identity query credential and Authorization with bad query signature cannot commit",
+			keyPrefix:    "private-mixed-same-tampered-signature",
+			mode:         "mixed-same-tampered-signature",
+			marker:       trailerTestSignedMarker,
+			trailerValue: validChecksum,
+			reject:       true,
+		},
+		{
+			name:         "low privilege Authorization-only signed trailer commits within its policy",
+			keyPrefix:    "low-authorization-signed",
+			mode:         "low-authorization",
+			marker:       trailerTestSignedMarker,
+			trailerValue: validChecksum,
+			wantStatus:   http.StatusOK,
+			committed:    true,
+		},
+		{
+			name:         "low privilege Authorization-only signed trailer is denied on private object",
+			keyPrefix:    "private-low-authorization-denied",
+			mode:         "low-authorization",
+			marker:       trailerTestSignedMarker,
+			trailerValue: validChecksum,
+			wantStatus:   http.StatusForbidden,
+		},
+		{
+			name:         "Authorization-only unsigned trailer commits",
+			keyPrefix:    "private-authorization-unsigned",
+			mode:         "authorization",
+			marker:       trailerTestUnsignedMarker,
+			trailerValue: validChecksum,
+			wantStatus:   http.StatusOK,
+			committed:    true,
+		},
+		{
 			name:       "ordinary valid presigned PUT still commits",
 			keyPrefix:  "private-ordinary-presign",
 			mode:       "ordinary-presign",
@@ -632,6 +734,31 @@ func testAPIStreamingTrailerAuthentication(obj types.ObjectLayer, instanceType, 
 				}
 
 				requestTime := types.UTCNow()
+				requestCredentials := credentials
+				omitAuthorization := true
+				switch tc.mode {
+				case "authorization", "mixed-same-tampered-signature":
+					omitAuthorization = false
+				case "low-authorization", "mixed-low-missing-signature", "mixed-low-tampered-signature":
+					requestCredentials = lowPrivilege
+					omitAuthorization = false
+				}
+				if strings.HasPrefix(tc.mode, "mixed-") {
+					presignRequest, requestErr := http.NewRequest(http.MethodPut, target, nil)
+					if requestErr != nil {
+						t.Fatalf("create mixed-auth presign request: %v", requestErr)
+					}
+					presignRequest = s3signer.PreSignV4(*presignRequest, credentials.AccessKey, credentials.SecretKey, "", globalServerRegion, 60)
+					query := presignRequest.URL.Query()
+					if tc.mode == "mixed-low-missing-signature" {
+						query.Del(xhttp.AmzSignature)
+					} else {
+						query.Set(xhttp.AmzSignature, strings.Repeat("0", 64))
+					}
+					presignRequest.URL.RawQuery = query.Encode()
+					target = presignRequest.URL.String()
+				}
+
 				var req *http.Request
 				if tc.mode == "ordinary-presign" {
 					req, err = newTestRequest(http.MethodPut, target, int64(len(payload)), bytes.NewReader(payload))
@@ -642,9 +769,9 @@ func testAPIStreamingTrailerAuthentication(obj types.ObjectLayer, instanceType, 
 					req, _ = newStreamingTrailerRequest(t, tc.marker, payload, streamingTrailerFixtureOptions{
 						trailerValue:      tc.trailerValue,
 						requestTime:       requestTime,
-						credentials:       credentials,
+						credentials:       requestCredentials,
 						requestURL:        target,
-						omitAuthorization: true,
+						omitAuthorization: omitAuthorization,
 					})
 					switch tc.mode {
 					case "credential-only":

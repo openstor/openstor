@@ -58,8 +58,8 @@ func (s3 *Handler) isRequestPresignedSignatureV4(r *http.Request) bool {
 }
 
 // isRequestAnonymousUnsignedStreaming identifies the only streaming request
-// that may use bucket-policy authorization without a seed signature. Presign
-// credentials always require authentication, even when Authorization is absent.
+// that may use bucket-policy authorization without a seed signature. Query
+// credentials are not an anonymous or streaming-header authentication source.
 func (s3 *Handler) isRequestAnonymousUnsignedStreaming(r *http.Request) bool {
 	if r.Method != http.MethodPut || r.Header.Get(xhttp.AmzContentSha256) != unsignedPayloadTrailer {
 		return false
@@ -68,6 +68,16 @@ func (s3 *Handler) isRequestAnonymousUnsignedStreaming(r *http.Request) bool {
 		return false
 	}
 	return !s3.isRequestPresignedSignatureV4(r)
+}
+
+// validateStreamingRequestAuthentication rejects presign query credentials on
+// streaming requests. Streaming authentication uses either an Authorization
+// header or the exact anonymous unsigned-trailer shape, never both.
+func (s3 *Handler) validateStreamingRequestAuthentication(r *http.Request) APIErrorCode {
+	if s3.isRequestSignStreamingV4(r) && s3.isRequestPresignedSignatureV4(r) {
+		return ErrInvalidRequest
+	}
+	return ErrNone
 }
 
 // Verify if request has AWS Post policy Signature Version '4'.
@@ -568,6 +578,12 @@ func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays 
 // call verifies bucket policies and IAM policies, supports multi user
 // checks etc.
 func (s3 *Handler) isPutActionAllowed(ctx context.Context, atype authType, bucketName, objectName string, r *http.Request, action iampolicy.Action) (s3Err APIErrorCode) {
+	if atype == authTypeStreamingSigned {
+		if errCode := s3.validateStreamingRequestAuthentication(r); errCode != ErrNone {
+			return errCode
+		}
+	}
+
 	var cred auth.Credentials
 	var owner bool
 	switch atype {

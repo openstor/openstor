@@ -202,6 +202,10 @@ var errMalformedEncoding = errors.New("malformed chunked encoding")
 // NewChunkedReader is not needed by normal applications. The http package
 // automatically decodes chunking when reading response bodies.
 func (s3 *Handler) newSignV4ChunkedReader(req *http.Request) (io.ReadCloser, APIErrorCode) {
+	if errCode := s3.validateStreamingRequestAuthentication(req); errCode != ErrNone {
+		return nil, errCode
+	}
+
 	payload := req.Header.Get(xhttp.AmzContentSha256)
 	var (
 		cred          auth.Credentials
