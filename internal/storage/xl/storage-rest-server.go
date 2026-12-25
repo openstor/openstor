@@ -470,7 +470,11 @@ func (s *StorageRESTServer) ReadFileHandler(w http.ResponseWriter, r *http.Reque
 		s.writeErrorResponse(w, err)
 		return
 	}
-	if offset < 0 || length < 0 || int64(length) > maxStorageRESTBuffer || int64(offset) > int64(^uint64(0)>>1)-int64(length) {
+	if length < 0 || length > int(maxStorageRESTBuffer) {
+		s.writeErrorResponse(w, types.ErrInvalidArgument)
+		return
+	}
+	if offset < 0 || int64(offset) > int64(^uint64(0)>>1)-int64(length) {
 		s.writeErrorResponse(w, types.ErrInvalidArgument)
 		return
 	}

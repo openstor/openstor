@@ -334,14 +334,7 @@ func (r *Reader) Filter(o ListPathOptions) (entries EntriesSorted, err error) {
 
 	// Filter
 	if !o.Recursive {
-		capHint := o.Limit
-		if capHint < 0 {
-			capHint = 0
-		}
-		if capHint > 1024 {
-			capHint = 1024
-		}
-		entries.Entries = make(Entries, 0, capHint)
+		entries.Entries = make(Entries, 0)
 		pastPrefix := false
 		err := r.ReadFn(func(entry Entry) bool {
 			if o.Prefix != "" && !strings.HasPrefix(entry.Name, o.Prefix) {
