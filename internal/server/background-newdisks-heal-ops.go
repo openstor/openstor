@@ -37,8 +37,6 @@ const (
 	defaultMonitorNewDiskInterval = time.Second * 10
 )
 
-//go:generate msgp -file $GOFILE -unexported
-
 // loadHealingTracker will load the healing tracker from the supplied disk.
 // The disk ID will be validated against the loaded one.
 func loadHealingTracker(ctx context.Context, disk types.StorageAPI) (*types.HealingTracker, error) {

@@ -122,48 +122,12 @@ jobs:
         run: |
           # Exercise Windows directory handles, EOF/count semantics, reparse
           # points and early stop without running the POSIX-dependent suite.
-          go test -count=1 -timeout 5m ./cmd -run '^(TestReadDir|TestReadDirFail|TestReadDirN|TestXLStorageIsDirEmpty|TestWindowsReadDir.*)$'
+          go test -count=1 -timeout 5m ./internal/storage/types -run '^(TestReadDir|TestReadDirFail|TestReadDirN|TestWindowsReadDir.*)$'
 
       - name: Server startup and S3 smoke test (windows)
         if: matrix.os == 'windows-latest'
         shell: bash
         run: go run buildscripts/verify-s3-startup.go ./openstor.exe
-
-      - name: SigV4 security regressions (linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: >-
-          go test -v -count=1 -timeout 10m ./cmd
-          -run '^(TestSignedHeaderCoverage|TestPresignedHeaderQueryCoverage|TestSignatureV4RejectsInjectedHeaders|TestPresignedHoistedHeaderSignature|TestObjectTagsDoNotMutateSignedHeaders|TestSignatureV4PayloadHeaderCompatibility|TestAPISignedHeaderCopyIsolation|TestAPICopyObjectHandler|TestAPICopyObjectPartHandler|TestAPICopyObjectPartHandlerSanity|TestDoesPresignedSignatureMatch|TestGetObjectPrecondition.*|TestHeadObjectPrecondition.*)$'
-
-      - name: Console base protocol regressions (linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: >-
-          go test -v -count=1 -timeout 15m ./cmd
-          -run 'TestBucketConfig|TestSelfCredentials|TestConfiguration|TestFiber|TestGetBucket|TestPutBucket|TestDeleteBucket|TestAccountInfo|TestBucketMetadata'
-
-      - name: Conditional write regressions (linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: >-
-          go test -v -count=1 -timeout 15m ./cmd
-          -run '^(TestIfMatch.*|TestSelfCopy.*|TestConditional.*|TestAPIConditionalCopy.*|TestUnsupportedObjectWriteConditionRoutes|TestAPIUnsupportedObjectWriteConditions)$'
-
-      - name: Lifecycle storage and restore regressions (linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          go test -v -count=1 -timeout 20m ./cmd -run 'TestBucketConfig|TestSelfCredentials|TestConfiguration|TestFiber|TestGetBucket|TestPutBucket|TestDeleteBucket|TestAccountInfo|TestBucketMetadata|TestBucketTarget|TestTransition|TestXLStorageInline|TestLifecycleTransition|TestLifecycleQueues|TestScannerLifecycle|TestExpiry|TestParseRestore|TestRestoreRequest|TestBeginRestore|TestRestoredVersion|TestPutObjectExpiry|TestFindFileInfoInQuorum|TestXLV2FormatData|TestErasureDeleteObjectBasic|TestErasureDeleteObjectsErasureSet'
-          go test -v -count=1 ./pkg/bucket/lifecycle
-
-      - name: Lifecycle storage hardening regressions (linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          go test -v -count=1 ./cmd/config/storageclass
-          go test -v -count=1 -timeout 15m ./cmd -run 'TestErasurePutObject|TestXLStorageReadFile|TestXLStorageHealsPendingTransitionMetadata|TestMonitorAndConnectEndpointsCanceled|TestPutObjectNoQuorum|TestObjectQuorumFromMeta|TestDisksWithAllParts'
-
-      - name: Version GET HEAD and copy-source authorization regressions (linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: >-
-          go test -v -count=1 -timeout 15m ./cmd
-          -run '^TestConsoleVersionAuthorization'
 
       - name: Build & test (linux)
         if: matrix.os == 'ubuntu-latest'
@@ -283,12 +247,11 @@ jobs:
           SHARDS_RESULT: ${{ needs.race-shards.result }}
         run: test "$SHARDS_RESULT" = success
 
-  # Lint and code-generation freshness check. Previously these ran implicitly
-  # as part of `make test-race` (via the `verifiers` prerequisite), which
-  # bloated the race detector job's wall-clock time. Splitting them out lets
-  # them run in parallel with race tests instead of blocking them.
-  lint:
-    name: Lint & generated code
+  # Generated code freshness. Full linting is enforced by the dedicated Lint
+  # workflow; this job installs the pinned generators and fails if generated
+  # files in the tree differ from a fresh run.
+  generated:
+    name: Generated code
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -301,8 +264,13 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
-      - name: make verifiers
-        run: make verifiers
+      - name: Install pinned generators
+        run: |
+          go install github.com/tinylib/msgp@v1.6.5
+          go install golang.org/x/tools/cmd/stringer@v0.53.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Check generated code
+        run: make check-gen
 
   # Cross compile to all supported GOOS/GOARCH combinations.
   crosscompile:

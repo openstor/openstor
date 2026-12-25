@@ -151,7 +151,7 @@ func (sys *BucketMetadataSys) update(ctx context.Context, bucket string, configF
 		}
 		// A peer's cache may lag a different setting. Recheck dependencies in
 		// the same fresh transaction that will commit the versioning document.
-		if requested.Suspended() && ((meta.ObjectLockConfig != nil && meta.ObjectLockConfig.ObjectLockEnabled == "Enabled") || meta.replicationConfig != nil) {
+		if requested.Suspended() && ((meta.objectLockConfig != nil && meta.objectLockConfig.ObjectLockEnabled == "Enabled") || meta.replicationConfig != nil) {
 			return ErrBucketConfigInvalidState
 		}
 		meta.VersioningConfigXML = configData
@@ -257,10 +257,10 @@ func (sys *BucketMetadataSys) GetObjectLockConfig(bucket string) (*objectlock.Co
 		}
 		return nil, err
 	}
-	if meta.ObjectLockConfig == nil {
+	if meta.objectLockConfig == nil {
 		return nil, types.BucketObjectLockConfigNotFound{Bucket: bucket}
 	}
-	return meta.ObjectLockConfig, nil
+	return meta.objectLockConfig, nil
 }
 
 // GetLifecycleConfig returns configured lifecycle config

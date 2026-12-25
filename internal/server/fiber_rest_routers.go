@@ -165,7 +165,7 @@ func (rt *App) registerPeerRESTHandlersFiber(app *fiber.App) {
 }
 
 func (rt *App) registerBootstrapRESTHandlersFiber(app *fiber.App) {
-	server := &bootstrapRESTServer{}
+	server := &bootstrapRESTServer{app: rt}
 	base := bootstrapRESTPrefix + bootstrapRESTVersionPrefix
 
 	rt.registerInternalPOST(app, base+bootstrapRESTMethodHealth, rt.internalHdr(server.HealthHandler), nil)

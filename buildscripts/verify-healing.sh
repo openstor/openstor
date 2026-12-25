@@ -102,14 +102,14 @@ function __init__()
 }
 
 function perform_test() {
-    start_openstor_3_node 60
+    start_openstor_3_node 15
 
     echo "Testing Distributed Erasure setup healing of drives"
     echo "Remove the contents of the disks belonging to '${1}' erasure set"
 
     rm -rf ${WORK_DIR}/${1}/*/
 
-    start_openstor_3_node 60
+    start_openstor_3_node 15
 
     rv=$(check_online)
     if [ "$rv" == "1" ]; then

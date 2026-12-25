@@ -4,7 +4,7 @@ package s3api
 
 import "strconv"
 
-func (s3 *Handler) _() {
+func _() {
 	// An "invalid array index" compiler error signifies that the constant values have changed.
 	// Re-run the stringer command to generate them again.
 	var x [1]struct{}

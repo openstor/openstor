@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -167,5 +168,16 @@ func TestBootstrapHealthRemainsAnonymous(t *testing.T) {
 	}
 	if rec.Body.Len() != 0 {
 		t.Fatalf("HealthHandler must remain a no-body endpoint, got %q", rec.Body.String())
+	}
+}
+
+func TestBootstrapRuntimeAppBinding(t *testing.T) {
+	client := testApp.newBootstrapRESTClient(types.Endpoint{URL: &url.URL{Scheme: "http", Host: "127.0.0.1:9000"}})
+	if client.app != testApp {
+		t.Fatalf("bootstrap client app = %p, want %p", client.app, testApp)
+	}
+	srv := &bootstrapRESTServer{app: testApp}
+	if srv.app != testApp {
+		t.Fatalf("bootstrap server app = %p, want %p", srv.app, testApp)
 	}
 }

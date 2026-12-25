@@ -88,7 +88,7 @@ type BucketMetadata struct {
 	policyConfig           *policy.Policy
 	notificationConfig     *event.Config
 	lifecycleConfig        *lifecycle.Lifecycle
-	ObjectLockConfig       *objectlock.Config
+	objectLockConfig       *objectlock.Config
 	versioningConfig       *versioning.Versioning
 	sseConfig              *bucketsse.BucketSSEConfig
 	taggingConfig          *tags.Tags
@@ -234,12 +234,12 @@ func (b *BucketMetadata) parseAllConfigs(kmsConfig kms.KMS) (err error) {
 	}
 
 	if len(b.ObjectLockConfigXML) != 0 {
-		b.ObjectLockConfig, err = objectlock.ParseObjectLockConfig(bytes.NewReader(b.ObjectLockConfigXML))
+		b.objectLockConfig, err = objectlock.ParseObjectLockConfig(bytes.NewReader(b.ObjectLockConfigXML))
 		if err != nil {
 			return err
 		}
 	} else {
-		b.ObjectLockConfig = nil
+		b.objectLockConfig = nil
 	}
 
 	if len(b.VersioningConfigXML) != 0 {

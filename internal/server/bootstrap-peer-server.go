@@ -231,5 +231,5 @@ func (rt *App) newBootstrapRESTClient(endpoint types.Endpoint) *bootstrapRESTCli
 	restClient := rest.NewClient(serverURL, rt.internodeTransport, rt.newAuthToken, rt.logger, rt.restMetrics)
 	restClient.HealthCheckFn = nil
 
-	return &bootstrapRESTClient{endpoint: endpoint, restClient: restClient}
+	return &bootstrapRESTClient{app: rt, endpoint: endpoint, restClient: restClient}
 }
