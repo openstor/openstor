@@ -635,7 +635,11 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 			ActualSize: actualSize,
 		}
 
-		// Consolidate the actual size.
+		// Consolidate logical plaintext size with overflow-safe 50 TB
+		// enforcement before any merged data or metadata is committed.
+		if actualSize < 0 || actualSize > types.MaxMultipartObjectSize-objectActualSize {
+			return oi, types.ErrDataTooLarge
+		}
 		objectActualSize += actualSize
 
 		if i == len(parts)-1 {

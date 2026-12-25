@@ -19,6 +19,7 @@ package s3api
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -31,15 +32,27 @@ import (
 	"github.com/openstor/openstor/internal/xhttp/stats"
 )
 
+// GetPartHandler validates the ?part dispatch contract and reports the
+// operation as unsupported without falling through to ListParts or GetObject.
+func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
+	partNumber, err := strconv.ParseInt(r.URL.Query().Get(xhttp.PartNumber), 10, 64)
+	if err != nil || partNumber < 1 || partNumber > types.MaxPartID || r.URL.Query().Get(xhttp.UploadID) == "" {
+		s3.writeErrorResponse(r.Context(), w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+		return
+	}
+	s3.notImplementedHandler(w, r)
+}
+
 // Adds limiting body size middleware
 
 // Maximum allowed form data field values. 64MiB is a guessed practical value
 // which is more than enough to accommodate any form data fields and headers.
 const requestFormDataSize = 64 * humanize.MiByte
 
-// For any HTTP request, request body should be not more than 16GiB + requestFormDataSize
-// where, 16GiB is the maximum allowed object size for object upload.
-const requestMaxBodySize = globalMaxObjectSize + requestFormDataSize
+// The encoded budget covers the largest chunk header accepted by the streaming
+// decoder for every decoded byte, plus multipart-form and final-trailer space.
+// Decoded PUT and part limits are enforced independently by their handlers.
+const requestMaxBodySize = globalMaxObjectSize*int64(maxLineLength+2) + requestFormDataSize
 
 //nolint:unused
 func (s3 *Handler) setRequestSizeLimitHandler(h http.Handler) http.Handler {

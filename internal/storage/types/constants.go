@@ -26,6 +26,10 @@ const (
 	NullVersionID      = "null"
 	MaxPartID          = 10000
 
+	// MaxMultipartObjectSize is the logical plaintext ceiling for a completed
+	// multipart object: 50 TB (50 × 10^12 bytes), not 50 TiB.
+	MaxMultipartObjectSize int64 = 50_000_000_000_000
+
 	// BlockSizeV1 is the legacy erasure coding block size.
 	BlockSizeV1 = 10 * 1024 * 1024
 	// BlockSizeV2 is the current erasure coding block size.

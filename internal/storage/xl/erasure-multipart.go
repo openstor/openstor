@@ -716,6 +716,7 @@ func (er ErasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 			ETag:         part.ETag,
 			LastModified: fi.ModTime,
 			Size:         part.Size,
+			ActualSize:   part.ActualSize,
 		})
 		count--
 		if count == 0 {
@@ -842,8 +843,13 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 		// Save for total object size.
 		objectSize += currentFI.Parts[partIdx].Size
 
-		// Save the consolidated actual size.
-		objectActualSize += currentFI.Parts[partIdx].ActualSize
+		// Save the consolidated logical plaintext size, rejecting overflow or
+		// excess before upload metadata is rewritten or data is renamed.
+		partActualSize := currentFI.Parts[partIdx].ActualSize
+		if partActualSize < 0 || partActualSize > types.MaxMultipartObjectSize-objectActualSize {
+			return oi, types.ErrDataTooLarge
+		}
+		objectActualSize += partActualSize
 
 		// Add incoming parts.
 		fi.Parts[i] = types.ObjectPartInfo{

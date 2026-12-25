@@ -138,6 +138,11 @@ func (s3 *Handler) objectS3APIRules(api *Handler) []RouteRule {
 			map[string]*regexp.Regexp{xhttp.AmzCopySource: fiberAmzCopySourceRegex}),
 		s3.s3Route([]string{http.MethodPut}, "putobjectpart", true, api.PutObjectPartHandler,
 			s3.qm("partNumber", "[0-9]+", "uploadId", ".*"), nil),
+		// The part marker selects GetPart before ListParts/GetObject. The
+		// dispatch handler validates all required parameters and never falls
+		// through; valid responses use the streaming bridge.
+		s3.s3RouteStream([]string{http.MethodGet}, "getpart", true, api.GetPartHandler,
+			s3.qm("part", ""), nil),
 		s3.s3Route([]string{http.MethodGet}, "listobjectparts", false, api.ListObjectPartsHandler,
 			s3.qm("uploadId", ".*"), nil),
 		s3.s3Route([]string{http.MethodPost}, "completemutipartupload", false, api.CompleteMultipartUploadHandler,
@@ -230,6 +235,13 @@ func (s3 *Handler) bucketS3APIRules(api *Handler) []RouteRule {
 
 func (s3 *Handler) rootS3APIRules(api *Handler) []RouteRule {
 	return []RouteRule{
+		// These are separate alternatives because route query keys are ANDed.
+		// A bare continuation-token remains standard ListBuckets: token-only
+		// ListDirectoryBuckets is inherently ambiguous and is not dispatched.
+		s3.s3Route([]string{http.MethodGet}, "listdirectorybuckets", false, api.ListDirectoryBucketsHandler,
+			s3.qm("max-directory-buckets", ""), nil),
+		s3.s3Route([]string{http.MethodGet}, "listdirectorybuckets", false, api.ListDirectoryBucketsHandler,
+			s3.qm("directory-buckets", ""), nil),
 		// See bucketS3APIRules: listennotification must stream (see s3RouteStream).
 		s3.s3RouteStream([]string{http.MethodGet}, "listennotification", false, api.ListenNotificationHandler, s3.qm("events", ".*"), nil),
 		s3.s3Route([]string{http.MethodGet}, "listbuckets", false, api.ListBucketsHandler, nil, nil),
@@ -257,7 +269,6 @@ func (s3 *Handler) registerAPIRouterFiber(app *fiber.App) {
 	bucketDispatch := s3.makeS3DispatchHandler(bucketRules)
 	rootDispatch := s3.makeS3DispatchHandler(s3.rootS3APIRules(api))
 
-	listBucketsDoubleSlash := s3.wrapS3Handler("listbuckets", false, s3.toOpenStorHandler(api.ListBucketsHandler))
 	notFoundHandler := s3.collectAPIStatsFiber("notfound", s3.httpTraceAllFiber(s3.errorResponseHandlerFiber))
 
 	apiGroup := app.Group("", s3.vhostBucketMiddleware)
@@ -269,7 +280,7 @@ func (s3 *Handler) registerAPIRouterFiber(app *fiber.App) {
 		}
 		return rootDispatch(c)
 	})
-	app.All("//", listBucketsDoubleSlash)
+	app.All("//", rootDispatch)
 
 	app.Use(notFoundHandler)
 }

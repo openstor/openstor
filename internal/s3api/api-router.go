@@ -47,6 +47,17 @@ type rejectedAPI struct {
 
 var rejectedAPIs = []rejectedAPI{
 	{
+		api:     "createsession",
+		methods: []string{http.MethodGet, http.MethodPost},
+		queries: []string{"session", ""},
+	},
+	{
+		api:     "renameobject",
+		methods: []string{http.MethodPut},
+		queries: []string{"rename", ""},
+		path:    "/{object:.+}",
+	},
+	{
 		api:     "selectobjectcontent",
 		methods: []string{http.MethodPost},
 		queries: []string{"select", ""},

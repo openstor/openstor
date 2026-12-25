@@ -32,6 +32,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -179,6 +180,39 @@ func (api *Handler) ListBucketsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	query := r.URL.Query()
+	maxBuckets := int64(10000)
+	if query.Has("max-buckets") {
+		parsed, parseErr := strconv.ParseInt(query.Get("max-buckets"), 10, 64)
+		if parseErr != nil || parsed < 1 || parsed > 10000 {
+			api.writeErrorResponse(ctx, w, invalidS3Argument("max-buckets must be an integer between 1 and 10000"), r.URL)
+			return
+		}
+		maxBuckets = parsed
+	}
+	prefixValue := query.Get("prefix")
+	var prefix *string
+	if query.Has("prefix") {
+		prefix = &prefixValue
+	}
+	after := ""
+	if token := query.Get("continuation-token"); token != "" {
+		if len(token) > 1024 {
+			api.writeErrorResponse(ctx, w, invalidS3Argument("continuation-token must not exceed 1024 bytes"), r.URL)
+			return
+		}
+		decoded, decodeErr := base64.URLEncoding.DecodeString(token)
+		if decodeErr != nil {
+			api.writeErrorResponse(ctx, w, invalidS3Argument("continuation-token is invalid"), r.URL)
+			return
+		}
+		after = string(decoded)
+	}
+	if query.Has("bucket-region") && query.Get("bucket-region") != api.Config.ServerRegion {
+		api.writeErrorResponse(ctx, w, invalidS3Argument("bucket-region must match the configured OpenStor region"), r.URL)
+		return
+	}
+
 	bucketsInfo, err := listBuckets(ctx)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
@@ -221,8 +255,22 @@ func (api *Handler) ListBucketsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	sort.Slice(bucketsInfo, func(i, j int) bool { return bucketsInfo[i].Name < bucketsInfo[j].Name })
+	page := make([]types.BucketInfo, 0, min(int64(len(bucketsInfo)), maxBuckets))
+	nextToken := ""
+	for _, bucketInfo := range bucketsInfo {
+		if !strings.HasPrefix(bucketInfo.Name, prefixValue) || after != "" && bucketInfo.Name <= after {
+			continue
+		}
+		if int64(len(page)) == maxBuckets {
+			nextToken = base64.URLEncoding.EncodeToString([]byte(page[len(page)-1].Name))
+			break
+		}
+		page = append(page, bucketInfo)
+	}
+
 	// Generate response.
-	response := api.generateListBucketsResponse(bucketsInfo)
+	response := api.generateListBucketsResponse(page, prefix, nextToken)
 	encodedSuccessResponse := api.encodeResponse(response)
 
 	// Write response.
@@ -585,6 +633,16 @@ func (api *Handler) PutBucketHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (api *Handler) validatePostObjectSize(fileSize int64, lengthRange contentLengthRange) APIErrorCode {
+	if lengthRange.Valid && fileSize < lengthRange.Min {
+		return ErrEntityTooSmall
+	}
+	if api.isMaxObjectSize(fileSize) || lengthRange.Valid && fileSize > lengthRange.Max {
+		return ErrEntityTooLarge
+	}
+	return ErrNone
+}
+
 // PostPolicyBucketHandler - POST policy
 // ----------
 // This implementation of the POST operation handles object creation with a specified
@@ -743,6 +801,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	lengthRange := contentLengthRange{}
 	// Handle policy if it is set.
 	if len(policyBytes) > 0 {
 		postPolicyForm, err := api.parsePostPolicyForm(bytes.NewReader(policyBytes))
@@ -759,20 +818,18 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		// Ensure that the object size is within expected range, also the file size
-		// should not exceed the maximum single Put size (5 GiB)
-		lengthRange := postPolicyForm.Conditions.ContentLengthRange
-		if lengthRange.Valid {
-			if fileSize < lengthRange.Min {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, types.ErrDataTooSmall), r.URL)
-				return
-			}
+		lengthRange = postPolicyForm.Conditions.ContentLengthRange
+	}
 
-			if fileSize > lengthRange.Max || api.isMaxObjectSize(fileSize) {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, types.ErrDataTooLarge), r.URL)
-				return
-			}
-		}
+	// POST always enforces the decoded single-request limit and bucket quota,
+	// even when its signed policy has no content-length-range condition.
+	if sizeErr := api.validatePostObjectSize(fileSize, lengthRange); sizeErr != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(sizeErr), r.URL)
+		return
+	}
+	if err := api.enforceBucketQuota(ctx, bucket, fileSize); err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
 	}
 
 	// Extract metadata to be saved from received Form.

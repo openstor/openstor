@@ -121,6 +121,7 @@ func (s3 *Handler) Middleware() []fiber.Handler {
 func (s3 *Handler) NewFiberApp() *fiber.App {
 	app := fiber.New(fiber.Config{
 		BodyLimit:         int(requestMaxBodySize),
+		ReadBufferSize:    maxHeaderSize,
 		UnescapePath:      false,
 		ServerHeader:      "OpenStor",
 		StreamRequestBody: true,

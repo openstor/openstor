@@ -217,6 +217,23 @@ type ListBucketsResponse struct {
 	Buckets struct {
 		Buckets []Bucket `xml:"Bucket"`
 	} // Buckets are nested
+
+	ContinuationToken string  `xml:",omitempty"`
+	Prefix            *string `xml:",omitempty"`
+}
+
+// ListDirectoryBucketsResponse is the empty S3 Express compatibility result.
+// OpenStor has no directory-bucket resource type.
+type ListDirectoryBucketsResponse struct {
+	XMLName xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ ListAllMyDirectoryBucketsResult" json:"-"`
+	Buckets struct {
+		Buckets []Bucket `xml:"Bucket"`
+	}
+	ContinuationToken string `xml:",omitempty"`
+}
+
+func invalidS3Argument(description string) APIError {
+	return APIError{Code: "InvalidArgument", Description: description, HTTPStatusCode: http.StatusBadRequest}
 }
 
 // Upload container for in progress multipart upload
@@ -413,7 +430,7 @@ func (s3 *Handler) getObjectLocation(r *http.Request, domains []string, bucket, 
 
 // generates ListBucketsResponse from array of BucketInfo which can be
 // serialized to match XML and JSON API spec output.
-func (s3 *Handler) generateListBucketsResponse(buckets []types.BucketInfo) ListBucketsResponse {
+func (s3 *Handler) generateListBucketsResponse(buckets []types.BucketInfo, prefix *string, continuationToken string) ListBucketsResponse {
 	listbuckets := make([]Bucket, 0, len(buckets))
 	var data = ListBucketsResponse{}
 	var owner = Owner{
@@ -430,6 +447,8 @@ func (s3 *Handler) generateListBucketsResponse(buckets []types.BucketInfo) ListB
 
 	data.Owner = owner
 	data.Buckets.Buckets = listbuckets
+	data.Prefix = prefix
+	data.ContinuationToken = continuationToken
 
 	return data
 }

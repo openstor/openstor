@@ -83,8 +83,7 @@ func (s3 *Handler) toInteger(val interface{}) (int64, error) {
 	case int:
 		return int64(v), nil
 	case string:
-		i, err := strconv.Atoi(v)
-		return int64(i), err
+		return strconv.ParseInt(v, 10, 64)
 	default:
 		return 0, errors.New("Invalid number format")
 	}

@@ -806,8 +806,14 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	defer gr.Close()
 	srcInfo := gr.ObjInfo
 
-	// maximum Upload size for object in a single CopyObject operation.
-	if api.isMaxObjectSize(srcInfo.Size) {
+	// Direct copies retain the 5 TiB ceiling using logical plaintext size,
+	// independent of compressed or encrypted physical storage size.
+	actualSize, err := crypto.GetActualSize(srcInfo)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	if api.isMaxObjectSize(actualSize) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
 		return
 	}
@@ -826,12 +832,6 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	var reader io.Reader = gr
 
-	// Set the actual size to the compressed/decrypted size if encrypted.
-	actualSize, err := crypto.GetActualSize(srcInfo)
-	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-		return
-	}
 	length := actualSize
 
 	if !cpSrcDstSame {
@@ -1974,11 +1974,6 @@ func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	if err := api.enforceBucketQuota(ctx, dstBucket, actualPartSize); err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-		return
-	}
-
 	// Special care for CopyObjectPart
 	if partRangeErr := api.checkCopyPartRangeWithSize(rs, actualPartSize); partRangeErr != nil {
 		api.writeCopyPartErr(ctx, w, partRangeErr, r.URL)
@@ -1995,6 +1990,10 @@ func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request
 	/// maximum copy size for multipart objects in a single operation
 	if api.isMaxAllowedPartSize(length) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
+		return
+	}
+	if err := api.enforceBucketQuota(ctx, dstBucket, length); err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
 
@@ -2605,6 +2604,10 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMalformedXML), r.URL)
 		return
 	}
+	if len(complMultipartUpload.Parts) > types.MaxPartID {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidMaxParts), r.URL)
+		return
+	}
 	if !sort.IsSorted(types.CompletedParts(complMultipartUpload.Parts)) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidPartOrder), r.URL)
 		return
@@ -2645,17 +2648,32 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 		}
 	}
 
-	partsMap := make(map[string]types.PartInfo)
-	if isEncrypted {
-		maxParts := 10000
-		listPartsInfo, err := objectAPI.ListObjectParts(ctx, bucket, object, uploadID, 0, maxParts, types.ObjectOptions{})
-		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+	listPartsInfo, err := objectAPI.ListObjectParts(ctx, bucket, object, uploadID, 0, types.MaxPartID, types.ObjectOptions{})
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	partsMap := make(map[string]types.PartInfo, len(listPartsInfo.Parts))
+	for _, part := range listPartsInfo.Parts {
+		partsMap[strconv.Itoa(part.PartNumber)] = part
+	}
+	var logicalSize int64
+	for _, requested := range complMultipartUpload.Parts {
+		stored, ok := partsMap[strconv.Itoa(requested.PartNumber)]
+		if !ok {
+			// The backend returns its authoritative InvalidPart error below.
+			continue
+		}
+		partSize := stored.ActualSize
+		if partSize < 0 || partSize > types.MaxMultipartObjectSize-logicalSize {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
 			return
 		}
-		for _, part := range listPartsInfo.Parts {
-			partsMap[strconv.Itoa(part.PartNumber)] = part
-		}
+		logicalSize += partSize
+	}
+	if err := api.enforceBucketQuota(ctx, bucket, logicalSize); err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
 	}
 
 	// Complete parts.
