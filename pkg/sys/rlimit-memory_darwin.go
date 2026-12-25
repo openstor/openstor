@@ -8,22 +8,14 @@
 
 package sys
 
-import "syscall"
-
-// GetMaxMemoryLimit returns the maximum data-segment limit for the process.
+// Darwin exposes memory limits through RLIMIT_DATA, but adjusting them at
+// process startup is not needed for server correctness and some macOS
+// environments reject raising them. Match the Windows implementation and
+// leave Darwin memory limits untouched.
 func GetMaxMemoryLimit() (curLimit, maxLimit uint64, err error) {
-	var rlimit syscall.Rlimit
-	if err = syscall.Getrlimit(syscall.RLIMIT_DATA, &rlimit); err == nil {
-		curLimit = rlimit.Cur
-		maxLimit = rlimit.Max
-	}
-	return curLimit, maxLimit, err
+	return 0, 0, nil
 }
 
-// SetMaxMemoryLimit sets the maximum data-segment limit for the process.
-// Darwin exposes process memory limits through RLIMIT_DATA, and its
-// syscall.Rlimit fields are uint64 (unlike the int64 fields used by some
-// other BSD targets).
 func SetMaxMemoryLimit(curLimit, maxLimit uint64) error {
-	return syscall.Setrlimit(syscall.RLIMIT_DATA, &syscall.Rlimit{Cur: curLimit, Max: maxLimit})
+	return nil
 }

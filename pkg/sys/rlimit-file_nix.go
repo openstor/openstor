@@ -38,12 +38,18 @@ func GetMaxOpenFileLimit() (curLimit, maxLimit uint64, err error) {
 
 // SetMaxOpenFileLimit - sets maximum file descriptor number that can be opened by this process.
 func SetMaxOpenFileLimit(curLimit, maxLimit uint64) error {
-	if runtime.GOOS == "darwin" && curLimit > 10240 {
-		// The max file limit is 10240, even though
-		// the max returned by Getrlimit is 1<<63-1.
-		// This is OPEN_MAX in sys/syslimits.h.
-		// refer https://github.com/golang/go/issues/30401
-		curLimit = 10240
+	if runtime.GOOS == "darwin" {
+		// The max file limit is 10240, even though the max returned by
+		// Getrlimit can be 1<<63-1. This is OPEN_MAX in sys/syslimits.h.
+		// Clamp both fields so Setrlimit cannot fail with EINVAL on macOS.
+		// See https://github.com/golang/go/issues/30401.
+		const darwinOpenMax = 10240
+		if curLimit > darwinOpenMax {
+			curLimit = darwinOpenMax
+		}
+		if maxLimit > darwinOpenMax {
+			maxLimit = darwinOpenMax
+		}
 	}
 	rlimit := syscall.Rlimit{Cur: curLimit, Max: maxLimit}
 	return syscall.Setrlimit(syscall.RLIMIT_NOFILE, &rlimit)
