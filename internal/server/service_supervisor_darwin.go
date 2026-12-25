@@ -21,6 +21,11 @@ func supervisedWorker() bool {
 // Darwin's runtime can stall in BeforeExec after a busy server has shut down.
 // Keep a stable, lightweight public process and replace its worker with the
 // standard process API. No runtime flags change and supervisors never nest.
+// RunSupervisor replaces the current process with the Darwin worker supervisor
+// before server initialization. The supervised worker returns and initializes
+// the server exactly once; non-supervised processes never initialize it.
+func RunSupervisor() { runServerSupervisor() }
+
 func runServerSupervisor() {
 	if supervisedWorker() {
 		go watchSupervisor()

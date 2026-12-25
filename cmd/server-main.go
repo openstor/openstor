@@ -174,6 +174,7 @@ func buildServerConfig(ctx *cli.Command) (server.Config, error) {
 }
 
 func serverMain(ctx context.Context, command *cli.Command) error {
+	server.RunSupervisor()
 	cfg, err := buildServerConfig(command)
 	if err != nil {
 		return err

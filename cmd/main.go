@@ -19,6 +19,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -178,6 +179,7 @@ func Main(args []string) {
 
 	// Run the app - exit on error.
 	if err := clisupport.Run(context.Background(), newApp(appName), args); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		var exit cli.ExitCoder
 		if errors.As(err, &exit) {
 			os.Exit(exit.ExitCode())

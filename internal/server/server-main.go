@@ -672,7 +672,6 @@ func (rt *App) newObjectLayer(ctx context.Context, endpointServerPools types.End
 
 // Run installs process signal handling and blocks until shutdown.
 func (rt *App) Run(ctx context.Context) error {
-	runServerSupervisor()
 	return rt.serve(ctx)
 }
 
