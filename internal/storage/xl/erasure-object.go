@@ -1490,12 +1490,24 @@ func (er ErasureObjects) PutObjectTags(ctx context.Context, bucket, object strin
 		return types.ObjectInfo{}, types.ToObjectErr(types.ErrMethodNotAllowed, bucket, object)
 	}
 
-	fi.Metadata[xhttp.AmzObjectTagging] = tags
+	// Persist only the explicit tag and user-metadata patch. The merged
+	// snapshot is returned to the caller, not reinterpreted as tombstones.
+	metadataUpdate := make(map[string]string, len(opts.UserDefined)+1)
+	metadataUpdate[xhttp.AmzObjectTagging] = tags
 	for k, v := range opts.UserDefined {
+		metadataUpdate[k] = v
+	}
+	for k, v := range metadataUpdate {
+		if v == "" && !strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
+			delete(fi.Metadata, k)
+			continue
+		}
 		fi.Metadata[k] = v
 	}
 
-	if err = er.updateObjectMeta(ctx, bucket, object, fi); err != nil {
+	writeFI := fi
+	writeFI.Metadata = metadataUpdate
+	if err = er.updateObjectMeta(ctx, bucket, object, writeFI); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 

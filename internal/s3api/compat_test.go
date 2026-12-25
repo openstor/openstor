@@ -268,11 +268,12 @@ func newBucketSys() (*bucketpkg.Sys, error) {
 			if err != nil {
 				return err
 			}
-			fi := types.FileInfo{}
-			fi.VersionID = objInfo.VersionID
-			fi.Metadata = make(map[string]string, len(objInfo.UserDefined))
-			for k, v := range objInfo.UserDefined {
-				fi.Metadata[k] = v
+			fi := types.FileInfo{VersionID: objInfo.VersionID, Metadata: make(map[string]string, 2)}
+			if status, ok := objInfo.UserDefined[xhttp.AmzBucketReplicationStatus]; ok {
+				fi.Metadata[xhttp.AmzBucketReplicationStatus] = status
+			}
+			if objInfo.UserTags != "" {
+				fi.Metadata[xhttp.AmzObjectTagging] = objInfo.UserTags
 			}
 			return z.UpdateObjectMetaInPoolSet(ctx, poolIdx, b, object, fi)
 		},
