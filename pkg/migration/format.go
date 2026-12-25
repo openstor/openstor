@@ -103,3 +103,22 @@ func (f FormatErasureV3) Validate() error {
 	}
 	return nil
 }
+
+// BackendEncryptedMarkerValue is the exact marker payload OpenStor requires in
+// .openstor.sys/backend-encrypted when the target configuration backend is
+// marked encrypted.
+const BackendEncryptedMarkerValue = "encrypted"
+
+// EncodeBackendEncryptedMarker returns the validated target marker payload.
+func EncodeBackendEncryptedMarker() []byte {
+	return []byte(BackendEncryptedMarkerValue)
+}
+
+// ValidateBackendEncryptedMarker rejects any marker payload other than the
+// single target-persisted value.
+func ValidateBackendEncryptedMarker(data []byte) error {
+	if string(data) != BackendEncryptedMarkerValue {
+		return errors.New("migration: invalid backend-encrypted marker payload")
+	}
+	return nil
+}

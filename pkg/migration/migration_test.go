@@ -12,7 +12,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
-	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -113,8 +112,8 @@ func TestBucketMetadataRoundTripAndStrictDecode(t *testing.T) {
 func TestIAMCodecsStrictAndRoundTrip(t *testing.T) {
 	user := IAMUserIdentityV1{
 		Version: 1,
-		Credentials: auth.Credentials{
-			AccessKey: "testuser", SecretKey: "testsecret", Status: auth.AccountOn,
+		Credentials: IAMCredentialsV1{
+			AccessKey: "testuser", SecretKey: "testsecret", Status: "on",
 		},
 	}
 	data, err := EncodeIAMUserIdentity(user)

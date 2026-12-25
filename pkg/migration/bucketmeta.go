@@ -20,6 +20,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
@@ -211,18 +212,103 @@ func (in BucketMetadataInput) Validate() error {
 // ValidateNotificationXML parses framework-level bucket notification XML and
 // rejects unsupported or malformed documents.
 func ValidateNotificationXML(data []byte) error {
+	if err := validateNotificationXMLShape(data); err != nil {
+		return err
+	}
 	var cfg event.Config
 	if err := xml.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("migration: invalid notification XML: %w", err)
+	}
+	if len(cfg.TopicList) != 0 || len(cfg.LambdaList) != 0 {
+		return errors.New("migration: non-Webhook notification configuration is unsupported")
 	}
 	for _, queue := range cfg.QueueList {
 		if queue.ARN.String() == "" {
 			return errors.New("migration: empty notification ARN")
 		}
+		if queue.ARN.TargetID.Name != "webhook" {
+			return fmt.Errorf("migration: notification target type %q is unsupported", queue.ARN.TargetID.Name)
+		}
+		if queue.ARN.TargetID.ID == "" {
+			return errors.New("migration: notification target id is empty")
+		}
 	}
 	return nil
 }
 
+func validateNotificationXMLShape(data []byte) error {
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	stack := make([]string, 0, 8)
+	textParent := func() string {
+		if len(stack) == 0 {
+			return ""
+		}
+		return stack[len(stack)-1]
+	}
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("migration: invalid notification XML: %w", err)
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			depth := len(stack)
+			allowed := false
+			switch depth {
+			case 0:
+				allowed = t.Name.Local == "NotificationConfiguration"
+			case 1:
+				allowed = t.Name.Local == "QueueConfiguration"
+			case 2:
+				switch t.Name.Local {
+				case "Id", "Queue", "Event", "Filter":
+					allowed = true
+				}
+			case 3:
+				allowed = t.Name.Local == "S3Key"
+			case 4:
+				allowed = t.Name.Local == "FilterRule"
+			case 5:
+				allowed = t.Name.Local == "Name" || t.Name.Local == "Value"
+			}
+			if !allowed {
+				return fmt.Errorf("migration: unsupported notification XML element <%s>", t.Name.Local)
+			}
+			for _, attr := range t.Attr {
+				if attr.Name.Space == "xmlns" || attr.Name.Local == "xmlns" {
+					continue
+				}
+				return fmt.Errorf("migration: unsupported notification XML attribute %q", attr.Name.Local)
+			}
+			stack = append(stack, t.Name.Local)
+		case xml.EndElement:
+			if len(stack) == 0 {
+				return errors.New("migration: malformed notification XML")
+			}
+			stack = stack[:len(stack)-1]
+		case xml.CharData:
+			if len(bytes.TrimSpace(t)) == 0 {
+				continue
+			}
+			switch textParent() {
+			case "Id", "Queue", "Event", "Name", "Value":
+			default:
+				return errors.New("migration: unexpected notification XML text")
+			}
+		case xml.Comment, xml.ProcInst:
+			// Allowed non-semantic XML nodes.
+		default:
+			return errors.New("migration: unsupported notification XML node")
+		}
+	}
+	if len(stack) != 0 {
+		return errors.New("migration: incomplete notification XML")
+	}
+	return nil
+}
 func validateMsgpMapFields(data []byte, allowed func(string) bool) error {
 	count, rest, err := msgp.ReadMapHeaderBytes(data)
 	if err != nil {

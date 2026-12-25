@@ -19,8 +19,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
-	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -29,10 +29,23 @@ type IAMFormatV1 struct {
 	Version int `json:"version"`
 }
 
+// IAMCredentialsV1 is the target-compatible credential object stored in an
+// identity.json document. It mirrors the OpenStor credential persistence
+// fields without exposing internal server types to callers.
+type IAMCredentialsV1 struct {
+	AccessKey    string    `json:"accessKey,omitempty"`
+	SecretKey    string    `json:"secretKey,omitempty"`
+	Expiration   time.Time `json:"expiration,omitempty"`
+	SessionToken string    `json:"sessionToken,omitempty"`
+	Status       string    `json:"status,omitempty"`
+	ParentUser   string    `json:"parentUser,omitempty"`
+	Groups       []string  `json:"groups,omitempty"`
+}
+
 // IAMUserIdentityV1 is the target user/service-account identity.json document.
 type IAMUserIdentityV1 struct {
 	Version     int              `json:"version"`
-	Credentials auth.Credentials `json:"credentials"`
+	Credentials IAMCredentialsV1 `json:"credentials"`
 }
 
 // IAMGroupV1 is the target group members.json document.
@@ -96,7 +109,7 @@ func (in IAMUserIdentityV1) Validate() error {
 	if in.Credentials.AccessKey == "" || in.Credentials.SecretKey == "" {
 		return errors.New("migration: IAM identity credentials are incomplete")
 	}
-	if in.Credentials.Status != "" && in.Credentials.Status != auth.AccountOn && in.Credentials.Status != auth.AccountOff {
+	if in.Credentials.Status != "" && in.Credentials.Status != "on" && in.Credentials.Status != "off" {
 		return fmt.Errorf("migration: invalid IAM credential status %q", in.Credentials.Status)
 	}
 	return nil
