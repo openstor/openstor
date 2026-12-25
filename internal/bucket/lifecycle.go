@@ -751,7 +751,7 @@ func (s *Sys) BeginTransitionRestore(ctx context.Context, objAPI types.ObjectLay
 		return types.ObjectInfo{}, false, ErrTransitionRestoreInProgress
 	}
 	alreadyRestored := !oi.RestoreExpires.IsZero() && time.Now().Before(oi.RestoreExpires)
-	meta := types.CloneMSS(oi.UserDefined)
+	meta := make(map[string]string, 3)
 	now := time.Now().UTC()
 	meta[xhttp.AmzRestoreExpiryDays] = strconv.Itoa(days)
 	meta[xhttp.AmzRestoreRequestDate] = now.Format(http.TimeFormat)

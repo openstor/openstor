@@ -36,6 +36,7 @@ import (
 	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy"
+	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/etag"
 	"github.com/openstor/openstor/pkg/hash"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
@@ -627,12 +628,19 @@ func (s3 *Handler) isPutActionAllowed(ctx context.Context, atype authType, bucke
 			}
 		}
 		if !eventHoldRequested {
-			retentionCfg, err := s3.Bucket.ObjectLock.Get(bucketName)
-			if err != nil {
-				return s3.toAPIErrorCode(ctx, err)
-			}
-			if !retentionCfg.LockEnabled || !retentionCfg.Mode.Valid() {
-				return ErrNone
+			if r.Header.Get(xhttp.AmzBucketReplicationStatus) == replication.Replica.String() {
+				// With no source retention or event hold, a replica needs
+				// ReplicateObject rather than PutObjectRetention because the
+				// destination default is not inherited.
+				action = iampolicy.ReplicateObjectAction
+			} else {
+				retentionCfg, err := s3.Bucket.ObjectLock.Get(bucketName)
+				if err != nil {
+					return s3.toAPIErrorCode(ctx, err)
+				}
+				if !retentionCfg.LockEnabled || !retentionCfg.Mode.Valid() {
+					return ErrNone
+				}
 			}
 		}
 	}

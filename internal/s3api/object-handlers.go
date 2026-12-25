@@ -2940,6 +2940,20 @@ func (api *Handler) DeleteObjectHandler(w http.ResponseWriter, r *http.Request) 
 
 }
 
+// stageObjectLockMetadataDeletion stages every stored case variant as an
+// explicit deletion and removes it from the returned metadata snapshot.
+func stageObjectLockMetadataDeletion(metadata, updates map[string]string, keys ...string) {
+	for existing := range metadata {
+		for _, key := range keys {
+			if strings.EqualFold(existing, key) {
+				updates[existing] = ""
+				delete(metadata, existing)
+				break
+			}
+		}
+	}
+}
+
 // PutObjectLegalHoldHandler - set legal hold configuration to object,
 func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := api.newContext(r, w, "PutObjectLegalHold")
@@ -3002,10 +3016,16 @@ func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMethodNotAllowed), r.URL)
 		return
 	}
-	objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = strings.ToUpper(string(legalHold.Status))
+	lowerHold := strings.ToLower(xhttp.AmzObjectLockLegalHold)
+	metadataUpdate := make(map[string]string, 2)
+	stageObjectLockMetadataDeletion(objInfo.UserDefined, metadataUpdate, xhttp.AmzObjectLockLegalHold)
+	status := strings.ToUpper(string(legalHold.Status))
+	objInfo.UserDefined[lowerHold] = status
+	metadataUpdate[lowerHold] = status
 	replicate, sync := api.mustReplicate(ctx, r, bucket, object, objInfo.UserDefined, "")
 	if replicate {
 		objInfo.UserDefined[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
+		metadataUpdate[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	}
 	// if version-id is not specified retention is supposed to be set on the latest object.
 	if opts.VersionID == "" {
@@ -3014,10 +3034,7 @@ func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Req
 	popts := types.ObjectOptions{
 		MTime:       opts.MTime,
 		VersionID:   opts.VersionID,
-		UserDefined: make(map[string]string, len(objInfo.UserDefined)),
-	}
-	for k, v := range objInfo.UserDefined {
-		popts.UserDefined[k] = v
+		UserDefined: metadataUpdate,
 	}
 	if _, err = objectAPI.PutObjectMetadata(ctx, bucket, object, popts); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
@@ -3179,16 +3196,20 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMethodNotAllowed), r.URL)
 		return
 	}
+	lowerMode := strings.ToLower(xhttp.AmzObjectLockMode)
+	lowerDate := strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)
+	metadataUpdate := make(map[string]string, 4)
+	stageObjectLockMetadataDeletion(objInfo.UserDefined, metadataUpdate, xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate)
 	if objRetention.Mode.Valid() {
-		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockMode)] = string(objRetention.Mode)
-		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = objRetention.RetainUntilDate.UTC().Format(iso8601TimeFormat)
-	} else {
-		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockMode)] = ""
-		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = ""
+		objInfo.UserDefined[lowerMode] = string(objRetention.Mode)
+		objInfo.UserDefined[lowerDate] = objRetention.RetainUntilDate.UTC().Format(iso8601TimeFormat)
+		metadataUpdate[lowerMode] = objInfo.UserDefined[lowerMode]
+		metadataUpdate[lowerDate] = objInfo.UserDefined[lowerDate]
 	}
 	replicate, sync := api.mustReplicate(ctx, r, bucket, object, objInfo.UserDefined, "")
 	if replicate {
 		objInfo.UserDefined[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
+		metadataUpdate[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	}
 	// if version-id is not specified retention is supposed to be set on the latest object.
 	if opts.VersionID == "" {
@@ -3197,11 +3218,8 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 	popts := types.ObjectOptions{
 		MTime:       opts.MTime,
 		VersionID:   opts.VersionID,
-		UserDefined: make(map[string]string, len(objInfo.UserDefined)),
+		UserDefined: metadataUpdate,
 		NoLock:      true,
-	}
-	for k, v := range objInfo.UserDefined {
-		popts.UserDefined[k] = v
 	}
 	if _, err = objectAPI.PutObjectMetadata(ctx, bucket, object, popts); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)

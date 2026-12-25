@@ -1415,15 +1415,23 @@ func (er ErasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 
-	for k, v := range opts.UserDefined {
-		fi.Metadata[k] = v
-	}
-	if err := xlmeta.SetTransitionedObject(fi.Metadata, opts.TransitionedObject); err != nil {
+	// The adapter consumes a patch, not the merged snapshot returned to the
+	// caller. Only explicitly supplied empty user values become tombstones.
+	metadataUpdate := types.CloneMSS(opts.UserDefined)
+	if err := xlmeta.SetTransitionedObject(metadataUpdate, opts.TransitionedObject); err != nil {
 		return types.ObjectInfo{}, err
+	}
+	for k, v := range metadataUpdate {
+		if v == "" && !strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
+			delete(fi.Metadata, k)
+			continue
+		}
+		fi.Metadata[k] = v
 	}
 	if opts.TransitionStatus != "" {
 		fi.TransitionStatus = opts.TransitionStatus
 		fi.Metadata[types.ReservedMetadataPrefixLower+"transition-status"] = opts.TransitionStatus
+		metadataUpdate[types.ReservedMetadataPrefixLower+"transition-status"] = opts.TransitionStatus
 		if opts.TransitionStatus == lifecycle.TransitionComplete {
 			xlmeta.RemoveRestoreHeader(fi.Metadata)
 		}
@@ -1432,15 +1440,10 @@ func (er ErasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 		fi.ModTime = opts.MTime
 	}
 
-	if err = er.updateObjectMeta(ctx, bucket, object, fi); err != nil {
+	writeFI := fi
+	writeFI.Metadata = metadataUpdate
+	if err = er.updateObjectMeta(ctx, bucket, object, writeFI); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
-	}
-	// Empty user-metadata values are deletion tombstones consumed by the OSXL
-	// adapter. Reserved empty values can be meaningful markers and must remain.
-	for k, v := range opts.UserDefined {
-		if v == "" && !strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
-			delete(fi.Metadata, k)
-		}
 	}
 
 	objInfo := er.rt.objectInfo(fi, bucket, object)
@@ -1502,7 +1505,7 @@ func (er ErasureObjects) PutObjectTags(ctx context.Context, bucket, object strin
 // updateObjectMeta will update the metadata of a file.
 func (er ErasureObjects) updateObjectMeta(ctx context.Context, bucket, object string, fi types.FileInfo) error {
 	defer er.rt.depsObjectPathUpdated(types.PathJoin(bucket, object))
-	if len(fi.Metadata) == 0 {
+	if len(fi.Metadata) == 0 && fi.ModTime.IsZero() {
 		return nil
 	}
 
