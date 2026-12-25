@@ -127,6 +127,176 @@ func TestTrailerCommitFinalizeMetadata(t *testing.T) {
 	})
 }
 
+func TestTrailerMultipartFinalizeMetadata(t *testing.T) {
+	ExecObjectLayerTestWithDirs(t, func(obj types.ObjectLayer, instance string, _ []string, t TestErrHandler) {
+		ctx := context.Background()
+		bucket := "trailer-multipart"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		tt := t.(*testing.T)
+
+		newUpload := func(t *testing.T, key string) string {
+			t.Helper()
+			uploadID, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{
+				UserDefined: map[string]string{"existing": "kept"},
+			})
+			if err != nil {
+				t.Fatalf("NewMultipartUpload: %v", err)
+			}
+			return uploadID
+		}
+		listParts := func(t *testing.T, key, uploadID string) []types.PartInfo {
+			t.Helper()
+			parts, err := obj.ListObjectParts(ctx, bucket, key, uploadID, 0, types.MaxPartsList, types.ObjectOptions{})
+			if err != nil {
+				t.Fatalf("ListObjectParts: %v", err)
+			}
+			return parts.Parts
+		}
+		assertNoPart := func(t *testing.T, key, uploadID string) {
+			t.Helper()
+			if parts := listParts(t, key, uploadID); len(parts) != 0 {
+				t.Fatalf("rejected part was committed: %+v", parts)
+			}
+		}
+
+		tt.Run("success before rename "+instance, func(t *testing.T) {
+			key := "multipart-validated"
+			uploadID := newUpload(t, key)
+			reader := newTrailerCommitReader(t, []byte("abc"), nil)
+			calls := 0
+			reader.FinalizeMetadata = func(metadata map[string]string) error {
+				calls++
+				if metadata["existing"] != "kept" {
+					t.Errorf("multipart metadata before finalize = %v", metadata)
+				}
+				metadata["computed"] = "verified"
+				return nil
+			}
+			if _, err := obj.PutObjectPart(ctx, bucket, key, uploadID, 1, reader, types.ObjectOptions{}); err != nil {
+				t.Fatalf("PutObjectPart: %v", err)
+			}
+			if calls != 1 {
+				t.Fatalf("finalizer calls = %d, want 1", calls)
+			}
+			parts := listParts(t, key, uploadID)
+			if len(parts) != 1 || parts[0].PartNumber != 1 || parts[0].Size != 3 {
+				t.Fatalf("committed parts = %+v", parts)
+			}
+			info, err := obj.GetMultipartInfo(ctx, bucket, key, uploadID, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.UserDefined["computed"] != "verified" || info.UserDefined["existing"] != "kept" {
+				t.Fatalf("multipart metadata after rename = %v", info.UserDefined)
+			}
+		})
+
+		tt.Run("terminal stream error prevents part commit "+instance, func(t *testing.T) {
+			key := "multipart-stream-rejected"
+			uploadID := newUpload(t, key)
+			reader := newTrailerCommitReader(t, []byte("abc"), errTrailerCommitValidation)
+			calls := 0
+			reader.FinalizeMetadata = func(metadata map[string]string) error {
+				calls++
+				metadata["computed"] = "must-not-commit"
+				return nil
+			}
+			if _, err := obj.PutObjectPart(ctx, bucket, key, uploadID, 1, reader, types.ObjectOptions{}); !errors.Is(err, errTrailerCommitValidation) {
+				t.Fatalf("PutObjectPart error = %v, want %v", err, errTrailerCommitValidation)
+			}
+			if calls != 0 {
+				t.Fatalf("finalizer called %d times after stream failure", calls)
+			}
+			assertNoPart(t, key, uploadID)
+		})
+
+		tt.Run("finalizer error prevents part commit "+instance, func(t *testing.T) {
+			key := "multipart-finalizer-rejected"
+			uploadID := newUpload(t, key)
+			reader := newTrailerCommitReader(t, []byte("abc"), nil)
+			reader.FinalizeMetadata = func(metadata map[string]string) error {
+				metadata["computed"] = "must-not-commit"
+				return errTrailerCommitValidation
+			}
+			if _, err := obj.PutObjectPart(ctx, bucket, key, uploadID, 1, reader, types.ObjectOptions{}); !errors.Is(err, errTrailerCommitValidation) {
+				t.Fatalf("PutObjectPart error = %v, want %v", err, errTrailerCommitValidation)
+			}
+			assertNoPart(t, key, uploadID)
+			info, err := obj.GetMultipartInfo(ctx, bucket, key, uploadID, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := info.UserDefined["computed"]; ok {
+				t.Fatalf("failed finalizer metadata became durable: %v", info.UserDefined)
+			}
+		})
+
+		tt.Run("empty part drains and finalizes "+instance, func(t *testing.T) {
+			key := "multipart-empty"
+			uploadID := newUpload(t, key)
+			reader := newTrailerCommitReader(t, nil, nil)
+			calls := 0
+			reader.FinalizeMetadata = func(metadata map[string]string) error {
+				calls++
+				metadata["computed"] = "empty-verified"
+				return nil
+			}
+			if _, err := obj.PutObjectPart(ctx, bucket, key, uploadID, 1, reader, types.ObjectOptions{}); err != nil {
+				t.Fatalf("PutObjectPart: %v", err)
+			}
+			if calls != 1 {
+				t.Fatalf("finalizer calls = %d, want 1", calls)
+			}
+			parts := listParts(t, key, uploadID)
+			if len(parts) != 1 || parts[0].Size != 0 {
+				t.Fatalf("committed empty parts = %+v", parts)
+			}
+			info, err := obj.GetMultipartInfo(ctx, bucket, key, uploadID, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.UserDefined["computed"] != "empty-verified" {
+				t.Fatalf("empty-part metadata = %v", info.UserDefined)
+			}
+		})
+
+		tt.Run("finalized metadata survives reread and completion "+instance, func(t *testing.T) {
+			key := "multipart-persisted-metadata"
+			uploadID := newUpload(t, key)
+			reader := newTrailerCommitReader(t, []byte("abc"), nil)
+			reader.FinalizeMetadata = func(metadata map[string]string) error {
+				metadata["computed"] = "verified"
+				return nil
+			}
+			part, err := obj.PutObjectPart(ctx, bucket, key, uploadID, 1, reader, types.ObjectOptions{})
+			if err != nil {
+				t.Fatalf("PutObjectPart: %v", err)
+			}
+			uploadInfo, err := obj.GetMultipartInfo(ctx, bucket, key, uploadID, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if uploadInfo.UserDefined["computed"] != "verified" || uploadInfo.UserDefined["existing"] != "kept" {
+				t.Fatalf("metadata lost by post-rename refresh: %v", uploadInfo.UserDefined)
+			}
+			if _, err = obj.CompleteMultipartUpload(ctx, bucket, key, uploadID, []types.CompletePart{
+				{PartNumber: part.PartNumber, ETag: part.ETag},
+			}, types.ObjectOptions{}); err != nil {
+				t.Fatalf("CompleteMultipartUpload: %v", err)
+			}
+			objectInfo, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if objectInfo.UserDefined["computed"] != "verified" || objectInfo.UserDefined["existing"] != "kept" {
+				t.Fatalf("completed object metadata = %v", objectInfo.UserDefined)
+			}
+		})
+	})
+}
+
 func TestTrailerEmptyObjectFinalize(t *testing.T) {
 	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, t TestErrHandler) {
 		ctx := context.Background()

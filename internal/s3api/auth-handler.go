@@ -76,8 +76,15 @@ func (s3 *Handler) isRequestPostPolicySignatureV4(r *http.Request) bool {
 
 // Verify if the request has AWS Streaming Signature Version '4'. This is only valid for 'PUT' operation.
 func (s3 *Handler) isRequestSignStreamingV4(r *http.Request) bool {
-	return r.Header.Get(xhttp.AmzContentSha256) == streamingContentSHA256 &&
-		r.Method == http.MethodPut
+	if r.Method != http.MethodPut {
+		return false
+	}
+	switch r.Header.Get(xhttp.AmzContentSha256) {
+	case streamingContentSHA256, streamingContentSHA256Trailer, unsignedPayloadTrailer:
+		return true
+	default:
+		return false
+	}
 }
 
 // Authorization type.
