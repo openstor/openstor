@@ -25,6 +25,6 @@ output_log_file="$1"
 error_log_file="$2"
 
 # run tests
-cd /mint/run/core/aws-sdk-java/ || exit 1
+cd "${MINT_ROOT_DIR:-/mint}/run/core/aws-sdk-java/" || exit 1
 
 java -jar FunctionalTests.jar 1>>"$output_log_file" 2>"$error_log_file"

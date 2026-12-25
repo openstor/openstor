@@ -1,0 +1,64 @@
+# syntax=docker/dockerfile:1
+
+# Pinned Go 1.27.5 builder image (linux/amd64 manifest digest).
+FROM --platform=linux/amd64 golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
+
+ENV CGO_ENABLED=0 \
+    GOTOOLCHAIN=local \
+    GOWORK=off
+
+RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates; \
+    rm -rf /var/lib/apt/lists/*; \
+    mkdir -p /out/bin /out/buildinfo /out/licenses
+
+WORKDIR /src
+COPY . /src
+
+RUN set -eu; \
+    go build -trimpath -tags kqueue -buildvcs=false -o /out/bin/openstor .; \
+    go build -trimpath -buildvcs=false -o /out/bin/openstor-e2e-driver ./test/e2e/driver; \
+    go version -m /out/bin/openstor > /out/buildinfo/openstor.buildinfo; \
+    go version -m /out/bin/openstor-e2e-driver > /out/buildinfo/openstor-e2e-driver.buildinfo
+
+RUN set -eu; \
+    mkdir -p /mint; \
+    cp -a /src/mint/. /mint/; \
+    MINT_RUN_CORE_DIR=/mint/run/core bash /mint/build/aws-sdk-go/install.sh; \
+    MINT_RUN_CORE_DIR=/mint/run/core bash /mint/build/healthcheck/install.sh; \
+    MINT_RUN_CORE_DIR=/mint/run/core bash /mint/build/security/install.sh; \
+    MINT_RUN_CORE_DIR=/mint/run/core MINT_RUN_BUILD_DIR=/mint/build bash /mint/build/versioning/install.sh; \
+    MINT_ROOT_DIR=/mint bash /mint/create-data-files.sh; \
+    go version -m /mint/run/core/aws-sdk-go/aws-sdk-go > /out/buildinfo/mint-aws-sdk-go.buildinfo; \
+    go version -m /mint/run/core/healthcheck/healthcheck > /out/buildinfo/mint-healthcheck.buildinfo; \
+    go version -m /mint/run/core/security/tls-tests > /out/buildinfo/mint-security.buildinfo; \
+    go version -m /mint/run/core/versioning/tests > /out/buildinfo/mint-versioning.buildinfo
+
+RUN set -eu; \
+    cp /src/LICENSE /out/licenses/openstor-LICENSE; \
+    cp /src/NOTICE /out/licenses/openstor-NOTICE; \
+    cp /src/CREDITS /out/licenses/openstor-CREDITS; \
+    cp /src/mint/LICENSE /out/licenses/mint-LICENSE; \
+    cp /src/mint/NOTICE /out/licenses/mint-NOTICE
+
+# Pinned minimal Debian runtime image (linux/amd64 manifest digest).
+FROM --platform=linux/amd64 debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+
+RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      bash ca-certificates coreutils curl e2fsprogs iproute2 openssl util-linux; \
+    rm -rf /var/lib/apt/lists/*; \
+    mkdir -p /usr/local/share/ca-certificates
+
+COPY --from=build /out/bin/openstor /usr/local/bin/openstor
+COPY --from=build /out/bin/openstor-e2e-driver /usr/local/bin/openstor-e2e-driver
+COPY --from=build /mint /mint
+COPY --from=build /out/buildinfo /opt/openstor-e2e/buildinfo
+COPY --from=build /out/licenses /opt/openstor-e2e/licenses
+COPY test/e2e/topology.json /opt/openstor-e2e/topology.json
+COPY test/e2e/run-e2e.sh /opt/openstor-e2e/run-e2e.sh
+RUN chmod 0755 /opt/openstor-e2e/run-e2e.sh
+
+ENTRYPOINT ["/opt/openstor-e2e/run-e2e.sh"]

@@ -25,4 +25,4 @@ output_log_file="$1"
 error_log_file="$2"
 
 # run tests
-/mint/run/core/openstor-sdk/openstor-sdk 1>>"$output_log_file" 2>"$error_log_file"
+"${MINT_ROOT_DIR:-/mint}/run/core/openstor-sdk/openstor-sdk" 1>>"$output_log_file" 2>"$error_log_file"

@@ -1,0 +1,84 @@
+name: Four-node S3 E2E
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  s3-e2e:
+    name: Four-node distributed Erasure S3 E2E (loop devices)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preflight loop-device support
+        run: |
+          set -euo pipefail
+          sudo modprobe loop || true
+          test -e /dev/loop-control || { echo "loop-control unavailable"; exit 1; }
+          df -h /
+          free -h
+
+      - name: Prepare host work volume
+        id: work
+        run: |
+          set -euo pipefail
+          work="${{ runner.temp }}/openstor-e2e"
+          rm -rf "$work"
+          mkdir -p "$work"
+          echo "dir=$work" >> "$GITHUB_OUTPUT"
+
+      - name: Build E2E image with reusable Mint harnesses
+        run: |
+          set -euo pipefail
+          docker build \
+            --file Dockerfile.e2e \
+            --tag openstor-e2e:${GITHUB_SHA} \
+            .
+          df -h /
+
+      - name: Run four-node E2E in privileged container
+        run: |
+          set -euo pipefail
+          work="${{ steps.work.outputs.dir }}"
+          docker run --rm --privileged \
+            --name openstor-e2e \
+            -v "$work:/work" \
+            openstor-e2e:${GITHUB_SHA}
+
+      - name: Cleanup loop devices and mounts
+        if: always()
+        run: |
+          set +e
+          sudo umount -R /mnt/openstor-e2e 2>/dev/null || true
+          for loop in $(sudo losetup -a 2>/dev/null | awk -F: '/openstor-e2e/ {print $1}'); do
+            sudo losetup -d "$loop" || true
+          done
+          docker rm -f openstor-e2e 2>/dev/null || true
+
+      - name: Upload credential-free E2E evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: openstor-e2e-evidence
+          path: ${{ steps.work.outputs.dir }}/artifacts
+          if-no-files-found: error
+
+      - name: Remove host work volume
+        if: always()
+        run: sudo rm -rf "${{ steps.work.outputs.dir }}" || true

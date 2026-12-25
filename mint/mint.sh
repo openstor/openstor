@@ -16,7 +16,8 @@
 #
 
 CONTAINER_ID=$(grep -o -e '[0-f]\{12,\}' /proc/1/cpuset | awk '{print substr($1, 1, 12)}')
-MINT_DATA_DIR=${MINT_DATA_DIR:-/mint/data}
+MINT_ROOT_DIR=${MINT_ROOT_DIR:-/mint}
+MINT_DATA_DIR=${MINT_DATA_DIR:-$MINT_ROOT_DIR/data}
 MINT_MODE=${MINT_MODE:-core}
 SERVER_REGION=${SERVER_REGION:-us-east-1}
 ENABLE_HTTPS=${ENABLE_HTTPS:-0}
@@ -48,7 +49,7 @@ fi
 ROOT_DIR="$PWD"
 TESTS_DIR="$ROOT_DIR/run/core"
 
-BASE_LOG_DIR="$ROOT_DIR/log"
+BASE_LOG_DIR="${MINT_LOG_DIR:-$ROOT_DIR/log}"
 LOG_FILE="log.json"
 ERROR_FILE="error.log"
 mkdir -p "$BASE_LOG_DIR"
@@ -123,6 +124,7 @@ function trust_s3_endpoint_tls_cert()
 
 function main()
 {
+    export MINT_ROOT_DIR
     export MINT_DATA_DIR
     export MINT_MODE
     export SERVER_ENDPOINT
@@ -146,7 +148,7 @@ function main()
     echo "MINT_MODE:            $MINT_MODE"
     echo "ENABLE_VIRTUAL_STYLE: $ENABLE_VIRTUAL_STYLE"
     echo
-    echo "To get logs, run 'docker cp ${CONTAINER_ID}:/mint/log /tmp/mint-logs'"
+    echo "To get logs, run 'docker cp ${CONTAINER_ID}:$MINT_ROOT_DIR/log /tmp/mint-logs'"
     echo
 
     [ "$ENABLE_HTTPS" == "1" ] && trust_s3_endpoint_tls_cert

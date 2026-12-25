@@ -49,14 +49,21 @@ func main() {
 		return
 	}
 
-	testTLSVersions(endpoint)
-	testTLSCiphers(endpoint)
-	testTLSEllipticCurves(endpoint)
+	ok := testTLSVersions(endpoint)
+	if !testTLSCiphers(endpoint) {
+		ok = false
+	}
+	if !testTLSEllipticCurves(endpoint) {
+		ok = false
+	}
+	if !ok {
+		os.Exit(1)
+	}
 }
 
 // Tests whether the endpoint accepts TLS1.0 or TLS1.1 connections - fail if so.
 // Tests whether the endpoint accepts TLS1.2 connections - fail if not.
-func testTLSVersions(endpoint string) {
+func testTLSVersions(endpoint string) bool {
 	const function = "TLSVersions"
 	startTime := time.Now()
 
@@ -71,7 +78,7 @@ func testTLSVersions(endpoint string) {
 	})
 	if err == nil {
 		failureLog(function, args, startTime, "", "Endpoint accepts insecure connection", err).Error()
-		return
+		return false
 	}
 
 	// Tests whether the endpoint accepts TLS1.2 connections
@@ -80,17 +87,19 @@ func testTLSVersions(endpoint string) {
 	}
 	_, err = tls.Dial("tcp", endpoint, &tls.Config{
 		MinVersion: tls.VersionTLS12,
+		MaxVersion: tls.VersionTLS12,
 	})
 	if err != nil {
 		failureLog(function, args, startTime, "", "Endpoint rejects secure connection", err).Error()
-		return
+		return false
 	}
-	successLog(function, args, startTime)
+	successLog(function, args, startTime).Info()
+	return true
 }
 
 // Tests whether the endpoint accepts SSL3.0, TLS1.0 or TLS1.1 connections - fail if so.
 // Tests whether the endpoint accepts TLS1.2 connections - fail if not.
-func testTLSCiphers(endpoint string) {
+func testTLSCiphers(endpoint string) bool {
 	const function = "TLSCiphers"
 	startTime := time.Now()
 
@@ -101,11 +110,12 @@ func testTLSCiphers(endpoint string) {
 	}
 	_, err := tls.Dial("tcp", endpoint, &tls.Config{
 		MinVersion:   tls.VersionTLS12,
+		MaxVersion:   tls.VersionTLS12,
 		CipherSuites: unsupportedCipherSuites,
 	})
 	if err == nil {
 		failureLog(function, args, startTime, "", "Endpoint accepts insecure cipher suites", err).Error()
-		return
+		return false
 	}
 
 	// Tests whether the endpoint accepts at least one secure cipher
@@ -115,11 +125,12 @@ func testTLSCiphers(endpoint string) {
 	}
 	_, err = tls.Dial("tcp", endpoint, &tls.Config{
 		MinVersion:   tls.VersionTLS12,
+		MaxVersion:   tls.VersionTLS12,
 		CipherSuites: supportedCipherSuites,
 	})
 	if err != nil {
 		failureLog(function, args, startTime, "", "Endpoint rejects all secure cipher suites", err).Error()
-		return
+		return false
 	}
 
 	// Tests whether the endpoint accepts at least one default cipher
@@ -129,18 +140,20 @@ func testTLSCiphers(endpoint string) {
 	}
 	_, err = tls.Dial("tcp", endpoint, &tls.Config{
 		MinVersion:   tls.VersionTLS12,
+		MaxVersion:   tls.VersionTLS12,
 		CipherSuites: nil, // default value
 	})
 	if err != nil {
 		failureLog(function, args, startTime, "", "Endpoint rejects default cipher suites", err).Error()
-		return
+		return false
 	}
-	successLog(function, args, startTime)
+	successLog(function, args, startTime).Info()
+	return true
 }
 
 // Tests whether the endpoint accepts the P-384 or P-521 elliptic curve - fail if so.
 // Tests whether the endpoint accepts Curve25519 or P-256 - fail if not.
-func testTLSEllipticCurves(endpoint string) {
+func testTLSEllipticCurves(endpoint string) bool {
 	const function = "TLSEllipticCurves"
 	startTime := time.Now()
 
@@ -150,28 +163,31 @@ func testTLSEllipticCurves(endpoint string) {
 	}
 	_, err := tls.Dial("tcp", endpoint, &tls.Config{
 		MinVersion:       tls.VersionTLS12,
+		MaxVersion:       tls.VersionTLS12,
 		CurvePreferences: unsupportedCurves,
 		CipherSuites:     supportedCipherSuites,
 	})
 	if err == nil {
 		failureLog(function, args, startTime, "", "Endpoint accepts insecure elliptic curves", err).Error()
-		return
+		return false
 	}
 
 	// Tests whether the endpoint accepts curves using constant time implementations.
 	args = map[string]interface{}{
-		"CurvePreferences": unsupportedCurves,
+		"CurvePreferences": supportedCurves,
 	}
 	_, err = tls.Dial("tcp", endpoint, &tls.Config{
 		MinVersion:       tls.VersionTLS12,
+		MaxVersion:       tls.VersionTLS12,
 		CurvePreferences: supportedCurves,
 		CipherSuites:     supportedCipherSuites,
 	})
 	if err != nil {
 		failureLog(function, args, startTime, "", "Endpoint does not accept secure elliptic curves", err).Error()
-		return
+		return false
 	}
-	successLog(function, args, startTime)
+	successLog(function, args, startTime).Info()
+	return true
 }
 
 func successLog(function string, args map[string]interface{}, startTime time.Time) *log.Entry {

@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "target": {
+    "repository": "https://github.com/openstor/openstor",
+    "binary": "openstor"
+  },
+  "topology": {
+    "platform": "linux/amd64",
+    "nodes": 4,
+    "drives_per_node": 1,
+    "pool_count": 1,
+    "set_count": 1,
+    "drive_count": 4,
+    "tls": true,
+    "kms": "local-master-key",
+    "notification": "webhook"
+  },
+  "coverage": {
+    "s3_api": "all registered fiber_api_router routes and rejected subresource routes",
+    "mint_harnesses": [
+      "aws-sdk-go",
+      "healthcheck",
+      "security",
+      "versioning"
+    ]
+  }
+}
