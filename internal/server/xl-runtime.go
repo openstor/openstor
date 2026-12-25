@@ -345,6 +345,20 @@ func (rt *App) cmdXLDeps() xl.Deps {
 		BucketMetadataTransactionKey: func(bucket string) string {
 			return bucketpkg.MetadataTransactionKey(bucket)
 		},
+		PushHealLocalDisks: func(disks ...types.Endpoint) {
+			if rt.backgroundHealState != nil {
+				rt.backgroundHealState.PushHealLocalDisks(disks...)
+			}
+		},
+		GetLocalHealingDisks: func() map[string]madmin.HealingDisk {
+			if rt.backgroundHealState == nil {
+				return map[string]madmin.HealingDisk{}
+			}
+			return rt.backgroundHealState.GetLocalHealingDisks()
+		},
+		GetLocalDisksToHeal: func() types.Endpoints {
+			return rt.getLocalDisksToHeal()
+		},
 		UpdateHealingTracker: func(h *types.HealingTracker) {
 			if rt.backgroundHealState != nil {
 				rt.backgroundHealState.UpdateHealStatus(h)

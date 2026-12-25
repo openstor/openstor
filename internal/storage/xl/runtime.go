@@ -185,20 +185,17 @@ func (rt *Runtime) PrintEndpointError(endpoint types.Endpoint, err error, once b
 	}
 	reqInfo := (&logger.ReqInfo{}).AppendTags("endpoint", endpoint.String())
 	ctx := logger.SetReqInfo(rt.context(), reqInfo)
-	var mutex *sync.Mutex
 	var printOnce map[types.Endpoint]map[string]int
 	if rt == nil {
-		mutex = &sync.Mutex{}
 		printOnce = make(map[types.Endpoint]map[string]int)
 	} else {
-		mutex = &rt.printMu
+		rt.printMu.Lock()
+		defer rt.printMu.Unlock()
 		if rt.printOnce == nil {
 			rt.printOnce = make(map[types.Endpoint]map[string]int)
 		}
 		printOnce = rt.printOnce
 	}
-	mutex.Lock()
-	defer mutex.Unlock()
 	m, ok := printOnce[endpoint]
 	if !ok {
 		m = make(map[string]int)
