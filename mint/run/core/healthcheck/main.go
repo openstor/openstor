@@ -161,7 +161,7 @@ func testPrometheusEndpoint(endpoint string) {
 	}
 
 	jwt := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, jwtgo.RegisteredClaims{
-		ExpiresAt: time.Now().UTC().Add(defaultPrometheusJWTExpiry).Unix(),
+		ExpiresAt: jwtgo.NewNumericDate(time.Now().UTC().Add(defaultPrometheusJWTExpiry)),
 		Subject:   os.Getenv("ACCESS_KEY"),
 		Issuer:    "prometheus",
 	})
@@ -208,7 +208,7 @@ func testPrometheusEndpointV2(endpoint string) {
 	}
 
 	jwt := jwtgo.NewWithClaims(jwtgo.SigningMethodHS512, jwtgo.RegisteredClaims{
-		ExpiresAt: time.Now().UTC().Add(defaultPrometheusJWTExpiry).Unix(),
+		ExpiresAt: jwtgo.NewNumericDate(time.Now().UTC().Add(defaultPrometheusJWTExpiry)),
 		Subject:   os.Getenv("ACCESS_KEY"),
 		Issuer:    "prometheus",
 	})
