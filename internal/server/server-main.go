@@ -317,7 +317,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 
 	rt.printStartupMessage(rt.getAPIEndpoints(), nil)
 	if rt.activeCred.Equal(auth.DefaultCredentials) {
-		msg := fmt.Sprintf("Detected default credentials '%s', please change the credentials immediately using 'OPENSTOR_ROOT_USER' and 'OPENSTOR_ROOT_PASSWORD'", rt.activeCred)
+		msg := "Detected default credentials, please change the credentials immediately using 'OPENSTOR_ROOT_USER' and 'OPENSTOR_ROOT_PASSWORD'"
 		rt.logger.StartupMessage(color.RedBold(msg))
 	}
 	return rt, nil
