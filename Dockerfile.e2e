@@ -38,9 +38,7 @@ RUN set -eu; \
 RUN set -eu; \
     cp /src/LICENSE /out/licenses/openstor-LICENSE; \
     cp /src/NOTICE /out/licenses/openstor-NOTICE; \
-    cp /src/CREDITS /out/licenses/openstor-CREDITS; \
-    cp /src/mint/LICENSE /out/licenses/mint-LICENSE; \
-    cp /src/mint/NOTICE /out/licenses/mint-NOTICE
+    cp /src/CREDITS /out/licenses/openstor-CREDITS
 
 # Pinned minimal Debian runtime image (linux/amd64 manifest digest).
 FROM --platform=linux/amd64 debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
