@@ -88,14 +88,20 @@ func (file *File) Abort() (err error) {
 		err = errors.New("abort on closed file")
 		return
 	}
+
+	// A write failure marks the file aborted after removing its temporary
+	// name, but its descriptor still needs to be closed by Abort.
+	closeErr := file.tmpfile.Close()
 	if file.aborted {
 		err = errors.New("abort on aborted file")
 		return
 	}
 
-	file.tmpfile.Close()
 	err = os.Remove(file.tmpfile.Name())
 	file.aborted = true
+	if err == nil {
+		err = closeErr
+	}
 	return
 }
 

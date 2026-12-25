@@ -77,6 +77,11 @@ func configurationChecksumRequest(t *testing.T, method, target, body, integrity 
 		req.Header.Set("x-amz-sdk-checksum-algorithm", "SHA256")
 		req.Header.Set("x-amz-checksum-algorithm", "CRC32C")
 		req.Header.Set("x-amz-checksum-crc32c", trailerTestCRC32C([]byte(body)))
+	case "same-valued-dual-selectors":
+		req.Header.Del(xhttp.ContentMD5)
+		req.Header.Set("x-amz-sdk-checksum-algorithm", "CRC32C")
+		req.Header.Set("x-amz-checksum-algorithm", "CRC32C")
+		req.Header.Set("x-amz-checksum-crc32c", trailerTestCRC32C([]byte(body)))
 	case "repeated-selector":
 		req.Header.Del(xhttp.ContentMD5)
 		req.Header.Add("x-amz-sdk-checksum-algorithm", "CRC32C")
@@ -201,6 +206,7 @@ func TestConfigurationChecksumEndpoints(t *testing.T) {
 			{integrity: "unknown-selector", wantCode: "InvalidDigest"},
 			{integrity: "conflicting-selector", wantCode: "InvalidRequest"},
 			{integrity: "multiple-selectors", wantCode: "InvalidRequest"},
+			{integrity: "same-valued-dual-selectors", wantCode: "InvalidRequest"},
 			{integrity: "repeated-selector", wantCode: "InvalidRequest"},
 			{integrity: "comma-selector", wantCode: "InvalidRequest"},
 			{integrity: "repeated-digest", wantCode: "InvalidRequest"},

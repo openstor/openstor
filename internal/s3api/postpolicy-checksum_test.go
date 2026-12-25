@@ -55,6 +55,8 @@ func TestPostPolicyChecksumWrite(t *testing.T) {
 			{name: "default", algorithm: "CRC64NVME", header: "x-amz-checksum-crc64nvme", digest: "rosUhgp5mIg="},
 			{name: "selected-form", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, algorithm: "CRC32C", header: "x-amz-checksum-crc32c", digest: "4waSgw=="},
 			{name: "selected-header", headers: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, algorithm: "CRC32C", header: "x-amz-checksum-crc32c", digest: "4waSgw=="},
+			{name: "same-valued-dual-selectors-form", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, wantCode: "InvalidRequest"},
+			{name: "same-valued-dual-selectors-header", headers: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, wantCode: "InvalidRequest"},
 			{name: "mismatch-form", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": trailerTestCRC32C([]byte("wrong"))}, wantCode: "BadDigest"},
 			{name: "mismatch-header", headers: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": trailerTestCRC32C([]byte("wrong"))}, wantCode: "BadDigest"},
 			{name: "malformed-form", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "SHA256", "x-amz-checksum-sha256": "not-base64!"}, wantCode: "InvalidDigest"},

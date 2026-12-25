@@ -226,19 +226,36 @@ func TestObjectChecksumWriteDuplicateHeadersNoCommit(t *testing.T) {
 			{name: "comma-selector", headers: http.Header{"x-amz-sdk-checksum-algorithm": {"CRC32C,CRC32C"}}},
 			{name: "repeated-digest", headers: http.Header{"x-amz-checksum-crc32c": {"4waSgw==", "4waSgw=="}}},
 			{name: "comma-digest", headers: http.Header{"x-amz-checksum-crc32c": {"4waSgw==,4waSgw=="}}},
+			{name: "same-valued-dual-selectors", headers: http.Header{"x-amz-sdk-checksum-algorithm": {"CRC32C"}, "x-amz-checksum-algorithm": {"CRC32C"}, "x-amz-checksum-crc32c": {"4waSgw=="}}},
 		} {
-			t.Run(backend+"/"+tc.name, func(t *testing.T) {
-				key := "duplicate-" + tc.name
-				req := objectChecksumWriteRequestHeaderValues(t, getPutObjectURL("", bucket, key), []byte("123456789"), credentials, tc.headers)
-				response := httptest.NewRecorder()
-				router.ServeHTTP(response, req)
-				if response.Code != http.StatusBadRequest || objectLockSecurityErrorCode(t, response) != "InvalidRequest" {
-					t.Fatalf("response = %d %s, want duplicate-selection InvalidRequest", response.Code, response.Body.String())
+			for _, multipart := range []bool{false, true} {
+				operation := "PutObject"
+				if multipart {
+					operation = "UploadPart"
 				}
-				assertObjectChecksumWriteNoCommit(t, obj, bucket, key, "")
-			})
+				t.Run(backend+"/"+operation+"/"+tc.name, func(t *testing.T) {
+					key := "duplicate-" + operation + "-" + tc.name
+					target := getPutObjectURL("", bucket, key)
+					uploadID := ""
+					if multipart {
+						var err error
+						uploadID, err = obj.NewMultipartUpload(context.Background(), bucket, key, types.ObjectOptions{})
+						if err != nil {
+							t.Fatal(err)
+						}
+						target = getPutObjectPartURL("", bucket, key, uploadID, "1")
+					}
+					req := objectChecksumWriteRequestHeaderValues(t, target, []byte("123456789"), credentials, tc.headers)
+					response := httptest.NewRecorder()
+					router.ServeHTTP(response, req)
+					if response.Code != http.StatusBadRequest || objectLockSecurityErrorCode(t, response) != "InvalidRequest" {
+						t.Fatalf("response = %d %s, want duplicate-selection InvalidRequest", response.Code, response.Body.String())
+					}
+					assertObjectChecksumWriteNoCommit(t, obj, bucket, key, uploadID)
+				})
+			}
 		}
-	}, []string{"PutObject"})
+	}, nil)
 }
 
 func TestObjectChecksumWriteMismatchNoCommit(t *testing.T) {

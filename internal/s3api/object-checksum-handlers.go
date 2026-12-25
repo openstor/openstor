@@ -87,6 +87,18 @@ func parseChecksumSelector(headers http.Header, name string) (checksum.Algorithm
 	return algorithm, true, ErrNone
 }
 
+func parseChecksumAlgorithmSelection(headers http.Header) (checksum.Algorithm, bool, APIErrorCode) {
+	sdkValues := checksumHeaderValues(headers, amzSDKChecksumAlgorithm)
+	standardValues := checksumHeaderValues(headers, amzChecksumAlgorithm)
+	if len(sdkValues) != 0 && len(standardValues) != 0 {
+		return checksum.AlgorithmNone, false, ErrInvalidRequest
+	}
+	if len(standardValues) != 0 {
+		return parseChecksumSelector(headers, amzChecksumAlgorithm)
+	}
+	return parseChecksumSelector(headers, amzSDKChecksumAlgorithm)
+}
+
 // postObjectChecksumRequest preserves actual HTTP checksum headers and adds
 // supported POST form fields as additional values. The shared parser then
 // rejects duplicate or conflicting selections across either source.
@@ -126,19 +138,9 @@ func parseObjectChecksumSelection(r *http.Request) (objectChecksumSelection, API
 		}
 	}
 
-	sdkAlgorithm, sdkSelected, code := parseChecksumSelector(r.Header, amzSDKChecksumAlgorithm)
+	algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header)
 	if code != ErrNone {
 		return selection, code
-	}
-	algorithm, selected, code := parseChecksumSelector(r.Header, amzChecksumAlgorithm)
-	if code != ErrNone {
-		return selection, code
-	}
-	if sdkSelected && selected && sdkAlgorithm != algorithm {
-		return selection, ErrInvalidRequest
-	}
-	if sdkSelected {
-		algorithm, selected = sdkAlgorithm, true
 	}
 	if selected {
 		if len(digestHeaders) == 1 && selection.algorithm != algorithm {

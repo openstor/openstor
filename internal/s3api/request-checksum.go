@@ -32,19 +32,9 @@ func parseRequestChecksum(headers http.Header) (requestChecksum, APIErrorCode) {
 	if code != ErrNone {
 		return requestChecksum{}, code
 	}
-	sdkAlgorithm, sdkSelected, code := parseChecksumSelector(headers, amzSDKChecksumAlgorithm)
+	selectedAlgorithm, selected, code := parseChecksumAlgorithmSelection(headers)
 	if code != ErrNone {
 		return requestChecksum{}, code
-	}
-	selectedAlgorithm, selected, code := parseChecksumSelector(headers, amzChecksumAlgorithm)
-	if code != ErrNone {
-		return requestChecksum{}, code
-	}
-	if sdkSelected && selected && sdkAlgorithm != selectedAlgorithm {
-		return requestChecksum{}, ErrInvalidRequest
-	}
-	if sdkSelected {
-		selectedAlgorithm, selected = sdkAlgorithm, true
 	}
 	if len(digestHeaders) > 1 || len(md5Values) == 1 && len(digestHeaders) != 0 {
 		return requestChecksum{}, ErrInvalidRequest

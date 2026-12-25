@@ -31,6 +31,7 @@ import (
 
 	jsoniter "github.com/json-iterator/go"
 	"github.com/openstor/openstor/internal/logger"
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/trie"
@@ -44,6 +45,11 @@ func (fs *FSObjects) getUploadIDDir(bucket, object, uploadID string) string {
 // Returns EXPORT/.openstor.sys/multipart/SHA256
 func (fs *FSObjects) getMultipartSHADir(bucket, object string) string {
 	return types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, types.SHA256Hash([]byte(types.PathJoin(bucket, object))))
+}
+
+func (fs *FSObjects) newMultipartUploadLock(bucket, object, uploadID string) storagelock.RWLocker {
+	uploadPath := types.PathJoin(types.SHA256Hash([]byte(types.PathJoin(bucket, object))), uploadID)
+	return fs.NewNSLock(types.OpenStorMetaMultipartBucket, uploadPath)
 }
 
 // Returns partNumber.etag
@@ -332,23 +338,28 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		return pi, types.IncompleteBody{Bucket: bucket, Object: object}
 	}
 
+	metadataPath := types.PathJoin(uploadIDDir, fs.metaJSONFile)
 	var (
-		metadataPath      string
 		originalMetadata  []byte
 		metadataFinalized bool
 	)
-	if r.FinalizeMetadata != nil {
-		// Serialize the complete read/finalize/write/rename transaction with
-		// other writers for this object. Atomic replacement keeps lock-free
-		// metadata readers from observing a truncated document.
-		uploadLock := fs.NewNSLock(bucket, object)
-		ctx, err = uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
-		if err != nil {
-			return pi, types.ToObjectErr(err, bucket, object, uploadID)
-		}
-		defer uploadLock.Unlock()
 
-		metadataPath = types.PathJoin(uploadIDDir, fs.metaJSONFile)
+	// Stream into the temporary directory before taking the upload lock. The
+	// locked generation check and commit cannot publish into an aborted upload.
+	uploadLock := fs.newMultipartUploadLock(bucket, object, uploadID)
+	ctx, err = uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
+	if err != nil {
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	defer uploadLock.Unlock()
+	if _, err = fs.fsStatFile(ctx, metadataPath); err != nil {
+		if err == types.ErrFileNotFound || err == types.ErrFileAccessDenied {
+			return pi, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+		}
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+
+	if r.FinalizeMetadata != nil {
 		originalMetadata, err = xioutil.ReadFile(metadataPath)
 		if err != nil {
 			return pi, types.ToObjectErr(err, bucket, object, uploadID)
@@ -605,6 +616,14 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		return oi, types.ToObjectErr(err, bucket)
 	}
 	defer fs.objectPathUpdated(pathutil.Join(bucket, object))
+
+	uploadLock := fs.newMultipartUploadLock(bucket, object, uploadID)
+	lockCtx, lockErr := uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
+	if lockErr != nil {
+		return oi, types.ToObjectErr(lockErr, bucket, object, uploadID)
+	}
+	ctx = lockCtx
+	defer uploadLock.Unlock()
 
 	uploadIDDir := fs.getUploadIDDir(bucket, object, uploadID)
 	// Just check if the uploadID exists to avoid copy if it doesn't.
@@ -882,6 +901,14 @@ func (fs *FSObjects) AbortMultipartUpload(ctx context.Context, bucket, object, u
 		return types.ToObjectErr(err, bucket)
 	}
 
+	uploadLock := fs.newMultipartUploadLock(bucket, object, uploadID)
+	lockCtx, lockErr := uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
+	if lockErr != nil {
+		return types.ToObjectErr(lockErr, bucket, object, uploadID)
+	}
+	ctx = lockCtx
+	defer uploadLock.Unlock()
+
 	fs.appendFileMapMu.Lock()
 	// Remove file in tmp folder
 	file := fs.appendFileMap[uploadID]
@@ -947,24 +974,31 @@ func (fs *FSObjects) cleanupStaleUploads(ctx context.Context, cleanupInterval, e
 				}
 
 				for _, uploadID := range uploadIDs {
-					fi, err := fs.fsStatDir(ctx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry, uploadID))
-					if err != nil {
-						continue
-					}
-					if now.Sub(fi.ModTime()) > expiry {
-						fs.fsRemoveAll(ctx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry, uploadID))
+					func() {
+						uploadLock := fs.NewNSLock(types.OpenStorMetaMultipartBucket, types.PathJoin(entry, uploadID))
+						lockCtx, lockErr := uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
+						if lockErr != nil {
+							return
+						}
+						defer uploadLock.Unlock()
+
+						fi, err := fs.fsStatDir(lockCtx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry, uploadID))
+						if err != nil || now.Sub(fi.ModTime()) <= expiry {
+							return
+						}
+						fs.fsRemoveAll(lockCtx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry, uploadID))
 						// It is safe to ignore any directory not empty error (in case there were multiple uploadIDs on the same object)
-						fs.fsRemoveDir(ctx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry))
+						fs.fsRemoveDir(lockCtx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry))
 
 						// Remove uploadID from the append file map and its corresponding temporary file
 						fs.appendFileMapMu.Lock()
 						bgAppend, ok := fs.appendFileMap[uploadID]
 						if ok {
-							_ = fs.fsRemoveFile(ctx, bgAppend.filePath)
+							_ = fs.fsRemoveFile(lockCtx, bgAppend.filePath)
 							delete(fs.appendFileMap, uploadID)
 						}
 						fs.appendFileMapMu.Unlock()
-					}
+					}()
 				}
 			}
 		}

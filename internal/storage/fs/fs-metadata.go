@@ -209,10 +209,20 @@ func writeFSMetadataAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = file.Abort()
+		}
+	}()
 	if _, err = file.Write(data); err != nil {
 		return err
 	}
-	return file.Close()
+	if err = file.Close(); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 func (m *fsMetaV1) WriteTo(lk *lock.LockedFile) (n int64, err error) {
