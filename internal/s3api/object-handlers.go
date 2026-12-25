@@ -1965,13 +1965,12 @@ func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request
 	defer gr.Close()
 	srcInfo := gr.ObjInfo
 
-	actualPartSize := srcInfo.Size
-	if _, ok := crypto.IsEncrypted(srcInfo.UserDefined); ok {
-		actualPartSize, err = crypto.GetActualSize(srcInfo)
-		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-			return
-		}
+	// The reader may already expose only the selected decoded range. Validate
+	// against the original logical source size, never its stored physical size.
+	actualPartSize, err := crypto.GetActualSize(srcInfo)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
 	}
 
 	// Special care for CopyObjectPart
