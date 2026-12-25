@@ -25,9 +25,7 @@ require (
 	github.com/miekg/dns v1.1.74
 	github.com/montanaflynn/stats v0.16.2
 	github.com/ncw/directio v1.0.5
-	github.com/openstor/openstor-kits/highwayhash v1.0.10
-	github.com/openstor/openstor-kits/sha256-simd v1.0.7
-	github.com/openstor/openstor-kits/sio v0.5.8
+	github.com/openstor/openstor-kits v1.0.0
 	github.com/openstor/openstor-sdk/v8 v8.0.0
 	github.com/philhofer/fwd v1.2.1
 	github.com/pierrec/lz4/v4 v4.2.0
@@ -61,8 +59,6 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/molecule-man/go-brrr v1.3.2-0.20261101111244-7f3bd1ff320b // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
-	github.com/openstor/openstor-kits/crc64nvme v1.1.7 // indirect
-	github.com/openstor/openstor-kits/md5-simd v1.2.5 // indirect
 	github.com/pandatix/go-abnf v0.6.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/prometheus/common v0.75.0 // indirect

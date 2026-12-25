@@ -4288,6 +4288,13 @@
       "OIDC browser/Keycloak acceptance",
       "external Webhook delivery",
       "published GitHub release workflow artifacts"
-    ]
+    ],
+    "kitsSingleModule": {
+      "module": "github.com/openstor/openstor-kits",
+      "version": "v1.0.0",
+      "commit": "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f",
+      "layout": "single root module with packages crc64nvme, highwayhash, md5-simd, sha256-simd, sio; md5-simd/_gen remains unpublished nested tooling",
+      "consumerResolution": "Remote GitHub tag v1.0.0 via GOPROXY=direct; local modproxy retired for OpenStor module pins"
+    }
   }
 }
