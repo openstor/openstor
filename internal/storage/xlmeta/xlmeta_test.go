@@ -6,6 +6,7 @@
 package xlmeta
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -67,7 +68,8 @@ func TestXLMetaAdapterRoundTripAndConverter(t *testing.T) {
 }
 
 func TestXLMetaRestoreParsing(t *testing.T) {
-	meta := map[string]string{"x-amz-restore": `ongoing-request=false, expiry-date=Wed, 25 Dec 2026 00:00:00 GMT`}
+	expires := time.Now().UTC().Add(24 * time.Hour).Format(http.TimeFormat)
+	meta := map[string]string{"x-amz-restore": `ongoing-request=false, expiry-date=` + expires}
 	ongoing, expiry, err := ParseRestoreHeaderFromMeta(meta)
 	if err != nil || ongoing || expiry.IsZero() {
 		t.Fatalf("ParseRestoreHeaderFromMeta = %v, %v, %v", ongoing, expiry, err)
