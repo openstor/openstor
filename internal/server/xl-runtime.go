@@ -30,6 +30,8 @@ import (
 // protocolHandler returns the initialized protocol handler, or a minimal
 // validation-only handler while the object layer is still being constructed.
 func (rt *App) protocolHandler() *s3api.Handler {
+	rt.protocolMu.Lock()
+	defer rt.protocolMu.Unlock()
 	if rt.s3 != nil {
 		return rt.s3
 	}
