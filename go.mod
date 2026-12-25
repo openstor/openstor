@@ -26,7 +26,7 @@ require (
 	github.com/montanaflynn/stats v0.16.2
 	github.com/ncw/directio v1.0.5
 	github.com/openstor/openstor-kits v1.0.0
-	github.com/openstor/openstor-sdk/v8 v8.0.0
+	github.com/openstor/openstor-sdk/v8 v8.0.1
 	github.com/philhofer/fwd v1.2.1
 	github.com/pierrec/lz4/v4 v4.2.0
 	github.com/prometheus/client_golang v1.25.0

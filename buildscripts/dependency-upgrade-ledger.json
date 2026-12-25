@@ -4295,6 +4295,11 @@
       "commit": "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f",
       "layout": "single root module with packages crc64nvme, highwayhash, md5-simd, sha256-simd, sio; md5-simd/_gen remains unpublished nested tooling",
       "consumerResolution": "Remote GitHub tag v1.0.0 via GOPROXY=direct; local modproxy retired for OpenStor module pins"
+    },
+    "sdkSingleModule": {
+      "version": "v8.0.1",
+      "commit": "b5c7ed9",
+      "note": "v8.0.0 tag was created before the openstor-kits single-root-module correction and therefore required superseded component tags; v8.0.1 points to the corrected root module dependency on github.com/openstor/openstor-kits v1.0.0. Consumers pin v8.0.1."
     }
   }
 }
