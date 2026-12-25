@@ -10,11 +10,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/event"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -146,6 +149,207 @@ func TestModernActionsDeleteMultipleLateDenyPreservesVersionAndIndices(t *testin
 		}
 		if _, err := obj.GetObjectInfo(ctx, bucket, "second-version", types.ObjectOptions{VersionID: denied.VersionID}); err != nil {
 			t.Fatalf("denied version was mutated: %v", err)
+		}
+	}, nil)
+}
+
+func serveModernDeleteBatch(t *testing.T, router http.Handler, bucket, body string, user auth.Credentials, headers http.Header) DeleteObjectsResponse {
+	t.Helper()
+	request := objectLockSecurityRequest(t, http.MethodPost, "http://openstor.test/"+bucket+"?delete=", body, user, headers)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	var result DeleteObjectsResponse
+	if err := xml.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode DeleteResult: %v: %s", err, response.Body.String())
+	}
+	return result
+}
+
+func subscribeModernDeleteEvents(t *testing.T, bucket string) chan interface{} {
+	t.Helper()
+	events := make(chan interface{}, 16)
+	done := make(chan struct{})
+	globalHTTPListen.Subscribe(events, done, func(value interface{}) bool {
+		ev, ok := value.(event.Event)
+		return ok && ev.S3.Bucket.Name == bucket && (ev.EventName == event.ObjectRemovedDelete || ev.EventName == event.ObjectRemovedDeleteMarkerCreated)
+	})
+	t.Cleanup(func() { close(done) })
+	return events
+}
+
+func assertModernDeleteEvents(t *testing.T, events chan interface{}, wantKeys []string, wantNames []event.Name) {
+	t.Helper()
+	var got []event.Event
+	for {
+		select {
+		case value := <-events:
+			got = append(got, value.(event.Event))
+		default:
+			if len(got) != len(wantKeys) {
+				t.Fatalf("delete events = %+v, want keys %v and names %v", got, wantKeys, wantNames)
+			}
+			for i := range got {
+				if got[i].S3.Object.Key != wantKeys[i] || got[i].EventName != wantNames[i] {
+					t.Fatalf("delete events = %+v, want keys %v and names %v", got, wantKeys, wantNames)
+				}
+			}
+			return
+		}
+	}
+}
+
+func assertModernDeleteBatchResult(t *testing.T, result DeleteObjectsResponse, firstKey, secondKey, secondVersion string, denied bool) {
+	t.Helper()
+	if denied {
+		if len(result.DeletedObjects) != 0 || len(result.Errors) != 1 || result.Errors[0].Key != secondKey || result.Errors[0].VersionID != secondVersion || result.Errors[0].Code != "AccessDenied" {
+			t.Fatalf("DeleteResult = %+v, want only request-indexed AccessDenied for %q version %q", result, secondKey, secondVersion)
+		}
+		return
+	}
+	if len(result.Errors) != 0 || len(result.DeletedObjects) != 2 || result.DeletedObjects[0].ObjectName != firstKey || result.DeletedObjects[1].ObjectName != secondKey {
+		t.Fatalf("DeleteResult = %+v, want Deleted entries for %q and %q", result, firstKey, secondKey)
+	}
+}
+
+func TestModernActionsDeleteMultipleLateReplicateDeleteDeny(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, _ string, router http.Handler, _ auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return
+		}
+		ctx := context.Background()
+		bucket := "modern-bulk-late-replicate-deny"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{VersioningEnabled: true}); err != nil {
+			t.Fatal(err)
+		}
+		versioningData := []byte(`<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>`)
+		if err := globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, versioningData); err != nil {
+			t.Fatal(err)
+		}
+		replicationData := []byte(`<ReplicationConfiguration><Role>arn:aws:iam::AcctID:role/role-name</Role><Rule><Status>Enabled</Status><Priority>1</Priority><DeleteMarkerReplication><Status>Enabled</Status></DeleteMarkerReplication><DeleteReplication><Status>Enabled</Status></DeleteReplication><Prefix>replicated/</Prefix><Destination><Bucket>arn:aws:s3:::destinationbucket</Bucket></Destination></Rule></ReplicationConfiguration>`)
+		if err := globalBucketMetadataSys.Update(bucket, bucketReplicationConfig, replicationData); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, explicitDeny := range []bool{true, false} {
+			name := "version-conditioned-allow"
+			if explicitDeny {
+				name = "explicit-deny"
+			}
+			t.Run(name, func(t *testing.T) {
+				firstKey := "first-" + name
+				secondKey := "replicated/second-" + name
+				first, err := obj.PutObject(ctx, bucket, firstKey, ifMatchBackendReader(t, "preserve on denial"), types.ObjectOptions{Versioned: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = obj.PutObject(ctx, bucket, secondKey, ifMatchBackendReader(t, "delete marker base"), types.ObjectOptions{Versioned: true}); err != nil {
+					t.Fatal(err)
+				}
+				marker, err := obj.DeleteObject(ctx, bucket, secondKey, types.ObjectOptions{Versioned: true})
+				if err != nil || !marker.DeleteMarker || marker.VersionID == "" {
+					t.Fatalf("create replicated delete marker: %+v, %v", marker, err)
+				}
+
+				secondaryStatement := fmt.Sprintf(`{"Effect":"Allow","Action":["s3:ReplicateDelete"],"Resource":["arn:aws:s3:::%s/%s"],"Condition":{"StringEquals":{"s3:versionid":%q}}}`, bucket, secondKey, marker.VersionID)
+				if explicitDeny {
+					secondaryStatement = fmt.Sprintf(`{"Effect":"Allow","Action":["s3:ReplicateDelete"],"Resource":["arn:aws:s3:::%s/*"]},{"Effect":"Deny","Action":["s3:ReplicateDelete"],"Resource":["arn:aws:s3:::%s/%s"]}`, bucket, bucket, secondKey)
+				}
+				document := fmt.Sprintf(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:DeleteObject","s3:DeleteObjectVersion"],"Resource":["arn:aws:s3:::%s/*"]},%s]}`, bucket, secondaryStatement)
+				user := consoleReviewUser(t, obj, "modern-bulk-replicate-"+name, document)
+				body := fmt.Sprintf(`<Delete><Object><Key>%s</Key></Object><Object><Key>%s</Key><VersionId>%s</VersionId></Object></Delete>`, firstKey, secondKey, marker.VersionID)
+				events := subscribeModernDeleteEvents(t, bucket)
+				result := serveModernDeleteBatch(t, router, bucket, body, user, nil)
+				assertModernDeleteBatchResult(t, result, firstKey, secondKey, marker.VersionID, explicitDeny)
+
+				if explicitDeny {
+					current, lookupErr := obj.GetObjectInfo(ctx, bucket, firstKey, types.ObjectOptions{})
+					if lookupErr != nil || current.ETag != first.ETag {
+						t.Fatalf("later ReplicateDelete denial mutated earlier entry: %+v, %v", current, lookupErr)
+					}
+					current, markerErr := obj.GetObjectInfo(ctx, bucket, secondKey, types.ObjectOptions{VersionID: marker.VersionID})
+					if current.VersionID != marker.VersionID || !current.DeleteMarker || !current.VersionPurgeStatus.Empty() {
+						t.Fatalf("denied replicated delete marker was mutated: %+v, %v", current, markerErr)
+					}
+					assertModernDeleteEvents(t, events, nil, nil)
+					return
+				}
+				if _, lookupErr := obj.GetObjectInfo(ctx, bucket, firstKey, types.ObjectOptions{}); !types.IsErrObjectNotFound(lookupErr) {
+					t.Fatalf("allowed control did not delete earlier entry: %v", lookupErr)
+				}
+				assertModernDeleteEvents(t, events, []string{firstKey, secondKey}, []event.Name{event.ObjectRemovedDeleteMarkerCreated, event.ObjectRemovedDelete})
+			})
+		}
+	}, nil)
+}
+
+func TestModernActionsDeleteMultipleLateRetentionDeny(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, _ string, router http.Handler, _ auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return
+		}
+		ctx := context.Background()
+		bucket := "modern-bulk-late-retention-deny"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{LockEnabled: true}); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, explicitDeny := range []bool{true, false} {
+			name := "version-conditioned-allow"
+			if explicitDeny {
+				name = "explicit-deny"
+			}
+			t.Run(name, func(t *testing.T) {
+				firstKey := "first-" + name
+				secondKey := "second-" + name
+				first, err := obj.PutObject(ctx, bucket, firstKey, ifMatchBackendReader(t, "preserve on denial"), types.ObjectOptions{Versioned: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				locked, err := obj.PutObject(ctx, bucket, secondKey, ifMatchBackendReader(t, "governance data"), types.ObjectOptions{
+					Versioned: true,
+					UserDefined: map[string]string{
+						strings.ToLower(xhttp.AmzObjectLockMode):            string(objectlock.RetGovernance),
+						strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): time.Now().UTC().Add(24 * time.Hour).Format(iso8601TimeFormat),
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				secondaryStatement := fmt.Sprintf(`{"Effect":"Allow","Action":["s3:BypassGovernanceRetention"],"Resource":["arn:aws:s3:::%s/%s"],"Condition":{"StringEquals":{"s3:versionid":%q}}}`, bucket, secondKey, locked.VersionID)
+				if explicitDeny {
+					secondaryStatement = fmt.Sprintf(`{"Effect":"Allow","Action":["s3:BypassGovernanceRetention"],"Resource":["arn:aws:s3:::%s/*"]},{"Effect":"Deny","Action":["s3:BypassGovernanceRetention"],"Resource":["arn:aws:s3:::%s/%s"]}`, bucket, bucket, secondKey)
+				}
+				document := fmt.Sprintf(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:DeleteObject","s3:DeleteObjectVersion"],"Resource":["arn:aws:s3:::%s/*"]},%s]}`, bucket, secondaryStatement)
+				user := consoleReviewUser(t, obj, "modern-bulk-retention-"+name, document)
+				body := fmt.Sprintf(`<Delete><Object><Key>%s</Key></Object><Object><Key>%s</Key><VersionId>%s</VersionId></Object></Delete>`, firstKey, secondKey, locked.VersionID)
+				events := subscribeModernDeleteEvents(t, bucket)
+				result := serveModernDeleteBatch(t, router, bucket, body, user, http.Header{xhttp.AmzObjectLockBypassGovernance: {"true"}})
+				assertModernDeleteBatchResult(t, result, firstKey, secondKey, locked.VersionID, explicitDeny)
+
+				if explicitDeny {
+					current, lookupErr := obj.GetObjectInfo(ctx, bucket, firstKey, types.ObjectOptions{})
+					if lookupErr != nil || current.ETag != first.ETag {
+						t.Fatalf("later BypassGovernanceRetention denial mutated earlier entry: %+v, %v", current, lookupErr)
+					}
+					current, lookupErr = obj.GetObjectInfo(ctx, bucket, secondKey, types.ObjectOptions{VersionID: locked.VersionID})
+					if lookupErr != nil || current.ETag != locked.ETag {
+						t.Fatalf("denied governance version was mutated: %+v, %v", current, lookupErr)
+					}
+					assertModernDeleteEvents(t, events, nil, nil)
+					return
+				}
+				if _, lookupErr := obj.GetObjectInfo(ctx, bucket, firstKey, types.ObjectOptions{}); !types.IsErrObjectNotFound(lookupErr) {
+					t.Fatalf("allowed control did not delete earlier entry: %v", lookupErr)
+				}
+				if _, lookupErr := obj.GetObjectInfo(ctx, bucket, secondKey, types.ObjectOptions{VersionID: locked.VersionID}); !types.IsErrVersionNotFound(lookupErr) && !types.IsErrObjectNotFound(lookupErr) {
+					t.Fatalf("allowed control did not delete governance version: %v", lookupErr)
+				}
+				assertModernDeleteEvents(t, events, []string{firstKey, secondKey}, []event.Name{event.ObjectRemovedDeleteMarkerCreated, event.ObjectRemovedDelete})
+			})
 		}
 	}, nil)
 }

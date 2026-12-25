@@ -121,7 +121,8 @@ func (s3 *Handler) enforceRetentionBypassForDelete(ctx context.Context, r *http.
 			// that granted broad permissions (e.g. "Allow" s3:*), letting a user
 			// delete governance-protected objects they were explicitly denied
 			// from bypassing. Matches upstream fix minio/minio#16635.
-			if s3.checkRequestAuthType(ctx, r, policy.BypassGovernanceRetentionAction, bucket, object.ObjectName) != ErrNone {
+			policyRequest := withDeleteObjectConditions(r, object.VersionID, "")
+			if s3.checkRequestAuthType(ctx, policyRequest, policy.BypassGovernanceRetentionAction, bucket, object.ObjectName) != ErrNone {
 				return ErrAccessDenied
 			}
 		}

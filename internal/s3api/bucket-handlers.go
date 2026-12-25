@@ -355,10 +355,19 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 			}, goi, gerr)
 			replicateSync = repsync
 			if replicate {
-				if apiErrCode := api.checkRequestAuthType(ctx, r, policy.ReplicateDeleteAction, bucket, object.ObjectName); apiErrCode != ErrNone {
+				policyRequest := withDeleteObjectConditions(r, object.VersionID, "")
+				if apiErrCode := api.checkRequestAuthType(ctx, policyRequest, policy.ReplicateDeleteAction, bucket, object.ObjectName); apiErrCode != ErrNone {
 					if apiErrCode == ErrSignatureDoesNotMatch || apiErrCode == ErrInvalidAccessKeyID {
 						api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(apiErrCode), r.URL)
 						return
+					}
+					authorizationFailed = true
+					apiErr := api.errorCodes().ToAPIErr(apiErrCode)
+					dErrs[index] = DeleteError{
+						Code:      apiErr.Code,
+						Message:   apiErr.Description,
+						Key:       object.ObjectName,
+						VersionID: object.VersionID,
 					}
 					continue
 				}
@@ -372,6 +381,9 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		if object.VersionID != "" {
 			if hasLockEnabled {
 				if apiErrCode := api.enforceRetentionBypassForDelete(ctx, r, bucket, object, goi, gerr); apiErrCode != ErrNone {
+					if apiErrCode == ErrAccessDenied {
+						authorizationFailed = true
+					}
 					apiErr := api.errorCodes().ToAPIErr(apiErrCode)
 					dErrs[index] = DeleteError{
 						Code:      apiErr.Code,
