@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
@@ -495,21 +496,28 @@ func TestModernConditionInheritedEventHold(t *testing.T) {
 func TestModernConditionEventHoldAuthorizationFailClosed(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, _ http.Handler, _ auth.Credentials, t *testing.T) {
 		api := currentHandler()
-		user := consoleReviewUser(t, obj, "modern-event-validation-"+backend, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObjectRetention"],"Resource":["arn:aws:s3:::`+bucket+`/*"],"Condition":{"StringEquals":{"s3:object-lock-event-hold":"ON"},"NumericEquals":{"s3:object-lock-event-hold-duration-days":365}}}]}`)
+		user := consoleReviewUser(t, obj, "modern-event-validation-"+backend, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObjectRetention"],"Resource":["arn:aws:s3:::`+bucket+`/*"],"Condition":{"StringEquals":{"s3:object-lock-event-hold":"ON"},"NumericGreaterThan":{"s3:object-lock-event-hold-duration-days":0}}}]}`)
 		tests := []struct {
 			name    string
 			headers http.Header
 			want    APIErrorCode
 		}{
-			{name: "valid-year", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}},
+			{name: "valid-year", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}, xhttp.AmzObjectLockMode: {"GOVERNANCE"}}},
+			{name: "valid-maximum-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"36500"}, xhttp.AmzObjectLockMode: {"GOVERNANCE"}}},
+			{name: "too-many-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"36501"}, xhttp.AmzObjectLockMode: {"GOVERNANCE"}}, want: ErrInvalidRequest},
+			{name: "valid-maximum-years", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"100"}, xhttp.AmzObjectLockMode: {"GOVERNANCE"}}},
+			{name: "too-many-years", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"101"}, xhttp.AmzObjectLockMode: {"GOVERNANCE"}}, want: ErrInvalidRequest},
+			{name: "integer-overflow", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"999999999999999999999999999999"}, xhttp.AmzObjectLockMode: {"GOVERNANCE"}}, want: ErrInvalidRequest},
 			{name: "off-does-not-satisfy-on-policy", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"OFF"}}, want: ErrAccessDenied},
-			{name: "zero-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"0"}}, want: ErrAccessDenied},
-			{name: "zero-years", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"0"}}, want: ErrAccessDenied},
-			{name: "conflicting-units", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"365"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}, want: ErrAccessDenied},
-			{name: "invalid-number", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1.5"}}, want: ErrAccessDenied},
-			{name: "on-without-duration", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}}, want: ErrAccessDenied},
-			{name: "off-with-duration", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"OFF"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"1"}}, want: ErrAccessDenied},
-			{name: "invalid-state", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"on"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}, want: ErrAccessDenied},
+			{name: "zero-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"0"}}, want: ErrInvalidRequest},
+			{name: "negative-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"-1"}}, want: ErrInvalidRequest},
+			{name: "zero-years", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"0"}}, want: ErrInvalidRequest},
+			{name: "conflicting-units", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"365"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}, want: ErrInvalidRequest},
+			{name: "invalid-number", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1.5"}}, want: ErrInvalidRequest},
+			{name: "on-without-duration", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}}, want: ErrInvalidRequest},
+			{name: "on-without-mode", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"365"}}, want: ErrInvalidRequest},
+			{name: "off-with-duration", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"OFF"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"1"}}, want: ErrInvalidRequest},
+			{name: "invalid-state", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"on"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}, want: ErrInvalidRequest},
 		}
 		for _, test := range tests {
 			t.Run(backend+"/"+test.name, func(t *testing.T) {
@@ -585,14 +593,21 @@ func TestModernActionsWildcardWriteStillRequiresRead(t *testing.T) {
 
 func TestModernConditionEventHoldDuration(t *testing.T) {
 	tests := []struct {
-		name      string
-		headers   http.Header
-		wantState []string
-		wantDays  []string
+		name        string
+		headers     http.Header
+		wantState   []string
+		wantDays    []string
+		noMode      bool
+		invalidMode bool
 	}{
 		{name: "days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"2"}}, wantState: []string{"ON"}, wantDays: []string{"2"}},
+		{name: "maximum-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"36500"}}, wantState: []string{"ON"}, wantDays: []string{"36500"}},
+		{name: "too-many-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"36501"}}},
 		{name: "one-year-is-365-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}, wantState: []string{"ON"}, wantDays: []string{"365"}},
 		{name: "two-years-are-730-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"2"}}, wantState: []string{"ON"}, wantDays: []string{"730"}},
+		{name: "maximum-years", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"100"}}, wantState: []string{"ON"}, wantDays: []string{"36500"}},
+		{name: "too-many-years", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"101"}}},
+		{name: "integer-overflow", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"999999999999999999999999999999"}}},
 		{name: "off-without-duration", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"OFF"}}, wantState: []string{"OFF"}},
 		{name: "zero-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"0"}}},
 		{name: "zero-years", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"0"}}},
@@ -601,6 +616,8 @@ func TestModernConditionEventHoldDuration(t *testing.T) {
 		{name: "conflicting-units", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"365"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}},
 		{name: "duplicate-days", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"1", "2"}}},
 		{name: "on-without-duration", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}}},
+		{name: "on-without-mode", noMode: true, headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"1"}}},
+		{name: "on-with-invalid-mode", invalidMode: true, headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"1"}}},
 		{name: "off-with-duration", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"OFF"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": {"1"}}},
 		{name: "duration-without-state", headers: http.Header{"X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}},
 		{name: "invalid-state", headers: http.Header{"X-Amz-Object-Lock-Event-Hold": {"on"}, "X-Amz-Object-Lock-Event-Hold-Duration-Years": {"1"}}},
@@ -609,6 +626,12 @@ func TestModernConditionEventHoldDuration(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPut, "http://openstor.test/bucket/key", nil)
 			r.Header = test.headers.Clone()
+			if r.Header.Get(amzObjectLockEventHold) == "ON" && !test.noMode {
+				r.Header.Set(xhttp.AmzObjectLockMode, "GOVERNANCE")
+				if test.invalidMode {
+					r.Header.Set(xhttp.AmzObjectLockMode, "INVALID")
+				}
+			}
 			r.Header.Set("Object-Lock-Event-Hold", "ON")
 			r.Header.Set("Object-Lock-Event-Hold-Duration-Days", "365")
 			values := getConditionValues(r, "", "user", nil)

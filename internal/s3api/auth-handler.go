@@ -570,6 +570,9 @@ func (s3 *Handler) validateSignature(atype authType, r *http.Request) (auth.Cred
 }
 
 func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays int, retDate time.Time, retMode, existingMode objectlock.RetMode, byPassSet bool, r *http.Request, cred auth.Credentials, owner bool, claims map[string]interface{}) (s3Err APIErrorCode) {
+	if code := eventHoldAuthorizationError(r.Header); code != ErrNone {
+		return code
+	}
 	bypassRequired := byPassSet && existingMode == objectlock.RetGovernance
 	var retSet bool
 	if cred.AccessKey == "" {
@@ -677,6 +680,10 @@ func (s3 *Handler) isPutActionAllowed(ctx context.Context, atype authType, bucke
 
 	if cred.AccessKey != "" {
 		logger.GetReqInfo(ctx).AccessKey = cred.AccessKey
+	}
+
+	if code := eventHoldAuthorizationError(r.Header); code != ErrNone {
+		return code
 	}
 
 	// Retention permission is optional only when the request neither sets

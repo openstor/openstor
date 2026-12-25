@@ -26,6 +26,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 	"github.com/openstor/openstor/pkg/handlers"
 )
@@ -63,6 +64,8 @@ func withDeleteObjectConditions(r *http.Request, versionID, ifMatch string) *htt
 // withGetPartVersion binds the version resolved from upload identity rather
 // than trusting a caller-supplied query value. A request that selects a
 // version uses history permission even when the resolved identifier is null.
+// Task 13 must reject upload/query identity conflicts before authorization;
+// the query still selects history permission, never the resolved condition value.
 func (s3 *Handler) withGetPartVersion(r *http.Request, resolvedVersionID string, versionedUpload bool) *http.Request {
 	selected := versionedUpload || resolvedVersionID != "" || s3.getObjectVersionID(r) != ""
 	return r.WithContext(context.WithValue(r.Context(), getPartVersionContextKey{}, getPartVersion{
@@ -134,9 +137,9 @@ func deleteHeaderFold(header http.Header, name string) {
 	}
 }
 
-// eventHoldConditionValues derives policy input only from a complete, valid
-// event-hold header set. Invalid requests must not acquire values that could
-// satisfy a positive retention policy before the operation validates them.
+// eventHoldConditionValues derives policy input only from a structurally
+// valid event-hold header set. Authorization rejects present invalid input
+// before evaluating any condition, including negative and null conditions.
 func eventHoldConditionValues(header http.Header) (state, days string, present, valid bool) {
 	states, hasState := headerValuesFold(header, amzObjectLockEventHold)
 	dayValues, hasDays := headerValuesFold(header, amzObjectLockEventHoldDurationDays)
@@ -160,6 +163,10 @@ func eventHoldConditionValues(header http.Header) (state, days string, present, 
 		if !hasDays && !hasYears {
 			return "", "", present, false
 		}
+		modes, hasMode := headerValuesFold(header, xhttp.AmzObjectLockMode)
+		if !hasMode || len(modes) != 1 || !objectlock.RetMode(strings.TrimSpace(modes[0])).Valid() {
+			return "", "", present, false
+		}
 	default:
 		return "", "", present, false
 	}
@@ -176,6 +183,14 @@ func eventHoldConditionValues(header http.Header) (state, days string, present, 
 		return "", "", present, false
 	}
 	return state, strconv.FormatInt(value*365, 10), present, true
+}
+
+func eventHoldAuthorizationError(header http.Header) APIErrorCode {
+	_, _, present, valid := eventHoldConditionValues(header)
+	if present && !valid {
+		return ErrInvalidRequest
+	}
+	return ErrNone
 }
 
 // withCopySourceVersionID binds source authorization to the version selected

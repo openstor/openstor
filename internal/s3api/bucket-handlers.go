@@ -307,12 +307,16 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		hasLifecycleConfig = true
 	}
 	dErrs := make([]DeleteError, len(deleteObjects.Objects))
+	// Finish every entry's authoritative authorization before storage mutation.
+	// Any denial suppresses the backend delete for the entire batch.
+	authorizationFailed := false
 	for index, object := range deleteObjects.Objects {
-		if apiErrCode := api.checkRequestAuthType(ctx, r, policy.DeleteObjectAction, bucket, object.ObjectName); apiErrCode != ErrNone {
+		if apiErrCode := api.checkDeleteObjectItemAuthType(ctx, r, bucket, object.ObjectName, object.VersionID, "", ""); apiErrCode != ErrNone {
 			if apiErrCode == ErrSignatureDoesNotMatch || apiErrCode == ErrInvalidAccessKeyID {
 				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(apiErrCode), r.URL)
 				return
 			}
+			authorizationFailed = true
 			apiErr := api.errorCodes().ToAPIErr(apiErrCode)
 			dErrs[index] = DeleteError{
 				Code:      apiErr.Code,
@@ -396,12 +400,20 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	deleteList := toNames(objectsToDelete)
-	dObjects, errs := deleteObjectsFn(ctx, bucket, deleteList, types.ObjectOptions{
-		Versioned:        api.Bucket.Versioning.Enabled(bucket),
-		VersionSuspended: api.Bucket.Versioning.Suspended(bucket),
-	})
+	var deleteList []types.ObjectToDelete
+	var dObjects []types.DeletedObject
+	var errs []error
+	if !authorizationFailed {
+		deleteList = toNames(objectsToDelete)
+		dObjects, errs = deleteObjectsFn(ctx, bucket, deleteList, types.ObjectOptions{
+			Versioned:        api.Bucket.Versioning.Enabled(bucket),
+			VersionSuspended: api.Bucket.Versioning.Suspended(bucket),
+		})
+	}
 	deletedObjects := make([]types.DeletedObject, len(deleteObjects.Objects))
+	if authorizationFailed {
+		deletedObjects = nil
+	}
 	for i := range errs {
 		// DeleteMarkerVersionID is not used specifically to avoid
 		// lookup errors, since DeleteMarkerVersionID is only

@@ -293,8 +293,9 @@ func TestPutObjectRetentionDefaultsAndEventOnlyAuthorization(t *testing.T) {
 		}{
 			{name: "inherited-default-denied", bucket: defaultBucket, user: denied, wantCode: ErrAccessDenied},
 			{name: "inherited-default-allowed", bucket: defaultBucket, user: allowed, wantCode: ErrNone},
-			{name: "event-only-header-denied", bucket: eventBucket, user: eventDenied, headers: http.Header{"X-Amz-Object-Lock-Event-Hold": []string{"ON"}}, wantCode: ErrAccessDenied},
-			{name: "event-only-header-allowed", bucket: eventBucket, user: eventAllowed, headers: http.Header{"X-Amz-Object-Lock-Event-Hold": []string{"ON"}}, wantCode: ErrNone},
+			{name: "event-only-header-denied", bucket: eventBucket, user: eventDenied, headers: http.Header{"X-Amz-Object-Lock-Event-Hold": []string{"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": []string{"1"}, xhttp.AmzObjectLockMode: []string{"GOVERNANCE"}}, wantCode: ErrAccessDenied},
+			{name: "event-only-header-allowed", bucket: eventBucket, user: eventAllowed, headers: http.Header{"X-Amz-Object-Lock-Event-Hold": []string{"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": []string{"1"}, xhttp.AmzObjectLockMode: []string{"GOVERNANCE"}}, wantCode: ErrNone},
+			{name: "event-only-header-missing-mode", bucket: eventBucket, user: eventAllowed, headers: http.Header{"X-Amz-Object-Lock-Event-Hold": []string{"ON"}, "X-Amz-Object-Lock-Event-Hold-Duration-Days": []string{"1"}}, wantCode: ErrInvalidRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				request := objectLockSecurityRequest(t, http.MethodPut, "http://openstor.test/"+tc.bucket+"/object", "data", tc.user, tc.headers)

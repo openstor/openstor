@@ -340,19 +340,22 @@ var iamActionConditionKeyMap = actionConditionKeyMap{
 		}, iamObjectTagConditionKeys...), condition.CommonKeys...)...),
 
 	GetObjectAttributesAction: condition.NewKeySet(
-		append(append([]condition.Key{
+		append([]condition.Key{
 			condition.S3XAmzServerSideEncryption,
 			condition.S3XAmzServerSideEncryptionCustomerAlgorithm,
-		}, iamObjectTagConditionKeys...), condition.CommonKeys...)...),
+			condition.S3ExistingObjectTag,
+		}, condition.CommonKeys...)...),
 
 	GetObjectVersionAttributesAction: condition.NewKeySet(
-		append(append([]condition.Key{
+		append([]condition.Key{
 			condition.S3VersionID,
-		}, iamObjectTagConditionKeys...), condition.CommonKeys...)...),
+			condition.S3ExistingObjectTag,
+		}, condition.CommonKeys...)...),
 
 	GetIncompleteUploadAction: condition.NewKeySet(
 		append([]condition.Key{
 			condition.S3VersionID,
+			condition.S3ExistingObjectTag,
 		}, condition.CommonKeys...)...),
 
 	ListBucketAction: condition.NewKeySet(
