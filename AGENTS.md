@@ -16,6 +16,23 @@ User-facing documentation for every OpenStor project — user guides, deployment
 
 When a change alters user-visible behavior, configuration, compatibility, limits, release procedure, or design, update the matching page in the website repository together with the code. During development all project repositories are checked out together, so the website documentation directory is available next to this repository.
 
+### Cross-repository impact analysis
+
+Before adding, changing, or removing a feature, perform an explicit impact analysis for every affected project and artifact, not only the file being edited. At minimum inspect:
+
+- `openstor/openstor`: S3 and Admin protocols, IAM/STS, storage and metadata formats, FS/Erasure/Server Pool behavior, replication/ILM, healing, notifications, local encryption, startup, and release assets.
+- `openstor/openstor-cli`: commands, help, data operations, Admin client, capability discovery, and the Console backend in the same repository.
+- Console and Console UI (`openstor/openstor-cli/internal/console*`): JavaScript/HTML/CSS, UI APIs, i18n, permission and capability checks, upload/download/rename/sharing flows, and browser acceptance tests. Console does not have a separate repository.
+- `openstor/openstor-sdk`: public client APIs, request/response models, signing and streaming behavior, checksum and upload limits, replication metadata transport, examples, tests, and module version consumers.
+- `openstor/openstor-kits`: checksum/crypto primitives, supported architectures, cgo/assembly behavior, licenses, and release versioning.
+- `openstor/migrator`: source and target metadata schemas, semantic conversion and validation, fail-closed handling of new fields, transaction/recovery behavior, and real-source E2E. Do not assume an unknown metadata key can be copied or ignored safely.
+- `openstor/website`: user guides, compatibility/limits documentation, deployment/migration guidance, navigation, examples, and generated documentation links.
+- `openstor/charts`: values, topology/storage limits, secrets, upgrade behavior, documentation, and chart tests when the change affects deployment.
+
+For each item, record whether it is **unchanged with evidence, modified with tests, or deliberately out of scope with a reason**. Check both directions of every protocol and dependency: producers and consumers, source and destination, client and server, source and target migration, and direct and transitive module users. Preserve existing consumers and public contracts unless a coordinated, fully tested change is explicitly approved. Do not declare the server work complete while an affected client, UI, migration path, or documentation site silently retains incompatible behavior.
+
+Every new or changed S3/Admin/Console-visible feature must include focused unit/integration tests and real E2E coverage, including negative and failure paths, proportional to its risk. User-visible compatibility, limits, headers, and restrictions must be documented in the website repository in the same change. A test not actually run is reported as "not verified", never as "passed".
+
 ## 2. Project nature and product boundary
 
 OpenStor is a **greenfield** object storage project. It borrows code from OtterIO/MinIO and related projects, but it is not a compatible distribution and does not inherit their runtime behavior, configuration, data formats, Admin protocols, or client behavior.
