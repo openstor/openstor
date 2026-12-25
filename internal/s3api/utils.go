@@ -324,7 +324,15 @@ type OpenStorProfiler interface {
 
 // dump the request into a string in JSON format.
 func (s3 *Handler) dumpRequest(r *http.Request) string {
-	header := r.Header.Clone()
+	header := make(http.Header, len(r.Header)+1)
+	for key, values := range r.Header {
+		lower := strings.ToLower(key)
+		if lower == "authorization" || lower == "proxy-authorization" || lower == "cookie" ||
+			strings.Contains(lower, "security-token") || strings.Contains(lower, "customer-key") {
+			continue
+		}
+		header[key] = append([]string(nil), values...)
+	}
 	header.Set("Host", r.Host)
 	// Replace all '%' to '%%' so that printer format parser
 	// to ignore URL encoded values.

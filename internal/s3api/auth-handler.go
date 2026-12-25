@@ -131,7 +131,7 @@ func (s3 *Handler) validateAdminSignature(ctx context.Context, r *http.Request, 
 		s3Err = s3.isReqAuthenticated(ctx, r, region, serviceS3)
 	}
 	if s3Err != ErrNone {
-		reqInfo := (&logger.ReqInfo{}).AppendTags("requestHeaders", s3.dumpRequest(r))
+		reqInfo := (&logger.ReqInfo{}).AppendTags("method", r.Method).AppendTags("path", r.URL.Path)
 		ctx := logger.SetReqInfo(ctx, reqInfo)
 		s3.Logger.LogIf(ctx, errors.New(s3.getAPIError(s3Err).Description), logger.Application)
 		return cred, nil, owner, s3Err
