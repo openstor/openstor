@@ -4,7 +4,7 @@
 
 # OpenStor
 
-[docs.openstor.dev](https://openstor.dev) · [Documentation](docs/documentation.md)
+[openstor.dev](https://openstor.dev) · [Documentation](docs/documentation.md)
 
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
