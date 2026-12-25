@@ -28,3 +28,5 @@ data/*
 .gocache/*
 
 /site/
+
+__pycache__/
