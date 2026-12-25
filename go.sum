@@ -90,6 +90,8 @@ github.com/openstor/openstor-sdk/v8 v8.0.1 h1:oof6BO+SN5wskvzn7gXuecJ30jdp8hV+um
 github.com/openstor/openstor-sdk/v8 v8.0.1/go.mod h1:UGVkeXqVvkKtuYSYE9uUXAfXCsmTuyN9LHgV/nsJcw8=
 github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261225122220-9559b6eedfe6 h1:Xpu6bMROQ/SKSx5yg59BGToxD2ow6/4iNhPmeFOus/A=
 github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261225122220-9559b6eedfe6/go.mod h1:UGVkeXqVvkKtuYSYE9uUXAfXCsmTuyN9LHgV/nsJcw8=
+github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261225191628-7043a44c1237 h1:kmZDlo9O0eAKQyKEV8xr6jIwyTBHmJO9PZ8tXDDM+qo=
+github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261225191628-7043a44c1237/go.mod h1:UGVkeXqVvkKtuYSYE9uUXAfXCsmTuyN9LHgV/nsJcw8=
 github.com/pandatix/go-abnf v0.6.0 h1:Gg27skT9vWVrBpVdUjIt23tGAG8hBAn0K5fQGGGzs6g=
 github.com/pandatix/go-abnf v0.6.0/go.mod h1:AE0KD3/VNoCjGzc1gqetRKshbI4SYErXQ/8kPenR5mc=
 github.com/philhofer/fwd v1.2.1 h1:UtpS73q8bFgy/yH3gCq8LSNvj5gv/FowNOiWZa7uKwQ=
