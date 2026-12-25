@@ -28,7 +28,6 @@ exclude_docs: |
 
 theme:
   name: material
-  custom_dir: website/overrides
   logo: assets/brand/logo-mark.svg
   favicon: assets/brand/favicon.svg
   language: en
