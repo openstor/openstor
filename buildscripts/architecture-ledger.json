@@ -4995,6 +4995,28 @@
         ]
       },
       {
+        "sourcePrefix": "pkg/migration",
+        "allowedProjectPrefixes": [
+          "pkg/",
+          "internal/bucket",
+          "internal/config",
+          "internal/config/api",
+          "internal/config/compress",
+          "internal/config/heal",
+          "internal/config/identity/openid",
+          "internal/config/notify",
+          "internal/config/scanner",
+          "internal/config/storageclass",
+          "internal/logger",
+          "internal/storage/types",
+          "internal/storage/xl",
+          "internal/storage/xlmeta"
+        ],
+        "forbiddenTransitivePrefixes": [
+          "cmd/"
+        ]
+      },
+      {
         "sourcePrefix": "pkg/",
         "allowedProjectPrefixes": [
           "pkg/"

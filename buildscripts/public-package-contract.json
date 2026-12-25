@@ -24,6 +24,12 @@
       "requiredFromPhase": 1,
       "consumer": "openstor/migrator",
       "note": "Future standalone migrator import contract; not a Phase 0 existing package."
+    },
+    {
+      "path": "pkg/migration",
+      "requiredFromPhase": 6,
+      "consumer": "openstor/migrator",
+      "note": "Phase 6 target-owned system-document and system-object migration contract; not imported by server packages."
     }
   ],
   "approvedPublicInternalEdges": [
