@@ -64,6 +64,12 @@ const (
 	// s3:PutObjectVersionTagging action to a specific object version.
 	S3VersionID Key = "s3:versionid"
 
+	// S3IfMatch - key representing the standard If-Match HTTP header.
+	S3IfMatch Key = "s3:if-match"
+
+	// S3IfNoneMatch - key representing the standard If-None-Match HTTP header.
+	S3IfNoneMatch Key = "s3:if-none-match"
+
 	// S3MaxKeys - key representing max-keys query parameter of ListBucket API only.
 	S3MaxKeys Key = "s3:max-keys"
 
@@ -84,6 +90,13 @@ const (
 	// S3ObjectLockLegalHold - key representing object-local-legal-hold
 	// Enables enforcement of the specified object legal hold status
 	S3ObjectLockLegalHold Key = "s3:object-lock-legal-hold"
+
+	// S3ObjectLockEventHold - key representing the requested event-hold state.
+	S3ObjectLockEventHold Key = "s3:object-lock-event-hold"
+
+	// S3ObjectLockEventHoldDurationDays - key representing the event-hold
+	// duration in days, including durations supplied in years.
+	S3ObjectLockEventHoldDurationDays Key = "s3:object-lock-event-hold-duration-days"
 
 	// AWSReferer - key representing Referer header of any API.
 	AWSReferer Key = "aws:Referer"
@@ -158,10 +171,14 @@ var AllSupportedKeys = append([]Key{
 	S3Delimiter,
 	S3MaxKeys,
 	S3VersionID,
+	S3IfMatch,
+	S3IfNoneMatch,
 	S3ObjectLockRemainingRetentionDays,
 	S3ObjectLockMode,
 	S3ObjectLockLegalHold,
 	S3ObjectLockRetainUntilDate,
+	S3ObjectLockEventHold,
+	S3ObjectLockEventHoldDurationDays,
 	S3ExistingObjectTag,
 	S3RequestObjectTag,
 	AWSReferer,

@@ -59,6 +59,12 @@ const (
 	// GetObjectAction - GetObject Rest API action.
 	GetObjectAction = "s3:GetObject"
 
+	// GetObjectAttributesAction - GetObjectAttributes Rest API action.
+	GetObjectAttributesAction = "s3:GetObjectAttributes"
+
+	// GetIncompleteUploadAction - read an in-progress multipart upload.
+	GetIncompleteUploadAction = "s3:GetIncompleteUpload"
+
 	// HeadBucketAction - HeadBucket Rest API action. This action is unused in openstor.
 	HeadBucketAction = "s3:HeadBucket"
 
@@ -150,6 +156,9 @@ const (
 	// GetObjectVersionAction - GetObjectVersionAction Rest API action.
 	GetObjectVersionAction = "s3:GetObjectVersion"
 
+	// GetObjectVersionAttributesAction - GetObjectAttributes for a selected version.
+	GetObjectVersionAttributesAction = "s3:GetObjectVersionAttributes"
+
 	// GetObjectVersionTaggingAction - GetObjectVersionTagging Rest API action.
 	GetObjectVersionTaggingAction = "s3:GetObjectVersionTagging"
 
@@ -182,6 +191,9 @@ var supportedObjectActions = map[Action]struct{}{
 	AbortMultipartUploadAction:           {},
 	DeleteObjectAction:                   {},
 	GetObjectAction:                      {},
+	GetObjectAttributesAction:            {},
+	GetObjectVersionAttributesAction:     {},
+	GetIncompleteUploadAction:            {},
 	ListMultipartUploadPartsAction:       {},
 	PutObjectAction:                      {},
 	BypassGovernanceRetentionAction:      {},
@@ -222,6 +234,9 @@ var supportedActions = map[Action]struct{}{
 	GetBucketNotificationAction:            {},
 	GetBucketPolicyAction:                  {},
 	GetObjectAction:                        {},
+	GetObjectAttributesAction:              {},
+	GetObjectVersionAttributesAction:       {},
+	GetIncompleteUploadAction:              {},
 	HeadBucketAction:                       {},
 	ListAllMyBucketsAction:                 {},
 	ListBucketAction:                       {},
@@ -325,9 +340,10 @@ var actionConditionKeyMap = map[Action]condition.KeySet{
 	CreateBucketAction: condition.NewKeySet(condition.CommonKeys...),
 
 	DeleteObjectAction: condition.NewKeySet(
-		append(append([]condition.Key{},
-			objectTagConditionKeys...,
-		), condition.CommonKeys...)...),
+		append(append([]condition.Key{
+			condition.S3IfMatch,
+			condition.S3IfNoneMatch,
+		}, objectTagConditionKeys...), condition.CommonKeys...)...),
 
 	GetBucketLocationAction: condition.NewKeySet(condition.CommonKeys...),
 
@@ -338,6 +354,22 @@ var actionConditionKeyMap = map[Action]condition.KeySet{
 			condition.S3XAmzServerSideEncryption,
 			condition.S3XAmzServerSideEncryptionCustomerAlgorithm,
 		}, objectTagConditionKeys...), condition.CommonKeys...)...),
+
+	GetObjectAttributesAction: condition.NewKeySet(
+		append(append([]condition.Key{
+			condition.S3XAmzServerSideEncryption,
+			condition.S3XAmzServerSideEncryptionCustomerAlgorithm,
+		}, objectTagConditionKeys...), condition.CommonKeys...)...),
+
+	GetObjectVersionAttributesAction: condition.NewKeySet(
+		append(append([]condition.Key{
+			condition.S3VersionID,
+		}, objectTagConditionKeys...), condition.CommonKeys...)...),
+
+	GetIncompleteUploadAction: condition.NewKeySet(
+		append([]condition.Key{
+			condition.S3VersionID,
+		}, condition.CommonKeys...)...),
 
 	HeadBucketAction: condition.NewKeySet(condition.CommonKeys...),
 
@@ -375,6 +407,10 @@ var actionConditionKeyMap = map[Action]condition.KeySet{
 			condition.S3ObjectLockRetainUntilDate,
 			condition.S3ObjectLockMode,
 			condition.S3ObjectLockLegalHold,
+			condition.S3ObjectLockEventHold,
+			condition.S3ObjectLockEventHoldDurationDays,
+			condition.S3IfMatch,
+			condition.S3IfNoneMatch,
 		}, objectTagConditionKeys...), condition.CommonKeys...)...),
 
 	// https://docs.aws.amazon.com/AmazonS3/latest/dev/list_amazons3.html
@@ -384,6 +420,8 @@ var actionConditionKeyMap = map[Action]condition.KeySet{
 			condition.S3ObjectLockRemainingRetentionDays,
 			condition.S3ObjectLockRetainUntilDate,
 			condition.S3ObjectLockMode,
+			condition.S3ObjectLockEventHold,
+			condition.S3ObjectLockEventHoldDurationDays,
 		}, condition.CommonKeys...)...),
 
 	GetObjectRetentionAction: condition.NewKeySet(condition.CommonKeys...),

@@ -266,8 +266,15 @@ func (s3 *Handler) checkRequestAuthType(ctx context.Context, r *http.Request, ac
 func (s3 *Handler) checkRequestAuthTypeCredential(ctx context.Context, r *http.Request, action policy.Action, bucketName, objectName string) (cred auth.Credentials, owner bool, s3Err APIErrorCode) {
 	// GET/HEAD with an explicit version reference use the distinct history
 	// action. Never fall back to current-object authorization, including null.
-	if action == policy.GetObjectAction && (r.Method == http.MethodGet || r.Method == http.MethodHead) && s3.getObjectVersionID(r) != "" {
+	if action == policy.GetObjectAction && (r.Method == http.MethodGet || r.Method == http.MethodHead) && s3.objectReadVersionSelected(r) {
 		action = policy.GetObjectVersionAction
+	}
+	deleteVersionID := s3.getObjectVersionID(r)
+	if item, ok := r.Context().Value(deleteObjectConditionsContextKey{}).(deleteObjectConditions); ok {
+		deleteVersionID = item.versionID
+	}
+	if action == policy.DeleteObjectAction && deleteVersionID != "" {
+		action = policy.DeleteObjectVersionAction
 	}
 	switch s3.getRequestAuthType(r) {
 	case authTypeUnknown, authTypeStreamingSigned:
@@ -364,22 +371,82 @@ func (s3 *Handler) checkCopySourceAuthType(ctx context.Context, r *http.Request,
 	return s3.checkRequestAuthType(ctx, s3.withCopySourceVersionID(s3.withObjectTags(r, objectTags), versionID), action, bucket, object)
 }
 
-// checkObjectReadAuthType evaluates source tags only after storage selected
-// the object/version. Preserve the anonymous missing-key distinction without
-// exposing other source metadata to a caller whose read policy was denied.
-func (s3 *Handler) checkObjectReadAuthType(ctx context.Context, r *http.Request, bucket, object, objectTags string, lookupErr error) APIErrorCode {
-	s3Error := s3.checkRequestAuthType(ctx, s3.withObjectTags(r, objectTags), policy.GetObjectAction, bucket, object)
-	if s3Error == ErrAccessDenied && lookupErr != nil && s3.getRequestAuthType(r) == authTypeAnonymous && s3.toAPIError(ctx, lookupErr).Code == "NoSuchKey" {
-		if s3.Bucket.Policy.IsAllowed(policy.Args{
-			Action:          policy.ListBucketAction,
-			BucketName:      bucket,
-			ConditionValues: s3.getConditionValues(r, "", "", nil),
-			IsOwner:         false,
-		}) {
-			return ErrNoSuchKey
+// checkObjectReadActionsAuthType evaluates stored tags only after storage
+// selected the object/version. A caller with ListBucket permission receives
+// the same missing-key result whether it authenticated through IAM or a
+// bucket policy; other lookup and policy failures remain hidden.
+func (s3 *Handler) checkObjectReadActionsAuthType(ctx context.Context, r *http.Request, bucket, object, objectTags string, lookupErr error, currentExtraAction, versionExtraAction policy.Action) APIErrorCode {
+	policyRequest := s3.withObjectTags(r, objectTags)
+	readResult := s3.checkRequestAuthType(ctx, policyRequest, policy.GetObjectAction, bucket, object)
+	extraResult := ErrNone
+	if currentExtraAction != "" {
+		extraAction := currentExtraAction
+		if s3.objectReadVersionSelected(r) && versionExtraAction != "" {
+			extraAction = versionExtraAction
+		}
+		extraResult = s3.checkRequestAuthType(ctx, policyRequest, extraAction, bucket, object)
+	}
+	for _, result := range []APIErrorCode{readResult, extraResult} {
+		if result != ErrNone && result != ErrAccessDenied {
+			return result
 		}
 	}
-	return s3Error
+	if lookupErr != nil && s3.toAPIError(ctx, lookupErr).Code == "NoSuchKey" {
+		if s3.checkRequestAuthType(ctx, r, policy.ListBucketAction, bucket, "") == ErrNone {
+			return ErrNoSuchKey
+		}
+		return ErrAccessDenied
+	}
+	if readResult != ErrNone {
+		return readResult
+	}
+	return extraResult
+}
+
+func (s3 *Handler) checkObjectReadAuthType(ctx context.Context, r *http.Request, bucket, object, objectTags string, lookupErr error) APIErrorCode {
+	return s3.checkObjectReadActionsAuthType(ctx, r, bucket, object, objectTags, lookupErr, "", "")
+}
+
+// checkObjectAttributesAuthType requires both the object read action and the
+// corresponding attributes action. An explicit version, including null,
+// upgrades both actions and never falls back to current-object permission.
+func (s3 *Handler) checkObjectAttributesAuthType(ctx context.Context, r *http.Request, bucket, object, objectTags string, lookupErr error) APIErrorCode {
+	return s3.checkObjectReadActionsAuthType(ctx, r, bucket, object, objectTags, lookupErr,
+		policy.GetObjectAttributesAction, policy.GetObjectVersionAttributesAction)
+}
+
+// checkGetPartAuthType authorizes the exact upload version resolved by the
+// handler. Every in-progress read also needs GetIncompleteUpload; completed
+// reads do not acquire that permission implicitly.
+func (s3 *Handler) checkGetPartAuthType(ctx context.Context, r *http.Request, bucket, object, resolvedVersionID string, versionedUpload, inProgress bool, objectTags string, lookupErr error) APIErrorCode {
+	policyRequest := s3.withGetPartVersion(r, resolvedVersionID, versionedUpload)
+	var incompleteAction policy.Action
+	if inProgress {
+		incompleteAction = policy.GetIncompleteUploadAction
+	}
+	return s3.checkObjectReadActionsAuthType(ctx, policyRequest, bucket, object, objectTags, lookupErr, incompleteAction, incompleteAction)
+}
+
+// checkDeleteObjectItemAuthType authorizes one DeleteObjects entry using only
+// that entry's version and ETag. Strong validators require read and delete
+// permission; wildcard existence checks require only delete permission.
+func (s3 *Handler) checkDeleteObjectItemAuthType(ctx context.Context, r *http.Request, bucket, object, versionID, ifMatch, objectTags string) APIErrorCode {
+	if ifMatch != "" && versionID != "" {
+		return ErrInvalidRequest
+	}
+	policyRequest := withDeleteObjectConditions(s3.withObjectTags(r, objectTags), versionID, ifMatch)
+	if ifMatch != "" {
+		condition, code := s3.parseObjectIfMatch([]string{ifMatch})
+		if code != ErrNone {
+			return code
+		}
+		if !condition.Any {
+			if code = s3.checkRequestAuthType(ctx, policyRequest, policy.GetObjectAction, bucket, object); code != ErrNone {
+				return code
+			}
+		}
+	}
+	return s3.checkRequestAuthType(ctx, policyRequest, policy.DeleteObjectAction, bucket, object)
 }
 
 func (s3 *Handler) reqSignatureV4Verify(r *http.Request, region string, stype serviceType) (s3Error APIErrorCode) {

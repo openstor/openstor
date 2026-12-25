@@ -19,8 +19,58 @@ package policy
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestModernActionsRegistry(t *testing.T) {
+	for _, action := range []string{
+		"s3:GetObjectAttributes",
+		"s3:GetObjectVersionAttributes",
+		"s3:GetIncompleteUpload",
+	} {
+		t.Run(action, func(t *testing.T) {
+			document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":["` + action + `"],"Resource":["arn:aws:s3:::bucket/*"]}]}`
+			parsed, err := ParseConfig(strings.NewReader(document), "bucket")
+			if err != nil {
+				t.Fatalf("modern action was rejected: %v", err)
+			}
+			if !parsed.IsAllowed(Args{Action: Action(action), BucketName: "bucket", ObjectName: "key"}) {
+				t.Fatal("registered action did not authorize its object resource")
+			}
+		})
+	}
+}
+
+func TestModernConditionRegistry(t *testing.T) {
+	tests := []struct {
+		name, action, condition string
+		valid                   bool
+	}{
+		{name: "put-conditional-headers", action: "s3:PutObject", condition: `"StringEquals":{"s3:if-match":"etag","s3:if-none-match":"*"}`, valid: true},
+		{name: "delete-conditional-headers", action: "s3:DeleteObject", condition: `"StringEquals":{"s3:if-match":"etag","s3:if-none-match":"*"}`, valid: true},
+		{name: "put-event-hold", action: "s3:PutObject", condition: `"StringEquals":{"s3:object-lock-event-hold":"ON"},"NumericEquals":{"s3:object-lock-event-hold-duration-days":365}`, valid: true},
+		{name: "retention-event-hold", action: "s3:PutObjectRetention", condition: `"StringEquals":{"s3:object-lock-event-hold":"ON"},"NumericEquals":{"s3:object-lock-event-hold-duration-days":365}`, valid: true},
+		{name: "attributes-tags", action: "s3:GetObjectAttributes", condition: `"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}`, valid: true},
+		{name: "version-attributes-version", action: "s3:GetObjectVersionAttributes", condition: `"StringEquals":{"s3:versionid":"null"}`, valid: true},
+		{name: "incomplete-upload-version", action: "s3:GetIncompleteUpload", condition: `"StringEquals":{"s3:versionid":"null"}`, valid: true},
+		{name: "explicit-version-etag-rejected", action: "s3:DeleteObjectVersion", condition: `"StringEquals":{"s3:if-match":"etag"}`},
+		{name: "attributes-event-hold-rejected", action: "s3:GetObjectAttributes", condition: `"StringEquals":{"s3:object-lock-event-hold":"ON"}`},
+		{name: "incomplete-upload-etag-rejected", action: "s3:GetIncompleteUpload", condition: `"StringEquals":{"s3:if-match":"etag"}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":["` + test.action + `"],"Resource":["arn:aws:s3:::bucket/*"],"Condition":{` + test.condition + `}}]}`
+			_, err := ParseConfig(strings.NewReader(document), "bucket")
+			if test.valid && err != nil {
+				t.Fatalf("supported action/condition pair was rejected: %v", err)
+			}
+			if !test.valid && err == nil {
+				t.Fatal("unsupported action/condition pair was accepted")
+			}
+		})
+	}
+}
 
 func TestActionIsObjectAction(t *testing.T) {
 	testCases := []struct {

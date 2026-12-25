@@ -58,6 +58,12 @@ const (
 	// GetObjectAction - GetObject Rest API action.
 	GetObjectAction = "s3:GetObject"
 
+	// GetObjectAttributesAction - GetObjectAttributes Rest API action.
+	GetObjectAttributesAction = "s3:GetObjectAttributes"
+
+	// GetIncompleteUploadAction - read an in-progress multipart upload.
+	GetIncompleteUploadAction = "s3:GetIncompleteUpload"
+
 	// HeadBucketAction - HeadBucket Rest API action. This action is unused in openstor.
 	HeadBucketAction = "s3:HeadBucket"
 
@@ -110,6 +116,9 @@ const (
 
 	// GetObjectVersionAction - GetObjectVersionAction Rest API action.
 	GetObjectVersionAction = "s3:GetObjectVersion"
+
+	// GetObjectVersionAttributesAction - GetObjectAttributes for a selected version.
+	GetObjectVersionAttributesAction = "s3:GetObjectVersionAttributes"
 
 	// GetObjectVersionTaggingAction - GetObjectVersionTagging Rest API action.
 	GetObjectVersionTaggingAction = "s3:GetObjectVersionTagging"
@@ -197,6 +206,9 @@ var supportedActions = map[Action]struct{}{
 	GetBucketNotificationAction:            {},
 	GetBucketPolicyAction:                  {},
 	GetObjectAction:                        {},
+	GetObjectAttributesAction:              {},
+	GetObjectVersionAttributesAction:       {},
+	GetIncompleteUploadAction:              {},
 	HeadBucketAction:                       {},
 	ListAllMyBucketsAction:                 {},
 	ListBucketAction:                       {},
@@ -247,6 +259,9 @@ var supportedObjectActions = map[Action]struct{}{
 	AbortMultipartUploadAction:           {},
 	DeleteObjectAction:                   {},
 	GetObjectAction:                      {},
+	GetObjectAttributesAction:            {},
+	GetObjectVersionAttributesAction:     {},
+	GetIncompleteUploadAction:            {},
 	ListMultipartUploadPartsAction:       {},
 	PutObjectAction:                      {},
 	BypassGovernanceRetentionAction:      {},
@@ -324,6 +339,22 @@ var iamActionConditionKeyMap = actionConditionKeyMap{
 			condition.S3VersionID,
 		}, iamObjectTagConditionKeys...), condition.CommonKeys...)...),
 
+	GetObjectAttributesAction: condition.NewKeySet(
+		append(append([]condition.Key{
+			condition.S3XAmzServerSideEncryption,
+			condition.S3XAmzServerSideEncryptionCustomerAlgorithm,
+		}, iamObjectTagConditionKeys...), condition.CommonKeys...)...),
+
+	GetObjectVersionAttributesAction: condition.NewKeySet(
+		append(append([]condition.Key{
+			condition.S3VersionID,
+		}, iamObjectTagConditionKeys...), condition.CommonKeys...)...),
+
+	GetIncompleteUploadAction: condition.NewKeySet(
+		append([]condition.Key{
+			condition.S3VersionID,
+		}, condition.CommonKeys...)...),
+
 	ListBucketAction: condition.NewKeySet(
 		append([]condition.Key{
 			condition.S3Prefix,
@@ -341,6 +372,8 @@ var iamActionConditionKeyMap = actionConditionKeyMap{
 	DeleteObjectAction: condition.NewKeySet(
 		append(append([]condition.Key{
 			condition.S3VersionID,
+			condition.S3IfMatch,
+			condition.S3IfNoneMatch,
 		}, iamObjectTagConditionKeys...), condition.CommonKeys...)...),
 
 	PutObjectAction: condition.NewKeySet(
@@ -354,6 +387,10 @@ var iamActionConditionKeyMap = actionConditionKeyMap{
 			condition.S3ObjectLockRetainUntilDate,
 			condition.S3ObjectLockMode,
 			condition.S3ObjectLockLegalHold,
+			condition.S3ObjectLockEventHold,
+			condition.S3ObjectLockEventHoldDurationDays,
+			condition.S3IfMatch,
+			condition.S3IfNoneMatch,
 		}, iamObjectTagConditionKeys...), condition.CommonKeys...)...),
 
 	// https://docs.aws.amazon.com/AmazonS3/latest/dev/list_amazons3.html
@@ -365,6 +402,8 @@ var iamActionConditionKeyMap = actionConditionKeyMap{
 			condition.S3ObjectLockRemainingRetentionDays,
 			condition.S3ObjectLockRetainUntilDate,
 			condition.S3ObjectLockMode,
+			condition.S3ObjectLockEventHold,
+			condition.S3ObjectLockEventHoldDurationDays,
 			condition.S3VersionID,
 		}, condition.CommonKeys...)...),
 
