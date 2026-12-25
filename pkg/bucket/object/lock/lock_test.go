@@ -504,6 +504,56 @@ func TestParseObjectLegalHold(t *testing.T) {
 		}
 	}
 }
+func TestConfigToRetentionEventOnlyDefault(t *testing.T) {
+	previousNTPServer := ntpServer
+	ntpServer = ""
+	t.Cleanup(func() { ntpServer = previousNTPServer })
+
+	config := NewObjectLockConfig()
+	config.Rule = &struct {
+		DefaultRetention DefaultRetention `xml:"DefaultRetention"`
+	}{}
+	config.Rule.DefaultRetention.Mode = RetGovernance
+
+	retention := config.ToRetention()
+	if !retention.LockEnabled || retention.Mode != RetGovernance || retention.Validity != 0 {
+		t.Fatalf("event-only default converted to %+v, want enabled governance with zero fixed validity", retention)
+	}
+}
+
+func TestFilterObjectLockMetadataCaseInsensitive(t *testing.T) {
+	metadata := map[string]string{
+		"x-amz-object-lock-mode":              "GOVERNANCE",
+		"X-Amz-Object-Lock-Retain-Until-Date": "2045-01-02T00:00:00Z",
+		"x-AMZ-object-LOCK-legal-hold":        "ON",
+		"x-amz-meta-user-key":                 "preserved",
+	}
+	original := map[string]string{}
+	for key, value := range metadata {
+		original[key] = value
+	}
+
+	filtered := FilterObjectLockMetadata(metadata, true, false)
+	for key := range filtered {
+		if strings.Contains(strings.ToLower(key), "x-amz-object-lock-mode") || strings.Contains(strings.ToLower(key), "x-amz-object-lock-retain-until-date") {
+			t.Fatalf("retention key %q survived case-insensitive filtering: %#v", key, filtered)
+		}
+	}
+	if filtered["x-AMZ-object-LOCK-legal-hold"] != "ON" || filtered["x-amz-meta-user-key"] != "preserved" {
+		t.Fatalf("unrelated or legal-hold metadata was removed: %#v", filtered)
+	}
+	if !reflect.DeepEqual(metadata, original) {
+		t.Fatalf("filter mutated caller metadata: got %#v want %#v", metadata, original)
+	}
+
+	filtered = FilterObjectLockMetadata(metadata, false, true)
+	for key := range filtered {
+		if strings.EqualFold(key, AmzObjectLockLegalHold) {
+			t.Fatalf("legal-hold key %q survived case-insensitive filtering: %#v", key, filtered)
+		}
+	}
+}
+
 func TestFilterObjectLockMetadata(t *testing.T) {
 	tests := []struct {
 		metadata        map[string]string
@@ -578,8 +628,8 @@ func TestFilterObjectLockMetadata(t *testing.T) {
 
 	for i, tt := range tests {
 		o := FilterObjectLockMetadata(tt.metadata, tt.filterRetention, tt.filterLegalHold)
-		if !reflect.DeepEqual(o, tt.metadata) {
-			t.Fatalf("Case %d expected %v, got %v", i, tt.metadata, o)
+		if !reflect.DeepEqual(o, tt.expected) {
+			t.Fatalf("Case %d expected %v, got %v", i, tt.expected, o)
 		}
 	}
 }

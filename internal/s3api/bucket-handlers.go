@@ -1055,7 +1055,7 @@ func (api *Handler) PutBucketObjectLockConfigHandler(w http.ResponseWriter, r *h
 		return
 	}
 	if !api.Capabilities.IsErasure {
-		api.writeErrorResponseJSON(ctx, w, api.errorCodes().ToAPIErr(ErrNotImplemented), r.URL)
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrNotImplemented), r.URL)
 		return
 	}
 	if s3Error := api.checkRequestAuthType(ctx, r, policy.PutBucketObjectLockConfigurationAction, bucket, ""); s3Error != ErrNone {

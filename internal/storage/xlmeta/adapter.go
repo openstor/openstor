@@ -445,8 +445,14 @@ func (z *XLMetaV2) UpdateObjectVersion(fi types.FileInfo) error {
 	}
 	for k, v := range fi.Metadata {
 		if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
+			// Empty reserved values can be meaningful markers (for example,
+			// encrypted-multipart), not deletion tombstones.
 			o.MetaSys[k] = []byte(v)
 		} else {
+			if v == "" {
+				delete(o.MetaUser, k)
+				continue
+			}
 			o.MetaUser[k] = v
 		}
 	}

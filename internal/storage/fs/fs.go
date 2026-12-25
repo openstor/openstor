@@ -1579,6 +1579,10 @@ func (fs *FSObjects) PutObjectMetadata(ctx context.Context, bucket, object strin
 		return types.ObjectInfo{}, types.PreConditionFailed{}
 	}
 	for k, v := range opts.UserDefined {
+		if v == "" && !strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
+			delete(fsMeta.Meta, k)
+			continue
+		}
 		fsMeta.Meta[k] = v
 	}
 	if _, err = fsMeta.WriteTo(wlk); err != nil {

@@ -501,7 +501,8 @@ func (s3 *Handler) validateSignature(atype authType, r *http.Request) (auth.Cred
 	return cred, owner, claims, ErrNone
 }
 
-func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays int, retDate time.Time, retMode objectlock.RetMode, byPassSet bool, r *http.Request, cred auth.Credentials, owner bool, claims map[string]interface{}) (s3Err APIErrorCode) {
+func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays int, retDate time.Time, retMode, existingMode objectlock.RetMode, byPassSet bool, r *http.Request, cred auth.Credentials, owner bool, claims map[string]interface{}) (s3Err APIErrorCode) {
+	bypassRequired := byPassSet && existingMode == objectlock.RetGovernance
 	var retSet bool
 	if cred.AccessKey == "" {
 		conditions := s3.getConditionValues(r, "", "", nil)
@@ -510,8 +511,9 @@ func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays 
 		if retDays > 0 {
 			conditions["object-lock-remaining-retention-days"] = []string{strconv.Itoa(retDays)}
 		}
-		if retMode == objectlock.RetGovernance && byPassSet {
-			byPassSet = s3.Bucket.Policy.IsAllowed(policy.Args{
+		bypassAllowed := false
+		if bypassRequired {
+			bypassAllowed = s3.Bucket.Policy.IsAllowed(policy.Args{
 				AccountName:     cred.AccessKey,
 				Groups:          cred.Groups,
 				Action:          policy.BypassGovernanceRetentionAction,
@@ -532,7 +534,7 @@ func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays 
 		}) {
 			retSet = true
 		}
-		if byPassSet || retSet {
+		if retSet && (!bypassRequired || bypassAllowed) {
 			return ErrNone
 		}
 		return ErrAccessDenied
@@ -544,8 +546,9 @@ func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays 
 	if retDays > 0 {
 		conditions["object-lock-remaining-retention-days"] = []string{strconv.Itoa(retDays)}
 	}
-	if retMode == objectlock.RetGovernance && byPassSet {
-		byPassSet = s3.IAM.IsAllowed(iampolicy.Args{
+	bypassAllowed := false
+	if bypassRequired {
+		bypassAllowed = s3.IAM.IsAllowed(iampolicy.Args{
 			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.BypassGovernanceRetentionAction,
@@ -568,7 +571,7 @@ func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays 
 	}) {
 		retSet = true
 	}
-	if byPassSet || retSet {
+	if retSet && (!bypassRequired || bypassAllowed) {
 		return ErrNone
 	}
 	return ErrAccessDenied
@@ -608,13 +611,30 @@ func (s3 *Handler) isPutActionAllowed(ctx context.Context, atype authType, bucke
 		logger.GetReqInfo(ctx).AccessKey = cred.AccessKey
 	}
 
-	// Do not check for PutObjectRetentionAction permission,
-	// if mode and retain until date are not set.
-	// Can happen when bucket has default lock config set
+	// Retention permission is optional only when the request neither sets
+	// retention nor inherits a bucket default. Event-hold-only requests still
+	// require retention authorization even though they have no fixed mode/date.
 	if action == iampolicy.PutObjectRetentionAction &&
 		r.Header.Get(xhttp.AmzObjectLockMode) == "" &&
 		r.Header.Get(xhttp.AmzObjectLockRetainUntilDate) == "" {
-		return ErrNone
+		eventHoldRequested := false
+		for key := range r.Header {
+			if strings.EqualFold(key, "X-Amz-Object-Lock-Event-Hold") ||
+				strings.EqualFold(key, "X-Amz-Object-Lock-Event-Hold-Duration-Days") ||
+				strings.EqualFold(key, "X-Amz-Object-Lock-Event-Hold-Duration-Years") {
+				eventHoldRequested = true
+				break
+			}
+		}
+		if !eventHoldRequested {
+			retentionCfg, err := s3.Bucket.ObjectLock.Get(bucketName)
+			if err != nil {
+				return s3.toAPIErrorCode(ctx, err)
+			}
+			if !retentionCfg.LockEnabled || !retentionCfg.Mode.Valid() {
+				return ErrNone
+			}
+		}
 	}
 
 	if cred.AccessKey == "" {

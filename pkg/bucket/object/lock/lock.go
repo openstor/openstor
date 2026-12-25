@@ -243,6 +243,9 @@ func (config *Config) ToRetention() Retention {
 	}
 	if config.Rule != nil {
 		r.Mode = config.Rule.DefaultRetention.Mode
+		if config.Rule.DefaultRetention.Days == nil && config.Rule.DefaultRetention.Years == nil {
+			return r
+		}
 
 		t, err := UTCNowNTP()
 		if err != nil {
@@ -253,7 +256,7 @@ func (config *Config) ToRetention() Retention {
 
 		if config.Rule.DefaultRetention.Days != nil {
 			r.Validity = t.AddDate(0, 0, int(*config.Rule.DefaultRetention.Days)).Sub(t)
-		} else {
+		} else if config.Rule.DefaultRetention.Years != nil {
 			r.Validity = t.AddDate(int(*config.Rule.DefaultRetention.Years), 0, 0).Sub(t)
 		}
 	}
@@ -419,28 +422,34 @@ func ParseObjectLockRetentionHeaders(h http.Header) (rmode RetMode, r RetentionD
 
 }
 
+func lookupObjectLockMetadata(meta map[string]string, key string) (string, bool) {
+	if value, ok := meta[strings.ToLower(key)]; ok {
+		return value, true
+	}
+	if value, ok := meta[key]; ok {
+		return value, true
+	}
+	for existing, value := range meta {
+		if strings.EqualFold(existing, key) {
+			return value, true
+		}
+	}
+	return "", false
+}
+
 // GetObjectRetentionMeta constructs ObjectRetention from metadata
 func GetObjectRetentionMeta(meta map[string]string) ObjectRetention {
 	var mode RetMode
 	var retainTill RetentionDate
 
-	var modeStr, tillStr string
-	ok := false
-
-	modeStr, ok = meta[strings.ToLower(AmzObjectLockMode)]
-	if !ok {
-		modeStr, ok = meta[AmzObjectLockMode]
-	}
+	modeStr, ok := lookupObjectLockMetadata(meta, AmzObjectLockMode)
 	if ok {
 		mode = parseRetMode(modeStr)
 	} else {
 		return ObjectRetention{}
 	}
 
-	tillStr, ok = meta[strings.ToLower(AmzObjectLockRetainUntilDate)]
-	if !ok {
-		tillStr, ok = meta[AmzObjectLockRetainUntilDate]
-	}
+	tillStr, ok := lookupObjectLockMetadata(meta, AmzObjectLockRetainUntilDate)
 	if ok {
 		if t, e := time.Parse(time.RFC3339, tillStr); e == nil {
 			retainTill = RetentionDate{t.UTC()}
@@ -451,10 +460,7 @@ func GetObjectRetentionMeta(meta map[string]string) ObjectRetention {
 
 // GetObjectLegalHoldMeta constructs ObjectLegalHold from metadata
 func GetObjectLegalHoldMeta(meta map[string]string) ObjectLegalHold {
-	holdStr, ok := meta[strings.ToLower(AmzObjectLockLegalHold)]
-	if !ok {
-		holdStr, ok = meta[AmzObjectLockLegalHold]
-	}
+	holdStr, ok := lookupObjectLockMetadata(meta, AmzObjectLockLegalHold)
 	if ok {
 		return ObjectLegalHold{XMLNS: "http://s3.amazonaws.com/doc/2006-03-01/", Status: parseLegalHoldStatus(holdStr)}
 	}
@@ -542,17 +548,19 @@ func FilterObjectLockMetadata(metadata map[string]string, filterRetention, filte
 	dst := metadata
 	var copied bool
 	delKey := func(key string) {
-		if _, ok := metadata[key]; !ok {
-			return
-		}
-		if !copied {
-			dst = make(map[string]string, len(metadata))
-			for k, v := range metadata {
-				dst[k] = v
+		for existing := range metadata {
+			if !strings.EqualFold(existing, key) {
+				continue
 			}
-			copied = true
+			if !copied {
+				dst = make(map[string]string, len(metadata))
+				for k, v := range metadata {
+					dst[k] = v
+				}
+				copied = true
+			}
+			delete(dst, existing)
 		}
-		delete(dst, key)
 	}
 	legalHold := GetObjectLegalHoldMeta(metadata)
 	if !legalHold.Status.Valid() || filterLegalHold {

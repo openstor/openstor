@@ -162,7 +162,7 @@ func (s3 *Handler) enforceRetentionBypassForPut(ctx context.Context, r *http.Req
 		if ret.RetainUntilDate.Before(t) {
 			perm := s3.isPutRetentionAllowed(bucket, object,
 				days, objRetention.RetainUntilDate.Time,
-				objRetention.Mode, byPassSet, r, cred,
+				objRetention.Mode, ret.Mode, byPassSet, r, cred,
 				owner, claims)
 			return oi, perm
 		}
@@ -170,7 +170,7 @@ func (s3 *Handler) enforceRetentionBypassForPut(ctx context.Context, r *http.Req
 		switch ret.Mode {
 		case objectlock.RetGovernance:
 			govPerm := s3.isPutRetentionAllowed(bucket, object, days,
-				objRetention.RetainUntilDate.Time, objRetention.Mode,
+				objRetention.RetainUntilDate.Time, objRetention.Mode, ret.Mode,
 				byPassSet, r, cred, owner, claims)
 			// Governance mode retention period cannot be shortened, if x-amz-bypass-governance is not set.
 			if !byPassSet {
@@ -186,7 +186,7 @@ func (s3 *Handler) enforceRetentionBypassForPut(ctx context.Context, r *http.Req
 				return oi, ErrObjectLocked
 			}
 			compliancePerm := s3.isPutRetentionAllowed(bucket, object,
-				days, objRetention.RetainUntilDate.Time, objRetention.Mode,
+				days, objRetention.RetainUntilDate.Time, objRetention.Mode, ret.Mode,
 				false, r, cred, owner, claims)
 			return oi, compliancePerm
 		}
@@ -195,7 +195,7 @@ func (s3 *Handler) enforceRetentionBypassForPut(ctx context.Context, r *http.Req
 
 	perm := s3.isPutRetentionAllowed(bucket, object,
 		days, objRetention.RetainUntilDate.Time,
-		objRetention.Mode, byPassSet, r, cred, owner, claims)
+		objRetention.Mode, "", byPassSet, r, cred, owner, claims)
 	return oi, perm
 }
 
@@ -209,7 +209,7 @@ func (s3 *Handler) enforceRetentionBypassForPut(ctx context.Context, r *http.Req
 // For objects in "Compliance" mode, retention date cannot be shortened, and mode cannot be altered.
 // For objects with legal hold header set, the s3:PutObjectLegalHold permission is expected to be set
 // Both legal hold and retention can be applied independently on an object
-func (s3 *Handler) checkPutObjectLockAllowed(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, _ APIErrorCode) (objectlock.RetMode, objectlock.RetentionDate, objectlock.ObjectLegalHold, APIErrorCode) {
+func (s3 *Handler) checkPutObjectLockAllowed(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, holdPermErr APIErrorCode) (objectlock.RetMode, objectlock.RetentionDate, objectlock.ObjectLegalHold, APIErrorCode) {
 	var mode objectlock.RetMode
 	var retainDate objectlock.RetentionDate
 	var legalHold objectlock.ObjectLegalHold
@@ -262,7 +262,10 @@ func (s3 *Handler) checkPutObjectLockAllowed(ctx context.Context, rq *http.Reque
 	if legalHoldRequested {
 		var lerr error
 		if legalHold, lerr = objectlock.ParseObjectLockLegalHoldHeaders(rq.Header); lerr != nil {
-			return mode, retainDate, legalHold, s3.toAPIErrorCode(ctx, err)
+			return mode, retainDate, legalHold, s3.toAPIErrorCode(ctx, lerr)
+		}
+		if holdPermErr != ErrNone {
+			return mode, retainDate, legalHold, holdPermErr
 		}
 	}
 

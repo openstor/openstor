@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"strings"
 	"sync"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
@@ -1433,6 +1434,13 @@ func (er ErasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 
 	if err = er.updateObjectMeta(ctx, bucket, object, fi); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+	}
+	// Empty user-metadata values are deletion tombstones consumed by the OSXL
+	// adapter. Reserved empty values can be meaningful markers and must remain.
+	for k, v := range opts.UserDefined {
+		if v == "" && !strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
+			delete(fi.Metadata, k)
+		}
 	}
 
 	objInfo := er.rt.objectInfo(fi, bucket, object)

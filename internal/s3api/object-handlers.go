@@ -3144,9 +3144,7 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 
 	objRetention, err := objectlock.ParseObjectRetention(r.Body)
 	if err != nil {
-		apiErr := api.errorCodes().ToAPIErr(ErrMalformedXML)
-		apiErr.Description = err.Error()
-		api.writeErrorResponse(ctx, w, apiErr, r.URL)
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
 
@@ -3156,7 +3154,21 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	getObjectInfo := objectAPI.GetObjectInfo
+	// Keep authorization, the selected version read, and the metadata write in
+	// one per-version transaction. Lower layers must not reacquire this lock.
+	lock := objectAPI.NewNSLock(bucket, object)
+	ctx, err = lock.GetLock(ctx, api.Config.OperationTimeout)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	defer lock.Unlock()
+	opts.NoLock = true
+
+	getObjectInfo := func(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+		opts.NoLock = true
+		return objectAPI.GetObjectInfo(ctx, bucket, object, opts)
+	}
 
 	objInfo, s3Err := api.enforceRetentionBypassForPut(ctx, r, bucket, object, getObjectInfo, objRetention, cred, owner, claims)
 	if s3Err != ErrNone {
@@ -3169,7 +3181,7 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 	}
 	if objRetention.Mode.Valid() {
 		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockMode)] = string(objRetention.Mode)
-		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = objRetention.RetainUntilDate.UTC().Format(time.RFC3339)
+		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = objRetention.RetainUntilDate.UTC().Format(iso8601TimeFormat)
 	} else {
 		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockMode)] = ""
 		objInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = ""
@@ -3186,6 +3198,7 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		MTime:       opts.MTime,
 		VersionID:   opts.VersionID,
 		UserDefined: make(map[string]string, len(objInfo.UserDefined)),
+		NoLock:      true,
 	}
 	for k, v := range objInfo.UserDefined {
 		popts.UserDefined[k] = v
