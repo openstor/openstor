@@ -182,7 +182,7 @@ func ErrNoCertsAndHTTPSEndpoints(err error) Err {
 	return newErrFn(
 		"HTTPS specified in endpoints, but no TLS certificate is found on the local machine",
 		"Please add TLS certificate or use HTTP endpoints only",
-		"Refer to https://github.com/openstor/openstor/blob/main/docs/tls/README.md for information about how to load a TLS certificate in your server",
+		"Refer to https://openstor.dev/topics/tls/ for information about how to load a TLS certificate in your server",
 	)(err)
 }
 func ErrCertsAndHTTPEndpoints(err error) Err {
