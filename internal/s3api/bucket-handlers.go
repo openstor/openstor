@@ -291,13 +291,6 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	// Content-Md5 is required should be set
-	// http://docs.aws.amazon.com/AmazonS3/latest/API/multiobjectdeleteapi.html
-	if _, ok := r.Header[xhttp.ContentMD5]; !ok {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentMD5), r.URL)
-		return
-	}
-
 	// Content-Length is required and should be non-zero
 	// http://docs.aws.amazon.com/AmazonS3/latest/API/multiobjectdeleteapi.html
 	if r.ContentLength <= 0 {
@@ -305,12 +298,26 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Authenticate signed requests before decoding XML. Per-item authorization
+	// remains later because each entry selects its own version and ETag conditions.
+	if api.getRequestAuthType(r) != authTypeAnonymous {
+		if s3Error := api.isReqAuthenticated(ctx, r, api.Config.ServerRegion, serviceS3); s3Error != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+			return
+		}
+	}
+
 	// The max. XML contains 100000 object names (each at most 1024 bytes long) + XML overhead
 	const maxBodySize = 2 * 100000 * 1024
+	body, integrityError := api.readRequestChecksumBody(ctx, r, maxBodySize)
+	if integrityError != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(integrityError), r.URL)
+		return
+	}
 
-	// Unmarshal list of keys to be deleted.
+	// Unmarshal list of keys to be deleted only after body integrity succeeds.
 	deleteObjects := &DeleteObjectsRequest{}
-	if err := api.xmlDecoder(r.Body, deleteObjects, maxBodySize); err != nil {
+	if err := api.xmlDecoder(bytes.NewReader(body), deleteObjects, int64(len(body))); err != nil {
 		api.Logger.LogIf(ctx, err, logger.Application)
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
@@ -321,8 +328,8 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		deleteObjects.Objects[i].ObjectName = api.trimLeadingSlash(deleteObjects.Objects[i].ObjectName)
 	}
 
-	// Call checkRequestAuthType to populate ReqInfo.AccessKey before GetBucketInfo()
-	// Ignore errors here to preserve the S3 error behavior of GetBucketInfo()
+	// Populate ReqInfo.AccessKey before GetBucketInfo while preserving the
+	// existing per-item authorization behavior.
 	api.checkRequestAuthType(ctx, r, policy.DeleteObjectAction, bucket, "")
 
 	// Before proceeding validate if bucket exists.
@@ -737,6 +744,11 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		formValues.Set("Key", strings.Replace(formValues.Get("Key"), "${filename}", fileName, -1))
 	}
 	object := api.trimLeadingSlash(formValues.Get("Key"))
+	for _, key := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, xhttp.AmzObjectLockLegalHold} {
+		if values, ok := formValues[key]; ok {
+			r.Header[key] = append([]string(nil), values...)
+		}
+	}
 
 	successRedirect := formValues.Get("success_action_redirect")
 	successStatus := formValues.Get("success_action_status")
@@ -758,6 +770,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 
 	// Once signature is validated, check if the user has
 	// explicit permissions for the user.
+	var claims map[string]interface{}
 	{
 		token := formValues.Get(xhttp.AmzSecurityToken)
 		if token != "" && cred.AccessKey == "" {
@@ -775,7 +788,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		}
 
 		// Extract claims if any.
-		claims, err := api.getClaimsFromToken(token)
+		claims, err = api.getClaimsFromToken(token)
 		if err != nil {
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 			return
@@ -794,6 +807,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
+	owner := api.ActiveCred.AccessKey == cred.AccessKey
 
 	policyBytes, err := base64.StdEncoding.DecodeString(formValues.Get("Policy"))
 	if err != nil {
@@ -840,7 +854,43 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	hashReader, err := hash.NewReader(fileBody, fileSize, "", "", fileSize)
+	retentionPermErr, holdPermErr := ErrNone, ErrNone
+	if objectlock.IsObjectLockRetentionRequested(r.Header) {
+		mode, date, _ := objectlock.ParseObjectLockRetentionHeaders(r.Header)
+		retentionPermErr = api.isPutRetentionAllowed(bucket, object, 0, date.Time, mode, "", false, r, cred, owner, claims)
+	} else if retentionCfg, cfgErr := api.Bucket.ObjectLock.Get(bucket); !objectlock.IsObjectLockRequested(r.Header) && cfgErr == nil && retentionCfg.LockEnabled && retentionCfg.Validity > 0 {
+		retentionPermErr = api.isPutRetentionAllowed(bucket, object, 0, types.UTCNow().Add(retentionCfg.Validity), retentionCfg.Mode, "", false, r, cred, owner, claims)
+	}
+	if objectlock.IsObjectLockLegalHoldRequested(r.Header) && !api.IAM.IsAllowed(iampolicy.Args{
+		AccountName: cred.AccessKey, Groups: cred.Groups, Action: iampolicy.PutObjectLegalHoldAction,
+		ConditionValues: api.getConditionValues(r, "", cred.AccessKey, claims), BucketName: bucket,
+		ObjectName: object, IsOwner: owner, Claims: claims,
+	}) {
+		holdPermErr = ErrAccessDenied
+	}
+	retentionMode, retentionDate, legalHold, lockErr := api.checkPutObjectLockAllowed(ctx, r, bucket, object, objectAPI.GetObjectInfo, retentionPermErr, holdPermErr)
+	if lockErr == ErrNone && retentionMode.Valid() {
+		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(retentionMode)
+		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = retentionDate.UTC().Format(iso8601TimeFormat)
+	}
+	if lockErr == ErrNone && legalHold.Status.Valid() {
+		metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(legalHold.Status)
+	}
+	if lockErr != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(lockErr), r.URL)
+		return
+	}
+
+	checksumRequest := new(http.Request)
+	*checksumRequest = *r
+	checksumRequest.Header = http.Header(formValues).Clone()
+	checksumStream, checksumReader, checksumErr := newObjectChecksumStream(checksumRequest, fileBody)
+	if checksumErr != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumErr), r.URL)
+		return
+	}
+
+	hashReader, err := hash.NewReader(checksumReader, fileSize, "", "", fileSize)
 	if err != nil {
 		api.Logger.LogIf(ctx, err)
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
@@ -848,6 +898,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 	}
 	rawReader := hashReader
 	pReader := types.NewPutObjReader(rawReader)
+	pReader.FinalizeMetadata = checksumStream.finalizeMetadata
 	var objectEncryptionKey crypto.ObjectKey
 
 	// Check if bucket encryption is enabled
@@ -915,6 +966,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		w.Header()[xhttp.AmzVersionID] = []string{objInfo.VersionID}
 	}
 
+	checksumStream.setResponseHeaders(w)
 	w.Header().Set(xhttp.Location, api.getObjectLocation(r, api.Config.DomainNames, bucket, object))
 
 	// Notify object created event.

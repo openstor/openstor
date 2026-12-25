@@ -18,12 +18,11 @@
 package s3api
 
 import (
+	"bytes"
 	"encoding/xml"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
-	"io"
 	"net/http"
 
-	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 )
@@ -48,14 +47,14 @@ func (api *Handler) PutBucketLifecycleHandler(w http.ResponseWriter, r *http.Req
 
 	bucket := api.urlVar(r, "bucket")
 
-	// PutBucketLifecycle always needs a Content-Md5
-	if _, ok := r.Header[xhttp.ContentMD5]; !ok {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentMD5), r.URL)
+	if s3Error := api.checkRequestAuthType(ctx, r, policy.PutBucketLifecycleAction, bucket, ""); s3Error != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 		return
 	}
 
-	if s3Error := api.checkRequestAuthType(ctx, r, policy.PutBucketLifecycleAction, bucket, ""); s3Error != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+	body, integrityError := api.readRequestChecksumBody(ctx, r, maxBucketVersioningConfigSize)
+	if integrityError != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(integrityError), r.URL)
 		return
 	}
 
@@ -68,7 +67,7 @@ func (api *Handler) PutBucketLifecycleHandler(w http.ResponseWriter, r *http.Req
 	if !api.prepareConditionalBucketConfiguration(ctx, w, r, bucketLifecycleConfig) {
 		return
 	}
-	bucketLifecycle, err := lifecycle.ParseLifecycleConfig(io.LimitReader(r.Body, r.ContentLength))
+	bucketLifecycle, err := lifecycle.ParseLifecycleConfig(bytes.NewReader(body))
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return

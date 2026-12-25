@@ -1244,6 +1244,12 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	checksumStream, reader, s3Err := newObjectChecksumStream(r, reader)
+	if s3Err != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+		return
+	}
+
 	if err := api.enforceBucketQuota(ctx, bucket, size); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
@@ -1285,6 +1291,7 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	rawReader := hashReader
 	pReader := types.NewPutObjReader(rawReader)
+	pReader.FinalizeMetadata = checksumStream.finalizeMetadata
 
 	var opts types.ObjectOptions
 	opts, err = api.putOpts(ctx, r, bucket, object, metadata)
@@ -1390,6 +1397,7 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
 	}
 	api.setPutObjHeaders(w, objInfo, false)
+	checksumStream.setResponseHeaders(w)
 
 	api.writeSuccessResponseHeadersOnly(w)
 
@@ -2218,6 +2226,12 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	checksumStream, reader, s3Error := newObjectChecksumStream(r, reader)
+	if s3Error != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+		return
+	}
+
 	if err := api.enforceBucketQuota(ctx, bucket, size); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
@@ -2267,6 +2281,7 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 	}
 	rawReader := hashReader
 	pReader := types.NewPutObjReader(rawReader)
+	pReader.FinalizeMetadata = checksumStream.finalizeMetadata
 
 	_, isEncrypted := crypto.IsEncrypted(mi.UserDefined)
 	var objectEncryptionKey crypto.ObjectKey
@@ -2359,6 +2374,7 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 	// clients expect the ETag header key to be literally "ETag" - not "Etag" (case-sensitive).
 	// Therefore, we have to set the ETag directly as map entry.
 	w.Header()[xhttp.ETag] = []string{"\"" + etag + "\""}
+	checksumStream.setResponseHeaders(w)
 
 	api.writeSuccessResponseHeadersOnly(w)
 }
@@ -3000,8 +3016,9 @@ func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
-	if !api.hasContentMD5(r.Header) {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentMD5), r.URL)
+	body, integrityError := api.readRequestChecksumBody(ctx, r, maxBucketVersioningConfigSize)
+	if integrityError != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(integrityError), r.URL)
 		return
 	}
 
@@ -3010,7 +3027,7 @@ func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	legalHold, err := objectlock.ParseObjectLegalHold(r.Body)
+	legalHold, err := objectlock.ParseObjectLegalHold(bytes.NewReader(body))
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
@@ -3166,8 +3183,9 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if !api.hasContentMD5(r.Header) {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentMD5), r.URL)
+	body, integrityError := api.readRequestChecksumBody(ctx, r, maxBucketVersioningConfigSize)
+	if integrityError != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(integrityError), r.URL)
 		return
 	}
 
@@ -3176,7 +3194,7 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	objRetention, err := objectlock.ParseObjectRetention(r.Body)
+	objRetention, err := objectlock.ParseObjectRetention(bytes.NewReader(body))
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return

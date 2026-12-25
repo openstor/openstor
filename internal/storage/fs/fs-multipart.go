@@ -332,6 +332,30 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		return pi, types.IncompleteBody{Bucket: bucket, Object: object}
 	}
 
+	if r.FinalizeMetadata != nil {
+		metadataPath := types.PathJoin(uploadIDDir, fs.metaJSONFile)
+		metadataBytes, readErr := xioutil.ReadFile(metadataPath)
+		if readErr != nil {
+			return pi, types.ToObjectErr(readErr, bucket, object, uploadID)
+		}
+		var fsMeta fsMetaV1
+		if err = json.Unmarshal(metadataBytes, &fsMeta); err != nil {
+			return pi, types.ToObjectErr(err, bucket, object, uploadID)
+		}
+		if fsMeta.Meta == nil {
+			fsMeta.Meta = make(map[string]string)
+		}
+		if err = r.Finalize(fsMeta.Meta); err != nil {
+			return pi, types.ToObjectErr(err, bucket, object, uploadID)
+		}
+		if metadataBytes, err = json.Marshal(fsMeta); err != nil {
+			return pi, types.ToObjectErr(err, bucket, object, uploadID)
+		}
+		if err = os.WriteFile(metadataPath, metadataBytes, 0644); err != nil {
+			return pi, types.ToObjectErr(err, bucket, object, uploadID)
+		}
+	}
+
 	etag := r.MD5CurrentHexString()
 
 	if etag == "" {
