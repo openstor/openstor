@@ -84,14 +84,14 @@ func ErrInvalidErasureEndpoints(err error) Err {
 	return newErrFn(
 		"Invalid endpoint(s) in erasure mode",
 		"Please provide correct combination of local/remote paths",
-		"For more information, please refer to https://github.com/openstor/openstor/blob/main/docs/erasure/README.md",
+		"For more information, please refer to https://openstor.dev/topics/erasure/",
 	)(err)
 }
 func ErrInvalidNumberOfErasureEndpoints(err error) Err {
 	return newErrFn(
 		"Invalid total number of endpoints for erasure mode",
 		"Please provide an even number of endpoints greater or equal to 4",
-		"For more information, please refer to https://github.com/openstor/openstor/blob/main/docs/erasure/README.md",
+		"For more information, please refer to https://openstor.dev/topics/erasure/",
 	)(err)
 }
 func ErrStorageClassValue(err error) Err {

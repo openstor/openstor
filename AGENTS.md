@@ -10,6 +10,12 @@ English is the canonical language for this repository.
 - Localized reading material such as `README_zh_CN.md` is allowed, but it must not become the source of architectural or engineering rules.
 - Preserve historical documents in their original language. New and rewritten normative content must be English.
 
+### Documentation ownership
+
+User-facing documentation for every OpenStor project lives in the sibling `openstor/website` repository (`content/topics/`), built into openstor.dev. This repository keeps code-coupled documents: `README.md`, `AGENTS.md`, specifications, release notes and review records, acknowledgments, provenance, and security evidence under `docs/`.
+
+When a change alters user-visible behavior, configuration, compatibility, or limits, update the matching page in the website repository together with the code. During development all project repositories are checked out together, so the website documentation directory is available next to this repository.
+
 ## 2. Project nature and product boundary
 
 OpenStor is a **greenfield** object storage project. It borrows code from OtterIO/MinIO and related projects, but it is not a compatible distribution and does not inherit their runtime behavior, configuration, data formats, Admin protocols, or client behavior.

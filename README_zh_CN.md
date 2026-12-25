@@ -103,7 +103,7 @@ openstor server \
 
 - 本地 SSE-S3 使用 `OPENSTOR_KMS_MASTER_KEY`，格式为 `KEY_ID:64_HEX_CHARS`；支持 SSE-C 与 SSE-S3（`AES256`）。
 - SSE-KMS、外部 KMS 服务、Gateway 后端、LDAP、外部 OPA、SigV2、etcd/CoreDNS 联邦、Disk Cache 与非 Webhook 通知驱动均不属于 OpenStor，会被明确拒绝。
-- Erasure set 包含 4–16 块磁盘；静态端点支持单机/分布式 Erasure 与多个 Server Pools。详见[纠删码](./docs/erasure/README.md)、[分布式部署](./docs/distributed/README.md)与[服务限制](./docs/openstor-limits.md)。
+- Erasure set 包含 4–16 块磁盘；静态端点支持单机/分布式 Erasure 与多个 Server Pools。详见[纠删码](https://openstor.dev/topics/erasure/)、[分布式部署](https://openstor.dev/topics/distributed/)与[服务限制](https://openstor.dev/topics/limits/)。
 
 ## 验证
 
@@ -114,18 +114,18 @@ openstor server \
 
 ## 文档
 
-- [文档索引](./docs/zh_CN/README.md)
-- [Docker 指南](./docs/docker/README.md)
-- [纠删码](./docs/erasure/README.md)
-- [分布式部署](./docs/distributed/README.md)
-- [用户与 IAM](./docs/multi-user/README.md)
-- [临时凭据（STS）](./docs/sts/README.md)
-- [Webhook 桶通知](./docs/bucket/notifications/README.md)
-- [复制](./docs/bucket/replication/README.md)
-- [版本管理](./docs/bucket/versioning/README.md)
-- [生命周期](./docs/bucket/lifecycle/README.md)
-- [保留策略](./docs/bucket/retention/README.md)
-- [安全](./docs/security/README.md)
+- [文档索引](https://openstor.dev/topics/zh-cn/)
+- [Docker 指南](https://openstor.dev/topics/docker/)
+- [纠删码](https://openstor.dev/topics/erasure/)
+- [分布式部署](https://openstor.dev/topics/distributed/)
+- [用户与 IAM](https://openstor.dev/topics/multi-user/)
+- [临时凭据（STS）](https://openstor.dev/topics/sts/)
+- [Webhook 桶通知](https://openstor.dev/topics/notifications/)
+- [复制](https://openstor.dev/topics/replication/)
+- [版本管理](https://openstor.dev/topics/versioning/)
+- [生命周期](https://openstor.dev/topics/lifecycle/)
+- [保留策略](https://openstor.dev/topics/retention/)
+- [安全](https://openstor.dev/topics/security/)
 - [贡献指南（英文）](./CONTRIBUTING.md)
 - [发布验证](./docs/releasing.md)
 

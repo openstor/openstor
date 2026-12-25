@@ -4,7 +4,7 @@
 
 # OpenStor
 
-[openstor.dev](https://openstor.dev) · [Documentation](docs/documentation.md)
+[openstor.dev](https://openstor.dev) · [Documentation](https://openstor.dev/topics/)
 
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
@@ -106,7 +106,7 @@ openstor server \
 
 - Local SSE-S3 uses `OPENSTOR_KMS_MASTER_KEY` in `KEY_ID:64_HEX_CHARS` form; SSE-C and SSE-S3 (`AES256`) are supported.
 - SSE-KMS, external KMS services, Gateway backends, LDAP, external OPA, SigV2, etcd/CoreDNS federation, Disk Cache, and non-Webhook notification drivers are not part of OpenStor and are rejected.
-- Erasure sets contain 4–16 drives. Static endpoints support standalone and distributed Erasure and multiple Server Pools. See [erasure coding](./docs/erasure/README.md), [distributed deployment](./docs/distributed/README.md), and [service limits](./docs/openstor-limits.md).
+- Erasure sets contain 4–16 drives. Static endpoints support standalone and distributed Erasure and multiple Server Pools. See [erasure coding](https://openstor.dev/topics/erasure/), [distributed deployment](https://openstor.dev/topics/distributed/), and [service limits](https://openstor.dev/topics/limits/).
 
 ## Verify
 
@@ -117,19 +117,21 @@ Use the root credentials configured at startup. Other S3 clients and the OpenSto
 
 ## Documentation
 
-- [Documentation index](./docs/documentation.md)
-- [Docker guide](./docs/docker/README.md)
-- [Erasure coding](./docs/erasure/README.md)
-- [Distributed deployment](./docs/distributed/README.md)
-- [Users and IAM](./docs/multi-user/README.md)
-- [Temporary credentials (STS)](./docs/sts/README.md)
-- [Bucket notifications (Webhook)](./docs/bucket/notifications/README.md)
-- [Replication](./docs/bucket/replication/README.md)
-- [Versioning](./docs/bucket/versioning/README.md)
-- [Lifecycle](./docs/bucket/lifecycle/README.md)
-- [Retention](./docs/bucket/retention/README.md)
-- [Security](./docs/security/README.md)
+- [Documentation index](https://openstor.dev/topics/)
+- [Docker guide](https://openstor.dev/topics/docker/)
+- [Erasure coding](https://openstor.dev/topics/erasure/)
+- [Distributed deployment](https://openstor.dev/topics/distributed/)
+- [Users and IAM](https://openstor.dev/topics/multi-user/)
+- [Temporary credentials (STS)](https://openstor.dev/topics/sts/)
+- [Bucket notifications (Webhook)](https://openstor.dev/topics/notifications/)
+- [Replication](https://openstor.dev/topics/replication/)
+- [Versioning](https://openstor.dev/topics/versioning/)
+- [Lifecycle](https://openstor.dev/topics/lifecycle/)
+- [Retention](https://openstor.dev/topics/retention/)
+- [Security](https://openstor.dev/topics/security/)
 - [Contributing](./CONTRIBUTING.md)
+- [Kubernetes and Helm chart](https://openstor.dev/topics/charts/)
+- [Migration from MinIO](https://openstor.dev/topics/migrator/)
 - [Release verification](./docs/releasing.md)
 
 Historical release and review records are kept under `docs/releases/` and related evidence directories but are not part of current navigation or release archives.

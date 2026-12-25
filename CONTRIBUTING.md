@@ -1,6 +1,6 @@
 # Contributing to OpenStor
 
-Start with the [project README](README.md), [documentation index](docs/documentation.md)
+Start with the [project README](README.md), [documentation index](https://openstor.dev/topics/)
 and [security reporting policy](SECURITY.md). Report suspected vulnerabilities
 privately through that policy. This guide describes this fork's workflow;
 upstream OpenStor instructions may refer to different commands, APIs or dependencies.
@@ -16,8 +16,11 @@ upstream OpenStor instructions may refer to different commands, APIs or dependen
   outside this server repository. See the [OpenStor Console guide](https://github.com/openstor/openstor-cli/blob/main/docs/console.md).
 - `buildscripts/`, `.github/workflows/` and `testdata/cli/` define checks, release
   tooling and the CLI compatibility contract.
-- `docs/` and `docs/zh_CN/` contain operational guides and translations;
-  `mint/` contains separate client compatibility harnesses.
+- User-facing operational guides and translations live in the sibling
+  [OpenStor Website](https://github.com/openstor/website) repository
+  (`content/topics/`); `docs/` here keeps code-coupled records such as
+  release notes, design notes, acknowledgments, and security evidence.
+- `mint/` contains separate client compatibility harnesses.
 
 ## Toolchain and local build
 
@@ -76,7 +79,7 @@ that input may skip their real-binary cases. Consult
 
 For CLI behavior changes, use the archived contract and fixture checks in
 [CLI compatibility CI](.github/workflows/go.yml) and read the
-[CLI migration notes](docs/documentation.md). Do not regenerate a baseline merely
+[CLI migration notes](https://openstor.dev/topics/). Do not regenerate a baseline merely
 to hide a compatibility failure.
 
 For Web Console changes, follow the contribution and test instructions in
