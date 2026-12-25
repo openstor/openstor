@@ -57,6 +57,19 @@ func (s3 *Handler) isRequestPresignedSignatureV4(r *http.Request) bool {
 	return ok
 }
 
+// isRequestAnonymousUnsignedStreaming identifies the only streaming request
+// that may use bucket-policy authorization without a seed signature. Presign
+// credentials always require authentication, even when Authorization is absent.
+func (s3 *Handler) isRequestAnonymousUnsignedStreaming(r *http.Request) bool {
+	if r.Method != http.MethodPut || r.Header.Get(xhttp.AmzContentSha256) != unsignedPayloadTrailer {
+		return false
+	}
+	if _, ok := r.Header[xhttp.Authorization]; ok {
+		return false
+	}
+	return !s3.isRequestPresignedSignatureV4(r)
+}
+
 // Verify if request has AWS Post policy Signature Version '4'.
 //
 // SECURITY (CVE-2023-28434): use a strict media-type comparison via
@@ -561,8 +574,10 @@ func (s3 *Handler) isPutActionAllowed(ctx context.Context, atype authType, bucke
 	case authTypeUnknown:
 		return ErrSignatureVersionNotSupported
 	case authTypeStreamingSigned, authTypePresigned, authTypeSigned:
-		region := s3.Config.ServerRegion
-		cred, owner, s3Err = s3.getReqAccessKeyV4(r, region, serviceS3)
+		if atype != authTypeStreamingSigned || !s3.isRequestAnonymousUnsignedStreaming(r) {
+			region := s3.Config.ServerRegion
+			cred, owner, s3Err = s3.getReqAccessKeyV4(r, region, serviceS3)
+		}
 	}
 	if s3Err != ErrNone {
 		return s3Err

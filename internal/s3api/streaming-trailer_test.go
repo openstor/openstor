@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -28,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	s3signer "github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -56,6 +58,7 @@ type streamingTrailerFixtureOptions struct {
 	requestTime             time.Time
 	credentials             auth.Credentials
 	requestURL              string
+	omitAuthorization       bool
 }
 
 func newStreamingTrailerTestHandler() *Handler {
@@ -144,8 +147,10 @@ func newStreamingTrailerRequest(t *testing.T, marker string, payload []byte, opt
 	canonical := api.getCanonicalRequest(extracted, marker, req.URL.Query().Encode(), req.URL.Path, req.Method)
 	stringToSign := api.getStringToSign(canonical, requestTime, requestTime.Format(yyyymmdd)+"/"+trailerTestRegion+"/s3/aws4_request")
 	seed := api.getSignature(signingKey, stringToSign)
-	req.Header.Set(xhttp.Authorization, fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s",
-		credentials.AccessKey, requestTime.Format(yyyymmdd)+"/"+trailerTestRegion+"/s3/aws4_request", signedHeaders, seed))
+	if !opts.omitAuthorization {
+		req.Header.Set(xhttp.Authorization, fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s",
+			credentials.AccessKey, requestTime.Format(yyyymmdd)+"/"+trailerTestRegion+"/s3/aws4_request", signedHeaders, seed))
+	}
 
 	var body bytes.Buffer
 	previous := seed
@@ -509,5 +514,220 @@ func testAPIPutObjectStreamingTrailerHandler(obj types.ObjectLayer, instanceType
 				t.Fatalf("committed content = %q, want decoded payload %q", decoded, payload)
 			}
 		})
+	}
+}
+
+func TestAPIStreamingTrailerAuthentication(t *testing.T) {
+	ExecObjectLayerAPITest(t, testAPIStreamingTrailerAuthentication, []string{"PutObjectPart", "PutObject"})
+}
+
+func testAPIStreamingTrailerAuthentication(obj types.ObjectLayer, instanceType, bucketName string, apiRouter http.Handler,
+	credentials auth.Credentials, t *testing.T) {
+	policyData, err := json.Marshal(getAnonWriteOnlyObjectPolicy(bucketName, "public-*"))
+	if err != nil {
+		t.Fatalf("marshal anonymous write policy: %v", err)
+	}
+	if err = globalBucketMetadataSys.Update(bucketName, bucketPolicyConfig, policyData); err != nil {
+		t.Fatalf("install anonymous write policy: %v", err)
+	}
+
+	payload := []byte("abc")
+	validChecksum := trailerTestCRC32C(payload)
+	operations := []struct {
+		name      string
+		multipart bool
+	}{
+		{name: "PutObject"},
+		{name: "UploadPart", multipart: true},
+	}
+	tests := []struct {
+		name         string
+		keyPrefix    string
+		mode         string
+		marker       string
+		trailerValue string
+		wantStatus   int
+		reject       bool
+		committed    bool
+	}{
+		{
+			name:         "anonymous unsigned trailer commits through public bucket policy",
+			keyPrefix:    "public-anonymous-valid",
+			mode:         "anonymous",
+			marker:       trailerTestUnsignedMarker,
+			trailerValue: validChecksum,
+			wantStatus:   http.StatusOK,
+			committed:    true,
+		},
+		{
+			name:         "anonymous unsigned trailer is denied on private object",
+			keyPrefix:    "private-anonymous-denied",
+			mode:         "anonymous",
+			marker:       trailerTestUnsignedMarker,
+			trailerValue: validChecksum,
+			wantStatus:   http.StatusForbidden,
+		},
+		{
+			name:         "anonymous unsigned invalid trailer does not commit",
+			keyPrefix:    "public-anonymous-invalid-digest",
+			mode:         "anonymous",
+			marker:       trailerTestUnsignedMarker,
+			trailerValue: trailerTestCRC32C([]byte("wrong")),
+			wantStatus:   http.StatusBadRequest,
+		},
+		{
+			name:         "query credential without signature cannot authorize unsigned trailer",
+			keyPrefix:    "private-credential-only",
+			mode:         "credential-only",
+			marker:       trailerTestUnsignedMarker,
+			trailerValue: validChecksum,
+			reject:       true,
+		},
+		{
+			name:         "stripped presigned signature cannot authorize unsigned trailer",
+			keyPrefix:    "private-stripped-presign",
+			mode:         "stripped-presign",
+			marker:       trailerTestUnsignedMarker,
+			trailerValue: validChecksum,
+			reject:       true,
+		},
+		{
+			name:         "tampered presigned signature cannot authorize unsigned trailer",
+			keyPrefix:    "private-tampered-presign",
+			mode:         "tampered-presign",
+			marker:       trailerTestUnsignedMarker,
+			trailerValue: validChecksum,
+			reject:       true,
+		},
+		{
+			name:       "ordinary valid presigned PUT still commits",
+			keyPrefix:  "private-ordinary-presign",
+			mode:       "ordinary-presign",
+			wantStatus: http.StatusOK,
+			committed:  true,
+		},
+		{
+			name:         "signed streaming without Authorization remains rejected on public object",
+			keyPrefix:    "public-signed-missing-authorization",
+			mode:         "anonymous",
+			marker:       trailerTestSignedMarker,
+			trailerValue: validChecksum,
+			reject:       true,
+		},
+	}
+
+	for _, operation := range operations {
+		for _, tc := range tests {
+			t.Run(instanceType+"/"+operation.name+"/"+tc.name, func(t *testing.T) {
+				ctx := context.Background()
+				key := tc.keyPrefix + "-" + strings.ToLower(operation.name)
+				target := getPutObjectURL("", bucketName, key)
+				uploadID := ""
+				if operation.multipart {
+					uploadID, err = obj.NewMultipartUpload(ctx, bucketName, key, types.ObjectOptions{})
+					if err != nil {
+						t.Fatalf("NewMultipartUpload: %v", err)
+					}
+					target = getPutObjectPartURL("", bucketName, key, uploadID, "1")
+				}
+
+				requestTime := types.UTCNow()
+				var req *http.Request
+				if tc.mode == "ordinary-presign" {
+					req, err = newTestRequest(http.MethodPut, target, int64(len(payload)), bytes.NewReader(payload))
+					if err == nil {
+						req = s3signer.PreSignV4(*req, credentials.AccessKey, credentials.SecretKey, "", globalServerRegion, 60)
+					}
+				} else {
+					req, _ = newStreamingTrailerRequest(t, tc.marker, payload, streamingTrailerFixtureOptions{
+						trailerValue:      tc.trailerValue,
+						requestTime:       requestTime,
+						credentials:       credentials,
+						requestURL:        target,
+						omitAuthorization: true,
+					})
+					switch tc.mode {
+					case "credential-only":
+						query := req.URL.Query()
+						query.Set(xhttp.AmzCredential, credentials.AccessKey+"/"+getScope(requestTime, globalServerRegion))
+						req.URL.RawQuery = query.Encode()
+					case "stripped-presign", "tampered-presign":
+						req = s3signer.PreSignV4(*req, credentials.AccessKey, credentials.SecretKey, "", globalServerRegion, 60)
+						query := req.URL.Query()
+						if tc.mode == "stripped-presign" {
+							query.Del(xhttp.AmzSignature)
+						} else {
+							query.Set(xhttp.AmzSignature, strings.Repeat("0", 64))
+						}
+						req.URL.RawQuery = query.Encode()
+					}
+				}
+				if err != nil {
+					t.Fatalf("create request: %v", err)
+				}
+
+				rec := httptest.NewRecorder()
+				apiRouter.ServeHTTP(rec, req)
+				if tc.reject {
+					if rec.Code != http.StatusBadRequest && rec.Code != http.StatusForbidden {
+						t.Errorf("PUT status = %d, want authentication rejection; response: %s", rec.Code, rec.Body.String())
+					}
+				} else if rec.Code != tc.wantStatus {
+					t.Errorf("PUT status = %d, want %d; response: %s", rec.Code, tc.wantStatus, rec.Body.String())
+				}
+
+				if !tc.committed {
+					if operation.multipart {
+						parts, listErr := obj.ListObjectParts(ctx, bucketName, key, uploadID, 0, types.MaxPartsList, types.ObjectOptions{})
+						if listErr != nil {
+							t.Fatalf("ListObjectParts after rejection: %v", listErr)
+						}
+						if len(parts.Parts) != 0 {
+							t.Errorf("rejected upload committed parts: %+v", parts.Parts)
+						}
+					}
+					assertTrailerObjectAbsent(t, obj, bucketName, key)
+					return
+				}
+				if rec.Code != http.StatusOK {
+					return
+				}
+
+				if operation.multipart {
+					parts, listErr := obj.ListObjectParts(ctx, bucketName, key, uploadID, 0, types.MaxPartsList, types.ObjectOptions{})
+					if listErr != nil {
+						t.Fatalf("ListObjectParts after commit: %v", listErr)
+					}
+					if len(parts.Parts) != 1 || parts.Parts[0].Size != int64(len(payload)) {
+						t.Fatalf("committed parts = %+v, want one %d-byte part", parts.Parts, len(payload))
+					}
+					if _, completeErr := obj.CompleteMultipartUpload(ctx, bucketName, key, uploadID, []types.CompletePart{
+						{PartNumber: 1, ETag: parts.Parts[0].ETag},
+					}, types.ObjectOptions{}); completeErr != nil {
+						t.Fatalf("CompleteMultipartUpload: %v", completeErr)
+					}
+				}
+				assertStreamingTrailerCommittedPayload(t, obj, bucketName, key, payload)
+			})
+		}
+	}
+}
+
+func assertStreamingTrailerCommittedPayload(t *testing.T, obj types.ObjectLayer, bucket, key string, payload []byte) {
+	t.Helper()
+	reader, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, nil, types.ReadLock, types.ObjectOptions{})
+	if err != nil {
+		t.Fatalf("get committed object: %v", err)
+	}
+	decoded, readErr := io.ReadAll(reader)
+	closeErr := reader.Close()
+	if readErr != nil {
+		t.Fatalf("read committed object: %v", readErr)
+	}
+	if closeErr != nil {
+		t.Fatalf("close committed object: %v", closeErr)
+	}
+	if !bytes.Equal(decoded, payload) {
+		t.Fatalf("committed content = %q, want decoded payload %q", decoded, payload)
 	}
 }

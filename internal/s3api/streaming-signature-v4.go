@@ -209,7 +209,7 @@ func (s3 *Handler) newSignV4ChunkedReader(req *http.Request) (io.ReadCloser, API
 		region        string
 		seedDate      time.Time
 	)
-	if payload == unsignedPayloadTrailer && req.Header.Get(xhttp.Authorization) == "" {
+	if s3.isRequestAnonymousUnsignedStreaming(req) {
 		region = s3.Config.ServerRegion
 	} else {
 		var errCode APIErrorCode
