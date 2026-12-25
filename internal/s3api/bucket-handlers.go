@@ -298,10 +298,11 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	// Authenticate signed requests before decoding XML. Per-item authorization
-	// remains later because each entry selects its own version and ETag conditions.
+	// Authenticate signed requests and validate session claims before request
+	// integrity or XML processing. Per-item authorization remains later because
+	// each entry selects its own version and ETag conditions.
 	if api.getRequestAuthType(r) != authTypeAnonymous {
-		if s3Error := api.isReqAuthenticated(ctx, r, api.Config.ServerRegion, serviceS3); s3Error != ErrNone {
+		if _, _, _, s3Error := api.validateSignature(api.getRequestAuthType(r), r); s3Error != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 			return
 		}
@@ -881,9 +882,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	checksumRequest := new(http.Request)
-	*checksumRequest = *r
-	checksumRequest.Header = http.Header(formValues).Clone()
+	checksumRequest := postObjectChecksumRequest(r, formValues)
 	checksumStream, checksumReader, checksumErr := newObjectChecksumStream(checksumRequest, fileBody)
 	if checksumErr != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumErr), r.URL)

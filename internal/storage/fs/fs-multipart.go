@@ -332,14 +332,29 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		return pi, types.IncompleteBody{Bucket: bucket, Object: object}
 	}
 
+	var (
+		metadataPath      string
+		originalMetadata  []byte
+		metadataFinalized bool
+	)
 	if r.FinalizeMetadata != nil {
-		metadataPath := types.PathJoin(uploadIDDir, fs.metaJSONFile)
-		metadataBytes, readErr := xioutil.ReadFile(metadataPath)
-		if readErr != nil {
-			return pi, types.ToObjectErr(readErr, bucket, object, uploadID)
+		// Serialize the complete read/finalize/write/rename transaction with
+		// other writers for this object. Atomic replacement keeps lock-free
+		// metadata readers from observing a truncated document.
+		uploadLock := fs.NewNSLock(bucket, object)
+		ctx, err = uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
+		if err != nil {
+			return pi, types.ToObjectErr(err, bucket, object, uploadID)
+		}
+		defer uploadLock.Unlock()
+
+		metadataPath = types.PathJoin(uploadIDDir, fs.metaJSONFile)
+		originalMetadata, err = xioutil.ReadFile(metadataPath)
+		if err != nil {
+			return pi, types.ToObjectErr(err, bucket, object, uploadID)
 		}
 		var fsMeta fsMetaV1
-		if err = json.Unmarshal(metadataBytes, &fsMeta); err != nil {
+		if err = json.Unmarshal(originalMetadata, &fsMeta); err != nil {
 			return pi, types.ToObjectErr(err, bucket, object, uploadID)
 		}
 		if fsMeta.Meta == nil {
@@ -348,12 +363,14 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		if err = r.Finalize(fsMeta.Meta); err != nil {
 			return pi, types.ToObjectErr(err, bucket, object, uploadID)
 		}
-		if metadataBytes, err = json.Marshal(fsMeta); err != nil {
+		metadataBytes, marshalErr := json.Marshal(fsMeta)
+		if marshalErr != nil {
+			return pi, types.ToObjectErr(marshalErr, bucket, object, uploadID)
+		}
+		if err = writeFSMetadataAtomic(metadataPath, metadataBytes); err != nil {
 			return pi, types.ToObjectErr(err, bucket, object, uploadID)
 		}
-		if err = os.WriteFile(metadataPath, metadataBytes, 0644); err != nil {
-			return pi, types.ToObjectErr(err, bucket, object, uploadID)
-		}
+		metadataFinalized = true
 	}
 
 	etag := r.MD5CurrentHexString()
@@ -366,6 +383,11 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 
 	// Make sure not to create parent directories if they don't exist - the upload might have been aborted.
 	if err = fs.fsSimpleRenameFile(ctx, tmpPartPath, partPath); err != nil {
+		if metadataFinalized {
+			if restoreErr := writeFSMetadataAtomic(metadataPath, originalMetadata); restoreErr != nil {
+				return pi, types.ToObjectErr(errors.Join(err, fmt.Errorf("restore multipart metadata: %w", restoreErr)), bucket, object, uploadID)
+			}
+		}
 		if err == types.ErrFileNotFound || err == types.ErrFileAccessDenied {
 			return pi, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 		}

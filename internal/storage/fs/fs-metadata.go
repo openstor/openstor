@@ -32,6 +32,7 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/lock"
 	"github.com/openstor/openstor/pkg/mimedb"
+	"github.com/openstor/openstor/pkg/safe"
 )
 
 // FS format, and object metadata.
@@ -199,6 +200,19 @@ func (m fsMetaV1) ToObjectInfo(bucket, object string, fi os.FileInfo, defaultSto
 
 	// Success..
 	return objInfo
+}
+
+// writeFSMetadataAtomic publishes complete JSON through the existing safe-file
+// mechanism, so unlocked readers see either the old or new document.
+func writeFSMetadataAtomic(path string, data []byte) error {
+	file, err := safe.CreateFile(path)
+	if err != nil {
+		return err
+	}
+	if _, err = file.Write(data); err != nil {
+		return err
+	}
+	return file.Close()
 }
 
 func (m *fsMetaV1) WriteTo(lk *lock.LockedFile) (n int64, err error) {

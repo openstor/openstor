@@ -38,8 +38,25 @@ var objectChecksumWriteVectors = []objectChecksumWriteVector{
 
 func objectChecksumWriteRequest(t *testing.T, target string, payload []byte, credentials auth.Credentials, headers map[string]string) *http.Request {
 	t.Helper()
-	req, err := newTestSignedRequestV4(http.MethodPut, target, int64(len(payload)), bytes.NewReader(payload), credentials.AccessKey, credentials.SecretKey, headers)
+	headerValues := make(http.Header, len(headers))
+	for name, value := range headers {
+		headerValues.Set(name, value)
+	}
+	return objectChecksumWriteRequestHeaderValues(t, target, payload, credentials, headerValues)
+}
+
+func objectChecksumWriteRequestHeaderValues(t *testing.T, target string, payload []byte, credentials auth.Credentials, headers http.Header) *http.Request {
+	t.Helper()
+	req, err := newTestRequest(http.MethodPut, target, int64(len(payload)), bytes.NewReader(payload))
 	if err != nil {
+		t.Fatal(err)
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
 		t.Fatal(err)
 	}
 	return req
@@ -197,6 +214,31 @@ func assertObjectChecksumWriteNoCommit(t *testing.T, obj types.ObjectLayer, buck
 	if _, ok := info.UserDefined[checksum.ChecksumMetadataKey]; ok {
 		t.Fatalf("rejected request persisted checksum metadata: %#v", info.UserDefined)
 	}
+}
+
+func TestObjectChecksumWriteDuplicateHeadersNoCommit(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			headers http.Header
+		}{
+			{name: "repeated-selector", headers: http.Header{"x-amz-sdk-checksum-algorithm": {"CRC32C", "CRC32C"}}},
+			{name: "comma-selector", headers: http.Header{"x-amz-sdk-checksum-algorithm": {"CRC32C,CRC32C"}}},
+			{name: "repeated-digest", headers: http.Header{"x-amz-checksum-crc32c": {"4waSgw==", "4waSgw=="}}},
+			{name: "comma-digest", headers: http.Header{"x-amz-checksum-crc32c": {"4waSgw==,4waSgw=="}}},
+		} {
+			t.Run(backend+"/"+tc.name, func(t *testing.T) {
+				key := "duplicate-" + tc.name
+				req := objectChecksumWriteRequestHeaderValues(t, getPutObjectURL("", bucket, key), []byte("123456789"), credentials, tc.headers)
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, req)
+				if response.Code != http.StatusBadRequest || objectLockSecurityErrorCode(t, response) != "InvalidRequest" {
+					t.Fatalf("response = %d %s, want duplicate-selection InvalidRequest", response.Code, response.Body.String())
+				}
+				assertObjectChecksumWriteNoCommit(t, obj, bucket, key, "")
+			})
+		}
+	}, []string{"PutObject"})
 }
 
 func TestObjectChecksumWriteMismatchNoCommit(t *testing.T) {

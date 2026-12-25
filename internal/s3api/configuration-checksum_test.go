@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -55,6 +56,8 @@ func configurationChecksumRequest(t *testing.T, method, target, body, integrity 
 	case "malformed":
 		req.Header.Del(xhttp.ContentMD5)
 		req.Header.Set("x-amz-checksum-crc32c", "not-base64!")
+	case "malformed-content-md5":
+		req.Header.Set(xhttp.ContentMD5, "not-base64!")
 	case "mismatch":
 		req.Header.Del(xhttp.ContentMD5)
 		req.Header.Set("x-amz-checksum-crc32c", trailerTestCRC32C([]byte("different body")))
@@ -74,9 +77,29 @@ func configurationChecksumRequest(t *testing.T, method, target, body, integrity 
 		req.Header.Set("x-amz-sdk-checksum-algorithm", "SHA256")
 		req.Header.Set("x-amz-checksum-algorithm", "CRC32C")
 		req.Header.Set("x-amz-checksum-crc32c", trailerTestCRC32C([]byte(body)))
+	case "repeated-selector":
+		req.Header.Del(xhttp.ContentMD5)
+		req.Header.Add("x-amz-sdk-checksum-algorithm", "CRC32C")
+		req.Header.Add("x-amz-sdk-checksum-algorithm", "CRC32C")
+		req.Header.Set("x-amz-checksum-crc32c", trailerTestCRC32C([]byte(body)))
+	case "comma-selector":
+		req.Header.Del(xhttp.ContentMD5)
+		req.Header.Set("x-amz-sdk-checksum-algorithm", "CRC32C,CRC32C")
+		req.Header.Set("x-amz-checksum-crc32c", trailerTestCRC32C([]byte(body)))
+	case "repeated-digest":
+		req.Header.Del(xhttp.ContentMD5)
+		req.Header.Add("x-amz-checksum-crc32c", trailerTestCRC32C([]byte(body)))
+		req.Header.Add("x-amz-checksum-crc32c", trailerTestCRC32C([]byte(body)))
+	case "comma-digest":
+		req.Header.Del(xhttp.ContentMD5)
+		digest := trailerTestCRC32C([]byte(body))
+		req.Header.Set("x-amz-checksum-crc32c", digest+","+digest)
 	default:
 		req.Header.Del(xhttp.ContentMD5)
 		req.Header.Set("x-amz-checksum-crc32c", trailerTestCRC32C([]byte(body)))
+	}
+	if credentials.SessionToken != "" {
+		req.Header.Set(xhttp.AmzSecurityToken, credentials.SessionToken)
 	}
 	if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
 		t.Fatal(err)
@@ -178,6 +201,10 @@ func TestConfigurationChecksumEndpoints(t *testing.T) {
 			{integrity: "unknown-selector", wantCode: "InvalidDigest"},
 			{integrity: "conflicting-selector", wantCode: "InvalidRequest"},
 			{integrity: "multiple-selectors", wantCode: "InvalidRequest"},
+			{integrity: "repeated-selector", wantCode: "InvalidRequest"},
+			{integrity: "comma-selector", wantCode: "InvalidRequest"},
+			{integrity: "repeated-digest", wantCode: "InvalidRequest"},
+			{integrity: "comma-digest", wantCode: "InvalidRequest"},
 			{integrity: "unknown", wantCode: "InvalidDigest"},
 			{integrity: "malformed", wantCode: "InvalidDigest"},
 			{integrity: "mismatch", wantCode: "BadDigest"},
@@ -208,6 +235,64 @@ func TestConfigurationChecksumEndpoints(t *testing.T) {
 					}
 				})
 			}
+		}
+	}, nil)
+}
+
+func TestConfigurationChecksumDeleteObjectsValidatesSessionBeforeIntegrityAndXML(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		key := "session-authentication-before-integrity-and-xml"
+		if _, err := obj.PutObject(context.Background(), bucket, key, mustGetPutObjReader(t, strings.NewReader("keep"), 4, "", ""), types.ObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+
+		expiredToken, err := auth.JWTSignWithAccessKey("delete-expired-token", map[string]interface{}{
+			"exp":       time.Now().Add(-time.Hour).Unix(),
+			"sa-policy": "inherited-policy",
+		}, serverState.activeCred.SecretKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expired := auth.Credentials{
+			AccessKey:    "delete-expired-token",
+			SecretKey:    "delete-expired-token-secret",
+			SessionToken: expiredToken,
+			Expiration:   time.Now().Add(time.Hour),
+			Status:       auth.AccountOn,
+		}
+		serverState.iam.InitStore(obj)
+		if err := serverState.iam.SetTempUser(expired.AccessKey, expired, ""); err != nil {
+			t.Fatal(err)
+		}
+		invalid := credentials
+		invalid.SessionToken = "invalid-session-token"
+
+		body := `<Delete><Object><Key>` + key + `</Key>`
+		for _, tc := range []struct {
+			name        string
+			target      string
+			method      string
+			credentials auth.Credentials
+			integrity   string
+			wantCode    string
+		}{
+			{name: "invalid-token-malformed-xml", target: getDeleteMultipleObjectsURL("", bucket), method: http.MethodPost, credentials: invalid, integrity: "content-md5", wantCode: "InvalidTokenId"},
+			{name: "invalid-token-malformed-integrity", target: getDeleteMultipleObjectsURL("", bucket), method: http.MethodPost, credentials: invalid, integrity: "malformed", wantCode: "InvalidTokenId"},
+			{name: "expired-token-malformed-xml", target: getDeleteMultipleObjectsURL("", bucket), method: http.MethodPost, credentials: expired, integrity: "content-md5", wantCode: "AccessDenied"},
+			{name: "expired-token-malformed-integrity", target: getDeleteMultipleObjectsURL("", bucket), method: http.MethodPost, credentials: expired, integrity: "malformed", wantCode: "AccessDenied"},
+			{name: "lifecycle-invalid-token-malformed-content-md5", target: "/" + bucket + "?lifecycle", method: http.MethodPut, credentials: invalid, integrity: "malformed-content-md5", wantCode: "InvalidTokenId"},
+		} {
+			t.Run(backend+"/"+tc.name, func(t *testing.T) {
+				req := configurationChecksumRequest(t, tc.method, tc.target, body, tc.integrity, tc.credentials)
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, req)
+				if response.Code != http.StatusForbidden || objectLockSecurityErrorCode(t, response) != tc.wantCode {
+					t.Fatalf("response = %d %s, want %s before integrity/XML processing", response.Code, response.Body.String(), tc.wantCode)
+				}
+				if _, err := obj.GetObjectInfo(context.Background(), bucket, key, types.ObjectOptions{}); err != nil {
+					t.Fatalf("authentication failure deleted object: %v", err)
+				}
+			})
 		}
 	}, nil)
 }

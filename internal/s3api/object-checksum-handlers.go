@@ -54,8 +54,16 @@ func checksumDigestHeaders(headers http.Header) (map[checksum.Algorithm][]string
 
 func checksumHeaderValues(headers http.Header, name string) (values []string) {
 	for existing, entries := range headers {
-		if strings.EqualFold(existing, name) {
-			values = append(values, entries...)
+		if !strings.EqualFold(existing, name) {
+			continue
+		}
+		for _, entry := range entries {
+			// Go preserves repeated HTTP lines as separate slice entries and
+			// their canonical comma-joined form as one entry. Split both forms
+			// so duplicate selectors and digests cannot become ambiguous.
+			for _, value := range strings.Split(entry, ",") {
+				values = append(values, strings.TrimSpace(value))
+			}
 		}
 	}
 	return values
@@ -66,6 +74,9 @@ func parseChecksumSelector(headers http.Header, name string) (checksum.Algorithm
 	if len(values) == 0 {
 		return checksum.AlgorithmNone, false, ErrNone
 	}
+	if len(values) > 1 {
+		return checksum.AlgorithmNone, false, ErrInvalidRequest
+	}
 	if len(values) != 1 || values[0] == "" {
 		return checksum.AlgorithmNone, false, ErrInvalidDigest
 	}
@@ -74,6 +85,25 @@ func parseChecksumSelector(headers http.Header, name string) (checksum.Algorithm
 		return checksum.AlgorithmNone, false, ErrInvalidDigest
 	}
 	return algorithm, true, ErrNone
+}
+
+// postObjectChecksumRequest preserves actual HTTP checksum headers and adds
+// supported POST form fields as additional values. The shared parser then
+// rejects duplicate or conflicting selections across either source.
+func postObjectChecksumRequest(r *http.Request, formValues map[string][]string) *http.Request {
+	checksumRequest := new(http.Request)
+	*checksumRequest = *r
+	checksumRequest.Header = r.Header.Clone()
+	for name, values := range formValues {
+		lower := strings.ToLower(name)
+		if lower != amzSDKChecksumAlgorithm && !strings.HasPrefix(lower, "x-amz-checksum-") {
+			continue
+		}
+		for _, value := range values {
+			checksumRequest.Header.Add(name, value)
+		}
+	}
+	return checksumRequest
 }
 
 func parseObjectChecksumSelection(r *http.Request) (objectChecksumSelection, APIErrorCode) {

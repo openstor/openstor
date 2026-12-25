@@ -285,7 +285,7 @@ func (s3 *Handler) checkRequestAuthTypeCredential(ctx context.Context, r *http.R
 		case policy.GetBucketLocationAction, policy.ListAllMyBucketsAction:
 			region = ""
 		}
-		if s3Err = s3.isReqAuthenticated(ctx, r, region, serviceS3); s3Err != ErrNone {
+		if s3Err = s3.reqSignatureV4Verify(r, region, serviceS3); s3Err != ErrNone {
 			return cred, owner, s3Err
 		}
 		cred, owner, s3Err = s3.getReqAccessKeyV4(r, region, serviceS3)
@@ -298,6 +298,11 @@ func (s3 *Handler) checkRequestAuthTypeCredential(ctx context.Context, r *http.R
 	claims, s3Err = s3.checkClaimsFromToken(r, cred)
 	if s3Err != ErrNone {
 		return cred, owner, s3Err
+	}
+	if authType := s3.getRequestAuthType(r); authType == authTypeSigned || authType == authTypePresigned {
+		if s3Err = s3.installRequestIntegrityReader(ctx, r); s3Err != ErrNone {
+			return cred, owner, s3Err
+		}
 	}
 
 	// LocationConstraint is valid only for CreateBucketAction.
@@ -466,7 +471,13 @@ func (s3 *Handler) isReqAuthenticated(ctx context.Context, r *http.Request, regi
 	if errCode := s3.reqSignatureV4Verify(r, region, stype); errCode != ErrNone {
 		return errCode
 	}
+	return s3.installRequestIntegrityReader(ctx, r)
+}
 
+// installRequestIntegrityReader installs payload verification after request
+// authentication. Session credentials and claims can therefore be rejected
+// before malformed integrity input or XML determines the response.
+func (s3 *Handler) installRequestIntegrityReader(ctx context.Context, r *http.Request) (s3Error APIErrorCode) {
 	clientETag, err := etag.FromContentMD5(r.Header)
 	if err != nil {
 		return ErrInvalidDigest
@@ -552,7 +563,7 @@ func (s3 *Handler) validateSignature(atype authType, r *http.Request) (auth.Cred
 		return cred, owner, nil, ErrSignatureVersionNotSupported
 	case authTypePresigned, authTypeSigned:
 		region := s3.Config.ServerRegion
-		if s3Err = s3.isReqAuthenticated(s3.Context, r, region, serviceS3); s3Err != ErrNone {
+		if s3Err = s3.reqSignatureV4Verify(r, region, serviceS3); s3Err != ErrNone {
 			return cred, owner, nil, s3Err
 		}
 		cred, owner, s3Err = s3.getReqAccessKeyV4(r, region, serviceS3)
@@ -564,6 +575,11 @@ func (s3 *Handler) validateSignature(atype authType, r *http.Request) (auth.Cred
 	claims, s3Err := s3.checkClaimsFromToken(r, cred)
 	if s3Err != ErrNone {
 		return cred, owner, nil, s3Err
+	}
+	if atype == authTypePresigned || atype == authTypeSigned {
+		if s3Err = s3.installRequestIntegrityReader(s3.Context, r); s3Err != ErrNone {
+			return cred, owner, nil, s3Err
+		}
 	}
 
 	return cred, owner, claims, ErrNone

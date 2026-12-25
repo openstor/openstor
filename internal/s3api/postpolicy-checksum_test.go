@@ -46,19 +46,29 @@ func TestPostPolicyChecksumWrite(t *testing.T) {
 		for _, tc := range []struct {
 			name      string
 			fields    map[string]string
+			headers   map[string]string
 			algorithm string
 			header    string
 			digest    string
 			wantCode  string
 		}{
 			{name: "default", algorithm: "CRC64NVME", header: "x-amz-checksum-crc64nvme", digest: "rosUhgp5mIg="},
-			{name: "selected", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, algorithm: "CRC32C", header: "x-amz-checksum-crc32c", digest: "4waSgw=="},
-			{name: "mismatch", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": trailerTestCRC32C([]byte("wrong"))}, wantCode: "BadDigest"},
-			{name: "malformed", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "SHA256", "x-amz-checksum-sha256": "not-base64!"}, wantCode: "InvalidDigest"},
+			{name: "selected-form", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, algorithm: "CRC32C", header: "x-amz-checksum-crc32c", digest: "4waSgw=="},
+			{name: "selected-header", headers: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, algorithm: "CRC32C", header: "x-amz-checksum-crc32c", digest: "4waSgw=="},
+			{name: "mismatch-form", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": trailerTestCRC32C([]byte("wrong"))}, wantCode: "BadDigest"},
+			{name: "mismatch-header", headers: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": trailerTestCRC32C([]byte("wrong"))}, wantCode: "BadDigest"},
+			{name: "malformed-form", fields: map[string]string{"x-amz-sdk-checksum-algorithm": "SHA256", "x-amz-checksum-sha256": "not-base64!"}, wantCode: "InvalidDigest"},
+			{name: "malformed-header", headers: map[string]string{"x-amz-sdk-checksum-algorithm": "SHA256", "x-amz-checksum-sha256": "not-base64!"}, wantCode: "InvalidDigest"},
+			{name: "header-form-duplicate-selector", headers: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C"}, fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, wantCode: "InvalidRequest"},
+			{name: "header-form-conflicting-selector", headers: map[string]string{"x-amz-sdk-checksum-algorithm": "SHA256"}, fields: map[string]string{"x-amz-sdk-checksum-algorithm": "CRC32C", "x-amz-checksum-crc32c": "4waSgw=="}, wantCode: "InvalidRequest"},
+			{name: "header-form-duplicate-digest", headers: map[string]string{"x-amz-checksum-crc32c": "4waSgw=="}, fields: map[string]string{"x-amz-checksum-crc32c": "4waSgw=="}, wantCode: "InvalidRequest"},
 		} {
 			tt.Run(backend+"/"+tc.name, func(t *testing.T) {
 				key := "post-" + tc.name
 				req := postPolicyChecksumRequest(t, bucket, key, []byte("123456789"), tc.fields)
+				for name, value := range tc.headers {
+					req.Header.Set(name, value)
+				}
 				response := httptest.NewRecorder()
 				router.ServeHTTP(response, req)
 				objectName := key + "/upload.txt"

@@ -945,14 +945,6 @@ func (fs *FSObjects) defaultFsJSON(object string) fsMetaV1 {
 
 func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object string) (oi types.ObjectInfo, e error) {
 	fsMeta := fsMetaV1{}
-	if types.HasSuffix(object, types.SlashSeparator) {
-		fi, err := fs.fsStatDir(ctx, types.PathJoin(fs.fsPath, bucket, object))
-		if err != nil {
-			return oi, err
-		}
-		return fsMeta.ToObjectInfo(bucket, object, fi, fs.cfg.DefaultStorageClass), nil
-	}
-
 	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 	// Read `fs.json` to perhaps contend with
 	// parallel Put() operations.
@@ -984,8 +976,13 @@ func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object s
 		return oi, err
 	}
 
-	// Stat the file to get file size.
-	fi, err := fs.fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
+	// Stat the namespace entry to get file size and modification time.
+	var fi os.FileInfo
+	if types.HasSuffix(object, types.SlashSeparator) {
+		fi, err = fs.fsStatDir(ctx, types.PathJoin(fs.fsPath, bucket, object))
+	} else {
+		fi, err = fs.fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
+	}
 	if err != nil {
 		return oi, err
 	}
@@ -1000,14 +997,6 @@ func (fs *FSObjects) getObjectInfo(ctx context.Context, bucket, object string) (
 	}
 
 	fsMeta := fsMetaV1{}
-	if types.HasSuffix(object, types.SlashSeparator) {
-		fi, err := fs.fsStatDir(ctx, types.PathJoin(fs.fsPath, bucket, object))
-		if err != nil {
-			return oi, err
-		}
-		return fsMeta.ToObjectInfo(bucket, object, fi, fs.cfg.DefaultStorageClass), nil
-	}
-
 	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 	// Read `fs.json` to perhaps contend with
 	// parallel Put() operations.
@@ -1034,8 +1023,13 @@ func (fs *FSObjects) getObjectInfo(ctx context.Context, bucket, object string) (
 		return oi, err
 	}
 
-	// Stat the file to get file size.
-	fi, err := fs.fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
+	// Stat the namespace entry to get file size and modification time.
+	var fi os.FileInfo
+	if types.HasSuffix(object, types.SlashSeparator) {
+		fi, err = fs.fsStatDir(ctx, types.PathJoin(fs.fsPath, bucket, object))
+	} else {
+		fi, err = fs.fsStatFile(ctx, types.PathJoin(fs.fsPath, bucket, object))
+	}
 	if err != nil {
 		return oi, err
 	}
@@ -1204,6 +1198,23 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 		var fi os.FileInfo
 		if fi, err = fs.fsStatDir(ctx, types.PathJoin(fs.fsPath, bucket, object)); err != nil {
 			return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+		}
+		if bucket != types.OpenStorMetaBucket {
+			fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
+			wlk, lockErr := fs.rwPool.Write(fsMetaPath)
+			if lockErr != nil {
+				wlk, lockErr = fs.rwPool.Create(fsMetaPath)
+			}
+			if lockErr != nil {
+				return types.ObjectInfo{}, types.ToObjectErr(lockErr, bucket, object)
+			}
+			if _, err = fsMeta.WriteTo(wlk); err != nil {
+				wlk.Close()
+				return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+			}
+			if err = wlk.Close(); err != nil {
+				return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+			}
 		}
 		return fsMeta.ToObjectInfo(bucket, object, fi, fs.cfg.DefaultStorageClass), nil
 	}
