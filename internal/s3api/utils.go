@@ -124,7 +124,7 @@ func (s3 *Handler) isMaxAllowedPartSize(size int64) bool {
 
 // isMaxPartNumber - Check if part ID is greater than the maximum allowed ID.
 func (s3 *Handler) isMaxPartID(partID int) bool {
-	return partID > types.MaxPartID
+	return partID <= 0 || partID > types.MaxPartID
 }
 
 func (s3 *Handler) contains(slice interface{}, elem interface{}) bool {

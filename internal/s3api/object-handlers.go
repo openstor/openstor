@@ -1853,17 +1853,18 @@ func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request
 	uploadID := r.URL.Query().Get(xhttp.UploadID)
 	partIDString := r.URL.Query().Get(xhttp.PartNumber)
 
-	partID, err := strconv.Atoi(partIDString)
-	if err != nil {
+	partIDValue, err := strconv.ParseUint(partIDString, 10, 32)
+	if err != nil || partIDValue == 0 {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidPart), r.URL)
 		return
 	}
 
 	// check partID with maximum part ID for multipart objects
-	if api.isMaxPartID(partID) {
+	if partIDValue > types.MaxPartID {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidMaxParts), r.URL)
 		return
 	}
+	partID := int(partIDValue)
 
 	var srcOpts, dstOpts types.ObjectOptions
 	srcOpts, err = api.copySrcOpts(ctx, r, srcBucket, srcObject)
@@ -2057,7 +2058,7 @@ func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request
 		}
 		copy(objectEncryptionKey[:], key)
 
-		partEncryptionKey := objectEncryptionKey.DerivePartKey(uint32(partID))
+		partEncryptionKey := objectEncryptionKey.DerivePartKey(uint32(partIDValue))
 		encReader, err := sio.EncryptReader(reader, sio.Config{Key: partEncryptionKey[:], CipherSuites: fips.CipherSuitesDARE()})
 		if err != nil {
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
@@ -2176,17 +2177,18 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 	uploadID := r.URL.Query().Get(xhttp.UploadID)
 	partIDString := r.URL.Query().Get(xhttp.PartNumber)
 
-	partID, err := strconv.Atoi(partIDString)
-	if err != nil {
+	partIDValue, err := strconv.ParseUint(partIDString, 10, 32)
+	if err != nil || partIDValue == 0 {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidPart), r.URL)
 		return
 	}
 
 	// check partID with maximum part ID for multipart objects
-	if api.isMaxPartID(partID) {
+	if partIDValue > types.MaxPartID {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidMaxParts), r.URL)
 		return
 	}
+	partID := int(partIDValue)
 
 	var (
 		md5hex              = clientETag.String()
@@ -2299,7 +2301,7 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 		}
 		copy(objectEncryptionKey[:], key)
 
-		partEncryptionKey := objectEncryptionKey.DerivePartKey(uint32(partID))
+		partEncryptionKey := objectEncryptionKey.DerivePartKey(uint32(partIDValue))
 		in := io.Reader(hashReader)
 		if size > encryptBufferThreshold {
 			// The encryption reads in blocks of 64KB.

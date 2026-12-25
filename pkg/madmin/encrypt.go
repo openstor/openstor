@@ -24,6 +24,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 
 	"github.com/openstor/openstor/pkg/argon2"
 	"github.com/secure-io/sio-go"
@@ -90,8 +91,17 @@ func EncryptData(password string, data []byte) ([]byte, error) {
 	nonce := sioutil.MustRandom(stream.NonceSize())
 
 	// ciphertext = salt || AEAD ID | nonce | encrypted data
-	cLen := int64(len(salt)+1+len(nonce)+len(data)) + stream.Overhead(int64(len(data)))
-	ciphertext := bytes.NewBuffer(make([]byte, 0, cLen)) // pre-alloc correct length
+	payloadLen := int64(len(data))
+	overhead := stream.Overhead(payloadLen)
+	prefixLen := int64(len(salt) + 1 + len(nonce))
+	if overhead < 0 || payloadLen > math.MaxInt64-prefixLen || prefixLen+payloadLen > math.MaxInt64-overhead {
+		return nil, errors.New("madmin: encrypted data too large")
+	}
+	cLen := prefixLen + payloadLen + overhead
+	if cLen < 0 || cLen > int64(math.MaxInt) {
+		return nil, errors.New("madmin: encrypted data too large")
+	}
+	ciphertext := bytes.NewBuffer(make([]byte, 0, int(cLen))) // pre-alloc correct length
 
 	// Prefix the ciphertext with salt, AEAD ID and nonce
 	ciphertext.Write(salt)

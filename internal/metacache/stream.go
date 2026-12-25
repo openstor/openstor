@@ -453,7 +453,11 @@ func (r *Reader) ReadN(n int, inclDeleted, inclDirs bool, prefix string) (Entrie
 
 	var res Entries
 	if n > 0 {
-		res = make(Entries, 0, n)
+		capHint := n
+		if capHint > 1024 {
+			capHint = 1024
+		}
+		res = make(Entries, 0, capHint)
 	}
 	if prefix != "" {
 		if err := r.ForwardTo(prefix); err != nil {

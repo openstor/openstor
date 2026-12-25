@@ -36,9 +36,18 @@ type Group struct {
 	ctxErr    func() error
 }
 
+// maxTrackedErrors bounds the error slice allocated by WithNErrs.
+const maxTrackedErrors = 1 << 16
+
 // WithNErrs returns a new Group with length of errs slice upto nerrs,
 // upon Wait() errors are returned collected from all tasks.
 func WithNErrs(nerrs int) *Group {
+	if nerrs < 0 {
+		nerrs = 0
+	}
+	if nerrs > maxTrackedErrors {
+		nerrs = maxTrackedErrors
+	}
 	return &Group{errs: make([]error, nerrs), firstErr: -1}
 }
 

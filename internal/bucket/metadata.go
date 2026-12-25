@@ -383,7 +383,7 @@ func (b *BucketMetadata) Save(ctx context.Context, api types.ObjectLayer, kmsCon
 		return err
 	}
 
-	data := make([]byte, 4, b.Msgsize()+4)
+	data := make([]byte, 4)
 
 	// Initialize the header.
 	binary.LittleEndian.PutUint16(data[0:2], bucketMetadataFormat)

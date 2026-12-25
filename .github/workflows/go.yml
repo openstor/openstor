@@ -17,6 +17,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Cancel in-progress runs on the same ref to save CI minutes.
 concurrency:
   group: go-${{ github.workflow }}-${{ github.ref }}

@@ -212,6 +212,9 @@ func listObjects(ctx context.Context, obj types.ObjectLayer, bucket, prefix, mar
 	var nextMarker string
 
 	// List until maxKeys requested.
+	if maxKeys < 0 || maxKeys > types.MaxObjectList {
+		return loi, types.ErrInvalidArgument
+	}
 	g := errgroup.WithNErrs(maxKeys).WithConcurrency(10)
 	ctx, cancel := g.WithCancelOnError(ctx)
 	defer cancel()

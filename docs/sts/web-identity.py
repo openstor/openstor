@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import html
 import json
 import logging
 import urllib
@@ -69,7 +70,7 @@ def make_authorization_url():
 def callback():
     error = request.args.get('error', '')
     if error:
-        return "Error: " + error
+        return "Error: " + html.escape(error)
 
     authorization_code = request.args.get('code')
 
@@ -108,4 +109,4 @@ def callback():
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=8000)
+    app.run(port=8000)

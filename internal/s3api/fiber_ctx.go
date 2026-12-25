@@ -21,7 +21,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -257,6 +259,11 @@ func (s3 *Handler) toOpenStorStreamHandler(h func(http.ResponseWriter, *http.Req
 		c.RequestCtx().SetUserValue(streamCompletionKey{}, sc)
 		body := streamCompletionReader{r: pr, sc: sc, cancel: cancel}
 		if contentLength >= 0 {
+			if contentLength > int64(math.MaxInt) {
+				_ = pr.Close()
+				cancel()
+				return fmt.Errorf("openstor: response content length %d exceeds platform limit", contentLength)
+			}
 			c.Response().SetBodyStream(body, int(contentLength))
 		} else {
 			c.Response().SetBodyStream(body, -1)

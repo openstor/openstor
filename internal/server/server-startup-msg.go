@@ -131,7 +131,7 @@ func (rt *App) printServerCommonMsg(apiEndpoints []string) {
 	rt.logStartupMessage(color.Blue("Endpoint: ") + color.Bold(fmt.Sprintf("%s ", apiEndpointStr)))
 	if color.IsTerminal() && !rt.cli.Anonymous {
 		rt.logStartupMessage(color.Blue("RootUser: ") + color.Bold(fmt.Sprintf("%s ", cred.AccessKey)))
-		rt.logStartupMessage(color.Blue("RootPass: ") + color.Bold(fmt.Sprintf("%s ", cred.SecretKey)))
+		rt.logStartupMessage(color.Blue("RootPass: ") + color.Bold("<hidden; set via OPENSTOR_ROOT_PASSWORD or your configured credential>"))
 		if region != "" {
 			rt.logStartupMessage(color.Blue("Region: ") + color.Bold(fmt.Sprintf(getFormatStr(len(region), 2), region)))
 		}
@@ -174,8 +174,8 @@ func (rt *App) printCLIAccessMsg(endPoint string, alias string) {
 		if runtime.GOOS == globalWindowsOSName {
 			command = "openstor-cli.exe"
 		}
-		message := fmt.Sprintf("$ %s alias set %s %s %s %s", command, alias,
-			endPoint, cred.AccessKey, cred.SecretKey)
+		message := fmt.Sprintf("$ %s alias set %s %s %s <secret>", command, alias,
+			endPoint, cred.AccessKey)
 		rt.logStartupMessage(fmt.Sprintf(getFormatStr(len(message), 3), message))
 	}
 }

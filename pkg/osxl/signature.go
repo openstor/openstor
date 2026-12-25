@@ -3,6 +3,7 @@ package osxl
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"sort"
 
 	"github.com/cespare/xxhash/v2"
@@ -125,6 +126,9 @@ func Signature(v Version) ([4]byte, error) {
 		}
 		_ = writeUint32(h, uint32(len(o.PartNumbers)))
 		for i := range o.PartNumbers {
+			if o.PartNumbers[i] <= 0 || o.PartNumbers[i] > maxPartNumber {
+				return sig, fmt.Errorf("osxl: invalid part number %d", o.PartNumbers[i])
+			}
 			_ = writeUint32(h, uint32(o.PartNumbers[i]))
 			_ = writeUint64(h, uint64(o.PartSizes[i]))
 			_ = writeUint64(h, uint64(o.PartActualSizes[i]))
