@@ -1,5 +1,5 @@
-//go:build linux || darwin || netbsd || solaris
-// +build linux darwin netbsd solaris
+//go:build linux || netbsd || solaris
+// +build linux netbsd solaris
 
 /*
  * MinIO Cloud Storage, (C) 2017 MinIO, Inc.
