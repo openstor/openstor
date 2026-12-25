@@ -41,8 +41,7 @@ func TestSkipContentSha256Cksum(t *testing.T) {
 		// empty string. The legacy implementation interpreted this as
 		// "header was provided, value isn't UNSIGNED-PAYLOAD" and refused
 		// to skip, which forced the canonicaliser to compare against an
-		// attacker-supplied empty hash. After the upstream-cve-backlog row
-		// 51 hardening an empty header is treated as "not provided" and
+		// attacker-supplied empty hash. After the empty-header hardening an empty header is treated as "not provided" and
 		// behaves identically to an absent header (skip).
 		{"X-Amz-Content-Sha256", "", "", "", true},
 

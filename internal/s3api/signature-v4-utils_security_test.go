@@ -48,7 +48,7 @@ func newPresignedSha256TestRequest(t *testing.T, queryValue string, querySet boo
 }
 
 // TestSkipContentSha256EmptyValue pins the empty-as-missing rule introduced by
-// upstream-cve-backlog.md row 51's hardening. A literally empty
+// the empty-value hardening. A literally empty
 // X-Amz-Content-Sha256 header used to slip past the legacy
 // `!(ok && v[0] != unsignedPayload)` guard (because v[0] != UNSIGNED-PAYLOAD)
 // and force the canonicaliser into a bogus comparison against the empty

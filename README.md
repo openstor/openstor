@@ -132,9 +132,8 @@ Use the root credentials configured at startup. Other S3 clients and the OpenSto
 - [Contributing](./CONTRIBUTING.md)
 - [Kubernetes and Helm chart](https://openstor.dev/topics/charts/)
 - [Migration from MinIO](https://openstor.dev/topics/migrator/)
-- [Release verification](./docs/releasing.md)
+- [Release verification](https://openstor.dev/topics/releasing/)
 
-Historical release and review records are kept under `docs/releases/` and related evidence directories but are not part of current navigation or release archives.
 
 ## Contributing
 

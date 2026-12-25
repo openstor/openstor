@@ -45,8 +45,8 @@ func newStreamingSeedRequest(t *testing.T, signedHeaders string) *http.Request {
 // TestSeedSignatureRequiresDecodedLengthSigned: an aws-chunked PUT whose
 // SignedHeaders list omits `x-amz-decoded-content-length` MUST be rejected
 // with ErrUnsignedHeaders before signature comparison. This is the new
-// hardening for upstream-cve-backlog row 51's "x-amz-decoded-content-length
-// not in SignedHeaders" sub-issue: leaving that header unsigned lets an
+// hardening for the "x-amz-decoded-content-length not in
+// SignedHeaders" issue: leaving that header unsigned lets an
 // attacker rewrite the decoded length post-signature, desynchronising the
 // chunked reader from the upstream length checks.
 func TestSeedSignatureRequiresDecodedLengthSigned(t *testing.T) {

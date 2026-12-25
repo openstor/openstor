@@ -18,8 +18,7 @@ upstream OpenStor instructions may refer to different commands, APIs or dependen
   tooling and the CLI compatibility contract.
 - User-facing operational guides and translations live in the sibling
   [OpenStor Website](https://github.com/openstor/website) repository
-  (`content/topics/`); `docs/` here keeps code-coupled records such as
-  release notes, design notes, acknowledgments, and security evidence.
+  (`content/topics/`).
 - `mint/` contains separate client compatibility harnesses.
 
 ## Toolchain and local build
@@ -50,7 +49,7 @@ uploads/downloads and compares an object, then deletes it. It does not validate
 distributed storage, TLS, IAM isolation or every object feature.
 
 For a local-source Docker build, follow
-[Docker development](docs/development/docker-build.md).
+[Docker development](https://openstor.dev/topics/docker-build/).
 
 ## Choose checks for the change
 
@@ -122,5 +121,5 @@ change, validate examples and links; mark code tests as not applicable where
 appropriate instead of claiming tests were added.
 
 Publishing is a separate maintainer action. A merged PR does not create a tag,
-release assets or promote `latest`. Use the [release guide](docs/releasing.md)
+release assets or promote `latest`. Use the [release guide](https://openstor.dev/topics/releasing/)
 and update the exact tagged commit's release notes when preparing a release.

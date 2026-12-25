@@ -38,7 +38,7 @@ const unsignedPayload = "UNSIGNED-PAYLOAD"
 // getContentSha256Header returns the caller-supplied X-Amz-Content-Sha256
 // value and whether it was present, treating an explicitly empty header /
 // query parameter as "not provided". The empty-as-missing rule is what
-// closes upstream-cve-backlog.md row 51's "x-amz-content-sha256 validation"
+// closes the "x-amz-content-sha256 validation"
 // class of issues: the legacy implementation read v[0] off the slice, which
 // (a) panicked on a length-0 slice and (b) accepted v[0] == "" as a real
 // hash, allowing the canonicaliser to compare against an empty string.

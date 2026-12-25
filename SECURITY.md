@@ -7,14 +7,10 @@
 OpenStor is forked from the last Apache 2.0 release of upstream OpenStor
 (approximately `RELEASE.2021-04-22T15-44-28Z`). Every CVE / GHSA published
 against `openstor/openstor` after that date is treated as **potentially applicable
-to OpenStor until proven otherwise**, and is tracked in
-[`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md).
-
-The linked backlog records each advisory's applicability, source-level fix and
-regression coverage. A `Done` or `Done (source)` entry does not establish that
-every published release or deployed binary contains the fix. New upstream
-advisories are added with status `Pending` and resolved on `main`; consult the
-rolling table rather than a historical closed-item count.
+to OpenStor until proven otherwise**. Each advisory is triaged against the
+current source tree with a fix and regression coverage before it is considered
+resolved; a source-level fix does not by itself establish that every published
+release or deployed binary contains the fix.
 
 As with any infrastructure component, adopters are expected to evaluate
 fitness against their own deployment context — workload profile, capacity
@@ -30,7 +26,7 @@ development branch. Stable binaries and versioned container images are built
 from a fixed `RELEASE.*` tag; `latest` is updated separately by the stable
 promotion workflow. A fix merged to `main` is not evidence that a stable
 artifact contains it. Before upgrading, check the tagged source commit,
-checksums and image digest using the [release guide](docs/releasing.md).
+checksums and image digest using the [release guide](https://openstor.dev/topics/releasing/).
 
 For production, pin a reviewed release tag or digest and monitor security
 announcements. If a needed fix is not released yet, evaluate an exact-commit
@@ -76,8 +72,7 @@ disclosure.
 2. A private patch is prepared on a dedicated branch and reviewed against
    regression tests where possible.
 3. The fix is merged to `main`; the corresponding entry in
-   [`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md)
-   moves from `Pending` to `Done` and links the merge commit.
+   security notes and regression tests cover the reported issue.
 4. A post-fix advisory is published on the OpenStor GitHub repository,
    crediting the reporter unless they prefer to remain anonymous, and the
    README security advisory is updated if the operator-facing risk profile
@@ -102,12 +97,9 @@ disclosure.
 
 OpenStor 派生自 OpenStor 最后一个 Apache 2.0 版本（约
 `RELEASE.2021-04-22T15-44-28Z`）。该版本之后上游 `openstor/openstor` 发布的所有
-CVE / GHSA，**在被明确排除之前**都视为可能影响 OpenStor，相关清单维护在
-[`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md)。
-
-公告清单逐项记录适用性、源码修复与回归覆盖。`Done` 或 `Done (source)`
-不代表每个正式版本或已部署二进制都包含修复。新公告会以 `Pending` 状态
-滚动纳入同一张表，并在 `main` 上完成修复；请查阅该清单，不以历史关闭总数
+CVE / GHSA，**在被明确排除之前**都视为可能影响 OpenStor。每条公告都针对当前源码
+逐项评估适用性并补齐修复与回归测试；源码级修复不代表每个正式版本或已部署
+二进制都包含修复。
 判断当前部署状态。
 
 与任何基础设施组件一样，请结合自身部署场景做严谨的适用性评估：业务
@@ -119,7 +111,7 @@ CVE / GHSA，**在被明确排除之前**都视为可能影响 OpenStor，相关
 安全修复首先合入 `main`，`edge` 容器标签跟随该开发分支。正式二进制与
 版本镜像从固定的 `RELEASE.*` 标签构建，`latest` 由独立的稳定版本晋升流程
 更新。修复合入 `main` 不代表正式产物已经包含它；升级前请按
-[发布指南](docs/releasing.md)核对标签源码提交、校验和与镜像摘要。
+[发布指南](https://openstor.dev/topics/releasing/)核对标签源码提交、校验和与镜像摘要。
 
 生产部署应固定经过评审的版本标签或摘要，并关注安全公告。所需修复尚未发布时，
 可在测试环境评估固定提交的构建，或与维护者协调发布。滚动开发标签不能作为
@@ -151,7 +143,6 @@ vendored 副本不受维护者支持；这不构成特定标签的长期维护�
 1. 报告者与维护者协商 CVD 时间线（默认 90 天，活跃利用的漏洞会更短）。
 2. 在独立分支上准备私有补丁，尽量补充回归测试。
 3. 补丁合入 `main`；
-   [`docs/security/upstream-cve-backlog.md`](docs/security/upstream-cve-backlog.md)
    中的对应条目由 `Pending` 改为 `Done`，并附上合入 commit。
 4. 在仓库发布修复后的安全公告，除非报告者要求匿名，否则会致谢；如果运维侧
    风险面发生变化，README 中的安全公告也会同步更新。

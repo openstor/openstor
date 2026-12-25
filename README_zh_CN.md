@@ -127,9 +127,8 @@ openstor server \
 - [保留策略](https://openstor.dev/topics/retention/)
 - [安全](https://openstor.dev/topics/security/)
 - [贡献指南（英文）](./CONTRIBUTING.md)
-- [发布验证](./docs/releasing.md)
+- [发布验证](https://openstor.dev/topics/releasing/)
 
-历史发布与评审记录保留在 `docs/releases/` 等证据目录中，不进入当前导航或发布归档。
 
 ## 贡献
 

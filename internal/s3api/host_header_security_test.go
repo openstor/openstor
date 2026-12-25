@@ -29,7 +29,7 @@ import (
 // (cmd/signature-v4-utils.go extractSignedHeaders, which signs r.Host) sees
 // the same single Host value as the routing layer, so the "smuggle a second
 // Host to forge a signature against vhost A while executing against vhost B"
-// attack from upstream-cve-backlog.md §4 row 1 cannot be constructed.
+// attack cannot be constructed.
 //
 // If a future Go version (or a vendored fork) silently relaxes this rule
 // without us noticing, this test is the canary that fires.
