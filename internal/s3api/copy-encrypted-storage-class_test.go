@@ -112,6 +112,15 @@ func TestCopyEncryptedSelfCopyStorageClassRewrite(t *testing.T) {
 			if visible := read(t, key, body, readHeaders); visible != beforeVisible {
 				t.Fatalf("%s fresh visible validator changed: %q -> %q", key, visible, beforeVisible)
 			}
+			conditional := http.Header{xhttp.IfMatch: {beforeVisible}}
+			for k, v := range readHeaders {
+				conditional.Set(k, v)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodGet, "http://openstor.test/"+bucket+"/"+key, "", credentials, conditional))
+			if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), body) {
+				t.Fatalf("%s conditional GET with preserved validator = %d: %s", key, response.Code, response.Body.String())
+			}
 			if after.UserDefined[xhttp.AmzStorageClass] != storageclass.RRS {
 				t.Fatalf("%s destination storage class = %q, want %q: %#v", key, after.UserDefined[xhttp.AmzStorageClass], storageclass.RRS, after.UserDefined)
 			}

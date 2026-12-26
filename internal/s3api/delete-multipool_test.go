@@ -56,15 +56,14 @@ func openMultiPoolDeleteFixture(t *testing.T, configureDeps func(*xl.Deps)) (typ
 		t.Fatalf("fixture pool count = %d, want 2", len(typed.ServerPools))
 	}
 	setObjectLayer(obj)
-	if _, router, err := initAPIHandlerTest(obj, nil); err != nil {
+	_, router, err := initAPIHandlerTest(obj, nil)
+	if err != nil {
 		t.Fatal(err)
-	} else {
-		if err := newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
-			t.Fatal(err)
-		}
-		return obj, typed, getRandomBucketName(), router
 	}
-	return obj, typed, getRandomBucketName(), nil
+	if err := newTestConfig(globalOpenStorDefaultRegion, obj); err != nil {
+		t.Fatal(err)
+	}
+	return obj, typed, getRandomBucketName(), router
 }
 
 func multiPoolDeleteConditionHooks() func(*xl.Deps) {
