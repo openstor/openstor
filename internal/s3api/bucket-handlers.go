@@ -1046,7 +1046,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 	}) {
 		holdPermErr = ErrAccessDenied
 	}
-	lockResult, lockErr := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retentionPermErr, holdPermErr)
+	lockResult, lockErr := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retentionPermErr, holdPermErr, false)
 	if lockErr != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(lockErr), r.URL)
 		return
