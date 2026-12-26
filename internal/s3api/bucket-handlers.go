@@ -532,13 +532,19 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		entry.object = object
 	}
 
-	deleteList := make([]types.ObjectToDelete, len(uniqueObjects))
+	deleteList := make([]types.ObjectToDelete, 0, len(uniqueObjects))
+	backendIndexes := make([]int, len(uniqueObjects))
 	for u := range uniqueObjects {
-		deleteList[u] = uniqueObjects[u].object
+		backendIndexes[u] = -1
+		if preErrors[u].Code != "" {
+			continue
+		}
+		backendIndexes[u] = len(deleteList)
+		deleteList = append(deleteList, uniqueObjects[u].object)
 	}
 	var backendObjects []types.DeletedObject
 	var backendErrors []error
-	if !authorizationFailed {
+	if !authorizationFailed && len(deleteList) != 0 {
 		backendObjects, backendErrors = deleteObjectsFn(ctx, bucket, deleteList, types.ObjectOptions{
 			Versioned:        versioned,
 			VersionSuspended: versionSuspended,
@@ -556,10 +562,14 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		if uniqueErrors[u].Code != "" || authorizationFailed {
 			continue
 		}
-		err := backendErrors[u]
+		backendIndex := backendIndexes[u]
+		if backendIndex < 0 || backendIndex >= len(backendErrors) {
+			continue
+		}
+		err := backendErrors[backendIndex]
 		conditional := uniqueObjects[u].condition != nil
 		if err == nil || (!conditional && (types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err))) {
-			deleted := backendObjects[u]
+			deleted := backendObjects[backendIndex]
 			if deleted.ObjectName == "" {
 				deleted.ObjectName = uniqueObjects[u].object.ObjectName
 			}
@@ -577,8 +587,8 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 		uniqueErrors[u] = DeleteError{
 			Code:      apiErr.Code,
 			Message:   apiErr.Description,
-			Key:       deleteList[u].ObjectName,
-			VersionID: deleteList[u].VersionID,
+			Key:       uniqueObjects[u].object.ObjectName,
+			VersionID: uniqueObjects[u].object.VersionID,
 		}
 	}
 

@@ -9,11 +9,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/event"
 )
 
 func conditionalDeleteBatchRequest(t *testing.T, credentials auth.Credentials, bucket, body string) *http.Request {
@@ -314,4 +317,118 @@ func TestDeleteObjectsStorageConditions(t *testing.T) {
 			}
 		})
 	})
+}
+
+func TestDeleteObjectsPreflightFailuresExcludeMutation(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		t.Run(backend+"/locked-version-per-item", func(t *testing.T) {
+			lockBucket := "batch-lock-" + strings.ToLower(backend)
+			if backend == FSTestStr {
+				if err := obj.MakeBucketWithLocation(ctx, lockBucket, types.BucketOptions{}); err != nil {
+					t.Fatal(err)
+				}
+				meta := bucketpkg.NewBucketMetadata(lockBucket)
+				meta.ObjectLockConfigXML = []byte(objectLockReviewEnabledConfig)
+				meta.VersioningConfigXML = bucketpkg.EnabledBucketVersioningConfig()
+				if err := meta.Save(ctx, obj); err != nil {
+					t.Fatal(err)
+				}
+				globalBucketMetadataSys.Set(lockBucket, meta)
+			} else {
+				if err := obj.MakeBucketWithLocation(ctx, lockBucket, types.BucketOptions{LockEnabled: true, VersioningEnabled: true}); err != nil {
+					t.Fatal(err)
+				}
+				if err := globalBucketMetadataSys.Update(lockBucket, bucketVersioningConfig, []byte(`<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			versioned := backend != FSTestStr
+			valid, err := obj.PutObject(ctx, lockBucket, "valid", ifMatchBackendReader(t, "delete valid"), types.ObjectOptions{Versioned: versioned})
+			if err != nil {
+				t.Fatal(err)
+			}
+			metadata := map[string]string{
+				strings.ToLower(xhttp.AmzObjectLockMode):            "COMPLIANCE",
+				strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): types.UTCNow().Add(24 * time.Hour).Format(iso8601TimeFormat),
+				strings.ToLower(xhttp.AmzObjectLockLegalHold):       "ON",
+			}
+			locked, err := obj.PutObject(ctx, lockBucket, "locked", ifMatchBackendReader(t, "protected version"), types.ObjectOptions{Versioned: versioned, UserDefined: metadata})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if backend == FSTestStr {
+				if _, err = obj.PutObjectMetadata(ctx, lockBucket, "locked", types.ObjectOptions{UserDefined: metadata}); err != nil {
+					t.Fatal(err)
+				}
+				locked, err = obj.GetObjectInfo(ctx, lockBucket, "locked", types.ObjectOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				// FS has no historical versions; explicitly selecting null still
+				// reaches Object Lock preflight for the locked current object.
+				locked.VersionID = types.NullVersionID
+			}
+			events := subscribeModernDeleteEvents(t, lockBucket)
+			body := "<Delete>" + deleteItemXML("locked", "", locked.VersionID) + deleteItemXML("valid", "", "") + "</Delete>"
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, lockBucket, body))
+			result := decodeConditionalDeleteBatch(t, response)
+			if len(result.DeletedObjects) != 1 || result.DeletedObjects[0].ObjectName != "valid" {
+				t.Fatalf("Deleted = %+v, want only valid entry", result.DeletedObjects)
+			}
+			wantLockCode := currentHandler().errorCodes().ToAPIErr(ErrObjectLocked).Code
+			if len(result.Errors) != 1 || result.Errors[0].Key != "locked" || result.Errors[0].Code != wantLockCode {
+				t.Fatalf("Errors = %+v, want only locked %s", result.Errors, wantLockCode)
+			}
+			retainedOpts := types.ObjectOptions{VersionID: locked.VersionID}
+			if backend == FSTestStr {
+				retainedOpts.VersionID = ""
+			}
+			retained, err := obj.GetObjectInfo(ctx, lockBucket, "locked", retainedOpts)
+			if err != nil || retained.ETag != locked.ETag {
+				t.Fatalf("locked version was mutated: %+v / %v", retained, err)
+			}
+			if _, err := obj.GetObjectInfo(ctx, lockBucket, "valid", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("valid batch entry was not deleted: %v", err)
+			}
+			if valid.ETag == "" || locked.VersionID == "" {
+				t.Fatal("fixture identity missing")
+			}
+			wantEvent := event.ObjectRemovedDeleteMarkerCreated
+			if backend == FSTestStr {
+				wantEvent = event.ObjectRemovedDelete
+			}
+			assertModernDeleteEvents(t, events, []string{"valid"}, []event.Name{wantEvent})
+		})
+
+		t.Run(backend+"/invalid-version-per-item", func(t *testing.T) {
+			put := func(key, body string) types.ObjectInfo {
+				t.Helper()
+				info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), types.ObjectOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return info
+			}
+			put("invalid-version", "keep invalid")
+			put("valid-with-invalid", "delete valid")
+			events := subscribeModernDeleteEvents(t, bucket)
+			body := "<Delete>" + deleteItemXML("invalid-version", "", "not-a-uuid") + deleteItemXML("valid-with-invalid", "", "") + "</Delete>"
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, body))
+			result := decodeConditionalDeleteBatch(t, response)
+			if len(result.DeletedObjects) != 1 || result.DeletedObjects[0].ObjectName != "valid-with-invalid" {
+				t.Fatalf("Deleted = %+v, want only valid entry", result.DeletedObjects)
+			}
+			if len(result.Errors) != 1 || result.Errors[0].Key != "invalid-version" || result.Errors[0].Code != "NoSuchVersion" {
+				t.Fatalf("Errors = %+v, want only invalid version", result.Errors)
+			}
+			ifMatchBackendContents(t, obj, bucket, "invalid-version", "keep invalid")
+			if _, err := obj.GetObjectInfo(ctx, bucket, "valid-with-invalid", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("valid entry was not deleted: %v", err)
+			}
+			assertModernDeleteEvents(t, events, []string{"valid-with-invalid"}, []event.Name{event.ObjectRemovedDelete})
+		})
+	}, nil)
 }
