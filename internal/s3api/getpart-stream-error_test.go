@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -367,4 +368,119 @@ func TestGetPartSlowClientCancellationClosesReader(t *testing.T) {
 	default:
 		t.Fatal("reader cleanup did not run on client cancellation")
 	}
+}
+
+type zeroProgressGetPartReader struct {
+	started  chan struct{}
+	once     sync.Once
+	reads    atomic.Int64
+	stop     chan struct{}
+	stopOnce sync.Once
+}
+
+func (r *zeroProgressGetPartReader) Stop() {
+	r.stopOnce.Do(func() { close(r.stop) })
+}
+
+func (r *zeroProgressGetPartReader) Read([]byte) (int, error) {
+	r.reads.Add(1)
+	if r.started != nil {
+		r.once.Do(func() { close(r.started) })
+	}
+	select {
+	case <-r.stop:
+		return 0, errors.New("zero-progress reader stopped")
+	default:
+	}
+	return 0, nil
+}
+
+func startFaultGetPartHandler(t *testing.T, ctx context.Context, reader io.Reader, payload int64, rangeHeader string) (*httptest.ResponseRecorder, chan struct{}) {
+	t.Helper()
+	layer := &faultGetPartObjectLayer{payload: payload, customReader: reader}
+	_, handler := newModernRouteApp(t, layer)
+	req, err := newTestRequest(http.MethodGet, "http://openstor.test/bucket/key?part=&partNumber=1&uploadId=upload-1", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = req.WithContext(ctx)
+	if rangeHeader != "" {
+		req.Header.Set("Range", rangeHeader)
+	}
+	req = setURLVarsOnRequest(req, map[string]string{"bucket": "bucket", "object": "key"})
+	cred := serverState.activeCred
+	if err = signRequestV4(req, cred.AccessKey, cred.SecretKey); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		handler.GetPartHandler(rec, req)
+		close(done)
+	}()
+	return rec, done
+}
+
+func TestGetPartPreflightNoProgressAndCancellation(t *testing.T) {
+	t.Run("bounded-no-progress-full", func(t *testing.T) {
+		reader := &zeroProgressGetPartReader{stop: make(chan struct{})}
+		defer reader.Stop()
+		rec, done := startFaultGetPartHandler(t, context.Background(), reader, 100, "")
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			reader.Stop()
+			t.Fatal("GetPart preflight spun on repeated (0,nil) reads")
+		}
+		if rec.Code == http.StatusOK || rec.Code == http.StatusPartialContent {
+			t.Fatalf("zero-progress full status = %d: %s", rec.Code, rec.Body.String())
+		}
+		assertGetPartErrorNoSuccessHeaders(t, rec)
+		if got := reader.reads.Load(); got == 0 || got > 1024 {
+			t.Fatalf("zero-progress full read attempts = %d, want bounded nonzero", got)
+		}
+	})
+
+	t.Run("bounded-no-progress-range", func(t *testing.T) {
+		reader := &zeroProgressGetPartReader{stop: make(chan struct{})}
+		defer reader.Stop()
+		rec, done := startFaultGetPartHandler(t, context.Background(), reader, 100, "bytes=0-9")
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			reader.Stop()
+			t.Fatal("GetPart ranged preflight spun on repeated (0,nil) reads")
+		}
+		if rec.Code == http.StatusOK || rec.Code == http.StatusPartialContent {
+			t.Fatalf("zero-progress range status = %d: %s", rec.Code, rec.Body.String())
+		}
+		assertGetPartErrorNoSuccessHeaders(t, rec)
+		if got := reader.reads.Load(); got == 0 || got > 1024 {
+			t.Fatalf("zero-progress range read attempts = %d, want bounded nonzero", got)
+		}
+	})
+
+	t.Run("context-cancellation-stops-preflight", func(t *testing.T) {
+		reader := &zeroProgressGetPartReader{started: make(chan struct{}), stop: make(chan struct{})}
+		defer reader.Stop()
+		ctx, cancel := context.WithCancel(context.Background())
+		rec, done := startFaultGetPartHandler(t, ctx, reader, 100, "")
+		select {
+		case <-reader.started:
+		case <-time.After(2 * time.Second):
+			cancel()
+			t.Fatal("GetPart preflight never read")
+		}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			reader.Stop()
+			t.Fatal("GetPart preflight ignored context cancellation")
+		}
+		if rec.Code == http.StatusOK || rec.Code == http.StatusPartialContent {
+			t.Fatalf("canceled preflight status = %d: %s", rec.Code, rec.Body.String())
+		}
+		assertGetPartErrorNoSuccessHeaders(t, rec)
+	})
 }

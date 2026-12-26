@@ -22,7 +22,10 @@ import (
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
-const amzMultipartUploadStatus = "x-amz-multipart-upload-status"
+const (
+	amzMultipartUploadStatus      = "x-amz-multipart-upload-status"
+	getPartPreflightMaxNoProgress = 64
+)
 
 type getPartHeaderCapture struct {
 	header http.Header
@@ -307,10 +310,15 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 	// ranged reads do not commit 206 before the reader has produced data.
 	initialBuffer := make([]byte, 32*1024)
 	var (
-		pending []byte
-		readErr error
+		pending    []byte
+		readErr    error
+		noProgress int
 	)
 	for {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, ctxErr), r.URL)
+			return
+		}
 		n, nextErr := gr.Read(initialBuffer)
 		if n > 0 {
 			if nextErr != nil && nextErr != io.EOF {
@@ -327,6 +335,12 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, nextErr), r.URL)
+			return
+		}
+		noProgress++
+		if noProgress >= getPartPreflightMaxNoProgress {
+			s3.Logger.LogIf(ctx, io.ErrNoProgress)
+			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, io.ErrNoProgress), r.URL)
 			return
 		}
 	}
