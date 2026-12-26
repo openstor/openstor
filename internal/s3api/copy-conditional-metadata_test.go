@@ -261,6 +261,63 @@ func TestCopyConditionalDestinationStoredTags(t *testing.T) {
 	}, nil)
 }
 
+func TestCopyConditionalDestinationRequestTagAuthorization(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		put := func(key, body, tags string) types.ObjectInfo {
+			t.Helper()
+			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: tags}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+		user := consoleReviewUser(t, obj, "conditional-copy-request-tags-"+backend, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::`+bucket+`/*"]},{"Effect":"Allow","Action":["s3:PutObject"],"Resource":["arn:aws:s3:::`+bucket+`/request-tag-*"],"Condition":{"StringEquals":{"s3:RequestObjectTag/environment":"prod"}}}]}`)
+
+		put("tag-source", "source tags prod", "environment=prod")
+		old := put("request-tag-allow", "old allow", "environment=dev")
+		response := copyTestRequest(t, router, user, "/"+bucket+"/request-tag-allow", map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/tag-source", xhttp.IfMatch: `"` + old.ETag + `"`,
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("effective COPY source tag did not authorize If-Match copy: %d %s", response.Code, response.Body.String())
+		}
+		ifMatchBackendContents(t, obj, bucket, "request-tag-allow", "source tags prod")
+		if stored := requireCopyObjectMetadata(t, obj, bucket, "request-tag-allow"); stored.UserTags != "environment=prod" {
+			t.Fatalf("copy destination tags = %q, want source tags", stored.UserTags)
+		}
+
+		put("tag-source-dev", "source tags dev", "environment=dev")
+		old = put("request-tag-deny", "old deny", "environment=prod")
+		response = copyTestRequest(t, router, user, "/"+bucket+"/request-tag-deny", map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/tag-source-dev", xhttp.IfMatch: `"` + old.ETag + `"`, xhttp.AmzObjectTagging: "environment=prod",
+		})
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("forged request tag authorized If-Match COPY copy: %d %s", response.Code, response.Body.String())
+		}
+		ifMatchBackendContents(t, obj, bucket, "request-tag-deny", "old deny")
+		if current := requireCopyObjectMetadata(t, obj, bucket, "request-tag-deny"); current.ETag != old.ETag || current.UserTags != "environment=prod" {
+			t.Fatalf("denied If-Match copy mutated destination: %+v", current)
+		}
+
+		response = copyTestRequest(t, router, user, "/"+bucket+"/request-tag-allow", map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/tag-source-dev", xhttp.IfMatch: `"` + requireCopyObjectMetadata(t, obj, bucket, "request-tag-allow").ETag + `"`, xhttp.AmzObjectTagging: "environment=dev",
+		})
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("effective COPY source tag authorized forged REPLACE header: %d %s", response.Code, response.Body.String())
+		}
+		ifMatchBackendContents(t, obj, bucket, "request-tag-allow", "source tags prod")
+
+		response = copyTestRequest(t, router, user, "/"+bucket+"/request-tag-allow", map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/tag-source-dev", xhttp.IfMatch: `"` + requireCopyObjectMetadata(t, obj, bucket, "request-tag-allow").ETag + `"`, xhttp.AmzTagDirective: "REPLACE", xhttp.AmzObjectTagging: "environment=prod",
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("REPLACE destination tags did not authorize If-Match copy: %d %s", response.Code, response.Body.String())
+		}
+		ifMatchBackendContents(t, obj, bucket, "request-tag-allow", "source tags dev")
+	}, nil)
+}
+
 func TestCopyConditionalAuthorizationHoldsDestinationLock(t *testing.T) {
 	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {

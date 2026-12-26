@@ -716,13 +716,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	dstOpts.VersionSuspended = api.Bucket.Versioning.Suspended(dstBucket)
 	if dstOpts.IfMatch != nil {
-		dstOpts.IfMatch.Authorize = func(current types.ObjectInfo) error {
-			if api.authorizeObjectIfMatch(ctx, r, dstBucket, dstObject, current) != ErrNone {
-				return errAuthentication
-			}
-			return nil
-		}
-		if code := api.authorizeObjectIfMatchCurrent(ctx, r, dstBucket, dstObject, objectAPI.GetObjectInfo); code != ErrNone {
+		if code := api.authorizeCopyObjectIfMatchCurrent(ctx, r, dstBucket, dstObject, objectAPI.GetObjectInfo); code != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
 			return
 		}
@@ -745,8 +739,17 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 			return true
 		}
-		if dstOpts.IfMatch == nil {
-			targetRequest := api.withRequestObjectTags(api.withObjectTags(r, ""), effectiveCopyTags(o))
+		effectiveTags := effectiveCopyTags(o)
+		if dstOpts.IfMatch != nil {
+			capturedTags := effectiveTags
+			dstOpts.IfMatch.Authorize = func(current types.ObjectInfo) error {
+				if api.authorizeCopyObjectIfMatch(ctx, r, dstBucket, dstObject, current, capturedTags) != ErrNone {
+					return errAuthentication
+				}
+				return nil
+			}
+		} else {
+			targetRequest := api.withRequestObjectTags(api.withObjectTags(r, ""), effectiveTags)
 			if s3Error := api.checkRequestAuthType(ctx, targetRequest, policy.PutObjectAction, dstBucket, dstObject); s3Error != ErrNone {
 				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 				return true

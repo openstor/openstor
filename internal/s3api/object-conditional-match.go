@@ -122,6 +122,19 @@ func (s3 *Handler) authorizeObjectIfMatch(ctx context.Context, r *http.Request, 
 	return ErrNone
 }
 
+// authorizeCopyObjectIfMatch evaluates destination CopyObject authorization
+// under the destination write lock. GetObject uses the current stored tags;
+// PutObject uses the effective destination tags being written while retaining
+// the current existing tags for existing-object conditions.
+func (s3 *Handler) authorizeCopyObjectIfMatch(ctx context.Context, r *http.Request, bucket, object string, current types.ObjectInfo, effectiveTags string) APIErrorCode {
+	readRequest := s3.withObjectTags(r, current.UserTags)
+	if code := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, readRequest, iampolicy.GetObjectAction); code != ErrNone {
+		return code
+	}
+	writeRequest := s3.withRequestObjectTags(s3.withObjectTags(r, current.UserTags), effectiveTags)
+	return s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, writeRequest, iampolicy.PutObjectAction)
+}
+
 // The handler verifies the signature (or streaming seed) before calling this
 // preliminary authorization. Validate the identity and session before reading
 // current metadata, and authorize against origin tags before exposing lookup
@@ -141,6 +154,18 @@ func (s3 *Handler) authorizeObjectIfMatchBeforeWrite(ctx context.Context, r *htt
 // metadata before an origin lookup or source read. The write-side condition
 // callback repeats the tag-dependent authorization under the destination lock.
 func (s3 *Handler) authorizeObjectIfMatchCurrent(ctx context.Context, r *http.Request, bucket, object string, get types.GetObjectInfoFn) APIErrorCode {
+	return s3.authorizeObjectIfMatchCurrentActions(ctx, r, bucket, object, get, true)
+}
+
+// CopyObject authorization needs the copy source before it can evaluate the
+// destination's effective PutObject tags. Preliminary validation still
+// authenticates and checks the current-destination GetObject permission before
+// reading the source.
+func (s3 *Handler) authorizeCopyObjectIfMatchCurrent(ctx context.Context, r *http.Request, bucket, object string, get types.GetObjectInfoFn) APIErrorCode {
+	return s3.authorizeObjectIfMatchCurrentActions(ctx, r, bucket, object, get, false)
+}
+
+func (s3 *Handler) authorizeObjectIfMatchCurrentActions(ctx context.Context, r *http.Request, bucket, object string, get types.GetObjectInfoFn, includePut bool) APIErrorCode {
 	cred, _, code := s3.getReqAccessKeyV4(r, s3.Config.ServerRegion, serviceS3)
 	if code != ErrNone {
 		return code
@@ -152,7 +177,12 @@ func (s3 *Handler) authorizeObjectIfMatchCurrent(ctx context.Context, r *http.Re
 	if err != nil || current.DeleteMarker {
 		current = types.ObjectInfo{}
 	}
-	if code = s3.authorizeObjectIfMatch(ctx, r, bucket, object, current); code != ErrNone {
+	if includePut {
+		code = s3.authorizeObjectIfMatch(ctx, r, bucket, object, current)
+	} else {
+		code = s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, s3.withObjectTags(r, current.UserTags), iampolicy.GetObjectAction)
+	}
+	if code != ErrNone {
 		return code
 	}
 	if err != nil && !types.IsErrObjectNotFound(types.ToObjectErr(err, bucket, object)) {
