@@ -31,21 +31,21 @@ func (fs *FSObjects) GetObjectPart(ctx context.Context, bucket, object, uploadID
 	}
 	opts.PartNumber = 0
 
-	gr, inProgress, err := fs.getObjectPartInProgress(ctx, bucket, object, uploadID, partNumber, rs, opts)
+	gr, inProgress, completedHint, err := fs.getObjectPartInProgress(ctx, bucket, object, uploadID, partNumber, rs, opts)
 	if err != nil {
 		return nil, err
 	}
 	if inProgress {
 		return gr, nil
 	}
-	return fs.getObjectPartCompleted(ctx, bucket, object, uploadID, partNumber, rs, opts)
+	return fs.getObjectPartCompleted(ctx, bucket, object, uploadID, partNumber, rs, opts, completedHint)
 }
 
-func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object, uploadID string, partNumber int, rs *types.HTTPRangeSpec, opts types.ObjectOptions) (*types.GetObjectReader, bool, error) {
+func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object, uploadID string, partNumber int, rs *types.HTTPRangeSpec, opts types.ObjectOptions) (*types.GetObjectReader, bool, *types.ObjectInfo, error) {
 	uploadLock := fs.newMultipartUploadLock(bucket, object, uploadID)
 	ctx, err := uploadLock.GetRLock(ctx, fs.cfg.OperationTimeout)
 	if err != nil {
-		return nil, true, types.ToObjectErr(err, bucket, object, uploadID)
+		return nil, true, nil, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 	uploadLocked := true
 	defer func() {
@@ -60,48 +60,61 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 		if statErr == types.ErrFileNotFound || statErr == types.ErrFileAccessDenied {
 			uploadLock.RUnlock()
 			uploadLocked = false
-			return nil, false, nil
+			return nil, false, nil, nil
 		}
-		return nil, true, types.ToObjectErr(statErr, bucket, object, uploadID)
+		return nil, true, nil, types.ToObjectErr(statErr, bucket, object, uploadID)
 	}
 	fsMeta, err := readFSMultipartMetadata(metadataPath)
 	if err != nil {
-		return nil, true, types.ToObjectErr(err, bucket, object, uploadID)
+		return nil, true, nil, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 	if fsMeta.Meta == nil {
 		fsMeta.Meta = make(map[string]string)
 	}
 	rawIdentity, identityFound, err := multipart.Identity(fsMeta.Meta, bucket, object, uploadID)
 	if err != nil {
-		return nil, true, err
+		return nil, true, nil, err
 	}
 	if !identityFound {
-		return nil, true, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+		return nil, true, nil, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
 	if rawIdentity.Completed {
 		// A persisted completion marker in residual upload metadata means the
-		// upload is no longer in progress; resolve the completed object.
+		// upload is no longer in progress; resolve the completed object and
+		// keep its identity for authorization if resolution fails.
+		base := fsMeta.ToObjectInfo(bucket, object, nil, fs.cfg.DefaultStorageClass)
+		base.VersionID = rawIdentity.VersionID
+		if rawIdentity.StorageClass != "" {
+			base.StorageClass = rawIdentity.StorageClass
+		}
+		base.ModTime = rawIdentity.Initiated
 		uploadLock.RUnlock()
 		uploadLocked = false
-		return nil, false, nil
+		return nil, false, &base, nil
 	}
 	// A completion crash can leave pre-completion upload metadata beside the
 	// committed object. Detect the persisted completed identity on the object
 	// before treating the residual directory as an active upload.
 	if current, currentErr := fs.getObjectInfo(ctx, bucket, object); currentErr == nil {
 		if completedIdentity, found, decodeErr := multipart.Identity(current.UserDefined, bucket, object, uploadID); decodeErr == nil && found && completedIdentity.Completed {
+			hint := current
+			hint.VersionID = completedIdentity.VersionID
+			if completedIdentity.StorageClass != "" {
+				hint.StorageClass = completedIdentity.StorageClass
+			}
+			hint.ModTime = completedIdentity.Initiated
 			uploadLock.RUnlock()
 			uploadLocked = false
-			return nil, false, nil
+			return nil, false, &hint, nil
 		}
 	}
 	identity, err := multipart.ValidateReadIdentity(fsMeta.Meta, bucket, object, uploadID, opts.VersionID, false)
 	if err != nil {
-		return nil, true, err
+		return nil, true, nil, err
 	}
 	state, hasState, err := multipart.DecodePartStateForRead(fsMeta.Meta)
 	if err != nil {
-		return nil, true, types.ToObjectErr(err, bucket, object, uploadID)
+		return nil, true, nil, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	base := fsMeta.ToObjectInfo(bucket, object, nil, fs.cfg.DefaultStorageClass)
@@ -111,17 +124,17 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 	}
 	base.ModTime = identity.Initiated
 	if opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(base) {
-		return nil, true, types.PreConditionFailed{}
+		return nil, true, nil, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
 	if err := multipart.ValidateReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
-		return nil, true, err
+		return nil, true, nil, err
 	}
 
 	partLock := fs.newMultipartPartLock(bucket, object, uploadID, partNumber)
 	ctx, err = partLock.GetRLock(ctx, fs.cfg.OperationTimeout)
 	if err != nil {
-		return nil, true, types.ToObjectErr(err, bucket, object, uploadID)
+		return nil, true, nil, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 	var partUnlockOnce sync.Once
 	partUnlock := func() { partUnlockOnce.Do(partLock.RUnlock) }
@@ -136,36 +149,36 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 
 	part, found := selectPersistedMultipartPart(fsMeta.Parts, partNumber)
 	if !found {
-		return nil, true, types.NoSuchPart{PartNumber: partNumber}
+		return nil, true, nil, types.NoSuchPart{PartNumber: partNumber}
 	}
 	if part.ETag == "" || part.ActualSize < 0 {
-		return nil, true, types.InvalidPart{PartNumber: partNumber, ExpETag: part.ETag}
+		return nil, true, nil, types.InvalidPart{PartNumber: partNumber, ExpETag: part.ETag}
 	}
 	if hasState {
 		if checksumPart, ok := multipart.SelectPartChecksum(state, partNumber); ok && checksumPart.Size != part.ActualSize {
-			return nil, true, types.InvalidPart{PartNumber: partNumber, ExpETag: part.ETag}
+			return nil, true, nil, types.InvalidPart{PartNumber: partNumber, ExpETag: part.ETag}
 		}
 	}
 	name := fs.encodePartFile(partNumber, part.ETag, part.ActualSize)
 	partFileInfo, err := fs.fsStatFile(ctx, types.PathJoin(uploadIDDir, name))
 	if err != nil {
 		if err == types.ErrFileNotFound || err == types.ErrFileAccessDenied {
-			return nil, true, types.NoSuchPart{PartNumber: partNumber}
+			return nil, true, nil, types.NoSuchPart{PartNumber: partNumber}
 		}
-		return nil, true, types.ToObjectErr(err, bucket, object)
+		return nil, true, nil, types.ToObjectErr(err, bucket, object)
 	}
 	part.Size = partFileInfo.Size()
 	partInfo := multipart.PartObjectInfoForRead(base, identity, part, partFileInfo.ModTime())
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {
-		return nil, true, types.PreConditionFailed{}
+		return nil, true, nil, types.PreConditionFailed{}
 	}
 	opts.CheckPrecondFn = nil
 	if fs.cfg.Runtime == nil {
-		return nil, true, types.NotImplemented{}
+		return nil, true, nil, types.NotImplemented{}
 	}
 	if part.ActualSize == 0 {
 		if rs != nil {
-			return nil, true, types.ErrInvalidRange
+			return nil, true, nil, types.ErrInvalidRange
 		}
 		reader := &types.GetObjectReader{
 			ObjInfo:    partInfo,
@@ -174,31 +187,31 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 			Opts:       opts,
 		}
 		owned = true
-		return reader, true, nil
+		return reader, true, nil, nil
 	}
 
 	readerFn, off, length, err := fs.cfg.Runtime.NewGetObjectReader(rs, partInfo, opts, partUnlock)
 	if err != nil {
-		return nil, true, err
+		return nil, true, nil, err
 	}
 	partPath := types.PathJoin(uploadIDDir, name)
 	readCloser, size, err := fs.fsOpenFile(ctx, partPath, off)
 	if err != nil {
 		partUnlock()
-		return nil, true, types.ToObjectErr(err, bucket, object)
+		return nil, true, nil, types.ToObjectErr(err, bucket, object)
 	}
 	closeFn := func() { _ = readCloser.Close() }
 	if off > size || off+length > size {
 		closeFn()
 		partUnlock()
-		return nil, true, types.InvalidRange{OffsetBegin: off, OffsetEnd: length, ResourceSize: size}
+		return nil, true, nil, types.InvalidRange{OffsetBegin: off, OffsetEnd: length, ResourceSize: size}
 	}
 	reader, err := readerFn(io.LimitReader(readCloser, length), http.Header{}, nil, closeFn)
 	if err != nil {
-		return nil, true, err
+		return nil, true, nil, err
 	}
 	owned = true
-	return reader, true, nil
+	return reader, true, nil, nil
 }
 
 func selectPersistedMultipartPart(parts []types.ObjectPartInfo, partNumber int) (types.ObjectPartInfo, bool) {
@@ -210,7 +223,27 @@ func selectPersistedMultipartPart(parts []types.ObjectPartInfo, partNumber int) 
 	return types.ObjectPartInfo{}, false
 }
 
-func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object, uploadID string, partNumber int, rs *types.HTTPRangeSpec, opts types.ObjectOptions) (*types.GetObjectReader, error) {
+func (fs *FSObjects) authorizeCompletedHint(opts types.ObjectOptions, hint *types.ObjectInfo, bucket, object, uploadID string) error {
+	if hint == nil {
+		return nil
+	}
+	identity, err := multipart.ValidateReadIdentity(hint.UserDefined, bucket, object, uploadID, opts.VersionID, true)
+	if err != nil {
+		return err
+	}
+	authorized := *hint
+	authorized.VersionID = identity.VersionID
+	if identity.StorageClass != "" {
+		authorized.StorageClass = identity.StorageClass
+	}
+	authorized.ModTime = identity.Initiated
+	if opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(authorized) {
+		return types.PreConditionFailed{}
+	}
+	return nil
+}
+
+func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object, uploadID string, partNumber int, rs *types.HTTPRangeSpec, opts types.ObjectOptions, completedHint *types.ObjectInfo) (*types.GetObjectReader, error) {
 	nsLock := fs.NewNSLock(bucket, object)
 	ctx, err := nsLock.GetRLock(ctx, fs.cfg.OperationTimeout)
 	if err != nil {
@@ -234,12 +267,24 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 	base, err := fs.getObjectInfo(ctx, bucket, object)
 	if err != nil {
 		if errors.Is(err, types.ErrFileNotFound) || types.IsErrObjectNotFound(types.ToObjectErr(err, bucket, object)) {
+			if authErr := fs.authorizeCompletedHint(opts, completedHint, bucket, object, uploadID); authErr != nil {
+				return nil, authErr
+			}
 			return nil, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+		}
+		if authErr := fs.authorizeCompletedHint(opts, completedHint, bucket, object, uploadID); authErr != nil {
+			return nil, authErr
 		}
 		return nil, types.ToObjectErr(err, bucket, object)
 	}
 	identity, err := multipart.ValidateReadIdentity(base.UserDefined, bucket, object, uploadID, opts.VersionID, true)
 	if err != nil {
+		var invalidUpload types.InvalidUploadID
+		if errors.As(err, &invalidUpload) {
+			if authErr := fs.authorizeCompletedHint(opts, completedHint, bucket, object, uploadID); authErr != nil {
+				return nil, authErr
+			}
+		}
 		return nil, err
 	}
 	base.VersionID = identity.VersionID

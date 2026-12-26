@@ -6,11 +6,15 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 func TestGetPartSignedNonRootIAMMatrix(t *testing.T) {
@@ -123,5 +127,99 @@ func TestGetPartSignedNonRootIAMMatrix(t *testing.T) {
 				t.Fatalf("unknown denied response = %d %s", response.Code, response.Body.String())
 			}
 		})
+	}, nil)
+}
+
+func TestGetPartCompletedOnlyAuthorizationPreResolutionErrors(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		assertCompletedError := func(t *testing.T, user auth.Credentials, key, uploadID string) {
+			t.Helper()
+			req := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, uploadID, 1, nil), user, nil)
+			response := serveGetPartWireRequest(t, router, req)
+			if response.Code != http.StatusNotFound || getPartWireErrorCode(t, response) != "NoSuchUpload" {
+				t.Fatalf("%s completed-only pre-resolution error = %d %s, want 404 NoSuchUpload", backend, response.Code, response.Body.String())
+			}
+			if getPartWireHeader(response.Header(), "x-amz-multipart-upload-status") != "" || getPartWireHeader(response.Header(), "ETag") != "" || getPartWireHeader(response.Header(), "x-amz-version-id") != "" {
+				t.Fatalf("%s completed-only error leaked headers: %v", backend, response.Header())
+			}
+		}
+		assertDenied := func(t *testing.T, user auth.Credentials, key, uploadID string) {
+			t.Helper()
+			req := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, uploadID, 1, nil), user, nil)
+			response := serveGetPartWireRequest(t, router, req)
+			if response.Code != http.StatusForbidden || getPartWireErrorCode(t, response) != "AccessDenied" {
+				t.Fatalf("%s pre-resolution denial = %d %s, want 403 AccessDenied", backend, response.Code, response.Body.String())
+			}
+			if getPartWireHeader(response.Header(), "x-amz-multipart-upload-status") != "" || getPartWireHeader(response.Header(), "ETag") != "" || getPartWireHeader(response.Header(), "x-amz-version-id") != "" {
+				t.Fatalf("%s denied response leaked headers: %v", backend, response.Header())
+			}
+		}
+		completedDoc := func(name string, allow, deny []string, condition string) auth.Credentials {
+			doc := modernDeleteItemDocument(t, bucket, allow, deny, condition, false)
+			return consoleReviewUser(t, obj, "getpart-pre-"+backend+"-"+name, doc)
+		}
+
+		if backend == FSTestStr {
+			key := "iam-pre-resolution-fs"
+			uploadID, _, part := initGetPartWireUpload(t, obj, bucket, key, types.ObjectOptions{})
+			completeGetPartWireUpload(t, obj, bucket, key, uploadID, part, types.ObjectOptions{})
+
+			info, errs := obj.LocalStorageInfo(ctx)
+			if len(errs) > 0 || len(info.Disks) == 0 || info.Disks[0].DrivePath == "" {
+				t.Fatalf("FS storage info = %+v errs=%v", info, errs)
+			}
+			root := info.Disks[0].DrivePath
+			metaPath := types.PathJoin(root, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, key, "fs.json")
+			raw, err := os.ReadFile(metaPath)
+			if err != nil {
+				t.Fatalf("read completed object metadata: %v", err)
+			}
+			uploadDir := types.PathJoin(root, types.OpenStorMetaMultipartBucket, types.SHA256Hash([]byte(types.PathJoin(bucket, key))), uploadID)
+			if err = os.MkdirAll(uploadDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(types.PathJoin(uploadDir, "fs.json"), raw, 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{}); err != nil {
+				t.Fatalf("delete completed object: %v", err)
+			}
+
+			completedOnly := completedDoc("fs-completed", []string{"s3:GetObject"}, nil, "")
+			assertCompletedError(t, completedOnly, key, uploadID)
+			assertDenied(t, completedDoc("fs-incomplete", []string{"s3:GetIncompleteUpload"}, nil, ""), key, uploadID)
+			assertDenied(t, completedDoc("fs-version-only", []string{"s3:GetObjectVersion"}, nil, ""), key, uploadID)
+			assertDenied(t, completedDoc("fs-explicit-deny", []string{"s3:GetObject"}, []string{"s3:GetObject"}, ""), key, uploadID)
+			assertDenied(t, completedOnly, "missing-pre-fs", "missing-upload")
+			return
+		}
+
+		key := "iam-pre-resolution-xl"
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		client.versioning("Enabled")
+		initiation, _ := client.create(key, checksum.CRC64NVME, checksum.FULL_OBJECT, time.Time{})
+		part, _ := client.putPart(key, initiation.UploadID, 1, checksum.CRC64NVME, checksum.FULL_OBJECT, []byte("iam-ambiguous-completed"))
+		if response := client.complete(key, initiation.UploadID, checksum.CRC64NVME, checksum.FULL_OBJECT, []types.PartInfo{part}, nil); response.Code != http.StatusOK || responseContainsError(response) {
+			t.Fatalf("%s completion = %d: %s", backend, response.Code, response.Body.String())
+		}
+		copyResponse := copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, map[string]string{
+			xhttp.AmzCopySource:        "/" + bucket + "/" + key,
+			xhttp.AmzMetadataDirective: "REPLACE",
+			"X-Amz-Meta-SelfCopy":      "iam-pre-resolution",
+		})
+		if copyResponse.Code != http.StatusOK || responseContainsError(copyResponse) {
+			t.Fatalf("%s self-copy = %d: %s", backend, copyResponse.Code, copyResponse.Body.String())
+		}
+		client.putObject(key, []byte("new-unrelated-current-version"))
+
+		completedOnly := completedDoc("xl-completed", []string{"s3:GetObjectVersion"}, nil, "")
+		assertCompletedError(t, completedOnly, key, initiation.UploadID)
+		assertDenied(t, completedDoc("xl-current-only", []string{"s3:GetObject"}, nil, ""), key, initiation.UploadID)
+		assertDenied(t, completedDoc("xl-incomplete-only", []string{"s3:GetIncompleteUpload"}, nil, ""), key, initiation.UploadID)
+		assertDenied(t, completedDoc("xl-explicit-deny", []string{"s3:GetObjectVersion"}, []string{"s3:GetObjectVersion"}, ""), key, initiation.UploadID)
+		assertDenied(t, completedDoc("xl-condition-mismatch", []string{"s3:GetObjectVersion"}, nil,
+			`"StringEquals":{"s3:versionid":"00000000-0000-0000-0000-0000000000ff"}`), key, initiation.UploadID)
+		assertDenied(t, completedOnly, "missing-pre-xl", "missing-upload")
 	}, nil)
 }

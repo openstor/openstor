@@ -5,8 +5,10 @@ package xl
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"sync"
 
 	"github.com/openstor/openstor/internal/storage/multipart"
@@ -80,6 +82,29 @@ func (er ErasureObjects) getObjectPartInProgress(ctx context.Context, bucket, ob
 	}
 	if fi.Metadata == nil {
 		fi.Metadata = make(map[string]string)
+	}
+	rawIdentity, identityFound, err := multipart.Identity(fi.Metadata, bucket, object, uploadID)
+	if err != nil {
+		return nil, true, err
+	}
+	if !identityFound {
+		return nil, true, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	if rawIdentity.Completed {
+		completedIdentity, err := multipart.ValidateReadIdentity(fi.Metadata, bucket, object, uploadID, opts.VersionID, true)
+		if err != nil {
+			return nil, true, err
+		}
+		authBase := er.rt.objectInfo(fi, bucket, object)
+		authBase.VersionID = completedIdentity.VersionID
+		if completedIdentity.StorageClass != "" {
+			authBase.StorageClass = completedIdentity.StorageClass
+		}
+		authBase.ModTime = completedIdentity.Initiated
+		if opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(authBase) {
+			return nil, true, types.PreConditionFailed{}
+		}
+		return nil, true, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
 	identity, err := multipart.ValidateReadIdentity(fi.Metadata, bucket, object, uploadID, opts.VersionID, false)
 	if err != nil {
@@ -204,22 +229,41 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 		}
 	}()
 
-	versionKey, found, err := er.findCompletedUploadVersion(ctx, bucket, object, uploadID, opts.VersionID)
+	candidates, err := er.findCompletedUploadVersions(ctx, bucket, object, uploadID)
 	if err != nil {
 		return nil, true, err
 	}
-	if !found {
+	if len(candidates) == 0 {
 		return nil, false, nil
 	}
-	readOpts := types.ObjectOptions{VersionID: versionKey, Versioned: true, VersionSuspended: true}
+	selectedCandidate, found := er.selectCompletedUploadCandidate(ctx, bucket, object, candidates, opts.VersionID)
+	if !found {
+		if authErr := er.authorizeCompletedCandidates(opts, candidates, bucket, object, uploadID); authErr != nil {
+			return nil, true, authErr
+		}
+		return nil, true, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	if _, err := multipart.ValidateReadIdentity(selectedCandidate.fi.Metadata, bucket, object, uploadID, opts.VersionID, true); err != nil {
+		return nil, true, err
+	}
+	readOpts := types.ObjectOptions{VersionID: selectedCandidate.key, Versioned: true, VersionSuspended: true}
 	fi, metaArr, onlineDisks, err := er.getObjectFileInfo(ctx, bucket, object, readOpts, true)
 	if err != nil {
 		if types.IsErrVersionNotFound(err) || types.IsErrObjectNotFound(err) {
+			if authErr := er.authorizeCompletedCandidate(opts, selectedCandidate, bucket, object, uploadID); authErr != nil {
+				return nil, true, authErr
+			}
 			return nil, false, nil
 		}
 		mapped := types.ToObjectErr(err, bucket, object)
 		if types.IsErrVersionNotFound(mapped) || types.IsErrObjectNotFound(mapped) {
+			if authErr := er.authorizeCompletedCandidate(opts, selectedCandidate, bucket, object, uploadID); authErr != nil {
+				return nil, true, authErr
+			}
 			return nil, false, nil
+		}
+		if authErr := er.authorizeCompletedCandidate(opts, selectedCandidate, bucket, object, uploadID); authErr != nil {
+			return nil, true, authErr
 		}
 		return nil, true, mapped
 	}
@@ -228,9 +272,24 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 	}
 	identity, err := multipart.ValidateReadIdentity(fi.Metadata, bucket, object, uploadID, opts.VersionID, true)
 	if err != nil {
+		var invalidVersion types.InvalidVersionID
+		if !errors.As(err, &invalidVersion) {
+			if authErr := er.authorizeCompletedCandidate(opts, selectedCandidate, bucket, object, uploadID); authErr != nil {
+				return nil, true, authErr
+			}
+		}
 		return nil, true, err
 	}
 	if !completedVersionMatchesIdentity(identity, fi) {
+		authBase := er.rt.objectInfo(fi, bucket, object)
+		authBase.VersionID = identity.VersionID
+		if identity.StorageClass != "" {
+			authBase.StorageClass = identity.StorageClass
+		}
+		authBase.ModTime = identity.Initiated
+		if opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(authBase) {
+			return nil, true, types.PreConditionFailed{}
+		}
 		return nil, true, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
 	base := er.rt.objectInfo(fi, bucket, object)
@@ -367,9 +426,15 @@ func completedReadVersionKey(identity checksum.UploadIdentity) string {
 	return identity.VersionID
 }
 
-func (er ErasureObjects) findCompletedUploadVersion(ctx context.Context, bucket, object, uploadID, requestVersionID string) (string, bool, error) {
+type completedUploadCandidate struct {
+	key      string
+	fi       types.FileInfo
+	identity checksum.UploadIdentity
+}
+
+func (er ErasureObjects) findCompletedUploadVersions(ctx context.Context, bucket, object, uploadID string) ([]completedUploadCandidate, error) {
 	path := types.PathJoin(object, XLStorageFormatFile)
-	candidates := make(map[string]struct{})
+	candidatesByKey := make(map[string]completedUploadCandidate)
 	for _, disk := range er.getDisks() {
 		if disk == nil {
 			continue
@@ -397,30 +462,44 @@ func (er ErasureObjects) findCompletedUploadVersion(ctx context.Context, bucket,
 			if !completedVersionMatchesIdentity(identity, fi) {
 				continue
 			}
-			candidates[completedReadVersionKey(identity)] = struct{}{}
+			key := completedReadVersionKey(identity)
+			if _, exists := candidatesByKey[key]; !exists {
+				candidatesByKey[key] = completedUploadCandidate{key: key, fi: fi, identity: identity}
+			}
 		}
 	}
+	keys := make([]string, 0, len(candidatesByKey))
+	for key := range candidatesByKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	candidates := make([]completedUploadCandidate, 0, len(keys))
+	for _, key := range keys {
+		candidates = append(candidates, candidatesByKey[key])
+	}
+	return candidates, nil
+}
+
+func (er ErasureObjects) selectCompletedUploadCandidate(ctx context.Context, bucket, object string, candidates []completedUploadCandidate, requestVersionID string) (completedUploadCandidate, bool) {
 	if len(candidates) == 0 {
-		return "", false, nil
+		return completedUploadCandidate{}, false
 	}
 	if requestVersionID != "" {
 		requested := requestVersionID
-		if requested == types.NullVersionID || requested == "" {
+		if requested == types.NullVersionID {
 			requested = types.NullVersionID
 		}
-		if _, ok := candidates[requested]; ok {
-			return requested, true, nil
+		for _, candidate := range candidates {
+			if candidate.key == requested {
+				return candidate, true
+			}
 		}
 		// Keep a resolved candidate so ValidateReadIdentity reports the
 		// authoritative upload/query version conflict.
-		for key := range candidates {
-			return key, true, nil
-		}
+		return candidates[0], true
 	}
 	if len(candidates) == 1 {
-		for key := range candidates {
-			return key, true, nil
-		}
+		return candidates[0], true
 	}
 	currentFI, _, _, currentErr := er.getObjectFileInfo(ctx, bucket, object, types.ObjectOptions{}, false)
 	if currentErr == nil {
@@ -428,11 +507,39 @@ func (er ErasureObjects) findCompletedUploadVersion(ctx context.Context, bucket,
 		if currentKey == "" || currentKey == types.NullVersionID {
 			currentKey = types.NullVersionID
 		}
-		if _, ok := candidates[currentKey]; ok {
-			return currentKey, true, nil
+		for _, candidate := range candidates {
+			if candidate.key == currentKey {
+				return candidate, true
+			}
 		}
 	}
-	return "", false, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	return completedUploadCandidate{}, false
+}
+
+func (er ErasureObjects) authorizeCompletedCandidate(opts types.ObjectOptions, candidate completedUploadCandidate, bucket, object, uploadID string) error {
+	identity, err := multipart.ValidateReadIdentity(candidate.fi.Metadata, bucket, object, uploadID, opts.VersionID, true)
+	if err != nil {
+		return err
+	}
+	oi := er.rt.objectInfo(candidate.fi, bucket, object)
+	oi.VersionID = identity.VersionID
+	if identity.StorageClass != "" {
+		oi.StorageClass = identity.StorageClass
+	}
+	oi.ModTime = identity.Initiated
+	if opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(oi) {
+		return types.PreConditionFailed{}
+	}
+	return nil
+}
+
+func (er ErasureObjects) authorizeCompletedCandidates(opts types.ObjectOptions, candidates []completedUploadCandidate, bucket, object, uploadID string) error {
+	for _, candidate := range candidates {
+		if err := er.authorizeCompletedCandidate(opts, candidate, bucket, object, uploadID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GetObjectPart resolves in-progress uploads on the pool that owns the upload
