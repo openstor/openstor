@@ -808,3 +808,136 @@ func TestGetPartInProgressInvalidRangeReleasesLocksFS(t *testing.T) {
 		t.Fatalf("abort blocked after in-progress invalid range: %v", err)
 	}
 }
+
+func TestGetPartCompletionPublicationFailureAndCrashWindowFS(t *testing.T) {
+	t.Run("publication-failure-keeps-upload-active", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "getpart-publish-fail", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+		payload := []byte("active-part-before-publication")
+		part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, payload)
+
+		// Force the final data rename to fail after metadata has been prepared.
+		objectPath := types.PathJoin(root, bucket, object)
+		if err := os.MkdirAll(objectPath, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(types.PathJoin(objectPath, "blocker"), []byte("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err == nil {
+			t.Fatal("completion succeeded despite publication failure")
+		}
+
+		metadataPath := types.PathJoin(obj.getUploadIDDir(bucket, object, initiation.UploadID), obj.metaJSONFile)
+		metadata, err := readFSMultipartMetadata(metadataPath)
+		if err != nil {
+			t.Fatalf("read upload metadata after failed completion: %v", err)
+		}
+		rawIdentity, found, err := multipart.Identity(metadata.Meta, bucket, object, initiation.UploadID)
+		if err != nil || !found {
+			t.Fatalf("failed completion upload identity found=%v err=%v metadata=%v", found, err, metadata.Meta)
+		}
+		if rawIdentity.Completed {
+			t.Fatal("failed completion left the active upload marked COMPLETED")
+		}
+
+		gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("active part unreadable after failed completion: %T %v", err, err)
+		}
+		body, info := readGetPart(t, gr)
+		if !bytes.Equal(body, payload) || info.ETag != part.ETag {
+			t.Fatalf("active part after failed completion body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
+		}
+
+		if err := os.RemoveAll(objectPath); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+			t.Fatalf("completion retry failed: %v", err)
+		}
+		gr, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("completed part unreadable after retry: %v", err)
+		}
+		body, info = readGetPart(t, gr)
+		if !bytes.Equal(body, payload) || info.ETag != part.ETag {
+			t.Fatalf("completed part after retry body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
+		}
+	})
+
+	t.Run("residual-pre-marker-crash-window", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "getpart-crash-window", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+		payload := []byte("published-before-marker")
+		part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, payload)
+
+		uploadDir := obj.getUploadIDDir(bucket, object, initiation.UploadID)
+		preMarkerDir := t.TempDir()
+		copyFSDir(t, uploadDir, preMarkerDir)
+		preMetadata, err := readFSMultipartMetadata(types.PathJoin(preMarkerDir, obj.metaJSONFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		preIdentity, found, err := multipart.Identity(preMetadata.Meta, bucket, object, initiation.UploadID)
+		if err != nil || !found || preIdentity.Completed {
+			t.Fatalf("pre-marker upload identity = %+v found=%v err=%v", preIdentity, found, err)
+		}
+
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+			t.Fatal(err)
+		}
+
+		// Simulate a crash after object publication but before the completion
+		// marker is persisted or the upload directory is purged.
+		if err := os.MkdirAll(uploadDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		copyFSDir(t, preMarkerDir, uploadDir)
+		restored, err := readFSMultipartMetadata(types.PathJoin(uploadDir, obj.metaJSONFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		restoredIdentity, found, err := multipart.Identity(restored.Meta, bucket, object, initiation.UploadID)
+		if err != nil || !found || restoredIdentity.Completed {
+			t.Fatalf("restored residual identity = %+v found=%v err=%v", restoredIdentity, found, err)
+		}
+
+		if err := obj.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		layer, err := New(ctx, root, testConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		obj = layer.(*FSObjects)
+		defer obj.Shutdown(ctx)
+
+		gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("completed read through crash window failed: %T %v", err, err)
+		}
+		body, info := readGetPart(t, gr)
+		if !bytes.Equal(body, payload) || info.ETag != part.ETag {
+			t.Fatalf("crash-window completed body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
+		}
+		encoded := multipart.MetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey)
+		identity, err := checksum.DecodeUploadIdentity(encoded)
+		if err != nil || !identity.Completed {
+			t.Fatalf("crash-window identity = %+v err=%v; want COMPLETED", identity, err)
+		}
+	})
+}

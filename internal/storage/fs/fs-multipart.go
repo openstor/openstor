@@ -1010,18 +1010,6 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	// Save consolidated actual size.
 	fsMeta.Meta[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 
-	// Persist the completed identity in the upload directory before publishing
-	// the object. A crash before the directory purge then leaves a durable
-	// completion marker rather than an upload that GetPart could mistake for
-	// still in progress.
-	completedUploadBytes, err := json.Marshal(fsMeta)
-	if err != nil {
-		return oi, types.ToObjectErr(err, bucket, object, uploadID)
-	}
-	if err = writeFSMetadataAtomic(types.PathJoin(uploadIDDir, fs.metaJSONFile), completedUploadBytes); err != nil {
-		return oi, types.ToObjectErr(err, bucket, object, uploadID)
-	}
-
 	if _, err = fsMeta.WriteTo(metaFile); err != nil {
 		fs.logIf(ctx, err)
 		return oi, types.ToObjectErr(err, bucket, object)
@@ -1031,6 +1019,18 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	if err != nil {
 		fs.logIf(ctx, err)
 		return oi, types.ToObjectErr(err, bucket, object)
+	}
+
+	// Persist the completed identity in residual upload metadata only after
+	// object publication succeeds. A crash before the directory purge is
+	// handled by the published object's completed identity; a failed
+	// publication leaves the upload active with its parts intact.
+	completedUploadBytes, err := json.Marshal(fsMeta)
+	if err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	if err = writeFSMetadataAtomic(types.PathJoin(uploadIDDir, fs.metaJSONFile), completedUploadBytes); err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	// Purge multipart folders
