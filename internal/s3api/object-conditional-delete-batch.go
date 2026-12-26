@@ -50,12 +50,15 @@ func (s3 *Handler) validateDeleteObjectsConditions(objects []types.ObjectToDelet
 	hasConditional := false
 	for index := range objects {
 		object := objects[index]
+		etagPresent := object.ETagPresent || object.ETag != ""
 		rawETag := strings.TrimSpace(object.ETag)
-		if rawETag != "" && object.VersionID != "" {
-			return nil, nil, false, ErrInvalidRequest
+		if etagPresent {
+			if rawETag == "" || object.VersionID != "" {
+				return nil, nil, false, ErrInvalidRequest
+			}
 		}
 		var condition *types.ObjectIfMatchCondition
-		if rawETag != "" {
+		if etagPresent {
 			parsed, code := s3.parseObjectIfMatch([]string{rawETag})
 			if code != ErrNone {
 				return nil, nil, false, code
@@ -77,6 +80,7 @@ func (s3 *Handler) validateDeleteObjectsConditions(objects []types.ObjectToDelet
 		if condition != nil {
 			hasConditional = true
 			object.ETag = rawETag
+			object.ETagPresent = etagPresent
 			object.ObjectIfMatchCondition = condition
 		}
 		identity := deleteObjectIdentity{name: object.ObjectName, versionID: object.VersionID}

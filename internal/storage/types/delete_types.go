@@ -58,8 +58,10 @@ type ObjectToDelete struct {
 	ObjectName string `xml:"Key"`
 	VersionID  string `xml:"VersionId"`
 	// ETag is the XML per-item conditional validator; backend execution uses
-	// the separate non-XML condition built from it.
+	// the separate non-XML condition built from it. ETagPresent records XML
+	// element presence independently from the trimmed validator value.
 	ETag                   string                  `xml:"ETag,omitempty"`
+	ETagPresent            bool                    `xml:"-"`
 	ObjectIfMatchCondition *ObjectIfMatchCondition `xml:"-"`
 	// Replication status of DeleteMarker
 	DeleteMarkerReplicationStatus string `xml:"DeleteMarkerReplicationStatus"`
@@ -69,6 +71,28 @@ type ObjectToDelete struct {
 	DeleteMarkerVersionID string `xml:"DeleteMarkerVersionId"`
 	// PurgeTransitioned is nonempty if object is in transition tier
 	PurgeTransitioned string `xml:"PurgeTransitioned"`
+}
+
+// UnmarshalXML tracks whether the optional ETag element was present, including
+// an empty or whitespace-only element that must be rejected as an invalid
+// validator rather than treated as absent.
+func (o *ObjectToDelete) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type objectToDeleteAlias ObjectToDelete
+	aux := struct {
+		*objectToDeleteAlias
+		ETag *string `xml:"ETag"`
+	}{objectToDeleteAlias: (*objectToDeleteAlias)(o)}
+	if err := d.DecodeElement(&aux, &start); err != nil {
+		return err
+	}
+	if aux.ETag != nil {
+		o.ETagPresent = true
+		o.ETag = *aux.ETag
+	} else {
+		o.ETagPresent = false
+		o.ETag = ""
+	}
+	return nil
 }
 
 // DeletedObjectVersionInfo has info on deleted object version.

@@ -432,3 +432,65 @@ func TestDeleteObjectsPreflightFailuresExcludeMutation(t *testing.T) {
 		})
 	}, nil)
 }
+
+func TestDeleteObjectsRejectsPresentEmptyETag(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		put := func(key, body string) types.ObjectInfo {
+			t.Helper()
+			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+		for _, test := range []struct {
+			name  string
+			entry string
+		}{
+			{name: "empty", entry: "<Object><Key>present-empty</Key><ETag></ETag></Object>"},
+			{name: "whitespace", entry: "<Object><Key>present-empty</Key><ETag> \t </ETag></Object>"},
+			{name: "self-closing", entry: "<Object><Key>present-empty</Key><ETag/></Object>"},
+			{name: "empty-with-version", entry: "<Object><Key>present-empty</Key><ETag></ETag><VersionId>null</VersionId></Object>"},
+		} {
+			t.Run(backend+"/"+test.name, func(t *testing.T) {
+				present := put("present-empty", "must remain")
+				other := put("other-valid", "also remains")
+				body := "<Delete>" + test.entry + "<Object><Key>other-valid</Key></Object></Delete>"
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, body))
+				if response.Code != http.StatusBadRequest || objectLockSecurityErrorCode(t, response) != "InvalidRequest" {
+					t.Fatalf("present empty ETag response = %d %s, want InvalidRequest", response.Code, response.Body.String())
+				}
+				ifMatchBackendContents(t, obj, bucket, "present-empty", "must remain")
+				ifMatchBackendContents(t, obj, bucket, "other-valid", "also remains")
+				if present.ETag == "" || other.ETag == "" {
+					t.Fatal("fixture ETag missing")
+				}
+			})
+		}
+		if backend == ErasureTestStr {
+			t.Run(backend+"/replication-still-fails-closed", func(t *testing.T) {
+				info := put("replicated-empty-etag", "must remain replicated")
+				meta, err := globalBucketMetadataSys.GetConfig(bucket)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer globalBucketMetadataSys.Set(bucket, meta)
+				configured := meta
+				*testBucketField[*replication.Config](&configured, "replicationConfig") = &replication.Config{}
+				globalBucketMetadataSys.Set(bucket, configured)
+				body := "<Delete><Object><Key>replicated-empty-etag</Key><ETag></ETag></Object></Delete>"
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, body))
+				if response.Code != http.StatusBadRequest || objectLockSecurityErrorCode(t, response) != "InvalidRequest" {
+					t.Fatalf("replication empty ETag response = %d %s, want InvalidRequest", response.Code, response.Body.String())
+				}
+				ifMatchBackendContents(t, obj, bucket, "replicated-empty-etag", "must remain replicated")
+				if info.ETag == "" {
+					t.Fatal("fixture ETag missing")
+				}
+			})
+		}
+	}, nil)
+}
