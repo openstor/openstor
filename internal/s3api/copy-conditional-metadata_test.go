@@ -958,6 +958,156 @@ func copyIfMatchContents(t *testing.T, obj copyPropagationLayer, bucket, key, wa
 	}
 }
 
+func TestCopyMetadataMatrixDirectSetPaths(t *testing.T) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
+		if instance != ErasureTestStr {
+			return
+		}
+		t.Run(instance, func(t *testing.T) {
+			pools, ok := obj.(*xl.ErasureServerPools)
+			if !ok || len(pools.ServerPools) == 0 {
+				t.Fatalf("unexpected XL object layer %T", obj)
+			}
+			sets := pools.ServerPools[0]
+			const bucket = "direct-set-metadata-matrix"
+			ctx := context.Background()
+			if err := sets.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			payload := []byte("direct set cross-copy metadata matrix payload")
+			split := 16
+			crcTable := crc32.MakeTable(crc32.Castagnoli)
+			partRaw := func(data []byte) []byte {
+				sum := crc32.Checksum(data, crcTable)
+				return []byte{byte(sum >> 24), byte(sum >> 16), byte(sum >> 8), byte(sum)}
+			}
+			part1, part2 := partRaw(payload[:split]), partRaw(payload[split:])
+			partState, err := checksum.EncodePartState(checksum.PartState{
+				Algorithm: checksum.CRC32C, Type: checksum.COMPOSITE,
+				Parts: []checksum.PartChecksum{
+					{Number: 1, Size: int64(split), Digest: part1},
+					{Number: 2, Size: int64(len(payload) - split), Digest: part2},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			composite, err := checksum.CRC32C.Composite([]checksum.PartChecksum{
+				{Number: 1, Size: int64(split), Digest: part1},
+				{Number: 2, Size: int64(len(payload) - split), Digest: part2},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			compositeMeta, err := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
+				Algorithm: checksum.CRC32C, Type: checksum.COMPOSITE, Digest: composite,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			identity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
+				UploadID: "set-source-upload", Bucket: bucket, Object: "same-set-source", Initiated: time.Now().UTC().Add(-time.Hour), Completed: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			metadata := map[string]string{
+				checksum.ChecksumMetadataKey:                  compositeMeta,
+				checksum.PartStateMetadataKey:                 partState,
+				checksum.UploadIdentityMetadataKey:            identity,
+				types.EventHoldMetadataKey:                    `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5}}`,
+				strings.ToLower(xhttp.AmzObjectLockLegalHold): "ON",
+				"x-amz-meta-original":                         "source",
+			}
+			putDirect := func(key string) types.ObjectInfo {
+				t.Helper()
+				info, err := sets.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{UserDefined: types.CloneMSS(metadata)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return info
+			}
+			source := putDirect("same-set-source")
+			cross := source.Clone()
+			cross.PutObjReader = ifMatchBackendReader(t, string(payload))
+			dstKey := "same-set-target"
+			for sets.GetHashedSet(dstKey) != sets.GetHashedSet("same-set-source") {
+				dstKey += "x"
+			}
+			if _, err := sets.CopyObject(ctx, bucket, "same-set-source", bucket, dstKey, cross, types.ObjectOptions{}, types.ObjectOptions{}); err != nil {
+				t.Fatalf("same-set cross-copy: %v", err)
+			}
+			target, err := sets.GetObjectInfo(ctx, bucket, dstKey, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			final, err := checksum.DecodeChecksumMetadata(target.UserDefined[checksum.ChecksumMetadataKey])
+			if err != nil || final.Type != checksum.FULL_OBJECT || final.Algorithm != checksum.CRC32C {
+				t.Fatalf("same-set target checksum = %+v / %v, want converted FULL_OBJECT", final, err)
+			}
+			whole := crc32.Checksum(payload, crcTable)
+			wantDigest := base64.StdEncoding.EncodeToString([]byte{byte(whole >> 24), byte(whole >> 16), byte(whole >> 8), byte(whole)})
+			if final.Digest != wantDigest {
+				t.Fatalf("same-set target digest = %q, want %q", final.Digest, wantDigest)
+			}
+			state, err := checksum.DecodePartState(target.UserDefined[checksum.PartStateMetadataKey])
+			if err != nil || len(state.Parts) != 1 || state.Parts[0].Size != int64(len(payload)) || state.Type != checksum.FULL_OBJECT {
+				t.Fatalf("same-set target part state = %+v / %v", state, err)
+			}
+			targetIdentity := target.UserDefined[checksum.UploadIdentityMetadataKey]
+			decoded, err := checksum.DecodeUploadIdentity(targetIdentity)
+			if targetIdentity == "" || targetIdentity == identity || err != nil || decoded.Bucket != bucket || decoded.Object != dstKey {
+				t.Fatalf("same-set target identity = %+v / %v, source=%q", decoded, err, identity)
+			}
+			for _, key := range []string{types.EventHoldMetadataKey, strings.ToLower(xhttp.AmzObjectLockLegalHold)} {
+				if target.UserDefined[key] != "" {
+					t.Fatalf("same-set target leaked %s: %#v", key, target.UserDefined)
+				}
+			}
+			if sourceAfter, err := sets.GetObjectInfo(ctx, bucket, "same-set-source", types.ObjectOptions{}); err != nil || sourceAfter.ETag != source.ETag || sourceAfter.UserDefined["x-amz-meta-original"] != "source" {
+				t.Fatalf("same-set cross-copy mutated source: %+v / %v", sourceAfter, err)
+			}
+
+			// A MetadataOnly caller for a different key must still create a new
+			// sanitized object rather than treating the request as a self update.
+			metadataOnlyCross := source.Clone()
+			metadataOnlyCross.MetadataOnly = true
+			metadataOnlyCross.UserDefined = map[string]string{"x-amz-meta-replaced": "wrong-path"}
+			metadataOnlyCross.PutObjReader = ifMatchBackendReader(t, string(payload))
+			metadataOnlyDst := dstKey + "m"
+			for sets.GetHashedSet(metadataOnlyDst) != sets.GetHashedSet("same-set-source") {
+				metadataOnlyDst += "x"
+			}
+			if _, err := sets.CopyObject(ctx, bucket, "same-set-source", bucket, metadataOnlyDst, metadataOnlyCross, types.ObjectOptions{}, types.ObjectOptions{}); err != nil {
+				t.Fatalf("same-set metadata-only cross-copy: %v", err)
+			}
+			if sourceAfter, err := sets.GetObjectInfo(ctx, bucket, "same-set-source", types.ObjectOptions{}); err != nil || sourceAfter.UserDefined["x-amz-meta-replaced"] != "" {
+				t.Fatalf("different-key metadata-only copy mutated source: %+v / %v", sourceAfter, err)
+			}
+			created, err := sets.GetObjectInfo(ctx, bucket, metadataOnlyDst, types.ObjectOptions{})
+			if err != nil || created.UserDefined["x-amz-meta-replaced"] != "wrong-path" {
+				t.Fatalf("different-key metadata-only copy did not create target: %+v / %v", created, err)
+			}
+
+			// True self metadata-only replacement preserves internal state.
+			self := source.Clone()
+			self.MetadataOnly = true
+			self.UserDefined = map[string]string{"x-amz-meta-replaced": "self"}
+			if _, err := sets.CopyObject(ctx, bucket, "same-set-source", bucket, "same-set-source", self, types.ObjectOptions{}, types.ObjectOptions{CopySourceExpected: &source}); err != nil {
+				t.Fatalf("true self metadata-only update: %v", err)
+			}
+			selfAfter, err := sets.GetObjectInfo(ctx, bucket, "same-set-source", types.ObjectOptions{})
+			if err != nil || selfAfter.UserDefined["x-amz-meta-replaced"] != "self" ||
+				selfAfter.UserDefined[checksum.ChecksumMetadataKey] != source.UserDefined[checksum.ChecksumMetadataKey] ||
+				selfAfter.UserDefined[checksum.PartStateMetadataKey] != source.UserDefined[checksum.PartStateMetadataKey] ||
+				selfAfter.UserDefined[checksum.UploadIdentityMetadataKey] != source.UserDefined[checksum.UploadIdentityMetadataKey] ||
+				selfAfter.UserDefined[strings.ToLower(xhttp.AmzObjectLockLegalHold)] != "ON" {
+				t.Fatalf("true self metadata-only update lost state: %+v / %v", selfAfter, err)
+			}
+		})
+	})
+}
+
 func TestCopyMetadataMatrixStorage(t *testing.T) {
 	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
 		t.Run(instance, func(t *testing.T) {

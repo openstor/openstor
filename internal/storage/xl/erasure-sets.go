@@ -1006,7 +1006,7 @@ func (s *ErasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstB
 
 	auditObjectErasureSet(ctx, dstObject, dstSet)
 
-	cpSrcDstSame := srcSet == dstSet
+	cpSrcDstSame := types.IsStringEqual(types.PathJoin(srcBucket, srcObject), types.PathJoin(dstBucket, dstObject))
 	// Check if this request is only metadata update.
 	if cpSrcDstSame && srcInfo.MetadataOnly {
 		// Version ID is set for the destination and source == destination version ID.
