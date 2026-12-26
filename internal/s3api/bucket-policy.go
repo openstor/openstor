@@ -94,29 +94,60 @@ type inheritedEventHoldConditions struct {
 	days  int
 }
 
-// withInheritedEventHoldConditions supplies resolved bucket defaults only
-// when the request has no Object Lock headers. It never changes signed data.
-func withInheritedEventHoldConditions(r *http.Request, state string, days int) *http.Request {
+// withResolvedEventHoldConditions binds authoritative event-hold condition
+// values for policy evaluation without changing signed data.
+func withResolvedEventHoldConditions(r *http.Request, state string, days int) *http.Request {
 	valid := state == "ON" && days > 0 && days <= 36500 || state == "OFF" && days == 0
 	if !valid {
 		return r
-	}
-	for _, header := range []string{
-		xhttp.AmzObjectLockMode,
-		xhttp.AmzObjectLockLegalHold,
-		xhttp.AmzObjectLockRetainUntilDate,
-		amzObjectLockEventHold,
-		amzObjectLockEventHoldDurationDays,
-		amzObjectLockEventHoldDurationYears,
-	} {
-		if _, present := headerValuesFold(r.Header, header); present {
-			return r
-		}
 	}
 	return r.WithContext(context.WithValue(r.Context(), inheritedEventHoldConditionsContextKey{}, inheritedEventHoldConditions{
 		state: state,
 		days:  days,
 	}))
+}
+
+// withInheritedEventHoldConditions supplies resolved bucket defaults only
+// when the request has no Object Lock headers. It never changes signed data.
+func withInheritedEventHoldConditions(r *http.Request, state string, days int) *http.Request {
+	if objectlock.HasObjectLockRequestHeaders(r.Header) {
+		return r
+	}
+	return withResolvedEventHoldConditions(r, state, days)
+}
+
+// withRequestEventHoldConditions binds event-hold values parsed from an XML
+// retention request for policy evaluation.
+func withRequestEventHoldConditions(r *http.Request, retention *objectlock.ObjectRetention) *http.Request {
+	if retention == nil || retention.EventHold == "" {
+		return r
+	}
+	days := 0
+	if retention.EventHold == objectlock.EventHoldOn && retention.EventHoldDuration != nil {
+		total, err := retention.EventHoldDuration.TotalDays()
+		if err != nil {
+			return r
+		}
+		days = int(total)
+	}
+	return withResolvedEventHoldConditions(r, string(retention.EventHold), days)
+}
+
+// withObjectLockDefaultConditions evaluates inherited event-hold defaults for
+// PutObject, PostObject, CopyObject and CreateMultipartUpload authorization.
+func (s3 *Handler) withObjectLockDefaultConditions(r *http.Request, bucket string) *http.Request {
+	if objectlock.HasObjectLockRequestHeaders(r.Header) {
+		return r
+	}
+	retentionCfg, err := s3.Bucket.ObjectLock.Get(bucket)
+	if err != nil || !retentionCfg.LockEnabled || retentionCfg.EventHold == nil {
+		return r
+	}
+	days, err := retentionCfg.EventHold.TotalDays()
+	if err != nil {
+		return r
+	}
+	return withInheritedEventHoldConditions(r, string(objectlock.EventHoldOn), int(days))
 }
 
 func headerValuesFold(header http.Header, name string) (values []string, present bool) {
@@ -141,48 +172,27 @@ func deleteHeaderFold(header http.Header, name string) {
 // valid event-hold header set. Authorization rejects present invalid input
 // before evaluating any condition, including negative and null conditions.
 func eventHoldConditionValues(header http.Header) (state, days string, present, valid bool) {
-	states, hasState := headerValuesFold(header, amzObjectLockEventHold)
-	dayValues, hasDays := headerValuesFold(header, amzObjectLockEventHoldDurationDays)
-	yearValues, hasYears := headerValuesFold(header, amzObjectLockEventHoldDurationYears)
-	present = hasState || hasDays || hasYears
-	if !present || len(states) != 1 || hasDays && hasYears {
-		return "", "", present, false
+	parsedState, duration, eventPresent, err := objectlock.ParseEventHoldHeaders(header)
+	if !eventPresent {
+		return "", "", false, false
 	}
-	if hasDays && len(dayValues) != 1 || hasYears && len(yearValues) != 1 {
-		return "", "", present, false
+	if err != nil {
+		return "", "", true, false
 	}
-
-	state = strings.TrimSpace(states[0])
-	switch state {
-	case "OFF":
-		if hasDays || hasYears {
-			return "", "", present, false
-		}
-		return state, "", present, true
-	case "ON":
-		if !hasDays && !hasYears {
-			return "", "", present, false
-		}
+	if parsedState == objectlock.EventHoldOn {
 		modes, hasMode := headerValuesFold(header, xhttp.AmzObjectLockMode)
 		if !hasMode || len(modes) != 1 || !objectlock.RetMode(strings.TrimSpace(modes[0])).Valid() {
-			return "", "", present, false
+			return "", "", true, false
 		}
-	default:
-		return "", "", present, false
 	}
-
-	if hasDays {
-		value, err := strconv.ParseInt(strings.TrimSpace(dayValues[0]), 10, 32)
-		if err != nil || value < 1 || value > 36500 {
-			return "", "", present, false
+	if duration != nil {
+		total, err := duration.TotalDays()
+		if err != nil {
+			return "", "", true, false
 		}
-		return state, strconv.FormatInt(value, 10), present, true
+		return string(parsedState), strconv.FormatInt(total, 10), true, true
 	}
-	value, err := strconv.ParseInt(strings.TrimSpace(yearValues[0]), 10, 32)
-	if err != nil || value < 1 || value > 100 {
-		return "", "", present, false
-	}
-	return state, strconv.FormatInt(value*365, 10), present, true
+	return string(parsedState), "", true, true
 }
 
 func eventHoldAuthorizationError(header http.Header) APIErrorCode {

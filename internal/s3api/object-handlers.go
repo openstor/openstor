@@ -28,6 +28,7 @@ import (
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -277,6 +278,7 @@ func (api *Handler) GetObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// filter object lock metadata if permission does not permit
 	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
+	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone)
 
 	var checksumHeaders map[string]string
 	if checksumMode {
@@ -470,6 +472,7 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// filter object lock metadata if permission does not permit
 	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
+	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone)
 
 	if objectAPI.IsEncryptionSupported() {
 		if _, err = api.DecryptObjectInfo(&objInfo, r); err != nil {
@@ -656,6 +659,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	r = api.withObjectLockDefaultConditions(r, dstBucket)
 
 	if s3Error := api.checkRequestAuthType(ctx, api.withRequestObjectTags(r, ""), policy.PutObjectAction, dstBucket, dstObject); s3Error != ErrNone && s3Error != ErrAccessDenied {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
@@ -1108,29 +1112,28 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), dstBucket, dstObject, r, iampolicy.PutObjectRetentionAction)
 	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), dstBucket, dstObject, r, iampolicy.PutObjectLegalHoldAction)
 	getObjectInfo := objectAPI.GetObjectInfo
+	if !cpSrcDstSame {
+		if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, dstBucket, dstObject, dstOpts, getObjectInfo); overwriteErr != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
+			return
+		}
+	}
 
-	// apply default bucket configuration/governance headers for dest side.
-	retentionMode, retentionDate, legalHold, s3Err := api.checkPutObjectLockAllowed(ctx, r, dstBucket, dstObject, getObjectInfo, retPerms, holdPerms)
-	destinationLockMetadata := make(map[string]string, 3)
-	if s3Err == ErrNone && retentionMode.Valid() {
-		modeKey := strings.ToLower(xhttp.AmzObjectLockMode)
-		dateKey := strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)
-		srcInfo.UserDefined[modeKey] = string(retentionMode)
-		srcInfo.UserDefined[dateKey] = retentionDate.UTC().Format(iso8601TimeFormat)
-		destinationLockMetadata[modeKey] = srcInfo.UserDefined[modeKey]
-		destinationLockMetadata[dateKey] = srcInfo.UserDefined[dateKey]
-	}
-	if s3Err == ErrNone && legalHold.Status.Valid() {
-		holdKey := strings.ToLower(xhttp.AmzObjectLockLegalHold)
-		srcInfo.UserDefined[holdKey] = string(legalHold.Status)
-		destinationLockMetadata[holdKey] = srcInfo.UserDefined[holdKey]
-	}
+	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, dstBucket, dstObject, getObjectInfo, retPerms, holdPerms)
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
-	if !cpSrcDstSame && len(destinationLockMetadata) != 0 {
-		dstOpts.DestinationObjectLockMetadata = destinationLockMetadata
+	if cpSrcDstSame {
+		if err = api.applySelfCopyLockMetadata(ctx, r, dstBucket, dstObject, srcInfo.UserDefined, sourceMetadata, lockResult); err != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			return
+		}
+	} else {
+		applyLockResultMetadata(srcInfo.UserDefined, lockResult)
+		if len(lockResult.Metadata) != 0 {
+			dstOpts.DestinationObjectLockMetadata = lockResult.Metadata
+		}
 	}
 	if rs := r.Header.Get(xhttp.AmzBucketReplicationStatus); rs != "" {
 		srcInfo.UserDefined[xhttp.AmzBucketReplicationStatus] = rs
@@ -1151,10 +1154,6 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Ensure that metadata does not contain sensitive information
 	crypto.RemoveSensitiveEntries(srcInfo.UserDefined)
-	if err = api.applyCopyLockAndEventHoldMetadata(r, srcInfo.UserDefined, sourceMetadata, cpSrcDstSame); err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-		return
-	}
 	applyCopyChecksumMetadata(srcInfo.UserDefined, sourceMetadata, copyChecksumPlan)
 	if cpSrcDstSame && dstOpts.CopySourceExpected != nil &&
 		((!objectEncryption && !crypto.IsSourceEncrypted(sourceMetadata)) || preserveStoredValidator) {
@@ -1278,6 +1277,7 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	r = api.withObjectLockDefaultConditions(r, bucket)
 
 	// X-Amz-Copy-Source shouldn't be set for this call.
 	if _, ok := r.Header[xhttp.AmzCopySource]; ok {
@@ -1449,23 +1449,18 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, opts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
+		return
+	}
 	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
 	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
-
-	getObjectInfo := objectAPI.GetObjectInfo
-
-	retentionMode, retentionDate, legalHold, s3Err := api.checkPutObjectLockAllowed(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms)
-	if s3Err == ErrNone && retentionMode.Valid() {
-		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(retentionMode)
-		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = retentionDate.UTC().Format(iso8601TimeFormat)
-	}
-	if s3Err == ErrNone && legalHold.Status.Valid() {
-		metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(legalHold.Status)
-	}
+	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retPerms, holdPerms)
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
+	applyLockResultMetadata(metadata, lockResult)
 	if ok, _ := api.mustReplicate(ctx, r, bucket, object, metadata, ""); ok {
 		metadata[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	}
@@ -1587,6 +1582,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	r = api.withObjectLockDefaultConditions(r, bucket)
 
 	// X-Amz-Copy-Source shouldn't be set for this call.
 	if _, ok := r.Header[xhttp.AmzCopySource]; ok {
@@ -1734,20 +1730,12 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		}
 		opts.MTime = info.ModTime()
 
-		retentionMode, retentionDate, legalHold, s3Err := api.checkPutObjectLockAllowed(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms)
-		if s3Err == ErrNone && retentionMode.Valid() {
-			metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(retentionMode)
-			metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = retentionDate.UTC().Format(iso8601TimeFormat)
-		}
-
-		if s3Err == ErrNone && legalHold.Status.Valid() {
-			metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(legalHold.Status)
-		}
-
+		lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms)
 		if s3Err != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 			return
 		}
+		applyLockResultMetadata(metadata, lockResult)
 
 		if ok, _ := api.mustReplicate(ctx, r, bucket, object, metadata, ""); ok {
 			metadata[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
@@ -1851,6 +1839,7 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	r = api.withObjectLockDefaultConditions(r, bucket)
 
 	if s3Error := api.checkRequestAuthType(ctx, r, policy.PutObjectAction, bucket, object); s3Error != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
@@ -1895,21 +1884,12 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 
 	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
 	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
-
-	getObjectInfo := objectAPI.GetObjectInfo
-
-	retentionMode, retentionDate, legalHold, s3Err := api.checkPutObjectLockAllowed(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms)
-	if s3Err == ErrNone && retentionMode.Valid() {
-		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(retentionMode)
-		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = retentionDate.UTC().Format(iso8601TimeFormat)
-	}
-	if s3Err == ErrNone && legalHold.Status.Valid() {
-		metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(legalHold.Status)
-	}
+	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retPerms, holdPerms)
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
+	applyLockResultMetadata(metadata, lockResult)
 	if ok, _ := api.mustReplicate(ctx, r, bucket, object, metadata, ""); ok {
 		metadata[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	}
@@ -2310,7 +2290,6 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
-
 	// X-Amz-Copy-Source shouldn't be set for this call.
 	if _, ok := r.Header[xhttp.AmzCopySource]; ok {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidCopySource), r.URL)
@@ -2905,6 +2884,10 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(conditionalError), r.URL)
 		return
 	}
+	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, completeOpts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
+		return
+	}
 
 	// This code is specifically to handle the requirements for slow
 	// complete multipart upload operations on FS mode.
@@ -3092,7 +3075,13 @@ func (api *Handler) DeleteObjectHandler(w http.ResponseWriter, r *http.Request) 
 
 	apiErr := ErrNone
 	if rcfg, _ := api.Bucket.ObjectLock.Get(bucket); rcfg.LockEnabled {
-		if vID != "" {
+		versioningEnabled := api.Bucket.Versioning.Enabled(bucket)
+		versioningSuspended := api.Bucket.Versioning.Suspended(bucket)
+		enforce := vID != ""
+		if !enforce && vID == "" && !versioningEnabled && !goi.DeleteMarker && (!versioningEnabled || versioningSuspended) {
+			enforce = true
+		}
+		if enforce {
 			apiErr = api.enforceRetentionBypassForDelete(ctx, r, bucket, types.ObjectToDelete{
 				ObjectName: object,
 				VersionID:  vID,
@@ -3417,24 +3406,74 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		return objectAPI.GetObjectInfo(ctx, bucket, object, opts)
 	}
 
-	objInfo, s3Err := api.enforceRetentionBypassForPut(ctx, r, bucket, object, getObjectInfo, objRetention, cred, owner, claims)
-	if s3Err != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+	objInfo, gerr := getObjectInfo(ctx, bucket, object, opts)
+	if gerr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, gerr), r.URL)
 		return
 	}
 	if objInfo.DeleteMarker {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMethodNotAllowed), r.URL)
 		return
 	}
+	now, err := objectlock.UTCNowNTP()
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	existing, _, evalErr := objectlock.EvaluateRetention(objInfo.UserDefined, now)
+	if evalErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, evalErr), r.URL)
+		return
+	}
+	transition, err := objectlock.TransitionRetention(objInfo.UserDefined, objRetention, now)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	byPassSet := objectlock.IsObjectLockGovernanceBypassSet(r.Header)
+	if transition.GovernanceBypassRequired && !byPassSet {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrObjectLocked), r.URL)
+		return
+	}
+	effectiveBypass := transition.GovernanceBypassRequired && byPassSet
+	retDate := objRetention.RetainUntilDate.Time
+	days := 0
+	if !retDate.IsZero() {
+		days = int(math.Ceil(math.Abs(retDate.Sub(now).Hours()) / 24))
+	}
+	condRequest := withRequestEventHoldConditions(r, objRetention)
+	if s3Err := api.isPutRetentionAllowed(bucket, object, days, retDate, objRetention.Mode, existing.Mode, effectiveBypass, condRequest, cred, owner, claims); s3Err != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+		return
+	}
 	lowerMode := strings.ToLower(xhttp.AmzObjectLockMode)
 	lowerDate := strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)
 	metadataUpdate := make(map[string]string, 4)
+	deleteKeys := make([]string, 0, 1)
 	stageObjectLockMetadataDeletion(objInfo.UserDefined, metadataUpdate, xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate)
-	if objRetention.Mode.Valid() {
-		objInfo.UserDefined[lowerMode] = string(objRetention.Mode)
-		objInfo.UserDefined[lowerDate] = objRetention.RetainUntilDate.UTC().Format(iso8601TimeFormat)
+	for existingKey := range objInfo.UserDefined {
+		if !strings.EqualFold(existingKey, types.EventHoldMetadataKey) {
+			continue
+		}
+		if transition.EventHoldState == nil || existingKey != types.EventHoldMetadataKey {
+			deleteKeys = append(deleteKeys, existingKey)
+			delete(objInfo.UserDefined, existingKey)
+		}
+	}
+	if !transition.Clear && transition.StaticMode.Valid() && !transition.StaticRetainUntilDate.IsZero() {
+		objInfo.UserDefined[lowerMode] = string(transition.StaticMode)
+		objInfo.UserDefined[lowerDate] = transition.StaticRetainUntilDate.UTC().Format(iso8601TimeFormat)
 		metadataUpdate[lowerMode] = objInfo.UserDefined[lowerMode]
 		metadataUpdate[lowerDate] = objInfo.UserDefined[lowerDate]
+	}
+	if transition.EventHoldState != nil {
+		encoded, encodeErr := transition.EventHoldState.Encode()
+		if encodeErr != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, encodeErr), r.URL)
+			return
+		}
+		objInfo.UserDefined[types.EventHoldMetadataKey] = encoded
+		metadataUpdate[types.EventHoldMetadataKey] = encoded
 	}
 	replicate, sync := api.mustReplicate(ctx, r, bucket, object, objInfo.UserDefined, "")
 	if replicate {
@@ -3446,10 +3485,11 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		opts.VersionID = objInfo.VersionID
 	}
 	popts := types.ObjectOptions{
-		MTime:       opts.MTime,
-		VersionID:   opts.VersionID,
-		UserDefined: metadataUpdate,
-		NoLock:      true,
+		MTime:              opts.MTime,
+		VersionID:          opts.VersionID,
+		UserDefined:        metadataUpdate,
+		DeleteMetadataKeys: deleteKeys,
+		NoLock:             true,
 	}
 	if _, err = objectAPI.PutObjectMetadata(ctx, bucket, object, popts); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
@@ -3513,11 +3553,21 @@ func (api *Handler) GetObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	retention := objectlock.GetObjectRetentionMeta(objInfo.UserDefined)
-	if !retention.Mode.Valid() {
+	now, err := objectlock.UTCNowNTP()
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	effective, hasRetention, evalErr := objectlock.EvaluateRetention(objInfo.UserDefined, now)
+	if evalErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, evalErr), r.URL)
+		return
+	}
+	if !hasRetention || !effective.Mode.Valid() {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrNoSuchObjectLockConfiguration), r.URL)
 		return
 	}
+	retention := effective.ToObjectRetention()
 
 	api.writeSuccessResponseXML(w, api.encodeResponse(retention))
 	// Notify object retention accessed via a GET request.

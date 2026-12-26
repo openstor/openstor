@@ -112,6 +112,10 @@ var (
 	ErrObjectLockInvalidHeaders = errors.New("x-amz-object-lock-retain-until-date and x-amz-object-lock-mode must both be supplied")
 	// ErrMalformedXML - generic error indicating malformed XML
 	ErrMalformedXML = errors.New("the XML you provided was not well-formed or did not validate against our published schema")
+	// ErrInvalidEventHold - indicates invalid event-hold state, duration, or transition.
+	ErrInvalidEventHold = errors.New("invalid object lock event hold configuration")
+	// ErrObjectLocked - indicates a protected object cannot be changed.
+	ErrObjectLocked = errors.New("object is WORM protected and cannot be overwritten")
 )
 
 const (
@@ -138,6 +142,7 @@ type Retention struct {
 	Mode        RetMode
 	Validity    time.Duration
 	LockEnabled bool
+	EventHold   *EventHoldDuration
 }
 
 // Retain - check whether given date is retainable by validity time.
@@ -152,10 +157,11 @@ func (r Retention) Retain(created time.Time) bool {
 
 // DefaultRetention - default retention configuration.
 type DefaultRetention struct {
-	XMLName xml.Name `xml:"DefaultRetention"`
-	Mode    RetMode  `xml:"Mode"`
-	Days    *uint64  `xml:"Days"`
-	Years   *uint64  `xml:"Years"`
+	XMLName          xml.Name           `xml:"DefaultRetention"`
+	Mode             RetMode            `xml:"Mode"`
+	Days             *uint64            `xml:"Days"`
+	Years            *uint64            `xml:"Years"`
+	DefaultEventHold *EventHoldDuration `xml:"DefaultEventHold,omitempty"`
 }
 
 // Maximum support retention days and years supported by AWS S3.
@@ -181,7 +187,7 @@ func (dr *DefaultRetention) UnmarshalXML(d *xml.Decoder, start xml.StartElement)
 		return fmt.Errorf("unknown retention mode %v", retention.Mode)
 	}
 
-	if retention.Days == nil && retention.Years == nil {
+	if retention.Days == nil && retention.Years == nil && retention.DefaultEventHold == nil {
 		return fmt.Errorf("either Days or Years must be specified")
 	}
 
@@ -196,10 +202,18 @@ func (dr *DefaultRetention) UnmarshalXML(d *xml.Decoder, start xml.StartElement)
 		if *retention.Days > maximumRetentionDays {
 			return fmt.Errorf("Default retention period too large for 'Days' %d", *retention.Days)
 		}
-	} else if *retention.Years == 0 {
-		return fmt.Errorf("Default retention period must be a positive integer value for 'Years'")
-	} else if *retention.Years > maximumRetentionYears {
-		return fmt.Errorf("Default retention period too large for 'Years' %d", *retention.Years)
+	} else if retention.Years != nil {
+		if *retention.Years == 0 {
+			return fmt.Errorf("Default retention period must be a positive integer value for 'Years'")
+		}
+		if *retention.Years > maximumRetentionYears {
+			return fmt.Errorf("Default retention period too large for 'Years' %d", *retention.Years)
+		}
+	}
+	if retention.DefaultEventHold != nil {
+		if err := retention.DefaultEventHold.Validate(); err != nil {
+			return fmt.Errorf("invalid default event hold duration: %w", err)
+		}
 	}
 
 	*dr = DefaultRetention(retention)
@@ -243,21 +257,24 @@ func (config *Config) ToRetention() Retention {
 	}
 	if config.Rule != nil {
 		r.Mode = config.Rule.DefaultRetention.Mode
+		if config.Rule.DefaultRetention.DefaultEventHold != nil {
+			duration := config.Rule.DefaultRetention.DefaultEventHold.clone()
+			r.EventHold = &duration
+		}
 		if config.Rule.DefaultRetention.Days == nil && config.Rule.DefaultRetention.Years == nil {
 			return r
 		}
 
-		t, err := UTCNowNTP()
-		if err != nil {
+		if _, err := UTCNowNTP(); err != nil {
 			// Do not change any configuration
 			// upon NTP failure.
 			return r
 		}
 
 		if config.Rule.DefaultRetention.Days != nil {
-			r.Validity = t.AddDate(0, 0, int(*config.Rule.DefaultRetention.Days)).Sub(t)
+			r.Validity = time.Duration(*config.Rule.DefaultRetention.Days) * 24 * time.Hour
 		} else if config.Rule.DefaultRetention.Years != nil {
-			r.Validity = t.AddDate(int(*config.Rule.DefaultRetention.Years), 0, 0).Sub(t)
+			r.Validity = time.Duration(*config.Rule.DefaultRetention.Years) * 365 * 24 * time.Hour
 		}
 	}
 
@@ -321,10 +338,12 @@ func (rDate *RetentionDate) MarshalXML(e *xml.Encoder, startElement xml.StartEle
 // ObjectRetention specified in
 // https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObjectRetention.html
 type ObjectRetention struct {
-	XMLNS           string        `xml:"xmlns,attr,omitempty"`
-	XMLName         xml.Name      `xml:"Retention"`
-	Mode            RetMode       `xml:"Mode,omitempty"`
-	RetainUntilDate RetentionDate `xml:"RetainUntilDate,omitempty"`
+	XMLNS             string             `xml:"xmlns,attr,omitempty"`
+	XMLName           xml.Name           `xml:"Retention"`
+	Mode              RetMode            `xml:"Mode,omitempty"`
+	RetainUntilDate   RetentionDate      `xml:"RetainUntilDate,omitempty"`
+	EventHold         EventHoldStatus    `xml:"EventHold,omitempty"`
+	EventHoldDuration *EventHoldDuration `xml:"EventHoldDuration,omitempty"`
 }
 
 // Maximum 4KiB size per object retention config.
@@ -332,49 +351,33 @@ const maxObjectRetentionSize = 1 << 12
 
 // ParseObjectRetention constructs ObjectRetention struct from xml input
 func ParseObjectRetention(reader io.Reader) (*ObjectRetention, error) {
-	ret := ObjectRetention{}
-	if err := xml.NewDecoder(io.LimitReader(reader, maxObjectRetentionSize)).Decode(&ret); err != nil {
-		return nil, err
-	}
-	if ret.Mode != "" && !ret.Mode.Valid() {
-		return &ret, ErrUnknownWORMModeDirective
-	}
-
-	if ret.Mode.Valid() && ret.RetainUntilDate.IsZero() {
-		return &ret, ErrMalformedXML
-	}
-
-	if !ret.Mode.Valid() && !ret.RetainUntilDate.IsZero() {
-		return &ret, ErrMalformedXML
-	}
-
 	t, err := UTCNowNTP()
 	if err != nil {
-		return &ret, ErrPastObjectLockRetainDate
+		return &ObjectRetention{}, ErrPastObjectLockRetainDate
 	}
-
-	if !ret.RetainUntilDate.IsZero() && ret.RetainUntilDate.Before(t) {
-		return &ret, ErrPastObjectLockRetainDate
-	}
-
-	return &ret, nil
+	return ParseObjectRetentionAt(reader, t)
 }
 
-// IsObjectLockRetentionRequested returns true if object lock retention headers are set.
+// IsObjectLockRetentionRequested returns true if fixed or event-hold retention headers are set.
 func IsObjectLockRetentionRequested(h http.Header) bool {
-	if _, ok := h[AmzObjectLockMode]; ok {
-		return true
-	}
-	if _, ok := h[AmzObjectLockRetainUntilDate]; ok {
-		return true
+	for _, name := range []string{
+		AmzObjectLockMode,
+		AmzObjectLockRetainUntilDate,
+		AmzObjectLockEventHold,
+		AmzObjectLockEventHoldDurationDays,
+		AmzObjectLockEventHoldDurationYears,
+	} {
+		if _, ok := headerValuesFold(h, name); ok {
+			return true
+		}
 	}
 	return false
 }
 
 // IsObjectLockLegalHoldRequested returns true if object lock legal hold header is set.
 func IsObjectLockLegalHoldRequested(h http.Header) bool {
-	_, ok := h[AmzObjectLockLegalHold]
-	return ok
+	v, ok := headerValuesFold(h, AmzObjectLockLegalHold)
+	return ok && len(v) > 0
 }
 
 // IsObjectLockGovernanceBypassSet returns true if object lock governance bypass header is set.
@@ -469,8 +472,11 @@ func GetObjectLegalHoldMeta(meta map[string]string) ObjectLegalHold {
 
 // ParseObjectLockLegalHoldHeaders parses request headers to construct ObjectLegalHold
 func ParseObjectLockLegalHoldHeaders(h http.Header) (lhold ObjectLegalHold, err error) {
-	holdStatus, ok := h[AmzObjectLockLegalHold]
+	holdStatus, ok := headerValuesFold(h, AmzObjectLockLegalHold)
 	if ok {
+		if len(holdStatus) != 1 {
+			return lhold, ErrUnknownWORMModeDirective
+		}
 		lh := parseLegalHoldStatus(holdStatus[0])
 		if !lh.Valid() {
 			return lhold, ErrUnknownWORMModeDirective
@@ -571,6 +577,10 @@ func FilterObjectLockMetadata(metadata map[string]string, filterRetention, filte
 	if !ret.Mode.Valid() || filterRetention {
 		delKey(AmzObjectLockMode)
 		delKey(AmzObjectLockRetainUntilDate)
+		delKey(EventHoldMetadataKey)
+		delKey(AmzObjectLockEventHold)
+		delKey(AmzObjectLockEventHoldDurationDays)
+		delKey(AmzObjectLockEventHoldDurationYears)
 		return dst
 	}
 	return dst

@@ -3,6 +3,7 @@
 package s3api
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
+	"github.com/openstor/openstor/pkg/bucket/policy"
 	hashpkg "github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
@@ -436,41 +438,85 @@ func copyOrDeleteMetadata(metadata, source map[string]string, key string) {
 	}
 }
 
-func (s3 *Handler) applyCopyLockAndEventHoldMetadata(r *http.Request, metadata, source map[string]string, selfCopy bool) error {
-	if !selfCopy {
-		deleteMetadataFold(metadata, types.EventHoldMetadataKey)
-		return nil
+func (s3 *Handler) applySelfCopyLockMetadata(ctx context.Context, r *http.Request, bucket, object string, metadata, source map[string]string, lockResult putObjectLockResult) error {
+	now, err := objectlock.UTCNowNTP()
+	if err != nil {
+		return objectlock.ErrObjectLocked
 	}
-	copyLockKey := func(key string) {
-		deleteMetadataFold(metadata, key)
-		for existing, value := range source {
-			if strings.EqualFold(existing, key) {
-				metadata[existing] = value
-				return
-			}
-		}
-	}
-	if !objectlock.IsObjectLockRetentionRequested(r.Header) {
-		copyLockKey(xhttp.AmzObjectLockMode)
-		copyLockKey(xhttp.AmzObjectLockRetainUntilDate)
-	}
-	if !objectlock.IsObjectLockLegalHoldRequested(r.Header) {
-		copyLockKey(xhttp.AmzObjectLockLegalHold)
-	}
-	eventHoldRequested := false
-	for _, header := range []string{amzObjectLockEventHold, amzObjectLockEventHoldDurationDays, amzObjectLockEventHoldDurationYears} {
-		if _, present := headerValuesFold(r.Header, header); present {
-			eventHoldRequested = true
-			break
-		}
-	}
-	deleteMetadataFold(metadata, types.EventHoldMetadataKey)
-	if namespaceKey, value := copyMetadataEntry(source, types.EventHoldMetadataKey); namespaceKey != "" && !eventHoldRequested {
-		normalized, err := types.NormalizeCopiedEventHoldMetadata(value, types.UTCNow())
+	retentionRequested := objectlock.IsObjectLockRetentionRequested(r.Header)
+	legalHoldRequested := objectlock.IsObjectLockLegalHoldRequested(r.Header)
+	if retentionRequested {
+		transition, err := objectlock.TransitionRetention(source, &lockResult.Request, now)
 		if err != nil {
 			return err
 		}
-		metadata[namespaceKey] = normalized
+		if transition.GovernanceBypassRequired {
+			if !objectlock.IsObjectLockGovernanceBypassSet(r.Header) ||
+				s3.checkRequestAuthType(ctx, r, policy.BypassGovernanceRetentionAction, bucket, object) != ErrNone {
+				return objectlock.ErrObjectLocked
+			}
+		}
+		result := putObjectLockResult{
+			Transition:      transition,
+			Mode:            transition.StaticMode,
+			RetainUntilDate: objectlock.RetentionDate{Time: transition.StaticRetainUntilDate},
+			EventHoldState:  transition.EventHoldState,
+			LegalHold:       objectlock.GetObjectLegalHoldMeta(source),
+		}
+		if legalHoldRequested {
+			result.LegalHold = lockResult.LegalHold
+		}
+		result.Metadata = lockResultMetadata(result)
+		applyLockResultMetadata(metadata, result)
+		return nil
+	}
+
+	sourceEffective, sourceHas, evalErr := objectlock.EvaluateRetention(source, now)
+	if evalErr != nil {
+		return evalErr
+	}
+	if sourceHas && sourceEffective.Mode.Valid() {
+		if eventKey, value := copyMetadataEntry(source, types.EventHoldMetadataKey); eventKey != "" {
+			normalized, normalizeErr := types.NormalizeCopiedEventHoldMetadata(value, now)
+			if normalizeErr != nil {
+				return normalizeErr
+			}
+			state, decodeErr := objectlock.DecodeEventHoldState(normalized)
+			if decodeErr != nil {
+				return decodeErr
+			}
+			effective, effectiveErr := state.EffectiveRetainUntil(now)
+			if effectiveErr != nil {
+				return effectiveErr
+			}
+			metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(state.Mode)
+			metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = effective.UTC().Format(iso8601TimeFormat)
+			metadata[eventKey] = normalized
+		} else {
+			if static := objectlock.GetObjectRetentionMeta(source); static.Mode.Valid() && !static.RetainUntilDate.IsZero() {
+				metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(static.Mode)
+				metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = static.RetainUntilDate.UTC().Format(iso8601TimeFormat)
+			}
+		}
+	} else if len(lockResult.Metadata) != 0 {
+		for key, value := range lockResult.Metadata {
+			if strings.EqualFold(key, xhttp.AmzObjectLockLegalHold) && !legalHoldRequested {
+				continue
+			}
+			metadata[key] = value
+		}
+	}
+	if legalHoldRequested {
+		for existing := range metadata {
+			if strings.EqualFold(existing, xhttp.AmzObjectLockLegalHold) {
+				delete(metadata, existing)
+			}
+		}
+		if lockResult.LegalHold.Status.Valid() {
+			metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(lockResult.LegalHold.Status)
+		}
+	} else if sourceLegal := objectlock.GetObjectLegalHoldMeta(source); sourceLegal.Status.Valid() {
+		metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(sourceLegal.Status)
 	}
 	return nil
 }

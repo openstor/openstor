@@ -1888,6 +1888,10 @@ func (s3 *Handler) toAPIErrorCode(ctx context.Context, err error) (apiErr APIErr
 		apiErr = ErrObjectLockInvalidHeaders
 	case objectlock.ErrMalformedXML:
 		apiErr = ErrMalformedXML
+	case objectlock.ErrInvalidEventHold, objectlock.ErrEventHoldInvalidHeaders:
+		apiErr = ErrInvalidRequest
+	case objectlock.ErrObjectLocked:
+		apiErr = ErrObjectLocked
 	case multipart.ErrLegacyChecksumUnverifiable:
 		apiErr = ErrInvalidRequest
 	}

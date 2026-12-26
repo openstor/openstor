@@ -1747,6 +1747,9 @@ func (fs *FSObjects) PutObjectMetadata(ctx context.Context, bucket, object strin
 		}
 		fsMeta.Meta[k] = v
 	}
+	for _, key := range opts.DeleteMetadataKeys {
+		delete(fsMeta.Meta, key)
+	}
 	if _, err = fsMeta.WriteTo(wlk); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}

@@ -1494,6 +1494,9 @@ func (er ErasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 		}
 		fi.Metadata[k] = v
 	}
+	for _, key := range opts.DeleteMetadataKeys {
+		delete(fi.Metadata, key)
+	}
 	if opts.TransitionStatus != "" {
 		fi.TransitionStatus = opts.TransitionStatus
 		fi.Metadata[types.ReservedMetadataPrefixLower+"transition-status"] = opts.TransitionStatus
@@ -1508,6 +1511,7 @@ func (er ErasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 
 	writeFI := fi
 	writeFI.Metadata = metadataUpdate
+	writeFI.DeleteMetadataKeys = opts.DeleteMetadataKeys
 	if err = er.updateObjectMeta(ctx, bucket, object, writeFI); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
@@ -1573,6 +1577,7 @@ func (er ErasureObjects) PutObjectTags(ctx context.Context, bucket, object strin
 
 	writeFI := fi
 	writeFI.Metadata = metadataUpdate
+	writeFI.DeleteMetadataKeys = opts.DeleteMetadataKeys
 	if err = er.updateObjectMeta(ctx, bucket, object, writeFI); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
@@ -1583,7 +1588,7 @@ func (er ErasureObjects) PutObjectTags(ctx context.Context, bucket, object strin
 // updateObjectMeta will update the metadata of a file.
 func (er ErasureObjects) updateObjectMeta(ctx context.Context, bucket, object string, fi types.FileInfo) error {
 	defer er.rt.depsObjectPathUpdated(types.PathJoin(bucket, object))
-	if len(fi.Metadata) == 0 && fi.ModTime.IsZero() {
+	if len(fi.Metadata) == 0 && len(fi.DeleteMetadataKeys) == 0 && fi.ModTime.IsZero() {
 		return nil
 	}
 

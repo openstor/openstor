@@ -859,7 +859,7 @@ func (s *XLStorage) UpdateMetadata(ctx context.Context, volume, path string, fi 
 	if !types.ValidStoragePath(path) {
 		return types.ErrFileAccessDenied
 	}
-	if len(fi.Metadata) == 0 && fi.ModTime.IsZero() {
+	if len(fi.Metadata) == 0 && len(fi.DeleteMetadataKeys) == 0 && fi.ModTime.IsZero() {
 		return types.ErrInvalidArgument
 	}
 

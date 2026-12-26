@@ -19,13 +19,12 @@ package types
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
+
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 )
 
 // CleanMetadata removes internal metadata fields from a copy.
@@ -124,124 +123,31 @@ func NormalizeCopiedEventHoldMetadata(value string, now time.Time) (string, erro
 	if value == "" {
 		return "", nil
 	}
-	decoder := json.NewDecoder(strings.NewReader(value))
-	decoder.UseNumber()
-	var state map[string]any
-	if err := decoder.Decode(&state); err != nil {
+	state, err := objectlock.DecodeEventHoldState(value)
+	if err != nil {
 		return "", fmt.Errorf("decode event-hold metadata: %w", err)
-	}
-	if state == nil {
-		return "", fmt.Errorf("event-hold metadata is not an object")
-	}
-	keyFor := func(root map[string]any, desired string) (string, bool) {
-		target := normalizeEventHoldKey(desired)
-		for key := range root {
-			if normalizeEventHoldKey(key) == target {
-				return key, true
-			}
-		}
-		return "", false
-	}
-	valueString := func(key string) string {
-		v, ok := state[key].(string)
-		if !ok {
-			return ""
-		}
-		return v
-	}
-	stateKey, _ := keyFor(state, "state")
-	holdState := ""
-	if stateKey != "" {
-		holdState = strings.ToUpper(strings.TrimSpace(valueString(stateKey)))
-	}
-	durationDays := int64(0)
-	if durationKey, ok := keyFor(state, "duration"); ok {
-		if duration, ok := state[durationKey].(map[string]any); ok {
-			if key, found := keyFor(duration, "days"); found {
-				durationDays += jsonInt64(duration[key])
-			}
-			if key, found := keyFor(duration, "years"); found {
-				durationDays += jsonInt64(duration[key]) * 365
-			}
-		}
-	}
-	if key, found := keyFor(state, "durationDays"); found {
-		durationDays += jsonInt64(state[key])
-	}
-	if key, found := keyFor(state, "durationYears"); found {
-		durationDays += jsonInt64(state[key]) * 365
-	}
-	explicitMin := time.Time{}
-	if key, found := keyFor(state, "explicitMin"); found {
-		if raw := strings.TrimSpace(valueString(key)); raw != "" {
-			parsed, err := time.Parse(time.RFC3339Nano, raw)
-			if err != nil {
-				return "", fmt.Errorf("decode event-hold explicit minimum: %w", err)
-			}
-			explicitMin = parsed.UTC()
-		}
 	}
 	now = now.UTC()
 	effective := now
-	if durationDays > 0 {
-		effective = now.Add(time.Duration(durationDays) * 24 * time.Hour)
+	if days, err := state.Duration.TotalDays(); err == nil {
+		effective = now.Add(time.Duration(days) * 24 * time.Hour)
 	}
-	if explicitMin.After(effective) {
-		effective = explicitMin
+	if state.ExplicitMin.After(effective) {
+		effective = state.ExplicitMin.UTC()
 	}
-	highWaterKey, hasHighWater := keyFor(state, "highWater")
-	if !hasHighWater {
-		highWaterKey = "HighWater"
-	}
-	releasedKey, hasReleased := keyFor(state, "releasedAt")
-	if !hasReleased {
-		releasedKey = "ReleasedAt"
-	}
-	switch holdState {
-	case "ON":
-		state[highWaterKey] = effective.Format(time.RFC3339Nano)
-		if hasReleased {
-			state[releasedKey] = time.Time{}.UTC().Format(time.RFC3339Nano)
-		}
-	case "OFF":
-		state[highWaterKey] = effective.Format(time.RFC3339Nano)
-		state[releasedKey] = now.Format(time.RFC3339Nano)
+	switch state.State {
+	case objectlock.EventHoldOn:
+		state.ReleasedAt = time.Time{}
+		state.HighWater = effective
+	case objectlock.EventHoldOff:
+		state.HighWater = effective
+		state.ReleasedAt = now
 	default:
-		return "", fmt.Errorf("invalid event-hold state %q", holdState)
+		return "", fmt.Errorf("invalid event-hold state %q", state.State)
 	}
-	encoded, err := json.Marshal(state)
+	encoded, err := state.Encode()
 	if err != nil {
 		return "", fmt.Errorf("encode event-hold metadata: %w", err)
 	}
-	return string(encoded), nil
-}
-
-func normalizeEventHoldKey(key string) string {
-	key = strings.ToLower(key)
-	key = strings.ReplaceAll(key, "_", "")
-	key = strings.ReplaceAll(key, "-", "")
-	return key
-}
-
-func jsonInt64(value any) int64 {
-	switch typed := value.(type) {
-	case json.Number:
-		if parsed, err := typed.Int64(); err == nil {
-			return parsed
-		}
-		if parsed, err := typed.Float64(); err == nil {
-			return int64(parsed)
-		}
-	case string:
-		if parsed, err := strconv.ParseInt(typed, 10, 64); err == nil {
-			return parsed
-		}
-	case int64:
-		return typed
-	case int:
-		return int64(typed)
-	case float64:
-		return int64(typed)
-	}
-	return 0
+	return encoded, nil
 }

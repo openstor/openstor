@@ -264,6 +264,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 	getRetPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, bucket, object)
 	legalHoldPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
 	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
+	s3.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone)
 
 	headers := newGetPartHeaderCapture()
 	if objectAPI.IsEncryptionSupported() {

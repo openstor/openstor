@@ -28,6 +28,7 @@ import (
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"io"
+	"math"
 	"net/http"
 	"net/textproto"
 	"net/url"
@@ -35,6 +36,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -495,8 +497,12 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 				}
 			}
 		}
-		if object.VersionID != "" {
-			if hasLockEnabled {
+		if hasLockEnabled {
+			enforce := object.VersionID != ""
+			if !enforce && object.VersionID == "" && !versioned && !goi.DeleteMarker {
+				enforce = true
+			}
+			if enforce {
 				if apiErrCode := api.enforceRetentionBypassForDelete(ctx, r, bucket, object, goi, gerr); apiErrCode != ErrNone {
 					if apiErrCode == ErrAccessDenied {
 						authorizationFailed = true
@@ -869,11 +875,19 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		formValues.Set("Key", strings.Replace(formValues.Get("Key"), "${filename}", fileName, -1))
 	}
 	object := api.trimLeadingSlash(formValues.Get("Key"))
-	for _, key := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, xhttp.AmzObjectLockLegalHold} {
-		if values, ok := formValues[key]; ok {
-			r.Header[key] = append([]string(nil), values...)
+	for _, key := range []string{
+		xhttp.AmzObjectLockMode,
+		xhttp.AmzObjectLockRetainUntilDate,
+		xhttp.AmzObjectLockLegalHold,
+		objectlock.AmzObjectLockEventHold,
+		objectlock.AmzObjectLockEventHoldDurationDays,
+		objectlock.AmzObjectLockEventHoldDurationYears,
+	} {
+		if values, ok := formValues[http.CanonicalHeaderKey(key)]; ok {
+			r.Header[http.CanonicalHeaderKey(key)] = append([]string(nil), values...)
 		}
 	}
+	r = api.withObjectLockDefaultConditions(r, bucket)
 
 	successRedirect := formValues.Get("success_action_redirect")
 	successStatus := formValues.Get("success_action_status")
@@ -980,11 +994,50 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	retentionPermErr, holdPermErr := ErrNone, ErrNone
+	now, nowErr := objectlock.UTCNowNTP()
+	if nowErr != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrObjectLocked), r.URL)
+		return
+	}
 	if objectlock.IsObjectLockRetentionRequested(r.Header) {
-		mode, date, _ := objectlock.ParseObjectLockRetentionHeaders(r.Header)
-		retentionPermErr = api.isPutRetentionAllowed(bucket, object, 0, date.Time, mode, "", false, r, cred, owner, claims)
-	} else if retentionCfg, cfgErr := api.Bucket.ObjectLock.Get(bucket); !objectlock.IsObjectLockRequested(r.Header) && cfgErr == nil && retentionCfg.LockEnabled && retentionCfg.Validity > 0 {
-		retentionPermErr = api.isPutRetentionAllowed(bucket, object, 0, types.UTCNow().Add(retentionCfg.Validity), retentionCfg.Mode, "", false, r, cred, owner, claims)
+		request, parseErr := objectlock.ParseObjectLockRequestHeadersAt(r.Header, now)
+		if parseErr != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, parseErr), r.URL)
+			return
+		}
+		if _, transErr := objectlock.TransitionRetention(map[string]string{}, &request, now); transErr != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, transErr), r.URL)
+			return
+		}
+		retDate := request.RetainUntilDate.Time
+		days := 0
+		if !retDate.IsZero() {
+			days = int(math.Ceil(math.Abs(retDate.Sub(now).Hours()) / 24))
+		}
+		retentionPermErr = api.isPutRetentionAllowed(bucket, object, days, retDate, request.Mode, "", false, r, cred, owner, claims)
+	} else if !objectlock.IsObjectLockLegalHoldRequested(r.Header) {
+		if retentionCfg, cfgErr := api.Bucket.ObjectLock.Get(bucket); cfgErr == nil && retentionCfg.LockEnabled && (retentionCfg.EventHold != nil || retentionCfg.Validity > 0) {
+			retMode := retentionCfg.Mode
+			retDate := time.Time{}
+			if retentionCfg.EventHold != nil {
+				if days, totalErr := retentionCfg.EventHold.TotalDays(); totalErr == nil {
+					retDate = now.Add(time.Duration(days) * 24 * time.Hour)
+				}
+				if retentionCfg.Validity > 0 {
+					fixedDate := now.Add(retentionCfg.Validity)
+					if fixedDate.After(retDate) {
+						retDate = fixedDate
+					}
+				}
+			} else {
+				retDate = now.Add(retentionCfg.Validity)
+			}
+			days := 0
+			if !retDate.IsZero() {
+				days = int(math.Ceil(math.Abs(retDate.Sub(now).Hours()) / 24))
+			}
+			retentionPermErr = api.isPutRetentionAllowed(bucket, object, days, retDate, retMode, "", false, r, cred, owner, claims)
+		}
 	}
 	if objectlock.IsObjectLockLegalHoldRequested(r.Header) && !api.IAM.IsAllowed(iampolicy.Args{
 		AccountName: cred.AccessKey, Groups: cred.Groups, Action: iampolicy.PutObjectLegalHoldAction,
@@ -993,18 +1046,12 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 	}) {
 		holdPermErr = ErrAccessDenied
 	}
-	retentionMode, retentionDate, legalHold, lockErr := api.checkPutObjectLockAllowed(ctx, r, bucket, object, objectAPI.GetObjectInfo, retentionPermErr, holdPermErr)
-	if lockErr == ErrNone && retentionMode.Valid() {
-		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(retentionMode)
-		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = retentionDate.UTC().Format(iso8601TimeFormat)
-	}
-	if lockErr == ErrNone && legalHold.Status.Valid() {
-		metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(legalHold.Status)
-	}
+	lockResult, lockErr := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retentionPermErr, holdPermErr)
 	if lockErr != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(lockErr), r.URL)
 		return
 	}
+	applyLockResultMetadata(metadata, lockResult)
 
 	checksumRequest := postObjectChecksumRequest(r, formValues)
 	checksumStream, checksumReader, checksumErr := newObjectChecksumStream(checksumRequest, fileBody)
@@ -1036,6 +1083,10 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 	opts, err = api.putOpts(ctx, r, bucket, object, metadata)
 	if err != nil {
 		api.writeErrorResponseHeadersOnly(w, api.toAPIError(ctx, err))
+		return
+	}
+	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, opts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
 		return
 	}
 	if objectAPI.IsEncryptionSupported() {
@@ -1321,7 +1372,11 @@ func (api *Handler) PutBucketObjectLockConfigHandler(w http.ResponseWriter, r *h
 
 	config, err := objectlock.ParseObjectLockConfig(r.Body)
 	if err != nil {
-		apiErr := api.errorCodes().ToAPIErr(ErrMalformedXML)
+		code := ErrMalformedXML
+		if errors.Is(err, objectlock.ErrInvalidEventHold) {
+			code = ErrInvalidRequest
+		}
+		apiErr := api.errorCodes().ToAPIErr(code)
 		apiErr.Description = err.Error()
 		api.writeErrorResponse(ctx, w, apiErr, r.URL)
 		return

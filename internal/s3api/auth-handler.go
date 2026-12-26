@@ -728,32 +728,24 @@ func (s3 *Handler) isPutActionAllowed(ctx context.Context, atype authType, bucke
 	// Retention permission is optional only when the request neither sets
 	// retention nor inherits a bucket default. Event-hold-only requests still
 	// require retention authorization even though they have no fixed mode/date.
-	if action == iampolicy.PutObjectRetentionAction &&
-		r.Header.Get(xhttp.AmzObjectLockMode) == "" &&
-		r.Header.Get(xhttp.AmzObjectLockRetainUntilDate) == "" {
-		eventHoldRequested := false
-		for key := range r.Header {
-			if strings.EqualFold(key, "X-Amz-Object-Lock-Event-Hold") ||
-				strings.EqualFold(key, "X-Amz-Object-Lock-Event-Hold-Duration-Days") ||
-				strings.EqualFold(key, "X-Amz-Object-Lock-Event-Hold-Duration-Years") {
-				eventHoldRequested = true
-				break
-			}
+	if action == iampolicy.PutObjectRetentionAction && !objectlock.IsObjectLockRetentionRequested(r.Header) {
+		if objectlock.IsObjectLockLegalHoldRequested(r.Header) {
+			// A legal-hold-only header suppresses the entire bucket default,
+			// so no retention metadata is being applied.
+			return ErrNone
 		}
-		if !eventHoldRequested {
-			if r.Header.Get(xhttp.AmzBucketReplicationStatus) == replication.Replica.String() {
-				// With no source retention or event hold, a replica needs
-				// ReplicateObject rather than PutObjectRetention because the
-				// destination default is not inherited.
-				action = iampolicy.ReplicateObjectAction
-			} else {
-				retentionCfg, err := s3.Bucket.ObjectLock.Get(bucketName)
-				if err != nil {
-					return s3.toAPIErrorCode(ctx, err)
-				}
-				if !retentionCfg.LockEnabled || !retentionCfg.Mode.Valid() {
-					return ErrNone
-				}
+		if r.Header.Get(xhttp.AmzBucketReplicationStatus) == replication.Replica.String() {
+			// With no source retention or event hold, a replica needs
+			// ReplicateObject rather than PutObjectRetention because the
+			// destination default is not inherited.
+			action = iampolicy.ReplicateObjectAction
+		} else {
+			retentionCfg, err := s3.Bucket.ObjectLock.Get(bucketName)
+			if err != nil {
+				return s3.toAPIErrorCode(ctx, err)
+			}
+			if !retentionCfg.LockEnabled || !retentionCfg.Mode.Valid() {
+				return ErrNone
 			}
 		}
 	}

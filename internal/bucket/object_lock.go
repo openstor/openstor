@@ -33,14 +33,17 @@ func (s *Sys) EnforceRetentionForDeletion(ctx context.Context, objInfo types.Obj
 		return true
 	}
 
-	ret := objectlock.GetObjectRetentionMeta(objInfo.UserDefined)
-	if ret.Mode.Valid() && (ret.Mode == objectlock.RetCompliance || ret.Mode == objectlock.RetGovernance) {
-		t, err := objectlock.UTCNowNTP()
-		if err != nil {
-			s.deps.logger().LogIf(ctx, err)
-			return true
-		}
-		if ret.RetainUntilDate.After(t) {
+	t, err := objectlock.UTCNowNTP()
+	if err != nil {
+		s.deps.logger().LogIf(ctx, err)
+		return true
+	}
+	ret, present, evalErr := objectlock.EvaluateRetention(objInfo.UserDefined, t)
+	if evalErr != nil {
+		return true
+	}
+	if present && ret.Mode.Valid() && (ret.Mode == objectlock.RetCompliance || ret.Mode == objectlock.RetGovernance) {
+		if !ret.RetainUntilDate.Before(t) {
 			return true
 		}
 	}

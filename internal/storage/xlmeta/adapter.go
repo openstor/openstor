@@ -473,6 +473,10 @@ func (z *XLMetaV2) UpdateObjectVersion(fi types.FileInfo) error {
 			o.MetaUser[k] = v
 		}
 	}
+	for _, key := range fi.DeleteMetadataKeys {
+		delete(o.MetaSys, key)
+		delete(o.MetaUser, key)
+	}
 	if fi.TransitionStatus != "" {
 		o.MetaSys[types.ReservedMetadataPrefixLower+"transition-status"] = []byte(fi.TransitionStatus)
 		_, restored := types.CaseInsensitiveMap(fi.Metadata).Lookup(xhttp.AmzRestore)
