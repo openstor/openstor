@@ -260,6 +260,9 @@ func parseMultipartUploadChecksum(r *http.Request) (checksum.PartState, APIError
 		state.Algorithm = algorithm
 	}
 	types := checksumHeaderValues(r.Header, amzChecksumType)
+	if selected && len(types) == 0 && algorithm != checksum.CRC64NVME {
+		state.Type = checksum.COMPOSITE
+	}
 	if len(types) > 1 {
 		return state, ErrInvalidRequest
 	}
@@ -350,6 +353,7 @@ func (s *objectChecksumStream) setCopyPartResponse(response *CopyObjectPartRespo
 	if s == nil || s.digest == "" {
 		return
 	}
+	response.ChecksumType = s.selection.checksumType.String()
 	switch s.selection.algorithm {
 	case checksum.CRC32:
 		response.ChecksumCRC32 = s.digest
@@ -372,4 +376,39 @@ func (s *objectChecksumStream) setCopyPartResponse(response *CopyObjectPartRespo
 	case checksum.XXHASH128:
 		response.ChecksumXXHASH128 = s.digest
 	}
+}
+
+func setCompleteMultipartChecksumResponse(response *CompleteMultipartUploadResponse, metadata map[string]string) error {
+	encoded := metadata[checksum.ChecksumMetadataKey]
+	if encoded == "" {
+		return nil
+	}
+	final, err := checksum.DecodeChecksumMetadata(encoded)
+	if err != nil {
+		return err
+	}
+	response.ChecksumType = final.Type.String()
+	switch final.Algorithm {
+	case checksum.CRC32:
+		response.ChecksumCRC32 = final.Digest
+	case checksum.CRC32C:
+		response.ChecksumCRC32C = final.Digest
+	case checksum.CRC64NVME:
+		response.ChecksumCRC64NVME = final.Digest
+	case checksum.SHA1:
+		response.ChecksumSHA1 = final.Digest
+	case checksum.SHA256:
+		response.ChecksumSHA256 = final.Digest
+	case checksum.SHA512:
+		response.ChecksumSHA512 = final.Digest
+	case checksum.MD5:
+		response.ChecksumMD5 = final.Digest
+	case checksum.XXHASH3:
+		response.ChecksumXXHASH3 = final.Digest
+	case checksum.XXHASH64:
+		response.ChecksumXXHASH64 = final.Digest
+	case checksum.XXHASH128:
+		response.ChecksumXXHASH128 = final.Digest
+	}
+	return nil
 }
