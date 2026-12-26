@@ -313,6 +313,7 @@ func (fs *FSObjects) NewMultipartUpload(ctx context.Context, bucket, object stri
 	// Initialize fs.json values.
 	fsMeta := newFSMetaV1()
 	fsMeta.Meta = metadata
+	fsMeta.setCompletionState(fsCompletionStateActive)
 
 	fsMetaBytes, err := json.Marshal(fsMeta)
 	if err != nil {
@@ -473,6 +474,15 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 	}
 	if fsMeta.Meta == nil {
 		fsMeta.Meta = make(map[string]string)
+	}
+	completionState, stateErr := fsMeta.completionState()
+	if stateErr != nil || completionState != fsCompletionStateActive {
+		return pi, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	if identity, found, identityErr := multipart.Identity(fsMeta.Meta, bucket, object, uploadID); identityErr != nil {
+		return pi, types.ToObjectErr(identityErr, bucket, object, uploadID)
+	} else if found && identity.Completed {
+		return pi, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
 	metadataChanged := false
 	if r.FinalizeMetadata != nil {
@@ -771,8 +781,9 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	defer uploadLock.Unlock()
 
 	uploadIDDir := fs.getUploadIDDir(bucket, object, uploadID)
+	uploadMetaPath := types.PathJoin(uploadIDDir, fs.metaJSONFile)
 	// Just check if the uploadID exists to avoid copy if it doesn't.
-	_, err := fs.fsStatFile(ctx, types.PathJoin(uploadIDDir, fs.metaJSONFile))
+	_, err := fs.fsStatFile(ctx, uploadMetaPath)
 	if err != nil {
 		if err == types.ErrFileNotFound || err == types.ErrFileAccessDenied {
 			return oi, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
@@ -794,13 +805,24 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		parts[i].ETag = types.CanonicalizeETag(parts[i].ETag)
 	}
 
-	fsMeta, err := readFSMultipartMetadata(types.PathJoin(uploadIDDir, fs.metaJSONFile))
+	activeUploadBytes, err := xioutil.ReadFile(uploadMetaPath)
 	if err != nil {
 		return oi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
-	identity, identityFound, err := multipart.Identity(fsMeta.Meta, bucket, object, uploadID)
+	var uploadMeta fsMetaV1
+	if err = json.Unmarshal(activeUploadBytes, &uploadMeta); err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	completionState, stateErr := uploadMeta.completionState()
+	if stateErr != nil || completionState != fsCompletionStateActive {
+		return oi, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	identity, identityFound, err := multipart.Identity(uploadMeta.Meta, bucket, object, uploadID)
 	if err != nil {
 		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	if identityFound && identity.Completed {
+		return oi, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
 	if identityFound && identity.NullVersion {
 		current, currentErr := fs.getObjectInfo(ctx, bucket, object)
@@ -814,7 +836,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		}
 	}
 	// Allocate parts similar to incoming slice.
-	fsMeta.Parts = make([]types.ObjectPartInfo, len(parts))
+	objectParts := make([]types.ObjectPartInfo, len(parts))
 
 	entries, err := types.ReadDir(uploadIDDir)
 	if err != nil {
@@ -862,7 +884,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 			return oi, err
 		}
 
-		fsMeta.Parts[i] = types.ObjectPartInfo{
+		objectParts[i] = types.ObjectPartInfo{
 			ETag:       part.ETag,
 			Number:     part.PartNumber,
 			Size:       fi.Size(),
@@ -890,7 +912,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		}
 	}
 
-	checksumUpdates, _, err := multipart.Finalize(fsMeta.Meta, bucket, object, uploadID, parts)
+	checksumUpdates, _, err := multipart.Finalize(uploadMeta.Meta, bucket, object, uploadID, parts)
 	if err != nil {
 		return oi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
@@ -969,68 +991,25 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		}
 	}
 
-	bucketMetaDir := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix)
-	fsMetaPath := types.PathJoin(bucketMetaDir, bucket, object, fs.metaJSONFile)
-	metaFile, err := fs.rwPool.Write(fsMetaPath)
-	var freshFile bool
-	if err != nil {
-		if !errors.Is(err, types.ErrFileNotFound) {
-			fs.logIf(ctx, err)
-			return oi, types.ToObjectErr(err, bucket, object)
-		}
-		metaFile, err = fs.rwPool.Create(fsMetaPath)
-		if err != nil {
-			fs.logIf(ctx, err)
-			return oi, types.ToObjectErr(err, bucket, object)
-		}
-		freshFile = true
-	}
-	defer metaFile.Close()
-	defer func() {
-		// Remove meta file when CompleteMultipart encounters
-		// any error and it is a fresh file.
-		//
-		// We should preserve the `fs.json` of any
-		// existing object
-		if e != nil && freshFile {
-			tmpDir := types.PathJoin(fs.fsPath, types.OpenStorMetaTmpBucket, fs.fsUUID)
-			fs.fsRemoveMeta(ctx, bucketMetaDir, fsMetaPath, tmpDir)
-		}
-	}()
-
 	// Save additional metadata only after every part, digest, size and
-	// destination condition has been validated.
-	if fsMeta.Meta == nil {
-		fsMeta.Meta = make(map[string]string)
+	// destination condition has been validated. The object metadata is built
+	// separately so upload completion state never leaks into the object.
+	objectMeta := cloneFSMetaV1(uploadMeta)
+	objectMeta.Completion = nil
+	if objectMeta.Meta == nil {
+		objectMeta.Meta = make(map[string]string)
 	}
 	for key, value := range checksumUpdates {
-		fsMeta.Meta[key] = value
+		objectMeta.Meta[key] = value
 	}
-	fsMeta.Meta["etag"] = s3MD5
-	// Save consolidated actual size.
-	fsMeta.Meta[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
+	objectMeta.Meta["etag"] = s3MD5
+	objectMeta.Meta[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
+	objectMeta.Parts = objectParts
+	completedUploadMeta := cloneFSMetaV1(objectMeta)
+	completedUploadMeta.setCompletionState(fsCompletionStateCompleted)
 
-	if _, err = fsMeta.WriteTo(metaFile); err != nil {
-		fs.logIf(ctx, err)
-		return oi, types.ToObjectErr(err, bucket, object)
-	}
-
-	err = fs.fsRenameFile(ctx, appendFilePath, types.PathJoin(fs.fsPath, bucket, object))
-	if err != nil {
-		fs.logIf(ctx, err)
-		return oi, types.ToObjectErr(err, bucket, object)
-	}
-
-	// Persist the completed identity in residual upload metadata only after
-	// object publication succeeds. A crash before the directory purge is
-	// handled by the published object's completed identity; a failed
-	// publication leaves the upload active with its parts intact.
-	completedUploadBytes, err := json.Marshal(fsMeta)
-	if err != nil {
-		return oi, types.ToObjectErr(err, bucket, object, uploadID)
-	}
-	if err = writeFSMetadataAtomic(types.PathJoin(uploadIDDir, fs.metaJSONFile), completedUploadBytes); err != nil {
-		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	if err = fs.publishCompletedMultipart(ctx, bucket, object, uploadID, uploadMetaPath, activeUploadBytes, uploadMeta, objectMeta, completedUploadMeta, appendFilePath); err != nil {
+		return oi, err
 	}
 
 	// Purge multipart folders
@@ -1049,7 +1028,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		return oi, types.ToObjectErr(err, bucket, object)
 	}
 
-	return fsMeta.ToObjectInfo(bucket, object, fi, fs.cfg.DefaultStorageClass), nil
+	return objectMeta.ToObjectInfo(bucket, object, fi, fs.cfg.DefaultStorageClass), nil
 }
 
 // AbortMultipartUpload - aborts an ongoing multipart operation
@@ -1091,13 +1070,27 @@ func (fs *FSObjects) AbortMultipartUpload(ctx context.Context, bucket, object, u
 	fs.appendFileMapMu.Unlock()
 
 	uploadIDDir := fs.getUploadIDDir(bucket, object, uploadID)
+	uploadMetaPath := types.PathJoin(uploadIDDir, fs.metaJSONFile)
 	// Just check if the uploadID exists to avoid copy if it doesn't.
-	_, err := fs.fsStatFile(ctx, types.PathJoin(uploadIDDir, fs.metaJSONFile))
+	_, err := fs.fsStatFile(ctx, uploadMetaPath)
 	if err != nil {
 		if err == types.ErrFileNotFound || err == types.ErrFileAccessDenied {
 			return types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 		}
 		return types.ToObjectErr(err, bucket, object)
+	}
+	uploadMeta, err := readFSMultipartMetadata(uploadMetaPath)
+	if err != nil {
+		return types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	completionState, stateErr := uploadMeta.completionState()
+	if stateErr != nil || completionState != fsCompletionStateActive {
+		return types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	if identity, found, identityErr := multipart.Identity(uploadMeta.Meta, bucket, object, uploadID); identityErr != nil {
+		return types.ToObjectErr(identityErr, bucket, object, uploadID)
+	} else if found && identity.Completed {
+		return types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
 	partCtx, unlockParts, err := fs.lockMultipartParts(ctx, bucket, object, uploadID)
 	if err != nil {

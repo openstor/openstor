@@ -756,6 +756,9 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 	if err != nil {
 		return oi, types.ToObjectErr(err, dstBucket, dstObject)
 	}
+	if markerErr := fs.removeCompletionMarker(ctx, dstBucket, dstObject); markerErr != nil {
+		return oi, types.ToObjectErr(markerErr, dstBucket, dstObject)
+	}
 
 	return objInfo, nil
 }
@@ -977,6 +980,11 @@ func (fs *FSObjects) defaultFsJSON(object string) fsMetaV1 {
 }
 
 func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object string) (oi types.ObjectInfo, e error) {
+	if pending, err := fs.completionMarkerPending(ctx, bucket, object); err != nil {
+		return oi, err
+	} else if pending {
+		return oi, errFSCompletionPending
+	}
 	fsMeta := fsMetaV1{}
 	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
 	// Read `fs.json` to perhaps contend with
@@ -1027,6 +1035,11 @@ func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object s
 func (fs *FSObjects) getObjectInfo(ctx context.Context, bucket, object string) (oi types.ObjectInfo, e error) {
 	if strings.HasSuffix(object, types.SlashSeparator) && !fs.isObjectDir(bucket, object) {
 		return oi, types.ErrFileNotFound
+	}
+	if pending, err := fs.completionMarkerPending(ctx, bucket, object); err != nil {
+		return oi, err
+	} else if pending {
+		return oi, errFSCompletionPending
 	}
 
 	fsMeta := fsMetaV1{}
@@ -1191,7 +1204,14 @@ func (fs *FSObjects) PutObject(ctx context.Context, bucket string, object string
 		atomic.AddInt64(&fs.activeIOCount, -1)
 	}()
 
-	return fs.putObject(ctx, bucket, object, r, opts)
+	objInfo, err = fs.putObject(ctx, bucket, object, r, opts)
+	if err != nil {
+		return objInfo, err
+	}
+	if markerErr := fs.removeCompletionMarker(ctx, bucket, object); markerErr != nil {
+		return objInfo, types.ToObjectErr(markerErr, bucket, object)
+	}
+	return objInfo, nil
 }
 
 // putObject - wrapper for PutObject
@@ -1521,6 +1541,9 @@ func (fs *FSObjects) deleteObjectLocked(ctx context.Context, bucket, object stri
 		err = fs.fsDeleteFile(ctx, openstorMetaBucketDir, fsMetaPath)
 		if err != nil && err != types.ErrFileNotFound {
 			return objInfo, types.ToObjectErr(err, bucket, object)
+		}
+		if markerErr := fs.removeCompletionMarker(ctx, bucket, object); markerErr != nil {
+			return objInfo, types.ToObjectErr(markerErr, bucket, object)
 		}
 	}
 	return types.ObjectInfo{Bucket: bucket, Name: object}, nil

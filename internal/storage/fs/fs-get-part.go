@@ -78,35 +78,53 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 	if !identityFound {
 		return nil, true, nil, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
-	if rawIdentity.Completed {
-		// A persisted completion marker in residual upload metadata means the
-		// upload is no longer in progress; resolve the completed object and
-		// keep its identity for authorization if resolution fails.
-		base := fsMeta.ToObjectInfo(bucket, object, nil, fs.cfg.DefaultStorageClass)
-		base.VersionID = rawIdentity.VersionID
-		if rawIdentity.StorageClass != "" {
-			base.StorageClass = rawIdentity.StorageClass
+	completionState, stateErr := fsMeta.completionState()
+	recordIdentity, recordFound, recordErr := fs.readCompletedUploadRecord(bucket, object, uploadID)
+	if recordErr != nil {
+		return nil, true, nil, types.ToObjectErr(recordErr, bucket, object, uploadID)
+	}
+	if recordFound {
+		// The durable completion ledger wins over residual upload metadata
+		// reverted to active or publishing state. It never falls back to the
+		// active part directory.
+		hint, hintErr := fs.completedUploadHint(fsMeta, recordIdentity, bucket, object)
+		if hintErr != nil {
+			return nil, true, nil, types.ToObjectErr(hintErr, bucket, object, uploadID)
 		}
-		base.ModTime = rawIdentity.Initiated
 		uploadLock.RUnlock()
 		uploadLocked = false
-		return nil, false, &base, nil
+		return nil, false, hint, nil
 	}
-	// A completion crash can leave pre-completion upload metadata beside the
-	// committed object. Detect the persisted completed identity on the object
-	// before treating the residual directory as an active upload.
-	if current, currentErr := fs.getObjectInfo(ctx, bucket, object); currentErr == nil {
-		if completedIdentity, found, decodeErr := multipart.Identity(current.UserDefined, bucket, object, uploadID); decodeErr == nil && found && completedIdentity.Completed {
-			hint := current
-			hint.VersionID = completedIdentity.VersionID
-			if completedIdentity.StorageClass != "" {
-				hint.StorageClass = completedIdentity.StorageClass
-			}
-			hint.ModTime = completedIdentity.Initiated
-			uploadLock.RUnlock()
-			uploadLocked = false
-			return nil, false, &hint, nil
+	if stateErr != nil {
+		return nil, true, nil, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	if rawIdentity.Completed || completionState == fsCompletionStateCompleted {
+		// A persisted completed identity or completion state means the upload
+		// is no longer in progress; resolve the completed object and keep its
+		// identity for authorization if resolution fails.
+		hint, hintErr := fs.completedUploadHint(fsMeta, rawIdentity, bucket, object)
+		if hintErr != nil {
+			return nil, true, nil, types.ToObjectErr(hintErr, bucket, object, uploadID)
 		}
+		uploadLock.RUnlock()
+		uploadLocked = false
+		return nil, false, hint, nil
+	}
+	if completionState == fsCompletionStatePublishing {
+		// Publication-in-progress must never fall back to the active part
+		// directory. Resolve the published object only by its completed upload
+		// identity; a crash before publication, or a later overwrite/delete,
+		// fails explicitly with the completed authorization class.
+		hint, hintErr := fs.completedUploadHint(fsMeta, rawIdentity, bucket, object)
+		if hintErr != nil {
+			return nil, true, nil, types.ToObjectErr(hintErr, bucket, object, uploadID)
+		}
+		uploadLock.RUnlock()
+		uploadLocked = false
+		return nil, false, hint, nil
+	}
+	if completionState != fsCompletionStateActive {
+		return nil, true, nil, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
 	identity, err := multipart.ValidateReadIdentity(fsMeta.Meta, bucket, object, uploadID, opts.VersionID, false)
 	if err != nil {
@@ -223,6 +241,25 @@ func selectPersistedMultipartPart(parts []types.ObjectPartInfo, partNumber int) 
 	return types.ObjectPartInfo{}, false
 }
 
+func (fs *FSObjects) completedUploadHint(fsMeta fsMetaV1, rawIdentity checksum.UploadIdentity, bucket, object string) (*types.ObjectInfo, error) {
+	rawIdentity.Completed = true
+	encoded, err := checksum.EncodeUploadIdentity(rawIdentity)
+	if err != nil {
+		return nil, err
+	}
+	hint := fsMeta.ToObjectInfo(bucket, object, nil, fs.cfg.DefaultStorageClass)
+	if hint.UserDefined == nil {
+		hint.UserDefined = make(map[string]string)
+	}
+	hint.UserDefined[checksum.UploadIdentityMetadataKey] = encoded
+	hint.VersionID = rawIdentity.VersionID
+	if rawIdentity.StorageClass != "" {
+		hint.StorageClass = rawIdentity.StorageClass
+	}
+	hint.ModTime = rawIdentity.Initiated
+	return &hint, nil
+}
+
 func (fs *FSObjects) authorizeCompletedHint(opts types.ObjectOptions, hint *types.ObjectInfo, bucket, object, uploadID string) error {
 	if hint == nil {
 		return nil
@@ -266,6 +303,12 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 
 	base, err := fs.getObjectInfo(ctx, bucket, object)
 	if err != nil {
+		if errors.Is(err, errFSCompletionPending) {
+			if authErr := fs.authorizeCompletedHint(opts, completedHint, bucket, object, uploadID); authErr != nil {
+				return nil, authErr
+			}
+			return nil, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+		}
 		if errors.Is(err, types.ErrFileNotFound) || types.IsErrObjectNotFound(types.ToObjectErr(err, bucket, object)) {
 			if authErr := fs.authorizeCompletedHint(opts, completedHint, bucket, object, uploadID); authErr != nil {
 				return nil, authErr

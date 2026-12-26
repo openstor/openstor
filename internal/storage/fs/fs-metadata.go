@@ -122,6 +122,9 @@ type fsMetaV1 struct {
 	Meta map[string]string `json:"meta,omitempty"`
 	// parts info for current object - used in encryption.
 	Parts []types.ObjectPartInfo `json:"parts,omitempty"`
+	// Completion is the durable multipart completion transaction state stored
+	// only in upload metadata (active, publishing, completed).
+	Completion *fsMetaCompletionState `json:"completion,omitempty"`
 }
 
 // IsValid - tells if the format is sane by validating the version

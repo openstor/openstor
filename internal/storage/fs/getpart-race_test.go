@@ -160,6 +160,131 @@ func copyFSDir(t *testing.T, src, dst string) {
 	}
 }
 
+func writeUploadCompletionStateRaw(t *testing.T, metadataPath, state string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(metadataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	completion, err := json.Marshal(map[string]any{"version": 1, "state": state})
+	if err != nil {
+		t.Fatal(err)
+	}
+	document["completion"] = completion
+	updated, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFSMetadataAtomic(metadataPath, updated); err != nil {
+		t.Fatal(err)
+	}
+	return updated
+}
+
+func uploadCompletionStateRaw(t *testing.T, metadataPath string) string {
+	t.Helper()
+	raw, err := os.ReadFile(metadataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Completion *struct {
+			Version int    `json:"version"`
+			State   string `json:"state"`
+		} `json:"completion"`
+	}
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	if document.Completion == nil {
+		return ""
+	}
+	if document.Completion.Version != 1 {
+		t.Fatalf("upload completion state version = %d, want 1", document.Completion.Version)
+	}
+	return document.Completion.State
+}
+
+func snapshotUploadDir(t *testing.T, obj *FSObjects, bucket, object, uploadID string) string {
+	t.Helper()
+	snapshot := t.TempDir()
+	copyFSDir(t, obj.getUploadIDDir(bucket, object, uploadID), snapshot)
+	return snapshot
+}
+
+// restorePublishingResidual reconstructs the durable state left by a crash
+// after completion publication began but before the final COMPLETED upload
+// marker was persisted. The object publication marker has already been
+// removed, so the current object is the authoritative publication witness.
+func restorePublishingResidual(t *testing.T, obj *FSObjects, bucket, object, uploadID, snapshot string) {
+	t.Helper()
+	uploadDir := obj.getUploadIDDir(bucket, object, uploadID)
+	if err := os.RemoveAll(uploadDir); err != nil {
+		t.Fatal(err)
+	}
+	copyFSDir(t, snapshot, uploadDir)
+	writeUploadCompletionStateRaw(t, types.PathJoin(uploadDir, obj.metaJSONFile), "publishing")
+}
+
+func restorePublishingResidualWithoutState(t *testing.T, obj *FSObjects, bucket, object, uploadID, snapshot string) {
+	t.Helper()
+	uploadDir := obj.getUploadIDDir(bucket, object, uploadID)
+	if err := os.RemoveAll(uploadDir); err != nil {
+		t.Fatal(err)
+	}
+	copyFSDir(t, snapshot, uploadDir)
+}
+
+func removeCompletedUploadLedgerFS(t *testing.T, root string) {
+	t.Helper()
+	if err := os.RemoveAll(types.PathJoin(root, types.OpenStorMetaBucket, "completed-multipart")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reopenGetPartFS(t *testing.T, obj *FSObjects, root string) *FSObjects {
+	t.Helper()
+	ctx := context.Background()
+	if err := obj.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	layer, err := New(ctx, root, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened := layer.(*FSObjects)
+	t.Cleanup(func() { _ = reopened.Shutdown(context.Background()) })
+	return reopened
+}
+
+func readObjectPayloadFS(t *testing.T, obj *FSObjects, bucket, object string) ([]byte, types.ObjectInfo) {
+	t.Helper()
+	gr, err := obj.GetObjectNInfo(context.Background(), bucket, object, nil, nil, types.NoLock, types.ObjectOptions{})
+	if err != nil {
+		t.Fatalf("GetObjectNInfo(%s/%s): %v", bucket, object, err)
+	}
+	defer gr.Close()
+	body, err := io.ReadAll(gr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body, gr.ObjInfo
+}
+
+func decodeUploadIdentityFS(t *testing.T, info types.ObjectInfo) checksum.UploadIdentity {
+	t.Helper()
+	encoded := multipart.MetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey)
+	identity, err := checksum.DecodeUploadIdentity(encoded)
+	if err != nil {
+		t.Fatalf("decode completed authorization identity: %v", err)
+	}
+	return identity
+}
+
 func TestGetPartInProgressFS(t *testing.T) {
 	obj, _ := openGetPartFS(t)
 	ctx := context.Background()
@@ -571,10 +696,13 @@ func TestGetPartCompletedResidualUploadDirectoryFS(t *testing.T) {
 		[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
 		t.Fatal(err)
 	}
+	removeCompletedUploadLedgerFS(t, root)
 
-	// Simulate a crash after object commit but before upload-directory purge:
-	// the residual upload metadata and retained part file still exist.
+	// Simulate a crash after object publication but before the final upload
+	// COMPLETED marker: the publishing-state metadata and retained part file
+	// still exist beside the published object.
 	copyFSDir(t, residualDir, uploadDir)
+	writeUploadCompletionStateRaw(t, types.PathJoin(uploadDir, obj.metaJSONFile), "publishing")
 	partFile := types.PathJoin(uploadDir, obj.encodePartFile(1, part.ETag, int64(len("completed-data"))))
 	if err := os.WriteFile(partFile, []byte("stale-residual-"), 0644); err != nil {
 		t.Fatal(err)
@@ -856,6 +984,22 @@ func TestGetPartCompletionPublicationFailureAndCrashWindowFS(t *testing.T) {
 		if rawIdentity.Completed {
 			t.Fatal("failed completion left the active upload marked COMPLETED")
 		}
+		if state := uploadCompletionStateRaw(t, metadataPath); state != "active" {
+			t.Fatalf("failed completion upload completion state = %q, want active", state)
+		}
+		markerPath := types.PathJoin(root, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, "completion.pending")
+		if _, statErr := os.Stat(markerPath); !os.IsNotExist(statErr) {
+			t.Fatalf("failed completion left durable publication marker err=%v", statErr)
+		}
+		if info, err := os.Stat(objectPath); err != nil || !info.IsDir() {
+			t.Fatalf("fresh publication failure replaced blocker with object data info=%v err=%v", info, err)
+		}
+		if _, err := os.Stat(types.PathJoin(objectPath, "blocker")); err != nil {
+			t.Fatalf("fresh publication failure removed blocker: %v", err)
+		}
+		if _, err := os.Stat(types.PathJoin(root, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, obj.metaJSONFile)); !os.IsNotExist(err) {
+			t.Fatalf("fresh publication failure falsely created object metadata err=%v", err)
+		}
 
 		gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
 		if err != nil {
@@ -865,6 +1009,17 @@ func TestGetPartCompletionPublicationFailureAndCrashWindowFS(t *testing.T) {
 		if !bytes.Equal(body, payload) || info.ETag != part.ETag {
 			t.Fatalf("active part after failed completion body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
 		}
+		assertGetPartGenerationFS(t, info, 1, payload)
+		obj = reopenGetPartFS(t, obj, root)
+		gr, err = obj.GetObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("restart active part unreadable after failed completion: %T %v", err, err)
+		}
+		body, info = readGetPart(t, gr)
+		if !bytes.Equal(body, payload) || info.ETag != part.ETag {
+			t.Fatalf("restart active part body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
+		}
+		assertGetPartGenerationFS(t, info, 1, payload)
 
 		if err := os.RemoveAll(objectPath); err != nil {
 			t.Fatal(err)
@@ -910,13 +1065,16 @@ func TestGetPartCompletionPublicationFailureAndCrashWindowFS(t *testing.T) {
 			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
 			t.Fatal(err)
 		}
+		removeCompletedUploadLedgerFS(t, root)
 
 		// Simulate a crash after object publication but before the completion
-		// marker is persisted or the upload directory is purged.
+		// marker is persisted or the upload directory is purged. The durable
+		// publication-in-progress state was persisted before publication.
 		if err := os.MkdirAll(uploadDir, 0755); err != nil {
 			t.Fatal(err)
 		}
 		copyFSDir(t, preMarkerDir, uploadDir)
+		writeUploadCompletionStateRaw(t, types.PathJoin(uploadDir, obj.metaJSONFile), "publishing")
 		restored, err := readFSMultipartMetadata(types.PathJoin(uploadDir, obj.metaJSONFile))
 		if err != nil {
 			t.Fatal(err)
@@ -944,10 +1102,386 @@ func TestGetPartCompletionPublicationFailureAndCrashWindowFS(t *testing.T) {
 		if !bytes.Equal(body, payload) || info.ETag != part.ETag {
 			t.Fatalf("crash-window completed body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
 		}
+		assertGetPartGenerationFS(t, info, 1, payload)
 		encoded := multipart.MetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey)
 		identity, err := checksum.DecodeUploadIdentity(encoded)
 		if err != nil || !identity.Completed {
 			t.Fatalf("crash-window identity = %+v err=%v; want COMPLETED", identity, err)
+		}
+	})
+}
+
+func TestGetPartCompletionTransactionFS(t *testing.T) {
+	t.Run("fresh-object-publication-failure-creates-nothing", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "getpart-fresh-fail", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+		payload := []byte("fresh-active-part")
+		part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, payload)
+		uploadMetaPath := types.PathJoin(obj.getUploadIDDir(bucket, object, initiation.UploadID), obj.metaJSONFile)
+		bucketDir := types.PathJoin(root, bucket)
+		if err := os.Chmod(bucketDir, 0555); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = os.Chmod(bucketDir, 0755) }()
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err == nil {
+			_ = os.Chmod(bucketDir, 0755)
+			t.Fatal("fresh completion succeeded despite publication failure")
+		}
+		if err := os.Chmod(bucketDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(types.PathJoin(root, bucket, object)); !os.IsNotExist(err) {
+			t.Fatalf("fresh publication failure created object data err=%v", err)
+		}
+		if _, err := os.Stat(types.PathJoin(root, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, obj.metaJSONFile)); !os.IsNotExist(err) {
+			t.Fatalf("fresh publication failure created object metadata err=%v", err)
+		}
+		markerPath := types.PathJoin(root, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, "completion.pending")
+		if _, err := os.Stat(markerPath); !os.IsNotExist(err) {
+			t.Fatalf("fresh publication failure left marker err=%v", err)
+		}
+		if state := uploadCompletionStateRaw(t, uploadMetaPath); state != "active" {
+			t.Fatalf("fresh publication failure upload state = %q, want active", state)
+		}
+		gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("fresh failed upload unreadable: %T %v", err, err)
+		}
+		body, info := readGetPart(t, gr)
+		if !bytes.Equal(body, payload) || info.ETag != part.ETag {
+			t.Fatalf("fresh active part body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
+		}
+		assertGetPartGenerationFS(t, info, 1, payload)
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+			t.Fatalf("fresh completion retry: %v", err)
+		}
+		if body, info := readObjectPayloadFS(t, obj, bucket, object); !bytes.Equal(body, payload) || info.ETag == "" {
+			t.Fatalf("fresh completion retry object body=%q etag=%q", body, info.ETag)
+		}
+	})
+
+	t.Run("overwrite-publication-failure-keeps-active-and-old-object", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "getpart-overwrite-fail", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		oldPayload := []byte("old-object-payload-must-stay-consistent-and-long")
+		oldInfo, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(oldPayload), int64(len(oldPayload)), types.MD5Hash(oldPayload), ""), types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+		newPayload := []byte("new-active-part")
+		part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, newPayload)
+		uploadMetaPath := types.PathJoin(obj.getUploadIDDir(bucket, object, initiation.UploadID), obj.metaJSONFile)
+
+		// Force publication over the existing object to fail: the bucket
+		// directory is read-only, so replacing the old data is impossible.
+		bucketDir := types.PathJoin(root, bucket)
+		if err := os.Chmod(bucketDir, 0555); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = os.Chmod(bucketDir, 0755) }()
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err == nil {
+			_ = os.Chmod(bucketDir, 0755)
+			t.Fatal("completion succeeded despite overwrite publication failure")
+		}
+		if err := os.Chmod(bucketDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+
+		metadata, err := readFSMultipartMetadata(uploadMetaPath)
+		if err != nil {
+			t.Fatalf("read upload metadata: %v", err)
+		}
+		identity, found, err := multipart.Identity(metadata.Meta, bucket, object, initiation.UploadID)
+		if err != nil || !found || identity.Completed {
+			t.Fatalf("failed overwrite completion upload identity = %+v found=%v err=%v, want ACTIVE", identity, found, err)
+		}
+
+		// The active upload must remain readable as its own complete generation.
+		gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("active upload unreadable after overwrite failure: %T %v", err, err)
+		}
+		body, info := readGetPart(t, gr)
+		if !bytes.Equal(body, newPayload) || info.ETag != part.ETag {
+			t.Fatalf("active GetPart mixed generations: body=%q etag=%q want body=%q etag=%q", body, info.ETag, newPayload, part.ETag)
+		}
+		assertGetPartGenerationFS(t, info, 1, newPayload)
+		if activeIdentity := decodeUploadIdentityFS(t, info); activeIdentity.Completed {
+			t.Fatal("failed overwrite classified active upload as COMPLETED")
+		}
+
+		// The old object must retain its exact generation: bytes, size and ETag.
+		oldBody, oldAfter := readObjectPayloadFS(t, obj, bucket, object)
+		if !bytes.Equal(oldBody, oldPayload) || oldAfter.ETag != oldInfo.ETag || oldAfter.Size != oldInfo.Size {
+			t.Fatalf("failed overwrite mixed object generations: body=%q etag=%q/%q size=%d/%d", oldBody, oldAfter.ETag, oldInfo.ETag, oldAfter.Size, oldInfo.Size)
+		}
+		if state := uploadCompletionStateRaw(t, uploadMetaPath); state != "active" {
+			t.Fatalf("upload completion state after overwrite failure = %q, want active", state)
+		}
+		markerPath := types.PathJoin(root, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, "completion.pending")
+		if _, statErr := os.Stat(markerPath); !os.IsNotExist(statErr) {
+			t.Fatalf("overwrite failure left publication marker err=%v", statErr)
+		}
+
+		// Restart must preserve the active upload and old object consistently.
+		obj = reopenGetPartFS(t, obj, root)
+		gr, err = obj.GetObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("restart active upload unreadable after overwrite failure: %T %v", err, err)
+		}
+		body, info = readGetPart(t, gr)
+		if !bytes.Equal(body, newPayload) || info.ETag != part.ETag {
+			t.Fatalf("restart active GetPart mixed generations: body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
+		}
+		assertGetPartGenerationFS(t, info, 1, newPayload)
+		restartOldBody, restartOldInfo := readObjectPayloadFS(t, obj, bucket, object)
+		if !bytes.Equal(restartOldBody, oldPayload) || restartOldInfo.ETag != oldInfo.ETag {
+			t.Fatalf("restart changed failed-overwrite object: body=%q etag=%q want etag=%q", restartOldBody, restartOldInfo.ETag, oldInfo.ETag)
+		}
+
+		// Retrying completion from the restored active state must publish cleanly.
+		completed, err := obj.CompleteMultipartUpload(context.Background(), bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts)
+		if err != nil {
+			t.Fatalf("completion retry after overwrite failure: %v", err)
+		}
+		gr, err = obj.GetObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("completed GetPart after retry: %v", err)
+		}
+		body, info = readGetPart(t, gr)
+		if !bytes.Equal(body, newPayload) || info.ETag != part.ETag {
+			t.Fatalf("completed retry GetPart body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
+		}
+		assertGetPartGenerationFS(t, info, 1, newPayload)
+		if completedIdentity := decodeUploadIdentityFS(t, info); !completedIdentity.Completed {
+			t.Fatal("completed retry did not resolve COMPLETED identity")
+		}
+		replacedBody, replacedInfo := readObjectPayloadFS(t, obj, bucket, object)
+		if !bytes.Equal(replacedBody, newPayload) || replacedInfo.ETag != completed.ETag {
+			t.Fatalf("completed retry object body=%q etag=%q/%q", replacedBody, replacedInfo.ETag, completed.ETag)
+		}
+	})
+
+	t.Run("publishing-crash-residual-success", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "getpart-publishing-success", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+		payload := []byte("published-before-completed-marker")
+		part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, payload)
+		uploadDir := obj.getUploadIDDir(bucket, object, initiation.UploadID)
+		snapshot := snapshotUploadDir(t, obj, bucket, object, initiation.UploadID)
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+			t.Fatal(err)
+		}
+		removeCompletedUploadLedgerFS(t, root)
+
+		restorePublishingResidual(t, obj, bucket, object, initiation.UploadID, snapshot)
+		// Corrupt the residual active part payload so a completed read must use
+		// the published object generation, never the stale active part file.
+		partFile := types.PathJoin(uploadDir, obj.encodePartFile(1, part.ETag, int64(len(payload))))
+		if err := os.WriteFile(partFile, []byte("stale-active-residual-bytes"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		obj = reopenGetPartFS(t, obj, root)
+
+		var authorizedInfo types.ObjectInfo
+		authCalled := false
+		readOpts.AuthorizeReadFn = func(info types.ObjectInfo) bool {
+			authCalled = true
+			authorizedInfo = info
+			return false
+		}
+		gr, err := obj.GetObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatalf("publishing crash residual completed read failed: %T %v", err, err)
+		}
+		body, info := readGetPart(t, gr)
+		if !bytes.Equal(body, payload) || info.ETag != part.ETag {
+			t.Fatalf("publishing crash residual body=%q etag=%q want payload=%q etag=%q", body, info.ETag, payload, part.ETag)
+		}
+		assertGetPartGenerationFS(t, info, 1, payload)
+		if identity := decodeUploadIdentityFS(t, info); !identity.Completed {
+			t.Fatal("publishing crash residual was not resolved as COMPLETED")
+		}
+		if !authCalled {
+			t.Fatal("publishing crash residual did not authorize the completed identity")
+		}
+		if authIdentity := decodeUploadIdentityFS(t, authorizedInfo); !authIdentity.Completed {
+			t.Fatalf("publishing crash residual authorization identity = %+v, want COMPLETED", authIdentity)
+		}
+	})
+
+	t.Run("publishing-crash-overwrite-fails-closed", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "getpart-publishing-overwrite", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+		payload := []byte("completed-before-completed-marker")
+		part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, payload)
+		snapshot := snapshotUploadDir(t, obj, bucket, object, initiation.UploadID)
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+			t.Fatal(err)
+		}
+		removeCompletedUploadLedgerFS(t, root)
+		restorePublishingResidual(t, obj, bucket, object, initiation.UploadID, snapshot)
+
+		newerPayload := []byte("newer-current-object")
+		newer, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(newerPayload), int64(len(newerPayload)), "", ""), types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		obj = reopenGetPartFS(t, obj, root)
+
+		var authorizedInfo types.ObjectInfo
+		authCalled := false
+		readOpts.AuthorizeReadFn = func(info types.ObjectInfo) bool {
+			authCalled = true
+			authorizedInfo = info
+			return false
+		}
+		gr, err := obj.GetObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err == nil {
+			body, info := readGetPart(t, gr)
+			t.Fatalf("publishing crash plus overwrite served stale part: body=%q etag=%q want explicit failure", body, info.ETag)
+		}
+		if _, ok := err.(types.InvalidUploadID); !ok {
+			t.Fatalf("publishing crash plus overwrite error = %T %v, want InvalidUploadID", err, err)
+		}
+		if !authCalled {
+			t.Fatal("publishing crash plus overwrite error did not authorize completed identity")
+		}
+		if authIdentity := decodeUploadIdentityFS(t, authorizedInfo); !authIdentity.Completed {
+			t.Fatalf("publishing crash plus overwrite authorization identity = %+v, want COMPLETED", authIdentity)
+		}
+		if strings.Contains(err.Error(), string(payload)) {
+			t.Fatal("publishing crash error leaked stale payload")
+		}
+
+		objectBody, objectInfo := readObjectPayloadFS(t, obj, bucket, object)
+		if !bytes.Equal(objectBody, newerPayload) || objectInfo.ETag != newer.ETag {
+			t.Fatalf("publishing crash overwrite object changed: body=%q etag=%q want body=%q etag=%q", objectBody, objectInfo.ETag, newerPayload, newer.ETag)
+		}
+	})
+
+	t.Run("restored-precompletion-snapshot-overwrite-fails-closed", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "getpart-precompletion-snapshot", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+		payload := []byte("completed-before-snapshot-reset")
+		part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, payload)
+		snapshot := snapshotUploadDir(t, obj, bucket, object, initiation.UploadID)
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+			t.Fatal(err)
+		}
+		// Restoring the pre-completion upload directory snapshot must not make a
+		// previously published upload active again.
+		restorePublishingResidualWithoutState(t, obj, bucket, object, initiation.UploadID, snapshot)
+		newerPayload := []byte("newer-current-object-after-snapshot")
+		newer, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(newerPayload), int64(len(newerPayload)), types.MD5Hash(newerPayload), ""), types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		obj = reopenGetPartFS(t, obj, root)
+		var authorizedInfo types.ObjectInfo
+		authCalled := false
+		readOpts.AuthorizeReadFn = func(info types.ObjectInfo) bool {
+			authCalled = true
+			authorizedInfo = info
+			return false
+		}
+		gr, err := obj.GetObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err == nil {
+			body, info := readGetPart(t, gr)
+			t.Fatalf("restored pre-completion snapshot served stale part: body=%q etag=%q want explicit failure", body, info.ETag)
+		}
+		if _, ok := err.(types.InvalidUploadID); !ok {
+			t.Fatalf("restored pre-completion snapshot error = %T %v, want InvalidUploadID", err, err)
+		}
+		if !authCalled || !decodeUploadIdentityFS(t, authorizedInfo).Completed {
+			t.Fatal("restored pre-completion snapshot did not authorize as COMPLETED")
+		}
+		if body, info := readObjectPayloadFS(t, obj, bucket, object); !bytes.Equal(body, newerPayload) || info.ETag != newer.ETag {
+			t.Fatalf("restored pre-completion snapshot changed newer object body=%q etag=%q want etag=%q", body, info.ETag, newer.ETag)
+		}
+	})
+
+	t.Run("publishing-crash-delete-fails-closed", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "getpart-publishing-delete", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+		payload := []byte("completed-before-delete")
+		part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, payload)
+		snapshot := snapshotUploadDir(t, obj, bucket, object, initiation.UploadID)
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+			t.Fatal(err)
+		}
+		removeCompletedUploadLedgerFS(t, root)
+		restorePublishingResidual(t, obj, bucket, object, initiation.UploadID, snapshot)
+		if _, err := obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		obj = reopenGetPartFS(t, obj, root)
+
+		var authorizedInfo types.ObjectInfo
+		authCalled := false
+		readOpts.AuthorizeReadFn = func(info types.ObjectInfo) bool {
+			authCalled = true
+			authorizedInfo = info
+			return false
+		}
+		gr, err := obj.GetObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err == nil {
+			body, info := readGetPart(t, gr)
+			t.Fatalf("publishing crash plus delete served stale part: body=%q etag=%q want explicit failure", body, info.ETag)
+		}
+		if _, ok := err.(types.InvalidUploadID); !ok {
+			t.Fatalf("publishing crash plus delete error = %T %v, want InvalidUploadID", err, err)
+		}
+		if !authCalled {
+			t.Fatal("publishing crash plus delete error did not authorize completed identity")
+		}
+		if authIdentity := decodeUploadIdentityFS(t, authorizedInfo); !authIdentity.Completed {
+			t.Fatalf("publishing crash plus delete authorization identity = %+v, want COMPLETED", authIdentity)
+		}
+		if _, err := obj.GetObjectInfo(context.Background(), bucket, object, types.ObjectOptions{}); err == nil {
+			t.Fatal("publishing crash plus delete revived deleted object")
 		}
 	})
 }
