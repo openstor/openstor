@@ -1359,6 +1359,33 @@ func TestCopyMetadataMatrixDirectSetPaths(t *testing.T) {
 				t.Fatalf("different-key metadata-only copy did not create target: %+v / %v", created, err)
 			}
 
+			// A direct set cross-copy applies only caller-validated destination
+			// lock metadata and never carries the source legal hold onto the target.
+			lockDestination := map[string]string{
+				strings.ToLower(xhttp.AmzObjectLockMode):            "COMPLIANCE",
+				strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339),
+				strings.ToLower(xhttp.AmzObjectLockLegalHold):       "OFF",
+			}
+			lockCross := source.Clone()
+			lockCross.UserDefined = types.CloneMSS(source.UserDefined)
+			lockCross.PutObjReader = ifMatchBackendReader(t, string(payload))
+			lockDst := dstKey + "l"
+			for sets.GetHashedSet(lockDst) != sets.GetHashedSet("same-set-source") {
+				lockDst += "x"
+			}
+			if _, err := sets.CopyObject(ctx, bucket, "same-set-source", bucket, lockDst, lockCross, types.ObjectOptions{}, types.ObjectOptions{DestinationObjectLockMetadata: lockDestination}); err != nil {
+				t.Fatalf("same-set destination-lock cross-copy: %v", err)
+			}
+			lockedTarget, err := sets.GetObjectInfo(ctx, bucket, lockDst, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range lockDestination {
+				if got := lockedTarget.UserDefined[key]; got != want {
+					t.Fatalf("same-set destination lock %s = %q, want %q: %#v", key, got, want, lockedTarget.UserDefined)
+				}
+			}
+
 			// True self metadata-only replacement preserves internal state.
 			self := source.Clone()
 			self.MetadataOnly = true
@@ -1504,6 +1531,28 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 				state, err := checksum.DecodePartState(target.UserDefined[checksum.PartStateMetadataKey])
 				if err != nil || len(state.Parts) != 1 || state.Parts[0].Size != int64(len(payload)) || state.Type != checksum.FULL_OBJECT {
 					t.Fatalf("storage cross-copy stale part state = %+v / %v", state, err)
+				}
+			}
+
+			lockDestination := map[string]string{
+				strings.ToLower(xhttp.AmzObjectLockMode):            "COMPLIANCE",
+				strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339),
+				strings.ToLower(xhttp.AmzObjectLockLegalHold):       "OFF",
+			}
+			lockTarget := "direct-target-lock"
+			lockCross := source.Clone()
+			lockCross.UserDefined = types.CloneMSS(source.UserDefined)
+			lockCross.PutObjReader = ifMatchBackendReader(t, string(payload))
+			if _, err := obj.CopyObject(ctx, bucket, "direct-source", bucket, lockTarget, lockCross, types.ObjectOptions{}, types.ObjectOptions{DestinationObjectLockMetadata: lockDestination}); err != nil {
+				t.Fatalf("storage destination-lock cross-copy: %v", err)
+			}
+			lockedTarget, err := obj.GetObjectInfo(ctx, bucket, lockTarget, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range lockDestination {
+				if got := lockedTarget.UserDefined[key]; got != want {
+					t.Fatalf("storage destination lock %s = %q, want %q: %#v", key, got, want, lockedTarget.UserDefined)
 				}
 			}
 		})

@@ -1053,16 +1053,26 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// apply default bucket configuration/governance headers for dest side.
 	retentionMode, retentionDate, legalHold, s3Err := api.checkPutObjectLockAllowed(ctx, r, dstBucket, dstObject, getObjectInfo, retPerms, holdPerms)
+	destinationLockMetadata := make(map[string]string, 3)
 	if s3Err == ErrNone && retentionMode.Valid() {
-		srcInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockMode)] = string(retentionMode)
-		srcInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = retentionDate.UTC().Format(iso8601TimeFormat)
+		modeKey := strings.ToLower(xhttp.AmzObjectLockMode)
+		dateKey := strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)
+		srcInfo.UserDefined[modeKey] = string(retentionMode)
+		srcInfo.UserDefined[dateKey] = retentionDate.UTC().Format(iso8601TimeFormat)
+		destinationLockMetadata[modeKey] = srcInfo.UserDefined[modeKey]
+		destinationLockMetadata[dateKey] = srcInfo.UserDefined[dateKey]
 	}
 	if s3Err == ErrNone && legalHold.Status.Valid() {
-		srcInfo.UserDefined[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(legalHold.Status)
+		holdKey := strings.ToLower(xhttp.AmzObjectLockLegalHold)
+		srcInfo.UserDefined[holdKey] = string(legalHold.Status)
+		destinationLockMetadata[holdKey] = srcInfo.UserDefined[holdKey]
 	}
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
+	}
+	if !cpSrcDstSame && len(destinationLockMetadata) != 0 {
+		dstOpts.DestinationObjectLockMetadata = destinationLockMetadata
 	}
 	if rs := r.Header.Get(xhttp.AmzBucketReplicationStatus); rs != "" {
 		srcInfo.UserDefined[xhttp.AmzBucketReplicationStatus] = rs

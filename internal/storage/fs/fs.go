@@ -740,7 +740,7 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 		}
 	} else {
 		logicalSize := multipart.LogicalCopySize(srcInfo)
-		if err = multipart.SanitizeCrossCopyMetadata(copyMetadata, dstBucket, dstObject, logicalSize); err != nil {
+		if err = multipart.SanitizeCrossCopyMetadata(copyMetadata, dstBucket, dstObject, logicalSize, dstOpts.DestinationObjectLockMetadata); err != nil {
 			return oi, err
 		}
 		initiated := dstOpts.MTime

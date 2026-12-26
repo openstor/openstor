@@ -111,10 +111,12 @@ func findMetadataEntryFold(metadata map[string]string, name string) (string, str
 }
 
 // SanitizeCrossCopyMetadata prevents source upload identity, stale event-hold
-// state, and invalid multipart checksum labels from leaking onto a new object.
-// A legal CRC COMPOSITE multipart checksum is converted from stored part CRCs
-// to a FULL_OBJECT checksum for the single-object destination.
-func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject string, logicalSize int64) error {
+// state, object lock state, and invalid multipart checksum labels from leaking
+// onto a new object. Only destination Object Lock metadata validated by the
+// caller is applied after all source lock keys are removed. A legal CRC
+// COMPOSITE multipart checksum is converted from stored part CRCs to a
+// FULL_OBJECT checksum for the single-object destination.
+func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject string, logicalSize int64, destinationLockMetadata map[string]string) error {
 	if metadata == nil {
 		return nil
 	}
@@ -129,6 +131,19 @@ func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject 
 			if strings.EqualFold(key, lockKey) {
 				delete(metadata, key)
 			}
+		}
+	}
+	for key, value := range destinationLockMetadata {
+		if value == "" {
+			continue
+		}
+		switch {
+		case strings.EqualFold(key, xhttp.AmzObjectLockMode):
+			metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = value
+		case strings.EqualFold(key, xhttp.AmzObjectLockRetainUntilDate):
+			metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = value
+		case strings.EqualFold(key, xhttp.AmzObjectLockLegalHold):
+			metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = value
 		}
 	}
 	if key, ok := findMetadataKey(metadata, types.EventHoldMetadataKey); ok {

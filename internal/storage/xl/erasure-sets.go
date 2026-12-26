@@ -1069,7 +1069,7 @@ func (s *ErasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstB
 	copyMetadata := types.CloneMSS(srcInfo.UserDefined)
 	if !cpSrcDstSame {
 		logicalSize := multipart.LogicalCopySize(srcInfo)
-		if err = multipart.SanitizeCrossCopyMetadata(copyMetadata, dstBucket, dstObject, logicalSize); err != nil {
+		if err = multipart.SanitizeCrossCopyMetadata(copyMetadata, dstBucket, dstObject, logicalSize, dstOpts.DestinationObjectLockMetadata); err != nil {
 			return objInfo, err
 		}
 		versionID := dstOpts.VersionID
