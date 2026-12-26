@@ -17,6 +17,7 @@
 package types
 
 import (
+	"encoding/xml"
 	"fmt"
 	"io"
 	"math"
@@ -490,6 +491,71 @@ type CompletePart struct {
 	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
 	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
 	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
+}
+
+// UnmarshalXML rejects duplicate checksum elements instead of allowing the
+// last scalar value to hide an ambiguous completion request.
+func (p *CompletePart) UnmarshalXML(decoder *xml.Decoder, start xml.StartElement) error {
+	*p = CompletePart{}
+	seenChecksums := make(map[string]struct{}, 10)
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		switch element := token.(type) {
+		case xml.StartElement:
+			name := element.Name.Local
+			var digest *string
+			switch name {
+			case "ChecksumCRC32":
+				digest = &p.ChecksumCRC32
+			case "ChecksumCRC32C":
+				digest = &p.ChecksumCRC32C
+			case "ChecksumCRC64NVME":
+				digest = &p.ChecksumCRC64NVME
+			case "ChecksumSHA1":
+				digest = &p.ChecksumSHA1
+			case "ChecksumSHA256":
+				digest = &p.ChecksumSHA256
+			case "ChecksumSHA512":
+				digest = &p.ChecksumSHA512
+			case "ChecksumMD5":
+				digest = &p.ChecksumMD5
+			case "ChecksumXXHASH3":
+				digest = &p.ChecksumXXHASH3
+			case "ChecksumXXHASH64":
+				digest = &p.ChecksumXXHASH64
+			case "ChecksumXXHASH128":
+				digest = &p.ChecksumXXHASH128
+			}
+			if digest != nil {
+				if _, duplicate := seenChecksums[name]; duplicate {
+					return &xml.SyntaxError{Msg: fmt.Sprintf("duplicate %s element", name)}
+				}
+				seenChecksums[name] = struct{}{}
+				if err := decoder.DecodeElement(digest, &element); err != nil {
+					return err
+				}
+				continue
+			}
+			switch name {
+			case "PartNumber":
+				err = decoder.DecodeElement(&p.PartNumber, &element)
+			case "ETag":
+				err = decoder.DecodeElement(&p.ETag, &element)
+			default:
+				err = decoder.Skip()
+			}
+			if err != nil {
+				return err
+			}
+		case xml.EndElement:
+			if element.Name == start.Name {
+				return nil
+			}
+		}
+	}
 }
 
 // ChecksumDigests returns every supplied additional-checksum XML value keyed
