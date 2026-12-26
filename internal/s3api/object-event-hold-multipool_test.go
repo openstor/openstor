@@ -286,3 +286,120 @@ func TestEventHoldRetentionLockUsesOwningPoolAndSerializesMetadata(t *testing.T)
 		}
 	})
 }
+
+type migratePoolAfterSelectLayer struct {
+	types.ObjectLayer
+	once       sync.Once
+	migrate    func() error
+	migrateErr error
+}
+
+func (l *migratePoolAfterSelectLayer) NewObjectNSLock(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectNSLock, error) {
+	lock, err := l.ObjectLayer.NewObjectNSLock(ctx, bucket, object, opts)
+	if err != nil {
+		return nil, err
+	}
+	l.once.Do(func() {
+		l.migrateErr = l.migrate()
+	})
+	if l.migrateErr != nil {
+		return nil, l.migrateErr
+	}
+	return lock, nil
+}
+
+func TestEventHoldRetentionRevalidatesPoolAfterMigration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-pool erasure fixture")
+	}
+	obj, pools, _, _ := openMultiPoolDeleteFixture(t, nil)
+	ctx := context.Background()
+	bucket := "event-hold-multipool-migration"
+	setupMultiPoolEventHoldBucket(t, obj, bucket)
+	key := "migrated-object"
+	seedPoolEventHoldObject(t, pools, 1, bucket, key, 3)
+
+	// Hold pool0's lock across the migration retry so the handler must block
+	// on the correct owning-pool lock instead of mutating NoLock.
+	pool0Lock := pools.ServerPools[0].NewNSLock(bucket, key)
+	if _, err := pool0Lock.GetLock(ctx, globalOperationTimeout); err != nil {
+		t.Fatalf("acquire pool0 lock: %v", err)
+	}
+	pool0Locked := true
+	defer func() {
+		if pool0Locked {
+			pool0Lock.Unlock()
+		}
+	}()
+
+	migratedMetadata := func(days uint64) (map[string]string, error) {
+		now := time.Now().UTC()
+		state, err := objectlock.NewEventHoldState(objectlock.RetGovernance, objectlock.EventHoldDuration{Days: &days}, time.Time{}, now)
+		if err != nil {
+			return nil, err
+		}
+		encoded, err := state.Encode()
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{
+			"x-amz-object-lock-mode":              string(objectlock.RetGovernance),
+			"x-amz-object-lock-retain-until-date": state.HighWater.Format(iso8601TimeFormat),
+			types.EventHoldMetadataKey:            encoded,
+			"x-amz-meta-base":                     "migrated",
+		}, nil
+	}
+
+	layer := &migratePoolAfterSelectLayer{ObjectLayer: obj}
+	layer.migrate = func() error {
+		if _, err := pools.ServerPools[1].DeleteObject(ctx, bucket, key, types.ObjectOptions{}); err != nil {
+			return fmt.Errorf("delete pool1 object: %w", err)
+		}
+		metadata, err := migratedMetadata(1)
+		if err != nil {
+			return err
+		}
+		if _, err := pools.ServerPools[0].PutObject(ctx, bucket, key,
+			ifMatchBackendReader(t, "migrated pool payload"), types.ObjectOptions{UserDefined: metadata, NoLock: true}); err != nil {
+			return fmt.Errorf("recreate pool0 object: %w", err)
+		}
+		return nil
+	}
+
+	api := testHandlerWithObjectAPI(func() types.ObjectLayer { return layer })
+	body := `<Retention><Mode>GOVERNANCE</Mode><EventHold>ON</EventHold><EventHoldDuration><Days>5</Days></EventHoldDuration></Retention>`
+	request := multipoolRetentionRequest(t, http.MethodPut, bucket, key, "", body, serverState.activeCred, nil)
+	response := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		api.PutObjectRetentionHandler(response, request)
+	}()
+
+	select {
+	case <-done:
+		t.Fatalf("retention handler bypassed migrated pool0 lock: %d %s", response.Code, response.Body.String())
+	case <-time.After(150 * time.Millisecond):
+	}
+	pool0Locked = false
+	pool0Lock.Unlock()
+	<-done
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("retention update after retry = %d: %s", response.Code, response.Body.String())
+	}
+
+	info, err := pools.ServerPools[0].GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
+	if err != nil {
+		t.Fatalf("read migrated pool0 object: %v", err)
+	}
+	state, ok, raw := eventHoldMetadata(info)
+	if !ok || state.Duration.Days == nil || *state.Duration.Days != 5 {
+		t.Fatalf("pool0 event state after retry = %+v present=%v raw=%s", state, ok, raw)
+	}
+	if info.UserDefined["x-amz-meta-base"] != "migrated" {
+		t.Fatalf("pool0 unrelated metadata lost: %#v", info.UserDefined)
+	}
+	if _, err := pools.ServerPools[1].GetObjectInfo(ctx, bucket, key, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+		t.Fatalf("pool1 object unexpectedly present after migration: %v", err)
+	}
+}

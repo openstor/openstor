@@ -102,11 +102,20 @@ type BackendMetrics struct {
 	bytesSent     uint64
 }
 
+// ObjectNSLock extends RWLocker with revalidation of the owning object pool
+// after the selected lock has been acquired.
+type ObjectNSLock interface {
+	lock.RWLocker
+	// Revalidate returns ErrObjectLockPoolChanged when the locked object
+	// version no longer resides in the pool selected for this lock.
+	Revalidate(ctx context.Context) error
+}
+
 // ObjectLayer implements primitives for object API layer.
 type ObjectLayer interface {
 	// Locking operations on object.
 	NewNSLock(bucket string, objects ...string) lock.RWLocker
-	NewObjectNSLock(ctx context.Context, bucket, object string, opts ObjectOptions) (lock.RWLocker, error)
+	NewObjectNSLock(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectNSLock, error)
 
 	// Storage operations.
 	Shutdown(context.Context) error

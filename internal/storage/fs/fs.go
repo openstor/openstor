@@ -203,9 +203,16 @@ func (fs *FSObjects) NewNSLock(bucket string, objects ...string) storagelock.RWL
 	return fs.nsMutex.NewNSLock(nil, bucket, objects...)
 }
 
+type fsObjectNSLock struct {
+	storagelock.RWLocker
+}
+
+// Revalidate is a no-op for the single shared FS namespace.
+func (fsObjectNSLock) Revalidate(context.Context) error { return nil }
+
 // NewObjectNSLock returns the namespace lock for the selected object version.
-func (fs *FSObjects) NewObjectNSLock(_ context.Context, bucket, object string, _ types.ObjectOptions) (storagelock.RWLocker, error) {
-	return fs.NewNSLock(bucket, object), nil
+func (fs *FSObjects) NewObjectNSLock(_ context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectNSLock, error) {
+	return fsObjectNSLock{RWLocker: fs.NewNSLock(bucket, object)}, nil
 }
 
 // SetDriveCounts no-op

@@ -427,12 +427,12 @@ func (l *objectLockSecurityTrackingLayer) NewNSLock(bucket string, objects ...st
 	return &objectLockSecurityTrackingLocker{locker: l.ObjectLayer.NewNSLock(bucket, objects...), owner: l}
 }
 
-func (l *objectLockSecurityTrackingLayer) NewObjectNSLock(ctx context.Context, bucket, object string, opts types.ObjectOptions) (storagelock.RWLocker, error) {
+func (l *objectLockSecurityTrackingLayer) NewObjectNSLock(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectNSLock, error) {
 	locker, err := l.ObjectLayer.NewObjectNSLock(ctx, bucket, object, opts)
 	if err != nil {
 		return nil, err
 	}
-	return &objectLockSecurityTrackingLocker{locker: locker, owner: l}, nil
+	return &objectLockSecurityTrackingLocker{locker: locker, owner: l, revalidator: locker}, nil
 }
 
 func (l *objectLockSecurityTrackingLayer) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
@@ -458,9 +458,17 @@ func (l *objectLockSecurityTrackingLayer) PutObjectMetadata(ctx context.Context,
 }
 
 type objectLockSecurityTrackingLocker struct {
-	locker storagelock.RWLocker
-	owner  *objectLockSecurityTrackingLayer
-	held   bool
+	locker      storagelock.RWLocker
+	owner       *objectLockSecurityTrackingLayer
+	revalidator types.ObjectNSLock
+	held        bool
+}
+
+func (l *objectLockSecurityTrackingLocker) Revalidate(ctx context.Context) error {
+	if l.revalidator == nil {
+		return nil
+	}
+	return l.revalidator.Revalidate(ctx)
 }
 
 func (l *objectLockSecurityTrackingLocker) GetLock(ctx context.Context, timeout *storagelock.DynamicTimeout) (context.Context, error) {

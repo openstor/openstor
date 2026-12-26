@@ -97,3 +97,7 @@ func (e ConditionalRequestConflictError) Error() string { return string(e) }
 
 // ErrConditionalRequestConflict rejects a stale suspended-null multipart completion.
 const ErrConditionalRequestConflict ConditionalRequestConflictError = "conditional request conflict"
+
+// ErrObjectLockPoolChanged indicates an object version moved to another server pool
+// before its metadata transaction lock could be revalidated.
+var ErrObjectLockPoolChanged = errors.New("object lock owning pool changed")

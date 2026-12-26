@@ -131,19 +131,51 @@ func (z *ErasureServerPools) NewNSLock(bucket string, objects ...string) storage
 	return z.ServerPools[0].NewNSLock(bucket, objects...)
 }
 
+type poolObjectNSLock struct {
+	storagelock.RWLocker
+	pools   *ErasureServerPools
+	bucket  string
+	object  string
+	version string
+	poolIdx int
+}
+
+// Revalidate verifies the object version still belongs to the selected pool
+// while the lock is held, preventing NoLock metadata writes after migration.
+func (l *poolObjectNSLock) Revalidate(ctx context.Context) error {
+	idx, err := l.pools.getPoolIdxExistingWithOpts(ctx, l.bucket, l.object, types.ObjectOptions{NoLock: true, VersionID: l.version})
+	if err != nil {
+		return err
+	}
+	if idx != l.poolIdx {
+		return types.ErrObjectLockPoolChanged
+	}
+	return nil
+}
+
 // NewObjectNSLock returns the namespace lock for the pool and hashed set that
 // owns the selected object version. The lock key matches the encoded storage
 // object name used by normal read and write operations.
-func (z *ErasureServerPools) NewObjectNSLock(ctx context.Context, bucket, object string, opts types.ObjectOptions) (storagelock.RWLocker, error) {
+func (z *ErasureServerPools) NewObjectNSLock(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectNSLock, error) {
 	object = types.EncodeDirObject(object)
+	newLock := func(idx int) types.ObjectNSLock {
+		return &poolObjectNSLock{
+			RWLocker: z.ServerPools[idx].NewNSLock(bucket, object),
+			pools:    z,
+			bucket:   bucket,
+			object:   object,
+			version:  opts.VersionID,
+			poolIdx:  idx,
+		}
+	}
 	if z.SinglePool() {
-		return z.ServerPools[0].NewNSLock(bucket, object), nil
+		return newLock(0), nil
 	}
 	idx, err := z.getPoolIdxExistingWithOpts(ctx, bucket, object, types.ObjectOptions{NoLock: true, VersionID: opts.VersionID})
 	if err != nil {
 		return nil, err
 	}
-	return z.ServerPools[idx].NewNSLock(bucket, object), nil
+	return newLock(idx), nil
 }
 
 // GetDisksID will return disks by their ID.

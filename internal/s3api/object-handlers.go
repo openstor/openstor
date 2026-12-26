@@ -3403,15 +3403,31 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 
 	// Keep authorization, the selected version read, and the metadata write in
 	// one per-version transaction on the owning pool/set. Lower layers must not
-	// reacquire this lock.
-	lock, err := objectAPI.NewObjectNSLock(ctx, bucket, object, opts)
-	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-		return
-	}
-	ctx, err = lock.GetLock(ctx, api.Config.OperationTimeout)
-	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+	// reacquire this lock. Revalidate after acquisition so a delete/recreate
+	// migration to another pool retries under the owning pool's lock.
+	const maxObjectLockPoolRetries = 8
+	var lock types.ObjectNSLock
+	for attempt := 0; ; attempt++ {
+		lock, err = objectAPI.NewObjectNSLock(ctx, bucket, object, opts)
+		if err != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			return
+		}
+		lockedCtx, lockErr := lock.GetLock(ctx, api.Config.OperationTimeout)
+		if lockErr != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, lockErr), r.URL)
+			return
+		}
+		revalidateErr := lock.Revalidate(lockedCtx)
+		if revalidateErr == nil {
+			ctx = lockedCtx
+			break
+		}
+		lock.Unlock()
+		if errors.Is(revalidateErr, types.ErrObjectLockPoolChanged) && attempt < maxObjectLockPoolRetries {
+			continue
+		}
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, revalidateErr), r.URL)
 		return
 	}
 	defer lock.Unlock()
