@@ -3,6 +3,7 @@
 package fs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -311,6 +312,19 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 	partSize := part.ActualSize
 	if checksumPart.Size != partSize {
 		return nil, types.InvalidPart{PartNumber: partNumber}
+	}
+	if partSize == 0 {
+		if rs != nil {
+			return nil, types.ErrInvalidRange
+		}
+		reader := &types.GetObjectReader{
+			ObjInfo:    partInfo,
+			PReader:    bytes.NewReader(nil),
+			CleanUpFns: []func(){unlockAll},
+			Opts:       opts,
+		}
+		owned = true
+		return reader, nil
 	}
 	absRange, err := multipart.AbsolutePartRange(rs, logicalOffset, partSize)
 	if err != nil {

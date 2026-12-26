@@ -5,7 +5,9 @@ package xl
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,35 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
+
+func assertGetPartGenerationXL(t *testing.T, info types.ObjectInfo, partNumber int, payload []byte) {
+	t.Helper()
+	var encoded string
+	for key, value := range info.UserDefined {
+		if strings.EqualFold(key, checksum.PartStateMetadataKey) {
+			encoded = value
+		}
+	}
+	state, err := checksum.DecodePartState(encoded)
+	if err != nil {
+		t.Fatalf("decode part state: %v (%q)", err, encoded)
+	}
+	for _, part := range state.Parts {
+		if part.Number != partNumber {
+			continue
+		}
+		h := checksum.CRC64NVME.New()
+		_, _ = h.Write(payload)
+		if base64.StdEncoding.EncodeToString(part.Digest) != base64.StdEncoding.EncodeToString(h.Sum(nil)) {
+			t.Fatalf("part %d digest mismatch for payload %q", partNumber, payload)
+		}
+		if part.Size != int64(len(payload)) {
+			t.Fatalf("part %d size = %d, want %d", partNumber, part.Size, len(payload))
+		}
+		return
+	}
+	t.Fatalf("part %d missing from state %+v", partNumber, state)
+}
 
 func openGetPartXL(t *testing.T) (types.ObjectLayer, []string) {
 	t.Helper()
@@ -55,6 +86,47 @@ func readGetPartXL(t *testing.T, gr *types.GetObjectReader) ([]byte, types.Objec
 		t.Fatal(err)
 	}
 	return body, gr.ObjInfo
+}
+
+func TestGetPartZeroLengthPartXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-zero", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, uploadOpts, readOpts := initGetPartXLUpload(t, obj, bucket, object, "")
+	part := putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, []byte{})
+
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatalf("in-progress zero-length GetPart: %v", err)
+	}
+	body, info := readGetPartXL(t, gr)
+	if len(body) != 0 || info.Size != 0 || info.ETag != part.ETag {
+		t.Fatalf("in-progress zero-length body=%q info=%+v etag=%q", body, info, part.ETag)
+	}
+	assertGetPartGenerationXL(t, info, 1, nil)
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 0, End: 0}, readOpts); err == nil {
+		t.Fatal("in-progress zero-length range succeeded")
+	}
+
+	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+		[]types.CompletePart{multipartIdentityXLCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+		t.Fatal(err)
+	}
+	gr, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatalf("completed zero-length GetPart: %v", err)
+	}
+	body, info = readGetPartXL(t, gr)
+	if len(body) != 0 || info.Size != 0 || info.ETag != part.ETag {
+		t.Fatalf("completed zero-length body=%q info=%+v etag=%q", body, info, part.ETag)
+	}
+	assertGetPartGenerationXL(t, info, 1, nil)
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 0, End: 0}, readOpts); err == nil {
+		t.Fatal("completed zero-length range succeeded")
+	}
 }
 
 func TestGetPartInProgressAndErrorsXL(t *testing.T) {

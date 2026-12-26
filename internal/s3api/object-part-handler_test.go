@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -192,6 +193,61 @@ func TestGetPartWireInProgressRangesHeadersAndErrors(t *testing.T) {
 		}
 		if strings.Contains(response.Body.String(), payload) {
 			t.Fatalf("%s SSE-C leaked payload", backend)
+		}
+	}, nil)
+}
+
+func TestGetPartWireZeroLengthCompletedPart(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		key := "zero-length-" + backend
+		initiation, _ := client.create(key, checksum.CRC64NVME, checksum.FULL_OBJECT, time.Time{})
+		part, _ := client.putPart(key, initiation.UploadID, 1, checksum.CRC64NVME, checksum.FULL_OBJECT, []byte{})
+
+		req := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, 1, nil), credentials, http.Header{"x-amz-checksum-mode": {"ENABLED"}})
+		response := serveGetPartWireRequest(t, router, req)
+		if response.Code != http.StatusOK || response.Body.Len() != 0 {
+			t.Fatalf("%s in-progress zero part = %d %q: %s", backend, response.Code, response.Body.String(), response.Body.String())
+		}
+		if got := getPartWireHeader(response.Header(), xhttp.ContentLength); got != "0" {
+			t.Fatalf("%s in-progress zero part Content-Length = %q", backend, got)
+		}
+		if got := getPartWireHeader(response.Header(), "x-amz-multipart-upload-status"); got != "IN_PROGRESS" {
+			t.Fatalf("%s in-progress zero part status = %q", backend, got)
+		}
+		if got := getPartWireHeader(response.Header(), xhttp.ETag); got != `"`+part.ETag+`"` {
+			t.Fatalf("%s in-progress zero part ETag = %q, want %q", backend, got, part.ETag)
+		}
+		rangeReq := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, 1, nil), credentials, http.Header{xhttp.Range: {"bytes=0-0"}})
+		rangeResponse := serveGetPartWireRequest(t, router, rangeReq)
+		if rangeResponse.Code != http.StatusRequestedRangeNotSatisfiable {
+			t.Fatalf("%s in-progress zero part range = %d: %s", backend, rangeResponse.Code, rangeResponse.Body.String())
+		}
+
+		if response := client.complete(key, initiation.UploadID, checksum.CRC64NVME, checksum.FULL_OBJECT, []types.PartInfo{part}, nil); response.Code != http.StatusOK || responseContainsError(response) {
+			t.Fatalf("%s zero part completion = %d: %s", backend, response.Code, response.Body.String())
+		}
+		req = getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, 1, nil), credentials, http.Header{"x-amz-checksum-mode": {"ENABLED"}})
+		response = serveGetPartWireRequest(t, router, req)
+		if response.Code != http.StatusOK || response.Body.Len() != 0 {
+			t.Fatalf("%s completed zero part = %d %q: %s", backend, response.Code, response.Body.String(), response.Body.String())
+		}
+		if got := getPartWireHeader(response.Header(), xhttp.ContentLength); got != "0" {
+			t.Fatalf("%s completed zero part Content-Length = %q", backend, got)
+		}
+		if got := getPartWireHeader(response.Header(), "x-amz-multipart-upload-status"); got != "COMPLETED" {
+			t.Fatalf("%s completed zero part status = %q", backend, got)
+		}
+		if got := getPartWireHeader(response.Header(), xhttp.ETag); got != `"`+part.ETag+`"` {
+			t.Fatalf("%s completed zero part ETag = %q, want %q", backend, got, part.ETag)
+		}
+		if got := getPartWireHeader(response.Header(), checksum.CRC64NVME.Header()); got != part.Checksum {
+			t.Fatalf("%s completed zero part checksum = %q, want %q", backend, got, part.Checksum)
+		}
+		rangeReq = getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, 1, nil), credentials, http.Header{xhttp.Range: {"bytes=0-0"}})
+		rangeResponse = serveGetPartWireRequest(t, router, rangeReq)
+		if rangeResponse.Code != http.StatusRequestedRangeNotSatisfiable {
+			t.Fatalf("%s completed zero part range = %d: %s", backend, rangeResponse.Code, rangeResponse.Body.String())
 		}
 	}, nil)
 }

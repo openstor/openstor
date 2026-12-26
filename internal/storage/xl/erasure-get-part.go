@@ -3,6 +3,7 @@
 package xl
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -280,6 +281,19 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 	opts.CheckPrecondFn = nil
 	if er.rt.NewGetObjectReader == nil {
 		return nil, true, types.NotImplemented{}
+	}
+	if selected.ActualSize == 0 {
+		if rs != nil {
+			return nil, true, types.ErrInvalidRange
+		}
+		reader := &types.GetObjectReader{
+			ObjInfo:    partInfo,
+			PReader:    bytes.NewReader(nil),
+			CleanUpFns: []func(){unlocker},
+			Opts:       opts,
+		}
+		owned = true
+		return reader, true, nil
 	}
 	absRange, err := multipart.AbsolutePartRange(rs, logicalOffset, selected.ActualSize)
 	if err != nil {

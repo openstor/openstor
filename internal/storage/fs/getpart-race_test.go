@@ -352,6 +352,47 @@ func TestGetPartRejectsNonConsecutiveCompletedFS(t *testing.T) {
 	}
 }
 
+func TestGetPartZeroLengthPartFS(t *testing.T) {
+	obj, _ := openGetPartFS(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-zero", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+	part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, []byte{})
+
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatalf("in-progress zero-length GetPart: %v", err)
+	}
+	body, info := readGetPart(t, gr)
+	if len(body) != 0 || info.Size != 0 || info.ETag != part.ETag {
+		t.Fatalf("in-progress zero-length body=%q info=%+v etag=%q", body, info, part.ETag)
+	}
+	assertGetPartGenerationFS(t, info, 1, nil)
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 0, End: 0}, readOpts); err == nil {
+		t.Fatal("in-progress zero-length range succeeded")
+	}
+
+	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+		[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+		t.Fatal(err)
+	}
+	gr, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatalf("completed zero-length GetPart: %v", err)
+	}
+	body, info = readGetPart(t, gr)
+	if len(body) != 0 || info.Size != 0 || info.ETag != part.ETag {
+		t.Fatalf("completed zero-length body=%q info=%+v etag=%q", body, info, part.ETag)
+	}
+	assertGetPartGenerationFS(t, info, 1, nil)
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 0, End: 0}, readOpts); err == nil {
+		t.Fatal("completed zero-length range succeeded")
+	}
+}
+
 func TestGetPartInProgressGenerationAuthoritativeFS(t *testing.T) {
 	obj, _ := openGetPartFS(t)
 	ctx := context.Background()
