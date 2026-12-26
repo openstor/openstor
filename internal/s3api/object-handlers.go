@@ -1119,7 +1119,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, dstBucket, dstObject, getObjectInfo, retPerms, holdPerms, cpSrcDstSame)
+	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, dstBucket, dstObject, getObjectInfo, retPerms, holdPerms, cpSrcDstSame && selfCopyPreservesRetention(sourceMetadata))
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return

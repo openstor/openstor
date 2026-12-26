@@ -145,24 +145,32 @@ func withRequestEventHoldConditions(r *http.Request, retention *objectlock.Objec
 	return withAuthoritativeEventHoldAbsent(r)
 }
 
-// withSelfCopyEventHoldConditions binds the preserved source event-hold state
-// for a same-key self-copy without explicit retention headers.
+// withSelfCopyEventHoldConditions binds the event-hold state applied by a
+// same-key self-copy without explicit retention headers. Existing source
+// retention state is preserved; an unprotected source inherits the
+// destination bucket default already bound on r.
 func withSelfCopyEventHoldConditions(r *http.Request, source map[string]string) *http.Request {
 	if objectlock.IsObjectLockRetentionRequested(r.Header) {
 		return r
 	}
 	state, present, err := objectlock.GetEventHoldStateMeta(source)
-	if err == nil && present {
-		switch state.State {
-		case objectlock.EventHoldOn:
-			if days, totalErr := state.Duration.TotalDays(); totalErr == nil {
-				return withResolvedEventHoldConditions(r, string(state.State), int(days))
+	if present {
+		if err == nil {
+			switch state.State {
+			case objectlock.EventHoldOn:
+				if days, totalErr := state.Duration.TotalDays(); totalErr == nil {
+					return withResolvedEventHoldConditions(r, string(state.State), int(days))
+				}
+			case objectlock.EventHoldOff:
+				return withResolvedEventHoldConditions(r, string(state.State), 0)
 			}
-		case objectlock.EventHoldOff:
-			return withResolvedEventHoldConditions(r, string(state.State), 0)
 		}
+		return withAuthoritativeEventHoldAbsent(r)
 	}
-	return withAuthoritativeEventHoldAbsent(r)
+	if selfCopyPreservesRetention(source) {
+		return withAuthoritativeEventHoldAbsent(r)
+	}
+	return r
 }
 
 // withObjectLockDefaultConditions evaluates inherited event-hold defaults for

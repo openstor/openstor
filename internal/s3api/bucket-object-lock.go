@@ -128,7 +128,19 @@ func lockResultMetadata(result putObjectLockResult) (map[string]string, error) {
 	return metadata, nil
 }
 
-func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, holdPermErr APIErrorCode, selfCopy bool) (putObjectLockResult, APIErrorCode) {
+// selfCopyPreservesRetention reports whether a same-key copy source carries
+// persisted Object Lock retention state that must be preserved instead of
+// inheriting bucket defaults. Malformed event-hold metadata counts as present
+// so the copy fails closed rather than silently replacing it with a default.
+func selfCopyPreservesRetention(metadata map[string]string) bool {
+	if _, present, _ := objectlock.GetEventHoldStateMeta(metadata); present {
+		return true
+	}
+	retention := objectlock.GetObjectRetentionMeta(metadata)
+	return retention.Mode.Valid() && !retention.RetainUntilDate.IsZero()
+}
+
+func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, holdPermErr APIErrorCode, selfCopyPreservesSource bool) (putObjectLockResult, APIErrorCode) {
 	var result putObjectLockResult
 	retentionRequested := objectlock.IsObjectLockRetentionRequested(rq.Header)
 	legalHoldRequested := objectlock.IsObjectLockLegalHoldRequested(rq.Header)
@@ -180,7 +192,7 @@ func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, b
 		}
 		result.Request = request
 		result.Transition = transition
-	} else if !legalHoldRequested && !replica && !selfCopy && lockHeadersPresent == false {
+	} else if !legalHoldRequested && !replica && !selfCopyPreservesSource && lockHeadersPresent == false {
 		if retentionCfg.EventHold != nil {
 			duration := retentionCfg.EventHold.Copy()
 			explicitMin := time.Time{}
