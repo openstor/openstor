@@ -134,6 +134,13 @@ func (s3 *Handler) authorizeObjectIfMatchBeforeWrite(ctx context.Context, r *htt
 	if code := s3.setObjectWriteConditions(ctx, r, bucket, object, &preliminaryOpts); code != ErrNone {
 		return code
 	}
+	return s3.authorizeObjectIfMatchCurrent(ctx, r, bucket, object, get)
+}
+
+// Authenticate credentials/claims and authorize against the current destination
+// metadata before an origin lookup or source read. The write-side condition
+// callback repeats the tag-dependent authorization under the destination lock.
+func (s3 *Handler) authorizeObjectIfMatchCurrent(ctx context.Context, r *http.Request, bucket, object string, get types.GetObjectInfoFn) APIErrorCode {
 	cred, _, code := s3.getReqAccessKeyV4(r, s3.Config.ServerRegion, serviceS3)
 	if code != ErrNone {
 		return code
@@ -201,6 +208,13 @@ func (s3 *Handler) checkObjectWritePreconditions(ctx context.Context, bucket, ob
 	if opts.RequireNewObject || opts.VersionID != "" {
 		return types.NotImplemented{Message: "If-Match cannot be combined with create-only or explicit-version writes"}
 	}
+	return s3.checkObjectIfMatchCurrent(ctx, bucket, object, opts, get, false)
+}
+
+// checkObjectIfMatchCurrent evaluates the current live destination under the
+// caller's write lock. Conditional writes keep the historical 404 result for a
+// current delete marker; conditional deletion reports 412 instead.
+func (s3 *Handler) checkObjectIfMatchCurrent(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn, deletePath bool) error {
 	current, err := get(ctx, bucket, object, types.ObjectOptions{
 		NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended,
 	})
@@ -208,17 +222,21 @@ func (s3 *Handler) checkObjectWritePreconditions(ctx context.Context, bucket, ob
 	if err != nil && !missing {
 		return err
 	}
-	if current.DeleteMarker {
+	deleteMarker := current.DeleteMarker
+	if deleteMarker && !deletePath {
 		missing = true
 	}
 	if opts.IfMatch.Authorize != nil {
 		authoritative := current
-		if missing {
+		if missing || (deletePath && deleteMarker) {
 			authoritative = types.ObjectInfo{}
 		}
 		if err := opts.IfMatch.Authorize(authoritative); err != nil {
 			return err
 		}
+	}
+	if deletePath && deleteMarker {
+		return types.PreConditionFailed{}
 	}
 	if missing {
 		return types.ObjectNotFound{Bucket: bucket, Object: object}

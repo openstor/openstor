@@ -89,6 +89,18 @@ func (s3 *Handler) prepareObjectIfMatchDelete(ctx context.Context, r *http.Reque
 	return condition, ErrNone
 }
 
+// authorizeDeleteObjectItemCondition evaluates tag-dependent permissions for a
+// batch entry condition without re-reading the request body under the lock.
+func (s3 *Handler) authorizeDeleteObjectItemCondition(ctx context.Context, r *http.Request, bucket, object, versionID, ifMatch string, any bool, objectTags string) APIErrorCode {
+	policyRequest := withDeleteObjectConditions(s3.withObjectTags(r, objectTags), versionID, ifMatch)
+	if !any {
+		if code := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, policyRequest, iampolicy.GetObjectAction); code != ErrNone {
+			return code
+		}
+	}
+	return s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, policyRequest, iampolicy.DeleteObjectAction)
+}
+
 // Called with the namespace write lock held until deletion commits. Internal
 // callers are responsible for authorization, as with conditional object PUT.
 func (s3 *Handler) checkObjectDeletePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
@@ -98,10 +110,10 @@ func (s3 *Handler) checkObjectDeletePreconditions(ctx context.Context, bucket, o
 	if opts.IfMatch == nil {
 		return nil
 	}
-	if !s3.conditionalDeleteSupported() || opts.IfMatch.Any || opts.VersionID != "" || opts.DeleteMarker ||
+	if !s3.conditionalDeleteSupported() || opts.VersionID != "" || opts.DeleteMarker ||
 		opts.DeleteMarkerReplicationStatus != "" || !opts.VersionPurgeStatus.Empty() ||
 		opts.TransitionStatus != "" || opts.TransitionedObject != nil || opts.TransitionExpected != nil {
-		return types.NotImplemented{Message: "Conditional DELETE supports a strong ETag on the current object only"}
+		return types.NotImplemented{Message: "Conditional DELETE supports the current live object only"}
 	}
-	return s3.checkObjectWritePreconditions(ctx, bucket, object, opts, get)
+	return s3.checkObjectIfMatchCurrent(ctx, bucket, object, opts, get, true)
 }

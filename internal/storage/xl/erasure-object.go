@@ -28,6 +28,7 @@ import (
 	"sync"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -78,6 +79,11 @@ func (er ErasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 	}
 	if dstOpts.RequireNewObject {
 		if err = er.rt.RequireNewObject(ctx, dstBucket, dstObject, dstOpts, er.getObjectInfo); err != nil {
+			return oi, err
+		}
+	}
+	if dstOpts.IfMatch != nil {
+		if err = er.rt.CheckWritePreconditions(ctx, dstBucket, dstObject, dstOpts, er.getObjectInfo); err != nil {
 			return oi, err
 		}
 	}
@@ -146,6 +152,9 @@ func (er ErasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 	metadata := types.CloneMSS(srcInfo.UserDefined)
 	if metadata == nil {
 		metadata = make(map[string]string)
+	}
+	if err = multipart.PreserveSelfCopyMetadata(metadata, currentCopySource.UserDefined); err != nil {
+		return oi, err
 	}
 	// A metadata-only copy retains the source data and its stored validator.
 	// The reader's ETag can be a client-visible, decrypted representation.
@@ -710,6 +719,9 @@ func (er ErasureObjects) putObject(ctx context.Context, bucket string, object st
 			fi.VersionID = types.MustGetUUID()
 		}
 	}
+	if err = multipart.BindUploadIdentityVersion(opts.UserDefined, bucket, object, fi.VersionID, opts.VersionSuspended && !opts.Versioned); err != nil {
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+	}
 	fi.DataDir = types.MustGetUUID()
 
 	// Initialize erasure metadata.
@@ -1087,6 +1099,17 @@ func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 		itemOpts.VersionPurgeStatus = objects[i].VersionPurgeStatus
 		itemOpts.DeleteMarkerReplicationStatus = objects[i].DeleteMarkerReplicationStatus
 		itemOpts.NoLock = true
+		if condition := objects[i].ObjectIfMatchCondition; condition != nil {
+			itemOpts.IfMatch = condition
+			liveOpts := types.ObjectOptions{NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended}
+			get := func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
+				return er.getObjectInfo(ctx, bucket, object, liveOpts)
+			}
+			if err := er.rt.CheckDeletePreconditions(ctx, bucket, objects[i].ObjectName, itemOpts, get); err != nil {
+				errs[i] = err
+				continue
+			}
+		}
 		if !version.Deleted || opts.VersionSuspended && !opts.Versioned {
 			current, readErr := er.getObjectInfo(ctx, bucket, objects[i].ObjectName, itemOpts)
 			if readErr != nil && !types.IsErrObjectNotFound(readErr) && !types.IsErrVersionNotFound(readErr) && !current.DeleteMarker {

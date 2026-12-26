@@ -795,10 +795,13 @@ func (s3 *Handler) generateListMultipartUploadsResponse(bucket string, multipart
 func (s3 *Handler) generateMultiDeleteResponse(quiet bool, deletedObjects []types.DeletedObject, errs []DeleteError) DeleteObjectsResponse {
 	deleteResp := DeleteObjectsResponse{}
 	if !quiet {
-		deleteResp.DeletedObjects = deletedObjects
-	}
-	if len(errs) == len(deletedObjects) {
-		deleteResp.DeletedObjects = nil
+		filtered := make([]types.DeletedObject, 0, len(deletedObjects))
+		for _, object := range deletedObjects {
+			if object.ObjectName != "" {
+				filtered = append(filtered, object)
+			}
+		}
+		deleteResp.DeletedObjects = filtered
 	}
 	deleteResp.Errors = errs
 	return deleteResp

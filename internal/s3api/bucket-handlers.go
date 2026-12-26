@@ -341,14 +341,36 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 	}
 
 	deleteObjectsFn := objectAPI.DeleteObjects
-
-	// Return Malformed XML as S3 spec if the list of objects is empty
 	if len(deleteObjects.Objects) == 0 {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMalformedXML), r.URL)
 		return
 	}
 
-	var objectsToDelete = map[types.ObjectToDelete]int{}
+	uniqueObjects, _, hasConditional, validationCode := api.validateDeleteObjectsConditions(deleteObjects.Objects)
+	if validationCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(validationCode), r.URL)
+		return
+	}
+	if hasConditional {
+		if !api.conditionalDeleteSupported() {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrNotImplemented), r.URL)
+			return
+		}
+		replicationConfig, configErr := api.getReplicationConfig(ctx, bucket)
+		if configErr != nil {
+			if _, absent := configErr.(types.BucketReplicationConfigNotFound); !absent {
+				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, configErr), r.URL)
+				return
+			}
+		}
+		if replicationConfig != nil {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrNotImplemented), r.URL)
+			return
+		}
+	}
+
+	versioned := api.Bucket.Versioning.Enabled(bucket)
+	versionSuspended := api.Bucket.Versioning.Suspended(bucket)
 	getObjectInfoFn := objectAPI.GetObjectInfo
 	var (
 		hasLockEnabled, hasLifecycleConfig, replicateSync bool
@@ -362,19 +384,55 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 	if _, err := api.Bucket.Metadata.GetLifecycleConfig(bucket); err == nil {
 		hasLifecycleConfig = true
 	}
-	dErrs := make([]DeleteError, len(deleteObjects.Objects))
+	preErrors := make([]DeleteError, len(uniqueObjects))
 	// Finish every entry's authoritative authorization before storage mutation.
 	// Any denial suppresses the backend delete for the entire batch.
 	authorizationFailed := false
-	for index, object := range deleteObjects.Objects {
-		if apiErrCode := api.checkDeleteObjectItemAuthType(ctx, r, bucket, object.ObjectName, object.VersionID, "", ""); apiErrCode != ErrNone {
+	for u := range uniqueObjects {
+		entry := &uniqueObjects[u]
+		object := entry.object
+		policyRequest := ""
+		if entry.condition != nil {
+			policyRequest = entry.policyIfMatch
+		}
+		apiErrCode := api.checkDeleteObjectItemAuthType(ctx, r, bucket, object.ObjectName, object.VersionID, policyRequest, "")
+		var tagLookupErr error
+		if apiErrCode == ErrAccessDenied && entry.condition != nil {
+			current, lookupErr := getObjectInfoFn(ctx, bucket, object.ObjectName, types.ObjectOptions{
+				Versioned: versioned, VersionSuspended: versionSuspended,
+			})
+			objectTags := ""
+			if lookupErr == nil && !current.DeleteMarker {
+				objectTags = current.UserTags
+			}
+			retryCode := api.checkDeleteObjectItemAuthType(ctx, r, bucket, object.ObjectName, object.VersionID, policyRequest, objectTags)
+			if retryCode == ErrNone {
+				apiErrCode = ErrNone
+				if lookupErr != nil && !types.IsErrObjectNotFound(types.ToObjectErr(lookupErr, bucket, object.ObjectName)) {
+					tagLookupErr = lookupErr
+				}
+			} else {
+				apiErrCode = retryCode
+			}
+		}
+		if apiErrCode != ErrNone {
 			if apiErrCode == ErrSignatureDoesNotMatch || apiErrCode == ErrInvalidAccessKeyID {
 				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(apiErrCode), r.URL)
 				return
 			}
 			authorizationFailed = true
 			apiErr := api.errorCodes().ToAPIErr(apiErrCode)
-			dErrs[index] = DeleteError{
+			preErrors[u] = DeleteError{
+				Code:      apiErr.Code,
+				Message:   apiErr.Description,
+				Key:       object.ObjectName,
+				VersionID: object.VersionID,
+			}
+			continue
+		}
+		if tagLookupErr != nil {
+			apiErr := api.toAPIError(ctx, tagLookupErr)
+			preErrors[u] = DeleteError{
 				Code:      apiErr.Code,
 				Message:   apiErr.Description,
 				Key:       object.ObjectName,
@@ -386,7 +444,7 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 			if _, err := uuid.Parse(object.VersionID); err != nil {
 				api.Logger.LogIf(ctx, fmt.Errorf("invalid version-id specified %w", err))
 				apiErr := api.errorCodes().ToAPIErr(ErrNoSuchVersion)
-				dErrs[index] = DeleteError{
+				preErrors[u] = DeleteError{
 					Code:      apiErr.Code,
 					Message:   apiErr.Description,
 					Key:       object.ObjectName,
@@ -396,9 +454,12 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 			}
 		}
 
-		if replicateDeletes || hasLockEnabled || hasLifecycleConfig {
+		goi, gerr = types.ObjectInfo{}, error(nil)
+		if replicateDeletes || hasLockEnabled || hasLifecycleConfig || entry.condition != nil {
 			goi, gerr = getObjectInfoFn(ctx, bucket, object.ObjectName, types.ObjectOptions{
-				VersionID: object.VersionID,
+				VersionID:        object.VersionID,
+				Versioned:        versioned,
+				VersionSuspended: versionSuspended,
 			})
 		}
 		if hasLifecycleConfig && gerr == nil {
@@ -419,7 +480,7 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 					}
 					authorizationFailed = true
 					apiErr := api.errorCodes().ToAPIErr(apiErrCode)
-					dErrs[index] = DeleteError{
+					preErrors[u] = DeleteError{
 						Code:      apiErr.Code,
 						Message:   apiErr.Description,
 						Key:       object.ObjectName,
@@ -441,7 +502,7 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 						authorizationFailed = true
 					}
 					apiErr := api.errorCodes().ToAPIErr(apiErrCode)
-					dErrs[index] = DeleteError{
+					preErrors[u] = DeleteError{
 						Code:      apiErr.Code,
 						Message:   apiErr.Description,
 						Key:       object.ObjectName,
@@ -451,71 +512,98 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 				}
 			}
 		}
-
-		// Avoid duplicate objects, we use map to filter them out.
-		if _, ok := objectsToDelete[object]; !ok {
-			objectsToDelete[object] = index
+		if entry.condition != nil {
+			condition := entry.condition
+			objectName := object.ObjectName
+			objectVersionID := object.VersionID
+			policyValue := entry.policyIfMatch
+			condition.Authorize = func(current types.ObjectInfo) error {
+				objectTags := ""
+				if !current.DeleteMarker {
+					objectTags = current.UserTags
+				}
+				if api.authorizeDeleteObjectItemCondition(ctx, r, bucket, objectName, objectVersionID, policyValue, condition.Any, objectTags) != ErrNone {
+					return errAuthentication
+				}
+				return nil
+			}
+			object.ObjectIfMatchCondition = condition
 		}
+		entry.object = object
 	}
 
-	toNames := func(input map[types.ObjectToDelete]int) (output []types.ObjectToDelete) {
-		output = make([]types.ObjectToDelete, len(input))
-		idx := 0
-		for obj := range input {
-			output[idx] = obj
-			idx++
-		}
-		return
+	deleteList := make([]types.ObjectToDelete, len(uniqueObjects))
+	for u := range uniqueObjects {
+		deleteList[u] = uniqueObjects[u].object
 	}
-
-	var deleteList []types.ObjectToDelete
-	var dObjects []types.DeletedObject
-	var errs []error
+	var backendObjects []types.DeletedObject
+	var backendErrors []error
 	if !authorizationFailed {
-		deleteList = toNames(objectsToDelete)
-		dObjects, errs = deleteObjectsFn(ctx, bucket, deleteList, types.ObjectOptions{
-			Versioned:        api.Bucket.Versioning.Enabled(bucket),
-			VersionSuspended: api.Bucket.Versioning.Suspended(bucket),
+		backendObjects, backendErrors = deleteObjectsFn(ctx, bucket, deleteList, types.ObjectOptions{
+			Versioned:        versioned,
+			VersionSuspended: versionSuspended,
 		})
 	}
-	deletedObjects := make([]types.DeletedObject, len(deleteObjects.Objects))
-	if authorizationFailed {
-		deletedObjects = nil
+
+	type deleteOutcome struct {
+		deleted types.DeletedObject
+		success bool
 	}
-	for i := range errs {
-		// DeleteMarkerVersionID is not used specifically to avoid
-		// lookup errors, since DeleteMarkerVersionID is only
-		// created during DeleteMarker creation when client didn't
-		// specify a versionID.
-		objToDel := types.ObjectToDelete{
-			ObjectName:                    dObjects[i].ObjectName,
-			VersionID:                     dObjects[i].VersionID,
-			VersionPurgeStatus:            dObjects[i].VersionPurgeStatus,
-			DeleteMarkerReplicationStatus: dObjects[i].DeleteMarkerReplicationStatus,
-			PurgeTransitioned:             dObjects[i].PurgeTransitioned,
-		}
-		dindex := objectsToDelete[objToDel]
-		if errs[i] == nil || types.IsErrObjectNotFound(errs[i]) || types.IsErrVersionNotFound(errs[i]) {
-			if replicateDeletes {
-				dObjects[i].DeleteMarkerReplicationStatus = deleteList[i].DeleteMarkerReplicationStatus
-				dObjects[i].VersionPurgeStatus = deleteList[i].VersionPurgeStatus
-			}
-			deletedObjects[dindex] = dObjects[i]
+	outcomes := make([]deleteOutcome, len(uniqueObjects))
+	uniqueErrors := make([]DeleteError, len(uniqueObjects))
+	copy(uniqueErrors, preErrors)
+	for u := range uniqueObjects {
+		if uniqueErrors[u].Code != "" || authorizationFailed {
 			continue
 		}
-		apiErr := api.toAPIError(ctx, errs[i])
-		dErrs[dindex] = DeleteError{
+		err := backendErrors[u]
+		conditional := uniqueObjects[u].condition != nil
+		if err == nil || (!conditional && (types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err))) {
+			deleted := backendObjects[u]
+			if deleted.ObjectName == "" {
+				deleted.ObjectName = uniqueObjects[u].object.ObjectName
+			}
+			if deleted.VersionID == "" && uniqueObjects[u].object.VersionID != "" {
+				deleted.VersionID = uniqueObjects[u].object.VersionID
+			}
+			if replicateDeletes {
+				deleted.DeleteMarkerReplicationStatus = uniqueObjects[u].object.DeleteMarkerReplicationStatus
+				deleted.VersionPurgeStatus = uniqueObjects[u].object.VersionPurgeStatus
+			}
+			outcomes[u] = deleteOutcome{deleted: deleted, success: true}
+			continue
+		}
+		apiErr := api.toAPIError(ctx, err)
+		uniqueErrors[u] = DeleteError{
 			Code:      apiErr.Code,
 			Message:   apiErr.Description,
-			Key:       deleteList[i].ObjectName,
-			VersionID: deleteList[i].VersionID,
+			Key:       deleteList[u].ObjectName,
+			VersionID: deleteList[u].VersionID,
 		}
 	}
 
-	var deleteErrors []DeleteError
-	for _, dErr := range dErrs {
-		if dErr.Code != "" {
-			deleteErrors = append(deleteErrors, dErr)
+	deletedByOriginal := make([]*types.DeletedObject, len(deleteObjects.Objects))
+	errorsByOriginal := make([]DeleteError, len(deleteObjects.Objects))
+	for u := range uniqueObjects {
+		for _, originalIndex := range uniqueObjects[u].originalIndexes {
+			if outcomes[u].success {
+				deleted := outcomes[u].deleted
+				deletedByOriginal[originalIndex] = &deleted
+			} else if uniqueErrors[u].Code != "" {
+				errorsByOriginal[originalIndex] = uniqueErrors[u]
+			}
+		}
+	}
+	deletedObjects := make([]types.DeletedObject, 0, len(deleteObjects.Objects))
+	for _, deleted := range deletedByOriginal {
+		if deleted != nil && deleted.ObjectName != "" {
+			deletedObjects = append(deletedObjects, *deleted)
+		}
+	}
+	deleteErrors := make([]DeleteError, 0, len(deleteObjects.Objects))
+	for _, deleteError := range errorsByOriginal {
+		if deleteError.Code != "" {
+			deleteErrors = append(deleteErrors, deleteError)
 		}
 	}
 
@@ -525,11 +613,11 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 
 	// Write success response.
 	api.writeSuccessResponseXML(w, encodedSuccessResponse)
-	for _, dobj := range deletedObjects {
-		if dobj.ObjectName == "" {
+	for u := range uniqueObjects {
+		if !outcomes[u].success {
 			continue
 		}
-
+		dobj := outcomes[u].deleted
 		if replicateDeletes {
 			if dobj.DeleteMarkerReplicationStatus == string(replication.Pending) || dobj.VersionPurgeStatus == types.Pending {
 				dv := types.DeletedObjectVersionInfo{
@@ -546,7 +634,6 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 			VersionID:    dobj.VersionID,
 			DeleteMarker: dobj.DeleteMarker,
 		}
-
 		if objInfo.DeleteMarker {
 			objInfo.VersionID = dobj.DeleteMarkerVersionID
 			eventName = event.ObjectRemovedDeleteMarkerCreated

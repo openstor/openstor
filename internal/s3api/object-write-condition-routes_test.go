@@ -90,8 +90,14 @@ func testAPIUnsupportedObjectWriteConditions(obj types.ObjectLayer, instance, bu
 			}
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, request)
-			if response.Code != http.StatusNotImplemented {
-				t.Fatalf("%s %s %s: got %d, want 501: %s", instance, operation.name, header, response.Code, response.Body.String())
+			wantCode := http.StatusNotImplemented
+			if operation.name == "copy" && header == "If-Match" {
+				// Destination CopyObject If-Match is implemented; the missing
+				// destination reports its ordinary 404 condition outcome.
+				wantCode = http.StatusNotFound
+			}
+			if response.Code != wantCode {
+				t.Fatalf("%s %s %s: got %d, want %d: %s", instance, operation.name, header, response.Code, wantCode, response.Body.String())
 			}
 			current, err := obj.GetObjectInfo(ctx, bucket, "original", types.ObjectOptions{})
 			if err != nil || current.ETag != info.ETag {

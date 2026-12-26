@@ -1,0 +1,446 @@
+// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+
+package s3api
+
+import (
+	"crypto/subtle"
+	"encoding/base64"
+	stdhash "hash"
+	"net/http"
+	"strings"
+
+	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
+	hashpkg "github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/s3/checksum"
+)
+
+type copyChecksumPlan struct {
+	selfCopy            bool
+	preserveSourceState bool
+	fixedChecksum       string
+	hasFixedChecksum    bool
+	fixedPartState      string
+	hasFixedPartState   bool
+	recompute           bool
+	algorithm           checksum.Algorithm
+	expectedDigest      string
+	writePartState      bool
+}
+
+type copyChecksumSelection struct {
+	selected  bool
+	algorithm checksum.Algorithm
+	digest    string
+}
+
+func parseCopyChecksumSelection(r *http.Request) (copyChecksumSelection, APIErrorCode) {
+	var result copyChecksumSelection
+	digests, code := checksumDigestHeaders(r.Header)
+	if code != ErrNone {
+		return result, code
+	}
+	if len(digests) > 1 {
+		return result, ErrInvalidRequest
+	}
+	algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header)
+	if code != ErrNone {
+		return result, code
+	}
+	result.algorithm = algorithm
+	result.selected = selected
+	for digestAlgorithm, values := range digests {
+		if len(values) != 1 {
+			return result, ErrInvalidRequest
+		}
+		if _, err := digestAlgorithm.Decode(values[0]); err != nil {
+			return result, ErrInvalidDigest
+		}
+		if selected && digestAlgorithm != algorithm {
+			return result, ErrInvalidRequest
+		}
+		result.algorithm = digestAlgorithm
+		result.selected = true
+		result.digest = values[0]
+	}
+	if checksumTypes := checksumHeaderValues(r.Header, amzChecksumType); len(checksumTypes) != 0 {
+		if len(checksumTypes) != 1 {
+			return result, ErrInvalidRequest
+		}
+		kind, err := checksum.ParseChecksumType(checksumTypes[0])
+		if err != nil || kind != checksum.FULL_OBJECT {
+			return result, ErrInvalidRequest
+		}
+	}
+	if len(checksumHeaderValues(r.Header, awsTrailerHeader)) != 0 {
+		return result, ErrInvalidRequest
+	}
+	if result.selected && result.algorithm == checksum.AlgorithmNone {
+		return result, ErrInvalidDigest
+	}
+	return result, ErrNone
+}
+
+func planCopyChecksum(r *http.Request, sourceMetadata map[string]string, logicalSize int64, selfCopy bool) (*copyChecksumPlan, APIErrorCode) {
+	selection, code := parseCopyChecksumSelection(r)
+	if code != ErrNone {
+		return nil, code
+	}
+	plan := &copyChecksumPlan{
+		selfCopy:       selfCopy,
+		algorithm:      selection.algorithm,
+		expectedDigest: selection.digest,
+		writePartState: !selfCopy,
+	}
+	var sourceChecksum checksum.ChecksumMetadata
+	var hasSourceChecksum bool
+	if encoded := copyMetadataValue(sourceMetadata, checksum.ChecksumMetadataKey); encoded != "" {
+		decoded, err := checksum.DecodeChecksumMetadata(encoded)
+		if err != nil {
+			return nil, ErrInternalError
+		}
+		sourceChecksum = decoded
+		hasSourceChecksum = true
+	}
+	var sourceState checksum.PartState
+	var hasSourceState bool
+	if encoded := copyMetadataValue(sourceMetadata, checksum.PartStateMetadataKey); encoded != "" {
+		decoded, err := checksum.DecodePartState(encoded)
+		if err != nil {
+			return nil, ErrInternalError
+		}
+		sourceState = decoded
+		hasSourceState = true
+	}
+
+	if selfCopy {
+		if !selection.selected || (hasSourceChecksum && selection.algorithm == sourceChecksum.Algorithm && selection.digest == "") {
+			plan.preserveSourceState = true
+			return plan, ErrNone
+		}
+		plan.recompute = true
+		return plan, ErrNone
+	}
+
+	// Cross-object CopyObject creates a single-part destination object. Source
+	// upload identity is never copied; checksum state is preserved or converted
+	// without rereading the payload when stored CRC part state is sufficient.
+	if selection.selected {
+		if hasSourceChecksum && selection.algorithm == sourceChecksum.Algorithm && selection.digest == "" {
+			if planFromExistingChecksum(plan, sourceChecksum, sourceState, hasSourceState, logicalSize) {
+				return plan, ErrNone
+			}
+		}
+		plan.recompute = true
+		return plan, ErrNone
+	}
+	if !hasSourceChecksum {
+		return plan, ErrNone
+	}
+	if !planFromExistingChecksum(plan, sourceChecksum, sourceState, hasSourceState, logicalSize) {
+		plan.recompute = true
+		plan.algorithm = sourceChecksum.Algorithm
+	}
+	return plan, ErrNone
+}
+
+func planFromExistingChecksum(plan *copyChecksumPlan, sourceChecksum checksum.ChecksumMetadata, sourceState checksum.PartState, hasSourceState bool, logicalSize int64) bool {
+	switch sourceChecksum.Type {
+	case checksum.FULL_OBJECT:
+		encodedChecksum, err := checksum.EncodeChecksumMetadata(sourceChecksum)
+		if err != nil {
+			return false
+		}
+		plan.hasFixedChecksum = true
+		plan.algorithm = sourceChecksum.Algorithm
+		plan.fixedChecksum = encodedChecksum
+		if hasSourceState && stateMatchesSinglePart(sourceState, sourceChecksum.Algorithm, checksum.FULL_OBJECT, logicalSize) {
+			encodedState, err := checksum.EncodePartState(sourceState)
+			if err == nil {
+				plan.fixedPartState = encodedState
+				plan.hasFixedPartState = true
+			}
+			return true
+		}
+		if sourceChecksum.Algorithm.SupportsFullObject() {
+			if raw, err := sourceChecksum.Algorithm.Decode(sourceChecksum.Digest); err == nil {
+				state := checksum.PartState{
+					Algorithm: sourceChecksum.Algorithm,
+					Type:      checksum.FULL_OBJECT,
+					Parts:     []checksum.PartChecksum{{Number: 1, Size: logicalSize, Digest: raw}},
+				}
+				if encodedState, encodeErr := checksum.EncodePartState(state); encodeErr == nil {
+					plan.fixedPartState = encodedState
+					plan.hasFixedPartState = true
+				}
+			}
+		}
+		return true
+	case checksum.COMPOSITE:
+		if !sourceChecksum.Algorithm.SupportsFullObject() || !hasSourceState || sourceState.Algorithm != sourceChecksum.Algorithm || !stateCoversCopyObject(sourceState, logicalSize) {
+			return false
+		}
+		combined, err := sourceChecksum.Algorithm.FullObject(sourceState.Parts)
+		if err != nil {
+			return false
+		}
+		final := checksum.ChecksumMetadata{Algorithm: sourceChecksum.Algorithm, Type: checksum.FULL_OBJECT, Digest: combined}
+		encoded, err := checksum.EncodeChecksumMetadata(final)
+		if err != nil {
+			return false
+		}
+		raw, err := sourceChecksum.Algorithm.Decode(combined)
+		if err != nil {
+			return false
+		}
+		state := checksum.PartState{
+			Algorithm: sourceChecksum.Algorithm,
+			Type:      checksum.FULL_OBJECT,
+			Parts:     []checksum.PartChecksum{{Number: 1, Size: logicalSize, Digest: raw}},
+		}
+		encodedState, err := checksum.EncodePartState(state)
+		if err != nil {
+			return false
+		}
+		plan.algorithm = sourceChecksum.Algorithm
+		plan.fixedChecksum = encoded
+		plan.hasFixedChecksum = true
+		plan.fixedPartState = encodedState
+		plan.hasFixedPartState = true
+		return true
+	default:
+		return false
+	}
+}
+
+func stateMatchesSinglePart(state checksum.PartState, algorithm checksum.Algorithm, kind checksum.ChecksumType, logicalSize int64) bool {
+	return state.Algorithm == algorithm && state.Type == kind && len(state.Parts) == 1 &&
+		state.Parts[0].Number == 1 && state.Parts[0].Size == logicalSize
+}
+
+func stateCoversCopyObject(state checksum.PartState, logicalSize int64) bool {
+	if len(state.Parts) == 0 {
+		return false
+	}
+	var total int64
+	for index, part := range state.Parts {
+		if part.Number != index+1 || part.Size < 0 || part.Size > logicalSize-total {
+			return false
+		}
+		total += part.Size
+	}
+	return total == logicalSize
+}
+
+func copyMetadataValue(metadata map[string]string, key string) string {
+	if metadata == nil {
+		return ""
+	}
+	if value, ok := metadata[key]; ok {
+		return value
+	}
+	for existing, value := range metadata {
+		if strings.EqualFold(existing, key) {
+			return value
+		}
+	}
+	return ""
+}
+
+func deleteMetadataFold(metadata map[string]string, key string) {
+	for existing := range metadata {
+		if strings.EqualFold(existing, key) {
+			delete(metadata, existing)
+		}
+	}
+}
+
+type copyChecksumFinalizer struct {
+	algorithm      checksum.Algorithm
+	hasher         stdhash.Hash
+	expectedDigest string
+	logicalSize    int64
+	writePartState bool
+}
+
+func newCopyChecksumFinalizer(algorithm checksum.Algorithm, expected string, logicalSize int64, writePartState bool) (*copyChecksumFinalizer, APIErrorCode) {
+	hasher := algorithm.New()
+	if hasher == nil {
+		return nil, ErrInvalidDigest
+	}
+	return &copyChecksumFinalizer{
+		algorithm: algorithm, hasher: hasher, expectedDigest: expected,
+		logicalSize: logicalSize, writePartState: writePartState,
+	}, ErrNone
+}
+
+func (f *copyChecksumFinalizer) finalize(metadata map[string]string) error {
+	raw := append([]byte(nil), f.hasher.Sum(nil)...)
+	digest := base64.StdEncoding.EncodeToString(raw)
+	if f.expectedDigest != "" {
+		want, err := f.algorithm.Decode(f.expectedDigest)
+		if err != nil || len(want) != len(raw) || subtle.ConstantTimeCompare(want, raw) != 1 {
+			return hashpkg.BadDigest{ExpectedMD5: f.expectedDigest, CalculatedMD5: digest}
+		}
+	}
+	encoded, err := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
+		Algorithm: f.algorithm, Type: checksum.FULL_OBJECT, Digest: digest,
+	})
+	if err != nil {
+		return err
+	}
+	deleteMetadataFold(metadata, checksum.ChecksumMetadataKey)
+	deleteMetadataFold(metadata, checksum.PartStateMetadataKey)
+	metadata[checksum.ChecksumMetadataKey] = encoded
+	if f.writePartState && f.algorithm.SupportsFullObject() {
+		state, err := checksum.EncodePartState(checksum.PartState{
+			Algorithm: f.algorithm,
+			Type:      checksum.FULL_OBJECT,
+			Parts:     []checksum.PartChecksum{{Number: 1, Size: f.logicalSize, Digest: raw}},
+		})
+		if err != nil {
+			return err
+		}
+		metadata[checksum.PartStateMetadataKey] = state
+	}
+	return nil
+}
+
+func applyCopyChecksumMetadata(metadata, source map[string]string, plan *copyChecksumPlan) {
+	if plan.selfCopy {
+		if plan.preserveSourceState {
+			copyOrDeleteMetadata(metadata, source, checksum.ChecksumMetadataKey)
+			copyOrDeleteMetadata(metadata, source, checksum.PartStateMetadataKey)
+			copyOrDeleteMetadata(metadata, source, checksum.UploadIdentityMetadataKey)
+			return
+		}
+		deleteMetadataFold(metadata, checksum.ChecksumMetadataKey)
+		deleteMetadataFold(metadata, checksum.PartStateMetadataKey)
+		copyOrDeleteMetadata(metadata, source, checksum.UploadIdentityMetadataKey)
+		return
+	}
+	deleteMetadataFold(metadata, checksum.ChecksumMetadataKey)
+	deleteMetadataFold(metadata, checksum.PartStateMetadataKey)
+	deleteMetadataFold(metadata, checksum.UploadIdentityMetadataKey)
+	if plan.hasFixedChecksum {
+		metadata[checksum.ChecksumMetadataKey] = plan.fixedChecksum
+	}
+	if plan.hasFixedPartState {
+		metadata[checksum.PartStateMetadataKey] = plan.fixedPartState
+	}
+}
+
+func copyOrDeleteMetadata(metadata, source map[string]string, key string) {
+	deleteMetadataFold(metadata, key)
+	for existing, value := range source {
+		if strings.EqualFold(existing, key) {
+			metadata[existing] = value
+			return
+		}
+	}
+}
+
+func (s3 *Handler) applyCopyLockAndEventHoldMetadata(r *http.Request, metadata, source map[string]string, selfCopy bool) error {
+	if !selfCopy {
+		deleteMetadataFold(metadata, types.EventHoldMetadataKey)
+		return nil
+	}
+	copyLockKey := func(key string) {
+		deleteMetadataFold(metadata, key)
+		for existing, value := range source {
+			if strings.EqualFold(existing, key) {
+				metadata[existing] = value
+				return
+			}
+		}
+	}
+	if !objectlock.IsObjectLockRetentionRequested(r.Header) {
+		copyLockKey(xhttp.AmzObjectLockMode)
+		copyLockKey(xhttp.AmzObjectLockRetainUntilDate)
+	}
+	if !objectlock.IsObjectLockLegalHoldRequested(r.Header) {
+		copyLockKey(xhttp.AmzObjectLockLegalHold)
+	}
+	eventHoldRequested := false
+	for _, header := range []string{amzObjectLockEventHold, amzObjectLockEventHoldDurationDays, amzObjectLockEventHoldDurationYears} {
+		if _, present := headerValuesFold(r.Header, header); present {
+			eventHoldRequested = true
+			break
+		}
+	}
+	deleteMetadataFold(metadata, types.EventHoldMetadataKey)
+	if namespaceKey, value := copyMetadataEntry(source, types.EventHoldMetadataKey); namespaceKey != "" && !eventHoldRequested {
+		normalized, err := types.NormalizeCopiedEventHoldMetadata(value, types.UTCNow())
+		if err != nil {
+			return err
+		}
+		metadata[namespaceKey] = normalized
+	}
+	return nil
+}
+
+func copyMetadataEntry(metadata map[string]string, key string) (string, string) {
+	if value, ok := metadata[key]; ok {
+		return key, value
+	}
+	for existing, value := range metadata {
+		if strings.EqualFold(existing, key) {
+			return existing, value
+		}
+	}
+	return "", ""
+}
+
+func (s3 *Handler) addCrossCopyUploadIdentity(dstBucket, dstObject string, dstOpts *types.ObjectOptions, metadata map[string]string) error {
+	versioned := s3.Bucket.Versioning.Enabled(dstBucket)
+	suspended := s3.Bucket.Versioning.Suspended(dstBucket)
+	versionID := dstOpts.VersionID
+	switch {
+	case versioned:
+		// Storage allocates the destination version ID while holding its
+		// destination lock; bind it into the fresh identity at commit.
+	case suspended:
+		if versionID == "" {
+			versionID = types.NullVersionID
+		}
+	default:
+		versionID = ""
+	}
+	initiated := dstOpts.MTime
+	if initiated.IsZero() {
+		initiated = types.UTCNow()
+	}
+	initiated = initiated.UTC()
+	dstOpts.MTime = initiated
+	identity := checksum.UploadIdentity{
+		UploadID:     types.MustGetUUID(),
+		Bucket:       dstBucket,
+		Object:       dstObject,
+		VersionID:    versionID,
+		NullVersion:  versionID == types.NullVersionID,
+		Initiated:    initiated,
+		StorageClass: metadata[xhttp.AmzStorageClass],
+		Completed:    true,
+	}
+	encoded, err := checksum.EncodeUploadIdentity(identity)
+	if err != nil {
+		return err
+	}
+	deleteMetadataFold(metadata, checksum.UploadIdentityMetadataKey)
+	metadata[checksum.UploadIdentityMetadataKey] = encoded
+	return nil
+}
+
+func setCopyChecksumResponseHeaders(w http.ResponseWriter, metadata map[string]string) {
+	encoded := copyMetadataValue(metadata, checksum.ChecksumMetadataKey)
+	if encoded == "" {
+		return
+	}
+	final, err := checksum.DecodeChecksumMetadata(encoded)
+	if err != nil {
+		return
+	}
+	w.Header().Set(final.Algorithm.Header(), final.Digest)
+	w.Header().Set(amzChecksumType, final.Type.String())
+}

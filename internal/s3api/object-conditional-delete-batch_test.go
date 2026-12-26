@@ -1,0 +1,317 @@
+// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+
+package s3api
+
+import (
+	"context"
+	"encoding/xml"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+)
+
+func conditionalDeleteBatchRequest(t *testing.T, credentials auth.Credentials, bucket, body string) *http.Request {
+	t.Helper()
+	return objectLockSecurityRequest(t, http.MethodPost, "http://openstor.test/"+bucket+"?delete=", body, credentials, nil)
+}
+
+func decodeConditionalDeleteBatch(t *testing.T, response *httptest.ResponseRecorder) DeleteObjectsResponse {
+	t.Helper()
+	if response.Code != http.StatusOK {
+		t.Fatalf("DeleteObjects status = %d: %s", response.Code, response.Body.String())
+	}
+	var result DeleteObjectsResponse
+	if err := xml.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode DeleteResult: %v: %s", err, response.Body.String())
+	}
+	for _, deleted := range result.DeletedObjects {
+		if deleted.ObjectName == "" {
+			t.Fatalf("DeleteResult contains a zero-value Deleted entry: %s", response.Body.String())
+		}
+	}
+	return result
+}
+
+func deleteItemXML(key, etag, versionID string) string {
+	var item strings.Builder
+	item.WriteString("<Object><Key>")
+	item.WriteString(key)
+	item.WriteString("</Key>")
+	if etag != "" {
+		item.WriteString("<ETag>")
+		item.WriteString(etag)
+		item.WriteString("</ETag>")
+	}
+	if versionID != "" {
+		item.WriteString("<VersionId>")
+		item.WriteString(versionID)
+		item.WriteString("</VersionId>")
+	}
+	item.WriteString("</Object>")
+	return item.String()
+}
+
+func TestDeleteObjectsConditionalBatch(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		put := func(key, body string) types.ObjectInfo {
+			t.Helper()
+			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+		putTagg := func(key, body, tags string) types.ObjectInfo {
+			t.Helper()
+			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: tags}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+
+		t.Run(backend+"/independent-entries-and-absent", func(t *testing.T) {
+			matched := put("batch-matched", "delete me")
+			stale := put("batch-stale", "keep stale")
+			wildcard := put("batch-wildcard", "delete wildcard")
+			body := "<Delete>" +
+				deleteItemXML("batch-matched", `"`+matched.ETag+`"`, "") +
+				deleteItemXML("batch-stale", `"stale"`, "") +
+				deleteItemXML("batch-wildcard", "*", "") +
+				deleteItemXML("batch-missing-conditional", "*", "") +
+				deleteItemXML("batch-missing-unconditional", "", "") +
+				"</Delete>"
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, body))
+			result := decodeConditionalDeleteBatch(t, response)
+			deleted := map[string]bool{}
+			for _, item := range result.DeletedObjects {
+				deleted[item.ObjectName] = true
+			}
+			if len(deleted) != 3 || !deleted["batch-matched"] || !deleted["batch-wildcard"] || !deleted["batch-missing-unconditional"] {
+				t.Fatalf("Deleted = %+v, want matched, wildcard and unconditional missing", result.DeletedObjects)
+			}
+			errorsByKey := map[string]string{}
+			for _, item := range result.Errors {
+				errorsByKey[item.Key] = item.Code
+			}
+			if errorsByKey["batch-stale"] != "PreconditionFailed" || errorsByKey["batch-missing-conditional"] != "NoSuchKey" || len(result.Errors) != 2 {
+				t.Fatalf("Errors = %+v, want stale 412 and absent conditional 404", result.Errors)
+			}
+			if _, err := obj.GetObjectInfo(ctx, bucket, "batch-matched", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("matched conditional object remains: %v", err)
+			}
+			ifMatchBackendContents(t, obj, bucket, "batch-stale", "keep stale")
+			if stale.ETag == "" || wildcard.ETag == "" {
+				t.Fatal("fixture ETags missing")
+			}
+		})
+
+		t.Run(backend+"/exact-duplicates-mirror-results", func(t *testing.T) {
+			info := put("batch-duplicate", "delete once")
+			item := deleteItemXML("batch-duplicate", `"`+info.ETag+`"`, "")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, "<Delete>"+item+item+"</Delete>"))
+			result := decodeConditionalDeleteBatch(t, response)
+			if len(result.DeletedObjects) != 2 || len(result.Errors) != 0 {
+				t.Fatalf("duplicate DeleteResult = %+v, want both original indices mirrored", result)
+			}
+			for _, deleted := range result.DeletedObjects {
+				if deleted.ObjectName != "batch-duplicate" {
+					t.Fatalf("duplicate mirrored wrong key: %+v", deleted)
+				}
+			}
+			if _, err := obj.GetObjectInfo(ctx, bucket, "batch-duplicate", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("duplicate conditional delete did not execute: %v", err)
+			}
+		})
+
+		t.Run(backend+"/conflicting-duplicates-no-mutation", func(t *testing.T) {
+			info := put("batch-conflict", "keep conflict")
+			bodies := []string{
+				"<Delete>" + deleteItemXML("batch-conflict", `"`+info.ETag+`"`, "") + deleteItemXML("batch-conflict", `"other"`, "") + "</Delete>",
+				"<Delete>" + deleteItemXML("batch-conflict", "", "") + deleteItemXML("batch-conflict", `"`+info.ETag+`"`, "") + "</Delete>",
+			}
+			for index, body := range bodies {
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, body))
+				if response.Code != http.StatusBadRequest || objectLockSecurityErrorCode(t, response) != "InvalidRequest" {
+					t.Fatalf("conflict %d response = %d %s, want InvalidRequest", index, response.Code, response.Body.String())
+				}
+				ifMatchBackendContents(t, obj, bucket, "batch-conflict", "keep conflict")
+			}
+		})
+
+		t.Run(backend+"/etag-version-rejected-before-mutation", func(t *testing.T) {
+			first := put("batch-version-first", "keep first")
+			second := put("batch-version-second", "keep second")
+			body := "<Delete>" + deleteItemXML("batch-version-first", "", "") + deleteItemXML("batch-version-second", `"`+second.ETag+`"`, "null") + "</Delete>"
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, body))
+			if response.Code != http.StatusBadRequest || objectLockSecurityErrorCode(t, response) != "InvalidRequest" {
+				t.Fatalf("ETag+VersionId response = %d %s, want InvalidRequest", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "batch-version-first", "keep first")
+			ifMatchBackendContents(t, obj, bucket, "batch-version-second", "keep second")
+			if first.ETag == "" {
+				t.Fatal("fixture ETag missing")
+			}
+		})
+
+		t.Run(backend+"/unsupported-validators-no-mutation", func(t *testing.T) {
+			info := put("batch-validators", "keep validators")
+			for _, etag := range []string{`W/"` + info.ETag + `"`, `"` + info.ETag + `", "other"`} {
+				body := "<Delete>" + deleteItemXML("batch-validators", etag, "") + "</Delete>"
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, body))
+				if response.Code != http.StatusNotImplemented {
+					t.Fatalf("validator %q response = %d %s, want NotImplemented", etag, response.Code, response.Body.String())
+				}
+				ifMatchBackendContents(t, obj, bucket, "batch-validators", "keep validators")
+			}
+		})
+
+		if backend == ErasureTestStr {
+			t.Run(backend+"/delete-marker-precondition-failed", func(t *testing.T) {
+				versioned := "cond-delete-marker-" + strings.ToLower(backend)
+				if err := obj.MakeBucketWithLocation(ctx, versioned, types.BucketOptions{VersioningEnabled: true}); err != nil {
+					t.Fatal(err)
+				}
+				stored, err := obj.PutObject(ctx, versioned, "key", ifMatchBackendReader(t, "history"), types.ObjectOptions{Versioned: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				marker, err := obj.DeleteObject(ctx, versioned, "key", types.ObjectOptions{Versioned: true})
+				if err != nil || !marker.DeleteMarker {
+					t.Fatalf("create delete marker: %+v %v", marker, err)
+				}
+				body := "<Delete>" + deleteItemXML("key", `"`+stored.ETag+`"`, "") + "</Delete>"
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, versioned, body))
+				result := decodeConditionalDeleteBatch(t, response)
+				if len(result.Errors) != 1 || result.Errors[0].Key != "key" || result.Errors[0].Code != "PreconditionFailed" || len(result.DeletedObjects) != 0 {
+					t.Fatalf("delete marker conditional result = %+v, want per-item PreconditionFailed", result)
+				}
+				retained, err := obj.GetObjectInfo(ctx, versioned, "key", types.ObjectOptions{VersionID: stored.VersionID})
+				if err != nil || retained.ETag != stored.ETag {
+					t.Fatalf("conditional delete marker damaged history: %+v %v", retained, err)
+				}
+				current, err := obj.GetObjectInfo(ctx, versioned, "key", types.ObjectOptions{})
+				if err == nil && !current.DeleteMarker {
+					t.Fatalf("current version is no longer a delete marker: %+v", current)
+				}
+			})
+		}
+
+		t.Run(backend+"/stored-tag-authorization", func(t *testing.T) {
+			prod := putTagg("batch-tag-prod", "delete prod", "environment=prod")
+			dev := putTagg("batch-tag-dev", "keep dev", "environment=dev")
+			user := consoleReviewUser(t, obj, "conditional-batch-tags-"+backend, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::`+bucket+`/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`)
+			body := "<Delete>" + deleteItemXML("batch-tag-prod", `"`+prod.ETag+`"`, "") + deleteItemXML("batch-tag-dev", `"`+dev.ETag+`"`, "") + "</Delete>"
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, user, bucket, body))
+			result := decodeConditionalDeleteBatch(t, response)
+			if len(result.DeletedObjects) != 0 || len(result.Errors) != 1 || result.Errors[0].Key != "batch-tag-dev" || result.Errors[0].Code != "AccessDenied" {
+				t.Fatalf("tagged denied batch result = %+v, want whole-batch denial with dev AccessDenied", result)
+			}
+			ifMatchBackendContents(t, obj, bucket, "batch-tag-prod", "delete prod")
+			ifMatchBackendContents(t, obj, bucket, "batch-tag-dev", "keep dev")
+			allowedBody := "<Delete>" + deleteItemXML("batch-tag-prod", `"`+prod.ETag+`"`, "") + "</Delete>"
+			response = httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, user, bucket, allowedBody))
+			result = decodeConditionalDeleteBatch(t, response)
+			if len(result.DeletedObjects) != 1 || result.DeletedObjects[0].ObjectName != "batch-tag-prod" || len(result.Errors) != 0 {
+				t.Fatalf("tagged allowed batch result = %+v, want prod deleted", result)
+			}
+			if _, err := obj.GetObjectInfo(ctx, bucket, "batch-tag-prod", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("authorized tagged object remains: %v", err)
+			}
+
+			putTagg("batch-wild-prod", "delete wildcard", "environment=prod")
+			putTagg("batch-wild-dev", "keep wildcard", "environment=dev")
+			deleteOnly := consoleReviewUser(t, obj, "conditional-batch-delete-only-"+backend, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:DeleteObject"],"Resource":["arn:aws:s3:::`+bucket+`/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`)
+			body = "<Delete>" + deleteItemXML("batch-wild-prod", "*", "") + deleteItemXML("batch-wild-dev", "*", "") + "</Delete>"
+			response = httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, deleteOnly, bucket, body))
+			result = decodeConditionalDeleteBatch(t, response)
+			if len(result.DeletedObjects) != 0 || len(result.Errors) != 1 || result.Errors[0].Key != "batch-wild-dev" || result.Errors[0].Code != "AccessDenied" {
+				t.Fatalf("wildcard denied result = %+v, want whole-batch denial with dev AccessDenied", result)
+			}
+			ifMatchBackendContents(t, obj, bucket, "batch-wild-prod", "delete wildcard")
+			ifMatchBackendContents(t, obj, bucket, "batch-wild-dev", "keep wildcard")
+			allowedWildcard := "<Delete>" + deleteItemXML("batch-wild-prod", "*", "") + "</Delete>"
+			response = httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, deleteOnly, bucket, allowedWildcard))
+			result = decodeConditionalDeleteBatch(t, response)
+			if len(result.DeletedObjects) != 1 || result.DeletedObjects[0].ObjectName != "batch-wild-prod" || len(result.Errors) != 0 {
+				t.Fatalf("wildcard delete-only allowed result = %+v, want prod deleted with delete permission", result)
+			}
+			if _, err := obj.GetObjectInfo(ctx, bucket, "batch-wild-prod", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("authorized wildcard object remains: %v", err)
+			}
+		})
+
+		t.Run(backend+"/replication-config-fails-closed", func(t *testing.T) {
+			info := put("batch-replicated", "keep replicated")
+			meta, err := globalBucketMetadataSys.GetConfig(bucket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer globalBucketMetadataSys.Set(bucket, meta)
+			configured := meta
+			*testBucketField[*replication.Config](&configured, "replicationConfig") = &replication.Config{}
+			globalBucketMetadataSys.Set(bucket, configured)
+			body := "<Delete>" + deleteItemXML("batch-replicated", `"`+info.ETag+`"`, "") + "</Delete>"
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalDeleteBatchRequest(t, credentials, bucket, body))
+			if response.Code != http.StatusNotImplemented {
+				t.Fatalf("replication conditional batch = %d: %s", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "batch-replicated", "keep replicated")
+		})
+	}, nil)
+}
+
+func TestDeleteObjectsStorageConditions(t *testing.T) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
+		t.Run(instance, func(t *testing.T) {
+			ctx := context.Background()
+			const bucket = "delete-storage-conditions"
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			put := func(key, body string) types.ObjectInfo {
+				t.Helper()
+				info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), types.ObjectOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return info
+			}
+			stale := put("stale", "keep stale")
+			matched := put("matched", "delete matched")
+			_, errs := obj.DeleteObjects(ctx, bucket, []types.ObjectToDelete{
+				{ObjectName: "stale", ObjectIfMatchCondition: &types.ObjectIfMatchCondition{ETag: "wrong"}},
+				{ObjectName: "matched", ObjectIfMatchCondition: &types.ObjectIfMatchCondition{ETag: matched.ETag}},
+				{ObjectName: "absent", ObjectIfMatchCondition: &types.ObjectIfMatchCondition{Any: true}},
+			}, types.ObjectOptions{})
+			if len(errs) != 3 || !types.IsErrPreconditionFailed(errs[0]) || errs[1] != nil || !types.IsErrObjectNotFound(errs[2]) {
+				t.Fatalf("storage conditional delete errors = %v, want 412, nil, 404", errs)
+			}
+			ifMatchBackendContents(t, obj, bucket, "stale", "keep stale")
+			if _, err := obj.GetObjectInfo(ctx, bucket, "matched", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("matched conditional storage delete left object: %v", err)
+			}
+			if stale.ETag == "" {
+				t.Fatal("fixture ETag missing")
+			}
+		})
+	})
+}

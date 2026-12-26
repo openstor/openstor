@@ -77,8 +77,8 @@ func TestConditionalCopyConditionValidation(t *testing.T) {
 	}{
 		{name: "none"},
 		{name: "create", values: []string{"*"}},
-		{name: "match", match: `"opaque"`, code: ErrNotImplemented},
-		{name: "mixed", values: []string{"*"}, match: `"opaque"`, code: ErrNotImplemented},
+		{name: "match", match: `"opaque"`},
+		{name: "mixed", values: []string{"*"}, match: `"opaque"`, code: ErrInvalidRequest},
 		{name: "empty", values: []string{""}, code: ErrNotImplemented},
 		{name: "etag", values: []string{`"opaque"`}, code: ErrNotImplemented},
 		{name: "list", values: []string{"*,*"}, code: ErrNotImplemented},
@@ -89,12 +89,10 @@ func TestConditionalCopyConditionValidation(t *testing.T) {
 		{name: "anonymous", values: []string{"*"}, anonymous: true, code: ErrAccessDenied},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request, err := newTestSignedRequestV4(http.MethodPut, "/bucket/destination", 0, nil,
-				"minioadmin", "minioadmin", map[string]string{xhttp.IfNoneMatch: "*"})
+			request, err := newTestRequest(http.MethodPut, "/bucket/destination", 0, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			request.Header.Del(xhttp.IfNoneMatch)
 			for _, value := range test.values {
 				request.Header.Add(xhttp.IfNoneMatch, value)
 			}
@@ -107,8 +105,12 @@ func TestConditionalCopyConditionValidation(t *testing.T) {
 			if test.imported {
 				request.Header.Set(xhttp.OpenStorSourceMTime, "2026-11-28T00:00:00Z")
 			}
+			if err := signRequestV4(request, "minioadmin", "minioadmin"); err != nil {
+				t.Fatal(err)
+			}
 			if test.unsigned {
 				request.Header.Set(xhttp.Authorization, strings.ReplaceAll(request.Header.Get(xhttp.Authorization), ";if-none-match", ""))
+				request.Header.Set(xhttp.Authorization, strings.ReplaceAll(request.Header.Get(xhttp.Authorization), ";if-match", ""))
 			}
 			if test.anonymous {
 				request.Header.Del(xhttp.Authorization)
@@ -120,15 +122,19 @@ func TestConditionalCopyConditionValidation(t *testing.T) {
 			if opts.RequireNewObject != (test.name == "create") {
 				t.Fatalf("condition applied to invalid/unconditional request: %+v", opts)
 			}
+			if test.name == "match" && (opts.IfMatch == nil || opts.IfMatch.ETag != "opaque") {
+				t.Fatalf("destination If-Match not applied: %+v", opts.IfMatch)
+			}
+			if test.name != "match" && opts.IfMatch != nil {
+				t.Fatalf("unexpected If-Match applied: %+v", opts)
+			}
 		})
 	}
-	for _, opts := range []types.ObjectOptions{
-		{IfMatch: &types.ObjectIfMatchCondition{ETag: "opaque"}},
-		{RequireNewObject: true, VersionID: "null"},
-	} {
-		if err := checkConditionalCopyOptions(opts); err == nil {
-			t.Fatal("object layer accepted an unsupported destination condition")
-		}
+	if err := checkConditionalCopyOptions(types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "opaque"}}); err != nil {
+		t.Fatalf("supported destination If-Match rejected: %v", err)
+	}
+	if err := checkConditionalCopyOptions(types.ObjectOptions{RequireNewObject: true, VersionID: "null"}); err == nil {
+		t.Fatal("object layer accepted an explicit-version create-only condition")
 	}
 }
 

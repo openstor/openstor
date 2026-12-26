@@ -714,8 +714,18 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
 		return
 	}
-	if dstOpts.RequireNewObject {
-		dstOpts.VersionSuspended = api.Bucket.Versioning.Suspended(dstBucket)
+	dstOpts.VersionSuspended = api.Bucket.Versioning.Suspended(dstBucket)
+	if dstOpts.IfMatch != nil {
+		dstOpts.IfMatch.Authorize = func(current types.ObjectInfo) error {
+			if api.authorizeObjectIfMatch(ctx, r, dstBucket, dstObject, current) != ErrNone {
+				return errAuthentication
+			}
+			return nil
+		}
+		if code := api.authorizeObjectIfMatchCurrent(ctx, r, dstBucket, dstObject, objectAPI.GetObjectInfo); code != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+			return
+		}
 	}
 	cpSrcDstSame := types.IsStringEqual(types.PathJoin(srcBucket, srcObject), types.PathJoin(dstBucket, dstObject))
 
@@ -735,10 +745,12 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 			return true
 		}
-		targetRequest := api.withRequestObjectTags(api.withObjectTags(r, ""), effectiveCopyTags(o))
-		if s3Error := api.checkRequestAuthType(ctx, targetRequest, policy.PutObjectAction, dstBucket, dstObject); s3Error != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
-			return true
+		if dstOpts.IfMatch == nil {
+			targetRequest := api.withRequestObjectTags(api.withObjectTags(r, ""), effectiveCopyTags(o))
+			if s3Error := api.checkRequestAuthType(ctx, targetRequest, policy.PutObjectAction, dstBucket, dstObject); s3Error != ErrNone {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+				return true
+			}
 		}
 		if cpSrcDstSame {
 			// Capture storage metadata before read/decryption changes its ETag
@@ -806,6 +818,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer gr.Close()
 	srcInfo := gr.ObjInfo
+	sourceMetadata := types.CloneMSS(srcInfo.UserDefined)
 
 	// Direct copies retain the 5 TiB ceiling using logical plaintext size,
 	// independent of compressed or encrypted physical storage size.
@@ -817,6 +830,19 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if api.isMaxObjectSize(actualSize) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
 		return
+	}
+	copyChecksumPlan, checksumCode := planCopyChecksum(r, sourceMetadata, actualSize, cpSrcDstSame)
+	if checksumCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
+		return
+	}
+	var copyFinalizer *copyChecksumFinalizer
+	if copyChecksumPlan.recompute {
+		copyFinalizer, checksumCode = newCopyChecksumFinalizer(copyChecksumPlan.algorithm, copyChecksumPlan.expectedDigest, actualSize, copyChecksumPlan.writePartState)
+		if checksumCode != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
+			return
+		}
 	}
 
 	// We have to copy metadata only if source and destination are same.
@@ -832,6 +858,10 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var reader io.Reader = gr
+	if copyFinalizer != nil {
+		reader = io.TeeReader(reader, copyFinalizer.hasher)
+	}
+	logicalReader := reader
 
 	length := actualSize
 
@@ -863,7 +893,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		delete(srcInfo.UserDefined, types.ReservedMetadataPrefix+"compression")
 		delete(srcInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size")
-		reader = gr
+		reader = logicalReader
 	}
 
 	srcInfo.Reader, err = hash.NewReader(reader, length, "", "", actualSize)
@@ -873,6 +903,9 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pReader := types.NewPutObjReader(srcInfo.Reader)
+	if copyFinalizer != nil {
+		pReader.FinalizeMetadata = copyFinalizer.finalize
+	}
 
 	// Handle encryption
 	var encMetadata = make(map[string]string)
@@ -1000,6 +1033,14 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	if !cpSrcDstSame {
+		// A new object never inherits another object's internal system state.
+		for key := range srcInfo.UserDefined {
+			if strings.HasPrefix(strings.ToLower(key), types.ReservedMetadataPrefixLower) {
+				delete(srcInfo.UserDefined, key)
+			}
+		}
+	}
 
 	objTags := effectiveCopyTags(srcInfo)
 	delete(srcInfo.UserDefined, xhttp.AmzObjectTagging)
@@ -1046,6 +1087,35 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Ensure that metadata does not contain sensitive information
 	crypto.RemoveSensitiveEntries(srcInfo.UserDefined)
+	if err = api.applyCopyLockAndEventHoldMetadata(r, srcInfo.UserDefined, sourceMetadata, cpSrcDstSame); err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	applyCopyChecksumMetadata(srcInfo.UserDefined, sourceMetadata, copyChecksumPlan)
+	if cpSrcDstSame && !objectEncryption && !crypto.IsSourceEncrypted(sourceMetadata) && dstOpts.CopySourceExpected != nil {
+		// A self-copy preserves the stored validator because logical identity
+		// and bytes are unchanged, even when the physical representation changes.
+		srcInfo.UserDefined["etag"] = dstOpts.CopySourceExpected.ETag
+	}
+	if !cpSrcDstSame {
+		if err = api.addCrossCopyUploadIdentity(dstBucket, dstObject, &dstOpts, srcInfo.UserDefined); err != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			return
+		}
+	}
+	if copyFinalizer != nil && srcInfo.MetadataOnly {
+		if _, err = io.Copy(io.Discard, srcInfo.Reader); err != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			return
+		}
+		if err = copyFinalizer.finalize(srcInfo.UserDefined); err != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			return
+		}
+	}
+	if copyFinalizer != nil {
+		pReader.FinalizeMetadata = copyFinalizer.finalize
+	}
 
 	// Check if x-amz-metadata-directive or x-amz-tagging-directive was not set to REPLACE and source,
 	// destination are same objects. Apply this restriction also when
@@ -1079,6 +1149,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	api.setPutObjHeaders(w, objInfo, false)
+	setCopyChecksumResponseHeaders(w, objInfo.UserDefined)
 	// We must not use the http.Header().Set method here because some (broken)
 	// clients expect the x-amz-copy-source-version-id header key to be literally
 	// "x-amz-copy-source-version-id"- not in canonicalized form, preserve it.

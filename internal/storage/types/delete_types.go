@@ -57,6 +57,10 @@ func (t DeleteMarkerMTime) MarshalXML(e *xml.Encoder, startElement xml.StartElem
 type ObjectToDelete struct {
 	ObjectName string `xml:"Key"`
 	VersionID  string `xml:"VersionId"`
+	// ETag is the XML per-item conditional validator; backend execution uses
+	// the separate non-XML condition built from it.
+	ETag                   string                  `xml:"ETag,omitempty"`
+	ObjectIfMatchCondition *ObjectIfMatchCondition `xml:"-"`
 	// Replication status of DeleteMarker
 	DeleteMarkerReplicationStatus string `xml:"DeleteMarkerReplicationStatus"`
 	// Status of versioned delete (of object or DeleteMarker)

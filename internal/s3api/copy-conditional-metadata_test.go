@@ -1,0 +1,887 @@
+// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+
+package s3api
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/xml"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/klauspost/crc32"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/internal/storage/xl"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/s3/checksum"
+)
+
+func copyTestRequest(t *testing.T, router http.Handler, credentials auth.Credentials, target string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	request, err := newTestSignedRequestV4(http.MethodPut, target, 0, nil, credentials.AccessKey, credentials.SecretKey, headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	return response
+}
+
+func requireCopyObjectMetadata(t *testing.T, obj types.ObjectLayer, bucket, key string) types.ObjectInfo {
+	t.Helper()
+	info, err := obj.GetObjectInfo(context.Background(), bucket, key, types.ObjectOptions{})
+	if err != nil {
+		t.Fatalf("GetObjectInfo(%s/%s): %v", bucket, key, err)
+	}
+	return info
+}
+
+func TestCopyConditionalDestinationMatch(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		put := func(key, payload string) types.ObjectInfo {
+			t.Helper()
+			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, payload), types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+		put("source", "source bytes")
+		dest := put("destination", "old destination")
+		target := "/" + bucket + "/destination"
+		copyHeaders := func(conditionName, conditionValue string, extra map[string]string) map[string]string {
+			headers := map[string]string{xhttp.AmzCopySource: "/" + bucket + "/source"}
+			if conditionName != "" {
+				headers[conditionName] = conditionValue
+			}
+			for key, value := range extra {
+				headers[key] = value
+			}
+			return headers
+		}
+
+		t.Run(backend+"/strong-match-and-stale", func(t *testing.T) {
+			response := copyTestRequest(t, router, credentials, target, copyHeaders(xhttp.IfMatch, `"`+dest.ETag+`"`, nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("matching destination If-Match = %d: %s", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "destination", "source bytes")
+
+			response = copyTestRequest(t, router, credentials, target, copyHeaders(xhttp.IfMatch, `"stale"`, nil))
+			if response.Code != http.StatusPreconditionFailed {
+				t.Fatalf("stale destination If-Match = %d: %s", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "destination", "source bytes")
+		})
+
+		t.Run(backend+"/wildcard-match-and-missing", func(t *testing.T) {
+			response := copyTestRequest(t, router, credentials, target, copyHeaders(xhttp.IfMatch, "*", nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("wildcard destination If-Match = %d: %s", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "destination", "source bytes")
+
+			missing := "/" + bucket + "/conditional-copy-missing"
+			response = copyTestRequest(t, router, credentials, missing, copyHeaders(xhttp.IfMatch, "*", nil))
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("wildcard destination If-Match on missing = %d: %s", response.Code, response.Body.String())
+			}
+			if _, err := obj.GetObjectInfo(ctx, bucket, "conditional-copy-missing", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("missing conditional copy committed target: %v", err)
+			}
+		})
+
+		t.Run(backend+"/invalid-and-unsupported", func(t *testing.T) {
+			current := requireCopyObjectMetadata(t, obj, bucket, "destination")
+			cases := []struct {
+				name    string
+				headers http.Header
+				target  string
+				want    int
+			}{
+				{name: "weak", headers: http.Header{xhttp.IfMatch: {`W/"` + current.ETag + `"`}}, target: target, want: http.StatusNotImplemented},
+				{name: "list", headers: http.Header{xhttp.IfMatch: {`"` + current.ETag + `", "other"`}}, target: target, want: http.StatusNotImplemented},
+				{name: "duplicate", headers: http.Header{xhttp.IfMatch: {current.ETag, current.ETag}}, target: target, want: http.StatusBadRequest},
+				{name: "combined", headers: http.Header{xhttp.IfMatch: {current.ETag}, xhttp.IfNoneMatch: {"*"}}, target: target, want: http.StatusBadRequest},
+				{name: "if-none-match-strong", headers: http.Header{xhttp.IfNoneMatch: {current.ETag}}, target: target, want: http.StatusNotImplemented},
+				{name: "explicit-version", headers: http.Header{xhttp.IfMatch: {current.ETag}}, target: target + "?versionId=", want: http.StatusNotImplemented},
+				{name: "replication", headers: http.Header{xhttp.IfMatch: {current.ETag}, xhttp.AmzBucketReplicationStatus: {replication.Replica.String()}}, target: target, want: http.StatusNotImplemented},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					headers := map[string]string{xhttp.AmzCopySource: "/" + bucket + "/source"}
+					for name, values := range tc.headers {
+						if len(values) == 1 {
+							headers[name] = values[0]
+						}
+					}
+					request, err := newTestSignedRequestV4(http.MethodPut, tc.target, 0, nil, credentials.AccessKey, credentials.SecretKey, headers)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for name, values := range tc.headers {
+						request.Header.Del(name)
+						for _, value := range values {
+							request.Header.Add(name, value)
+						}
+					}
+					if tc.name == "explicit-version" {
+						// Empty query versionId still selects a version, but if it was not
+						// signed the request can fail authorization first. Signing includes
+						// the query value "null" and reaches condition validation.
+						request.URL.RawQuery = "versionId=null"
+					}
+					if tc.name == "replication" || tc.name == "explicit-version" {
+						// Re-sign so the unsupported combination reaches destination validation.
+						if err := signRequestV4(request, credentials.AccessKey, credentials.SecretKey); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if tc.name == "weak" || tc.name == "list" || tc.name == "if-none-match-strong" {
+						// The parser/capability rejection is tested independently of signature
+						// binding; keep the condition signed as in real requests.
+						request.Header.Del(xhttp.IfMatch)
+						request.Header.Del(xhttp.IfNoneMatch)
+						for name, values := range tc.headers {
+							for _, value := range values {
+								request.Header.Add(name, value)
+							}
+						}
+						if err := signRequestV4(request, credentials.AccessKey, credentials.SecretKey); err != nil {
+							t.Fatal(err)
+						}
+					}
+					response := httptest.NewRecorder()
+					router.ServeHTTP(response, request)
+					if response.Code != tc.want {
+						t.Fatalf("status = %d, want %d: %s", response.Code, tc.want, response.Body.String())
+					}
+					ifMatchBackendContents(t, obj, bucket, "destination", "source bytes")
+				})
+			}
+		})
+
+		t.Run(backend+"/anonymous-and-unsigned", func(t *testing.T) {
+			current := requireCopyObjectMetadata(t, obj, bucket, "destination")
+			request, err := newTestSignedRequestV4(http.MethodPut, target, 0, nil, credentials.AccessKey, credentials.SecretKey, map[string]string{
+				xhttp.AmzCopySource: "/" + bucket + "/source",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set(xhttp.IfMatch, current.ETag)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("unsigned condition = %d: %s", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "destination", "source bytes")
+
+			anonymous, err := newTestRequest(http.MethodPut, target, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			anonymous.Header.Set(xhttp.AmzCopySource, "/"+bucket+"/source")
+			anonymous.Header.Set(xhttp.IfMatch, current.ETag)
+			response = httptest.NewRecorder()
+			router.ServeHTTP(response, anonymous)
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("anonymous condition = %d: %s", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "destination", "source bytes")
+		})
+
+		t.Run(backend+"/source-condition-remains-distinct", func(t *testing.T) {
+			current := requireCopyObjectMetadata(t, obj, bucket, "destination")
+			response := copyTestRequest(t, router, credentials, target, map[string]string{
+				xhttp.AmzCopySource:        "/" + bucket + "/source",
+				xhttp.IfMatch:              `"` + current.ETag + `"`,
+				xhttp.AmzCopySourceIfMatch: `"wrong-source-etag"`,
+			})
+			if response.Code != http.StatusPreconditionFailed {
+				t.Fatalf("stale source condition with matching destination = %d: %s", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "destination", "source bytes")
+
+			response = copyTestRequest(t, router, credentials, target, map[string]string{
+				xhttp.AmzCopySource:        "/" + bucket + "/source",
+				xhttp.IfMatch:              `"stale-destination"`,
+				xhttp.AmzCopySourceIfMatch: `"` + requireCopyObjectMetadata(t, obj, bucket, "source").ETag + `"`,
+			})
+			if response.Code != http.StatusPreconditionFailed {
+				t.Fatalf("matching source condition with stale destination = %d: %s", response.Code, response.Body.String())
+			}
+			ifMatchBackendContents(t, obj, bucket, "destination", "source bytes")
+		})
+	}, nil)
+}
+
+func TestCopyConditionalDestinationStoredTags(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		put := func(key, body, tags string) types.ObjectInfo {
+			t.Helper()
+			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, body), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: tags}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+		put("source", "source bytes", "environment=prod")
+		destination := "destination-tags"
+		original := put(destination, "old", "environment=prod")
+		user := consoleReviewUser(t, obj, "conditional-copy-tags-"+backend, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::`+bucket+`/source"]},{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":["arn:aws:s3:::`+bucket+`/destination-tags"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`)
+
+		response := copyTestRequest(t, router, user, "/"+bucket+"/"+destination, map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/source", xhttp.IfMatch: `"` + original.ETag + `"`, xhttp.AmzObjectTagging: "environment=prod",
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("stored destination tag did not authorize=%d: %s", response.Code, response.Body.String())
+		}
+		ifMatchBackendContents(t, obj, bucket, destination, "source bytes")
+
+		dev := put("destination-dev", "old-dev", "environment=dev")
+		response = copyTestRequest(t, router, user, "/"+bucket+"/destination-dev", map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/source", xhttp.IfMatch: `"` + dev.ETag + `"`, xhttp.AmzObjectTagging: "environment=prod",
+		})
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("forged request/destination tag authorized=%d: %s", response.Code, response.Body.String())
+		}
+		ifMatchBackendContents(t, obj, bucket, "destination-dev", "old-dev")
+	}, nil)
+}
+
+func TestCopyConditionalAuthorizationHoldsDestinationLock(t *testing.T) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
+		t.Run(instance, func(t *testing.T) {
+			ctx := context.Background()
+			const bucket = "conditional-copy-lock"
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			source, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "copy body"), types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, err := obj.PutObject(ctx, bucket, "destination", ifMatchBackendReader(t, "old destination"), types.ObjectOptions{
+				UserDefined: map[string]string{xhttp.AmzObjectTagging: "environment=prod"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			copyInfo := source.Clone()
+			copyInfo.PutObjReader = ifMatchBackendReader(t, "copy body")
+			checked, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			unblock := func() { once.Do(func() { close(release) }) }
+			defer unblock()
+			copyDone := make(chan error, 1)
+			go func() {
+				_, err := obj.CopyObject(ctx, bucket, "source", bucket, "destination", copyInfo, types.ObjectOptions{}, types.ObjectOptions{
+					IfMatch: &types.ObjectIfMatchCondition{ETag: old.ETag, Authorize: func(current types.ObjectInfo) error {
+						if current.UserTags != "environment=prod" {
+							return errAuthentication
+						}
+						close(checked)
+						<-release
+						return nil
+					}},
+				})
+				copyDone <- err
+			}()
+			select {
+			case <-checked:
+			case err := <-copyDone:
+				t.Fatalf("copy did not reach locked condition: %v", err)
+			case <-time.After(10 * time.Second):
+				t.Fatal("copy did not reach locked condition")
+			}
+			mutationDone := make(chan error, 1)
+			go func() {
+				_, err := obj.PutObjectTags(ctx, bucket, "destination", "environment=dev", types.ObjectOptions{})
+				mutationDone <- err
+			}()
+			var escaped bool
+			select {
+			case err := <-mutationDone:
+				escaped = true
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(100 * time.Millisecond):
+			}
+			unblock()
+			if err := <-copyDone; err != nil {
+				t.Fatalf("conditional copy: %v", err)
+			}
+			if !escaped {
+				if err := <-mutationDone; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if escaped {
+				t.Fatal("destination tag mutation escaped copy condition lock")
+			}
+			ifMatchBackendContents(t, obj, bucket, "destination", "copy body")
+		})
+	})
+}
+
+func TestCopyConditionalXLSetAndPoolPropagation(t *testing.T) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
+		if instance != ErasureTestStr {
+			return
+		}
+		pools, ok := obj.(*xl.ErasureServerPools)
+		if !ok || len(pools.ServerPools) == 0 {
+			t.Fatalf("unexpected XL object layer %T", obj)
+		}
+		sets := pools.ServerPools[0]
+		t.Run("pool", func(t *testing.T) {
+			testCopyIfMatchPropagation(t, pools)
+		})
+		t.Run("set", func(t *testing.T) {
+			testCopyIfMatchPropagation(t, sets)
+		})
+	})
+}
+
+type copyPropagationLayer interface {
+	MakeBucketWithLocation(context.Context, string, types.BucketOptions) error
+	PutObject(context.Context, string, string, *types.PutObjReader, types.ObjectOptions) (types.ObjectInfo, error)
+	CopyObject(context.Context, string, string, string, string, types.ObjectInfo, types.ObjectOptions, types.ObjectOptions) (types.ObjectInfo, error)
+	GetObjectNInfo(context.Context, string, string, *types.HTTPRangeSpec, http.Header, types.LockType, types.ObjectOptions) (*types.GetObjectReader, error)
+}
+
+func testCopyIfMatchPropagation(t *testing.T, obj copyPropagationLayer) {
+	t.Helper()
+	ctx := context.Background()
+	bucket := "conditional-copy-xl"
+	if strings.Contains(t.Name(), "set") {
+		bucket = "conditional-copy-set"
+	}
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	source, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "source bytes"), types.ObjectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := obj.PutObject(ctx, bucket, "target", ifMatchBackendReader(t, "old target"), types.ObjectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyTo := func(key, body string, opts types.ObjectOptions) error {
+		info := source.Clone()
+		info.PutObjReader = ifMatchBackendReader(t, body)
+		_, err := obj.CopyObject(ctx, bucket, "source", bucket, key, info, types.ObjectOptions{}, opts)
+		return err
+	}
+	if err := copyTo("target", "source bytes", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "stale"}}); !types.IsErrPreconditionFailed(err) {
+		t.Fatalf("stale XL copy IfMatch: %v", err)
+	}
+	copyIfMatchContents(t, obj, bucket, "target", "old target")
+	if err := copyTo("target", "source bytes", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: target.ETag}}); err != nil {
+		t.Fatalf("matching XL copy IfMatch: %v", err)
+	}
+	copyIfMatchContents(t, obj, bucket, "target", "source bytes")
+
+	// Metadata-only self-copy must also recheck the destination condition.
+	self := source.Clone()
+	self.MetadataOnly = true
+	self.UserDefined = map[string]string{"x-amz-meta-copy": "replaced"}
+	if _, err := obj.CopyObject(ctx, bucket, "source", bucket, "source", self, types.ObjectOptions{}, types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "stale"}}); !types.IsErrPreconditionFailed(err) {
+		t.Fatalf("stale metadata XL copy IfMatch: %v", err)
+	}
+	self = source.Clone()
+	self.MetadataOnly = true
+	self.UserDefined = map[string]string{"x-amz-meta-copy": "replaced"}
+	if _, err := obj.CopyObject(ctx, bucket, "source", bucket, "source", self, types.ObjectOptions{}, types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: source.ETag}}); err != nil {
+		t.Fatalf("matching metadata XL copy IfMatch: %v", err)
+	}
+}
+
+func TestCopyConditionalVersionSuspended(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return
+		}
+		ctx := context.Background()
+		if err := globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, []byte(`<VersioningConfiguration><Status>Suspended</Status></VersioningConfiguration>`)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := obj.PutObject(ctx, bucket, "source", ifMatchBackendReader(t, "source bytes"), types.ObjectOptions{VersionSuspended: true}); err != nil {
+			t.Fatal(err)
+		}
+		old, err := obj.PutObject(ctx, bucket, "target", ifMatchBackendReader(t, "old null"), types.ObjectOptions{VersionSuspended: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := copyTestRequest(t, router, credentials, "/"+bucket+"/target", map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/source", xhttp.IfMatch: `"` + old.ETag + `"`,
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("suspended conditional copy = %d: %s", response.Code, response.Body.String())
+		}
+		current, err := obj.GetObjectInfo(ctx, bucket, "target", types.ObjectOptions{VersionSuspended: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.VersionID != "" && current.VersionID != types.NullVersionID {
+			t.Fatalf("suspended conditional copy created non-null version %q", current.VersionID)
+		}
+		ifMatchBackendContents(t, obj, bucket, "target", "source bytes")
+		stale := copyTestRequest(t, router, credentials, "/"+bucket+"/target", map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/source", xhttp.IfMatch: `"` + old.ETag + `"`,
+		})
+		if stale.Code != http.StatusPreconditionFailed {
+			t.Fatalf("stale suspended conditional copy = %d: %s", stale.Code, stale.Body.String())
+		}
+		ifMatchBackendContents(t, obj, bucket, "target", "source bytes")
+	}, nil)
+}
+
+func TestCopyChecksumSelectionAndAlgorithmChange(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		payload := []byte("copy checksum selection payload")
+		digest := sha256.Sum256(payload)
+		source := "checksum-source"
+		request := objectChecksumWriteRequest(t, getPutObjectURL("", bucket, source), payload, credentials, map[string]string{
+			amzChecksumAlgorithm: "SHA256", checksum.SHA256.Header(): base64.StdEncoding.EncodeToString(digest[:]),
+		})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("source PutObject = %d: %s", response.Code, response.Body.String())
+		}
+		before := requireCopyObjectMetadata(t, obj, bucket, source)
+
+		target := "checksum-target"
+		response = copyTestRequest(t, router, credentials, "/"+bucket+"/"+target, map[string]string{
+			xhttp.AmzCopySource:  "/" + bucket + "/" + source,
+			amzChecksumAlgorithm: "SHA256",
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("unchanged checksum Copy = %d: %s", response.Code, response.Body.String())
+		}
+		after := requireCopyObjectMetadata(t, obj, bucket, target)
+		if got := after.UserDefined[checksum.ChecksumMetadataKey]; got != before.UserDefined[checksum.ChecksumMetadataKey] {
+			t.Fatalf("whole-object copy did not preserve checksum state: %q -> %q", before.UserDefined[checksum.ChecksumMetadataKey], got)
+		}
+
+		crcTarget := "checksum-crc-target"
+		response = copyTestRequest(t, router, credentials, "/"+bucket+"/"+crcTarget, map[string]string{
+			xhttp.AmzCopySource:  "/" + bucket + "/" + source,
+			amzChecksumAlgorithm: "CRC32C",
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("selected checksum Copy = %d: %s", response.Code, response.Body.String())
+		}
+		wantCRC := crc32.Checksum(payload, crc32.MakeTable(crc32.Castagnoli))
+		wantDigest := base64.StdEncoding.EncodeToString([]byte{byte(wantCRC >> 24), byte(wantCRC >> 16), byte(wantCRC >> 8), byte(wantCRC)})
+		copied := requireCopyObjectMetadata(t, obj, bucket, crcTarget)
+		final, err := checksum.DecodeChecksumMetadata(copied.UserDefined[checksum.ChecksumMetadataKey])
+		if err != nil || final.Algorithm != checksum.CRC32C || final.Type != checksum.FULL_OBJECT || final.Digest != wantDigest {
+			t.Fatalf("selected checksum state = %+v / %v, want CRC32C FULL_OBJECT %q", final, err, wantDigest)
+		}
+		if got := conditionalMatchResponseHeader(response.Header(), checksum.CRC32C.Header()); got != wantDigest {
+			t.Fatalf("copy response checksum = %q, want %q", got, wantDigest)
+		}
+
+		// A self-copy may select a new algorithm; metadata-only replacement
+		// recomputes over the unchanged logical bytes and keeps the identity.
+		response = copyTestRequest(t, router, credentials, "/"+bucket+"/"+source, map[string]string{
+			xhttp.AmzCopySource:        "/" + bucket + "/" + source,
+			xhttp.AmzMetadataDirective: "REPLACE",
+			"X-Amz-Meta-New":           "selected",
+			amzChecksumAlgorithm:       "CRC32C",
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("self-copy selected checksum = %d: %s", response.Code, response.Body.String())
+		}
+		selfSelected := requireCopyObjectMetadata(t, obj, bucket, source)
+		selectedFinal, err := checksum.DecodeChecksumMetadata(selfSelected.UserDefined[checksum.ChecksumMetadataKey])
+		if err != nil || selectedFinal.Algorithm != checksum.CRC32C || selectedFinal.Type != checksum.FULL_OBJECT || selectedFinal.Digest != wantDigest {
+			t.Fatalf("self-copy selected checksum = %+v / %v, want CRC32C FULL_OBJECT %q", selectedFinal, err, wantDigest)
+		}
+		if selfSelected.UserDefined[checksum.PartStateMetadataKey] != "" {
+			t.Fatalf("self-copy selected checksum retained stale part state: %q", selfSelected.UserDefined[checksum.PartStateMetadataKey])
+		}
+	}, nil)
+}
+
+func multipartCRC32CCOMPOSITESource(t *testing.T, obj types.ObjectLayer, client multipartVersionClient, key string, parts [][]byte) (types.ObjectInfo, string) {
+	t.Helper()
+	initiation, _ := client.create(key, checksum.CRC32C, checksum.COMPOSITE, time.Time{})
+	var infos []types.PartInfo
+	for index, payload := range parts {
+		part, _ := client.putPart(key, initiation.UploadID, index+1, checksum.CRC32C, checksum.COMPOSITE, payload)
+		infos = append(infos, part)
+	}
+	response := client.complete(key, initiation.UploadID, checksum.CRC32C, checksum.COMPOSITE, infos, nil)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+		t.Fatalf("multipart completion = %d: %s", response.Code, response.Body.String())
+	}
+	info, err := obj.GetObjectInfo(context.Background(), client.bucket, key, types.ObjectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info, initiation.UploadID
+}
+
+func TestCopyMetadataMatrix(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		part1 := bytes.Repeat([]byte("a"), 5*1024*1024)
+		part2 := []byte("123456789")
+		payload := append(append([]byte(nil), part1...), part2...)
+
+		selfKey := "matrix-self-" + backend
+		source, _ := multipartCRC32CCOMPOSITESource(t, obj, client, selfKey, [][]byte{part1, part2})
+		sourceDigest := source.UserDefined[checksum.ChecksumMetadataKey]
+		sourceParts := source.UserDefined[checksum.PartStateMetadataKey]
+		sourceIdentity := source.UserDefined[checksum.UploadIdentityMetadataKey]
+		if sourceDigest == "" || sourceParts == "" || sourceIdentity == "" {
+			t.Fatalf("source fixture missing internal checksum state: %#v", source.UserDefined)
+		}
+		lockMeta := map[string]string{
+			strings.ToLower(xhttp.AmzObjectLockMode):            "GOVERNANCE",
+			strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339),
+			strings.ToLower(xhttp.AmzObjectLockLegalHold):       "ON",
+			"X-OpenStor-Internal-s3-event-hold-v1":              `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5},"ExplicitMin":"2020-01-01T00:00:00Z","HighWater":"2020-01-02T00:00:00Z","ReleasedAt":"2020-01-03T00:00:00Z"}`,
+		}
+		if _, err := obj.PutObjectMetadata(ctx, bucket, selfKey, types.ObjectOptions{UserDefined: lockMeta}); err != nil {
+			t.Fatalf("seed self-copy lock metadata: %v", err)
+		}
+		source = requireCopyObjectMetadata(t, obj, bucket, selfKey)
+		sourceETag := source.ETag
+		sourceLock := source.UserDefined[strings.ToLower(xhttp.AmzObjectLockLegalHold)]
+		sourceEventHold := source.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"]
+
+		response := copyTestRequest(t, router, credentials, "/"+bucket+"/"+selfKey, map[string]string{
+			xhttp.AmzCopySource:        "/" + bucket + "/" + selfKey,
+			xhttp.AmzMetadataDirective: "REPLACE",
+			"X-Amz-Meta-New":           "replacement metadata",
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("self-copy REPLACE = %d: %s", response.Code, response.Body.String())
+		}
+		selfAfter := requireCopyObjectMetadata(t, obj, bucket, selfKey)
+		if selfAfter.ETag != sourceETag {
+			t.Fatalf("self-copy changed validator: %s -> %s", sourceETag, selfAfter.ETag)
+		}
+		if selfAfter.UserDefined[checksum.ChecksumMetadataKey] != sourceDigest {
+			t.Fatalf("self-copy REPLACE lost checksum metadata: %q -> %q", sourceDigest, selfAfter.UserDefined[checksum.ChecksumMetadataKey])
+		}
+		if selfAfter.UserDefined[checksum.PartStateMetadataKey] != sourceParts {
+			t.Fatalf("self-copy REPLACE lost part state: %q -> %q", sourceParts, selfAfter.UserDefined[checksum.PartStateMetadataKey])
+		}
+		if selfAfter.UserDefined[checksum.UploadIdentityMetadataKey] != sourceIdentity {
+			t.Fatalf("self-copy REPLACE lost upload identity: %q -> %q", sourceIdentity, selfAfter.UserDefined[checksum.UploadIdentityMetadataKey])
+		}
+		if selfAfter.UserDefined[strings.ToLower(xhttp.AmzObjectLockLegalHold)] != sourceLock {
+			t.Fatalf("self-copy REPLACE lost object lock state: %#v", selfAfter.UserDefined)
+		}
+		if selfAfter.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"] != sourceEventHold {
+			// Event-hold state is preserved with stale timestamps recomputed.
+			if selfAfter.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"] == "" {
+				t.Fatalf("self-copy REPLACE lost event-hold state: %#v", selfAfter.UserDefined)
+			}
+		}
+		if selfAfter.UserDefined["X-Amz-Meta-New"] != "replacement metadata" {
+			t.Fatalf("self-copy REPLACE did not apply replacement metadata: %#v", selfAfter.UserDefined)
+		}
+		eventHold := selfAfter.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"]
+		if strings.Contains(eventHold, "2020-01-02T00:00:00Z") || strings.Contains(eventHold, "2020-01-03T00:00:00Z") {
+			t.Fatalf("self-copy leaked stale event-hold timestamps: %s", eventHold)
+		}
+
+		// Cross-object COPY must convert the multipart composite CRC to a valid
+		// single-object FULL_OBJECT checksum, without leaking the source identity.
+		crossKey := "matrix-cross-" + backend
+		response = copyTestRequest(t, router, credentials, "/"+bucket+"/"+crossKey, map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/" + selfKey,
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("cross-object COPY = %d: %s", response.Code, response.Body.String())
+		}
+		cross := requireCopyObjectMetadata(t, obj, bucket, crossKey)
+		final, err := checksum.DecodeChecksumMetadata(cross.UserDefined[checksum.ChecksumMetadataKey])
+		if err != nil {
+			t.Fatalf("cross-copy checksum metadata invalid: %v", err)
+		}
+		h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
+		_, _ = h.Write(payload)
+		wantDigest := base64.StdEncoding.EncodeToString(h.Sum(nil))
+		if final.Algorithm != checksum.CRC32C || final.Type != checksum.FULL_OBJECT || final.Digest != wantDigest {
+			t.Fatalf("cross-copy checksum = %+v, want CRC32C FULL_OBJECT %q (source composite %q)", final, wantDigest, sourceDigest)
+		}
+		if strings.HasSuffix(final.Digest, "-") || strings.Contains(final.Digest, "-2") {
+			t.Fatalf("cross-copy leaked composite representation into FULL_OBJECT: %+v", final)
+		}
+		if cross.UserDefined[checksum.UploadIdentityMetadataKey] == "" || cross.UserDefined[checksum.UploadIdentityMetadataKey] == sourceIdentity {
+			t.Fatalf("cross-copy did not get a fresh upload identity: %q", cross.UserDefined[checksum.UploadIdentityMetadataKey])
+		}
+		identity, err := checksum.DecodeUploadIdentity(cross.UserDefined[checksum.UploadIdentityMetadataKey])
+		if err != nil || !identity.Completed || identity.Bucket != bucket || identity.Object != crossKey {
+			t.Fatalf("cross-copy fresh identity = %+v / %v", identity, err)
+		}
+		if targetParts := cross.UserDefined[checksum.PartStateMetadataKey]; targetParts != "" {
+			state, err := checksum.DecodePartState(targetParts)
+			if err != nil {
+				t.Fatalf("cross-copy part state invalid: %v", err)
+			}
+			if len(state.Parts) != 1 || state.Parts[0].Number != 1 || state.Parts[0].Size != int64(len(payload)) || state.Algorithm != checksum.CRC32C || state.Type != checksum.FULL_OBJECT {
+				t.Fatalf("cross-copy retained stale part boundaries: %+v", state)
+			}
+		}
+		if cross.UserDefined[strings.ToLower(xhttp.AmzObjectLockLegalHold)] != "" {
+			t.Fatalf("cross-copy leaked object lock state: %#v", cross.UserDefined)
+		}
+		if cross.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"] != "" {
+			t.Fatalf("cross-copy leaked event-hold state: %#v", cross.UserDefined)
+		}
+
+		// A composite non-CRC multipart checksum cannot become FULL_OBJECT by
+		// relabeling: the destination checksum must be recomputed over its bytes.
+		shaKey := "matrix-sha-" + backend
+		initiation, _ := client.create(shaKey, checksum.SHA256, checksum.COMPOSITE, time.Time{})
+		shaPayload := []byte("composite sha source bytes")
+		part, _ := client.putPart(shaKey, initiation.UploadID, 1, checksum.SHA256, checksum.COMPOSITE, shaPayload)
+		complete := client.complete(shaKey, initiation.UploadID, checksum.SHA256, checksum.COMPOSITE, []types.PartInfo{part}, nil)
+		if complete.Code != http.StatusOK || strings.Contains(complete.Body.String(), "<Error>") {
+			t.Fatalf("sha multipart completion = %d: %s", complete.Code, complete.Body.String())
+		}
+		shaSource := requireCopyObjectMetadata(t, obj, bucket, shaKey)
+		shaComposite, err := checksum.DecodeChecksumMetadata(shaSource.UserDefined[checksum.ChecksumMetadataKey])
+		if err != nil || shaComposite.Type != checksum.COMPOSITE {
+			t.Fatalf("sha source fixture = %+v / %v", shaComposite, err)
+		}
+		shaTargetKey := "matrix-sha-target-" + backend
+		response = copyTestRequest(t, router, credentials, "/"+bucket+"/"+shaTargetKey, map[string]string{
+			xhttp.AmzCopySource: "/" + bucket + "/" + shaKey,
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("sha composite cross-copy = %d: %s", response.Code, response.Body.String())
+		}
+		shaTarget := requireCopyObjectMetadata(t, obj, bucket, shaTargetKey)
+		shaFinal, err := checksum.DecodeChecksumMetadata(shaTarget.UserDefined[checksum.ChecksumMetadataKey])
+		direct := sha256.Sum256(shaPayload)
+		wantSHA := base64.StdEncoding.EncodeToString(direct[:])
+		if err != nil || shaFinal.Algorithm != checksum.SHA256 || shaFinal.Type != checksum.FULL_OBJECT || shaFinal.Digest != wantSHA {
+			t.Fatalf("sha composite copy = %+v / %v, want SHA256 FULL_OBJECT %q (source %q)", shaFinal, err, wantSHA, shaComposite.Digest)
+		}
+		if shaTarget.UserDefined[checksum.UploadIdentityMetadataKey] == shaSource.UserDefined[checksum.UploadIdentityMetadataKey] {
+			t.Fatal("sha cross-copy leaked source upload identity")
+		}
+	}, nil)
+}
+
+func TestCopyPartArbitraryRangeChecksumRecompute(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		payload := []byte("0123456789-arbitrary-range-source")
+		source := "range-source"
+		request := objectChecksumWriteRequest(t, getPutObjectURL("", bucket, source), payload, credentials, map[string]string{
+			amzChecksumAlgorithm: "CRC32C", checksum.CRC32C.Header(): func() string {
+				h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
+				_, _ = h.Write(payload)
+				return base64.StdEncoding.EncodeToString(h.Sum(nil))
+			}(),
+		})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("source PutObject = %d: %s", response.Code, response.Body.String())
+		}
+
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		key := "range-copy-target"
+		initiation, _ := client.create(key, checksum.CRC32C, checksum.COMPOSITE, time.Time{})
+		partPayload := payload[3:11]
+		request, err := newTestSignedRequestV4(http.MethodPut, getCopyObjectPartURL("", bucket, key, initiation.UploadID, "1"), 0, nil, credentials.AccessKey, credentials.SecretKey, map[string]string{
+			xhttp.AmzCopySource:      "/" + bucket + "/" + source,
+			xhttp.AmzCopySourceRange: "bytes=3-10",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The algorithm/type headers must agree with the upload state.
+		request.Header.Set(amzChecksumAlgorithm, "CRC32C")
+		request.Header.Set(amzChecksumType, "COMPOSITE")
+		if err := signRequestV4(request, credentials.AccessKey, credentials.SecretKey); err != nil {
+			t.Fatal(err)
+		}
+		response = httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("UploadPartCopy range = %d: %s", response.Code, response.Body.String())
+		}
+		var result CopyObjectPartResponse
+		if err := xml.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatalf("decode CopyPartResult: %v: %s", err, response.Body.String())
+		}
+		h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
+		_, _ = h.Write(partPayload)
+		want := base64.StdEncoding.EncodeToString(h.Sum(nil))
+		if result.ChecksumCRC32C != want {
+			t.Fatalf("range part checksum = %q, want %q (source full checksum %q)", result.ChecksumCRC32C, want, checksumHeaderValues(request.Header, checksum.CRC32C.Header()))
+		}
+		list, err := obj.ListObjectParts(ctx, bucket, key, initiation.UploadID, 0, 10, types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Parts) != 1 || list.Parts[0].Checksum != want {
+			t.Fatalf("stored range part checksum = %+v, want %q", list.Parts, want)
+		}
+		listingInfo := list
+		state, err := checksum.DecodePartState(listingInfo.UserDefined[checksum.PartStateMetadataKey])
+		if err != nil || len(state.Parts) != 1 || base64.StdEncoding.EncodeToString(state.Parts[0].Digest) != want || state.Parts[0].Size != int64(len(partPayload)) {
+			t.Fatalf("stored range part state = %+v / %v", state, err)
+		}
+	}, nil)
+}
+
+func copyIfMatchContents(t *testing.T, obj copyPropagationLayer, bucket, key, want string) {
+	t.Helper()
+	r, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	r.Close()
+	if err != nil || string(got) != want {
+		t.Fatalf("%s: got %q / %v, want %q", key, got, err, want)
+	}
+}
+
+func TestCopyMetadataMatrixStorage(t *testing.T) {
+	ExecObjectLayerTest(t, func(obj types.ObjectLayer, instance string, _ TestErrHandler) {
+		t.Run(instance, func(t *testing.T) {
+			ctx := context.Background()
+			const bucket = "copy-metadata-storage"
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			payload := []byte("direct storage metadata matrix payload")
+			split := 14
+			crcTable := crc32.MakeTable(crc32.Castagnoli)
+			part1CRC := crc32.Checksum(payload[:split], crcTable)
+			part2CRC := crc32.Checksum(payload[split:], crcTable)
+			part1Raw := []byte{byte(part1CRC >> 24), byte(part1CRC >> 16), byte(part1CRC >> 8), byte(part1CRC)}
+			part2Raw := []byte{byte(part2CRC >> 24), byte(part2CRC >> 16), byte(part2CRC >> 8), byte(part2CRC)}
+			partState, err := checksum.EncodePartState(checksum.PartState{
+				Algorithm: checksum.CRC32C, Type: checksum.COMPOSITE,
+				Parts: []checksum.PartChecksum{
+					{Number: 1, Size: int64(split), Digest: part1Raw},
+					{Number: 2, Size: int64(len(payload) - split), Digest: part2Raw},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wholeCRC := crc32.Checksum(payload, crcTable)
+			wholeRaw := []byte{byte(wholeCRC >> 24), byte(wholeCRC >> 16), byte(wholeCRC >> 8), byte(wholeCRC)}
+			composite, err := checksum.CRC32C.Composite([]checksum.PartChecksum{
+				{Number: 1, Size: int64(split), Digest: part1Raw},
+				{Number: 2, Size: int64(len(payload) - split), Digest: part2Raw},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			compositeMeta, err := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
+				Algorithm: checksum.CRC32C, Type: checksum.COMPOSITE, Digest: composite,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			identity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
+				UploadID: "source-upload", Bucket: bucket, Object: "direct-source",
+				Initiated: time.Now().UTC().Add(-time.Hour), Completed: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			eventHold := `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5},"HighWater":"2020-01-02T00:00:00Z","ReleasedAt":"2020-01-03T00:00:00Z"}`
+			metadata := map[string]string{
+				checksum.ChecksumMetadataKey:                  compositeMeta,
+				checksum.PartStateMetadataKey:                 partState,
+				checksum.UploadIdentityMetadataKey:            identity,
+				strings.ToLower(xhttp.AmzObjectLockLegalHold): "ON",
+				types.EventHoldMetadataKey:                    eventHold,
+				"x-amz-meta-original":                         "source",
+			}
+			if _, err := obj.PutObject(ctx, bucket, "direct-source", mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{UserDefined: metadata}); err != nil {
+				t.Fatal(err)
+			}
+			source, err := obj.GetObjectInfo(ctx, bucket, "direct-source", types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			self := source.Clone()
+			self.MetadataOnly = true
+			self.UserDefined = map[string]string{"x-amz-meta-replaced": "new"}
+			if _, err := obj.CopyObject(ctx, bucket, "direct-source", bucket, "direct-source", self, types.ObjectOptions{}, types.ObjectOptions{CopySourceExpected: &source}); err != nil {
+				t.Fatalf("self metadata-only copy: %v", err)
+			}
+			afterSelf, err := obj.GetObjectInfo(ctx, bucket, "direct-source", types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, checksum.UploadIdentityMetadataKey, strings.ToLower(xhttp.AmzObjectLockLegalHold)} {
+				if afterSelf.UserDefined[key] != source.UserDefined[key] {
+					t.Fatalf("self copy lost %s: %q -> %q", key, source.UserDefined[key], afterSelf.UserDefined[key])
+				}
+			}
+			if afterSelf.UserDefined["x-amz-meta-replaced"] != "new" {
+				t.Fatalf("self copy metadata replacement lost: %#v", afterSelf.UserDefined)
+			}
+			if got := afterSelf.UserDefined[types.EventHoldMetadataKey]; got == "" || strings.Contains(got, "2020-01-02T00:00:00Z") || strings.Contains(got, "2020-01-03T00:00:00Z") {
+				t.Fatalf("self copy event-hold timestamps not recomputed: %q", got)
+			}
+
+			cross := source.Clone()
+			cross.PutObjReader = ifMatchBackendReader(t, string(payload))
+			if _, err := obj.CopyObject(ctx, bucket, "direct-source", bucket, "direct-target", cross, types.ObjectOptions{}, types.ObjectOptions{}); err != nil {
+				t.Fatalf("cross copy: %v", err)
+			}
+			target, err := obj.GetObjectInfo(ctx, bucket, "direct-target", types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			final, err := checksum.DecodeChecksumMetadata(target.UserDefined[checksum.ChecksumMetadataKey])
+			if err != nil || final.Type != checksum.FULL_OBJECT || final.Digest != base64.StdEncoding.EncodeToString(wholeRaw) {
+				t.Fatalf("storage cross-copy checksum = %+v / %v, want FULL_OBJECT %q", final, err, base64.StdEncoding.EncodeToString(wholeRaw))
+			}
+			targetIdentity := target.UserDefined[checksum.UploadIdentityMetadataKey]
+			if targetIdentity == "" || targetIdentity == identity {
+				t.Fatalf("storage cross-copy identity leaked or missing: %q", targetIdentity)
+			}
+			decodedIdentity, err := checksum.DecodeUploadIdentity(targetIdentity)
+			if err != nil || decodedIdentity.Bucket != bucket || decodedIdentity.Object != "direct-target" {
+				t.Fatalf("storage cross-copy fresh identity = %+v / %v", decodedIdentity, err)
+			}
+			if target.UserDefined[types.EventHoldMetadataKey] != "" {
+				t.Fatalf("storage cross-copy leaked event-hold state: %#v", target.UserDefined)
+			}
+			if target.UserDefined[checksum.PartStateMetadataKey] != "" {
+				state, err := checksum.DecodePartState(target.UserDefined[checksum.PartStateMetadataKey])
+				if err != nil || len(state.Parts) != 1 || state.Parts[0].Size != int64(len(payload)) || state.Type != checksum.FULL_OBJECT {
+					t.Fatalf("storage cross-copy stale part state = %+v / %v", state, err)
+				}
+			}
+		})
+	})
+}

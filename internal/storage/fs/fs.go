@@ -33,6 +33,7 @@ import (
 	"time"
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 
 	jsoniter "github.com/json-iterator/go"
@@ -604,7 +605,7 @@ func (fs *FSObjects) DeleteBucket(ctx context.Context, bucket string, forceDelet
 // if source object and destination object are same we only
 // update metadata.
 func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo types.ObjectInfo, srcOpts, dstOpts types.ObjectOptions) (oi types.ObjectInfo, err error) {
-	if dstOpts.IfMatch != nil || dstOpts.RequireNewObject && dstOpts.VersionID != "" {
+	if dstOpts.RequireNewObject && dstOpts.VersionID != "" {
 		return oi, types.NotImplemented{}
 	}
 	if srcOpts.VersionID != "" && srcOpts.VersionID != types.NullVersionID {
@@ -640,6 +641,16 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 	}
 	if dstOpts.RequireNewObject {
 		if err = types.RequireNewObject(ctx, dstBucket, dstObject, fs.getObjectInfo); err != nil {
+			return oi, types.ToObjectErr(err, dstBucket, dstObject)
+		}
+	}
+	if dstOpts.IfMatch != nil {
+		if fs.cfg.Runtime == nil {
+			return oi, types.NotImplemented{}
+		}
+		if err = fs.cfg.Runtime.CheckWritePreconditions(ctx, dstBucket, dstObject, dstOpts, func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
+			return fs.getObjectInfo(ctx, bucket, object)
+		}); err != nil {
 			return oi, types.ToObjectErr(err, dstBucket, dstObject)
 		}
 	}
@@ -690,6 +701,9 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 		if fsMeta.Meta == nil {
 			fsMeta.Meta = make(map[string]string)
 		}
+		if err = multipart.PreserveSelfCopyMetadata(fsMeta.Meta, currentCopySource.UserDefined); err != nil {
+			return oi, err
+		}
 		// Keep the stored validator, not the reader's possibly decrypted ETag.
 		fsMeta.Meta["etag"] = currentCopySource.ETag
 		// Metadata replacement does not rewrite the source bytes. Keep the
@@ -719,7 +733,26 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 		return types.ObjectInfo{}, err
 	}
 
-	objInfo, err := fs.putObject(ctx, dstBucket, dstObject, srcInfo.PutObjReader, types.ObjectOptions{ServerSideEncryption: dstOpts.ServerSideEncryption, UserDefined: srcInfo.UserDefined})
+	copyMetadata := cloneMSS(srcInfo.UserDefined)
+	if cpSrcDstSame {
+		if err = multipart.PreserveSelfCopyStateMetadata(copyMetadata, currentCopySource.UserDefined); err != nil {
+			return oi, err
+		}
+	} else {
+		logicalSize := multipart.LogicalCopySize(srcInfo)
+		if err = multipart.SanitizeCrossCopyMetadata(copyMetadata, dstBucket, dstObject, logicalSize); err != nil {
+			return oi, err
+		}
+		initiated := dstOpts.MTime
+		if initiated.IsZero() {
+			initiated = types.UTCNow()
+		}
+		dstOpts.MTime = initiated
+		if err = multipart.EnsureFreshUploadIdentity(copyMetadata, dstBucket, dstObject, "", false, initiated, copyMetadata[xhttp.AmzStorageClass]); err != nil {
+			return oi, err
+		}
+	}
+	objInfo, err := fs.putObject(ctx, dstBucket, dstObject, srcInfo.PutObjReader, types.ObjectOptions{ServerSideEncryption: dstOpts.ServerSideEncryption, UserDefined: copyMetadata})
 	if err != nil {
 		return oi, types.ToObjectErr(err, dstBucket, dstObject)
 	}
@@ -1275,7 +1308,9 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 	if err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
-	fsMeta.Meta["etag"] = r.MD5CurrentHexString()
+	if fsMeta.Meta["etag"] == "" {
+		fsMeta.Meta["etag"] = r.MD5CurrentHexString()
+	}
 
 	// Should return IncompleteBody{} error when reader has fewer
 	// bytes than specified in request header.
@@ -1324,8 +1359,10 @@ func (fs *FSObjects) DeleteObjects(ctx context.Context, bucket string, objects [
 			}
 			continue
 		}
-		_, errs[idx] = fs.DeleteObject(ctx, bucket, object.ObjectName, opts)
-		if errs[idx] == nil || types.IsErrObjectNotFound(errs[idx]) {
+		itemOpts := opts
+		itemOpts.IfMatch = object.ObjectIfMatchCondition
+		_, errs[idx] = fs.DeleteObject(ctx, bucket, object.ObjectName, itemOpts)
+		if errs[idx] == nil || (itemOpts.IfMatch == nil && types.IsErrObjectNotFound(errs[idx])) {
 			dobjects[idx] = types.DeletedObject{
 				ObjectName: object.ObjectName,
 			}

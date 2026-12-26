@@ -29,7 +29,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor/internal/crypto"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
@@ -899,12 +901,45 @@ func (z *ErasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 		}
 	}
 
+	copyMetadata := types.CloneMSS(srcInfo.UserDefined)
+	if !cpSrcDstSame {
+		logicalSize, sizeErr := crypto.GetActualSize(srcInfo)
+		if sizeErr != nil {
+			return objInfo, sizeErr
+		}
+		if err = multipart.SanitizeCrossCopyMetadata(copyMetadata, dstBucket, dstObject, logicalSize); err != nil {
+			return objInfo, err
+		}
+		versionID := dstOpts.VersionID
+		switch {
+		case dstOpts.Versioned:
+			if versionID == "" {
+				versionID = types.MustGetUUID()
+				dstOpts.VersionID = versionID
+			}
+		case dstOpts.VersionSuspended:
+			if versionID == "" {
+				versionID = types.NullVersionID
+			}
+		default:
+			versionID = ""
+		}
+		initiated := dstOpts.MTime
+		if initiated.IsZero() {
+			initiated = types.UTCNow()
+		}
+		dstOpts.MTime = initiated
+		if err = multipart.EnsureFreshUploadIdentity(copyMetadata, dstBucket, dstObject, versionID, versionID == types.NullVersionID, initiated, copyMetadata["x-amz-storage-class"]); err != nil {
+			return objInfo, err
+		}
+	}
 	putOpts := types.ObjectOptions{
 		ServerSideEncryption:   dstOpts.ServerSideEncryption,
-		UserDefined:            srcInfo.UserDefined,
+		UserDefined:            copyMetadata,
 		Versioned:              dstOpts.Versioned,
 		VersionSuspended:       dstOpts.VersionSuspended,
 		RequireNewObject:       dstOpts.RequireNewObject,
+		IfMatch:                dstOpts.IfMatch,
 		VersionID:              dstOpts.VersionID,
 		MTime:                  dstOpts.MTime,
 		NoLock:                 dstOpts.NoLock,

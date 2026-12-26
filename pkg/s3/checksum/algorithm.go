@@ -181,6 +181,13 @@ func (a Algorithm) canFullObject() bool {
 	}
 }
 
+// SupportsFullObject reports whether a can represent a FULL_OBJECT multipart
+// checksum using CRC linearization.
+func (a Algorithm) SupportsFullObject() bool { return a.canFullObject() }
+
+// SupportsComposite reports whether a can represent a COMPOSITE checksum.
+func (a Algorithm) SupportsComposite() bool { return a.canComposite() }
+
 // ChecksumType identifies how multipart part checksums form the object checksum.
 type ChecksumType uint8
 

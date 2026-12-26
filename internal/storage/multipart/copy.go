@@ -1,0 +1,322 @@
+// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+
+package multipart
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/s3/checksum"
+)
+
+func findMetadataKey(metadata map[string]string, name string) (string, bool) {
+	if _, ok := metadata[name]; ok {
+		return name, true
+	}
+	for key := range metadata {
+		if strings.EqualFold(key, name) {
+			return key, true
+		}
+	}
+	return "", false
+}
+
+func hasMetadataKeyFold(metadata map[string]string, name string) bool {
+	for key := range metadata {
+		if strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// PreserveSelfCopyMetadata retains internal object state that belongs to the
+// same logical object when a metadata replacement omits it. The metadata-only
+// path also keeps the physical compression description attached to those bytes.
+func PreserveSelfCopyMetadata(metadata, source map[string]string) error {
+	return preserveSelfCopyMetadata(metadata, source, true)
+}
+
+// PreserveSelfCopyStateMetadata preserves logical object state for a full
+// self-copy whose byte representation may be rewritten.
+func PreserveSelfCopyStateMetadata(metadata, source map[string]string) error {
+	return preserveSelfCopyMetadata(metadata, source, false)
+}
+
+func preserveSelfCopyMetadata(metadata, source map[string]string, preserveRepresentation bool) error {
+	if metadata == nil {
+		return nil
+	}
+	checksumGroup := []string{
+		checksum.ChecksumMetadataKey,
+		checksum.PartStateMetadataKey,
+		checksum.UploadIdentityMetadataKey,
+	}
+	checksumGroupHandled := false
+	for _, key := range checksumGroup {
+		if hasMetadataKeyFold(metadata, key) {
+			checksumGroupHandled = true
+			break
+		}
+	}
+	if !checksumGroupHandled {
+		for _, key := range checksumGroup {
+			for existing, value := range source {
+				if strings.EqualFold(existing, key) {
+					metadata[existing] = value
+					break
+				}
+			}
+		}
+	}
+	for key, value := range source {
+		lower := strings.ToLower(key)
+		preserved := lower == strings.ToLower("x-amz-object-lock-mode") ||
+			lower == strings.ToLower("x-amz-object-lock-retain-until-date") ||
+			lower == strings.ToLower("x-amz-object-lock-legal-hold") ||
+			lower == strings.ToLower(types.EventHoldMetadataKey)
+		if preserveRepresentation {
+			preserved = preserved ||
+				lower == strings.ToLower(types.ReservedMetadataPrefix+"compression") ||
+				lower == strings.ToLower(types.ReservedMetadataPrefix+"actual-size")
+		}
+		if !preserved || hasMetadataKeyFold(metadata, key) {
+			continue
+		}
+		metadata[key] = value
+	}
+	if key, ok := findMetadataKey(metadata, types.EventHoldMetadataKey); ok {
+		sourceKey, sourceValue := findMetadataEntryFold(source, types.EventHoldMetadataKey)
+		if sourceKey == "" || metadata[key] == sourceValue {
+			normalized, err := types.NormalizeCopiedEventHoldMetadata(metadata[key], time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			metadata[key] = normalized
+		}
+	}
+	return nil
+}
+
+func findMetadataEntryFold(metadata map[string]string, name string) (string, string) {
+	for key, value := range metadata {
+		if strings.EqualFold(key, name) {
+			return key, value
+		}
+	}
+	return "", ""
+}
+
+// SanitizeCrossCopyMetadata prevents source upload identity, stale event-hold
+// state, and invalid multipart checksum labels from leaking onto a new object.
+// A legal CRC COMPOSITE multipart checksum is converted from stored part CRCs
+// to a FULL_OBJECT checksum for the single-object destination.
+func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject string, logicalSize int64) error {
+	if metadata == nil {
+		return nil
+	}
+	if key, ok := findMetadataKey(metadata, checksum.UploadIdentityMetadataKey); ok {
+		identity, err := checksum.DecodeUploadIdentity(metadata[key])
+		if err != nil || !identity.Completed || identity.Bucket != dstBucket || identity.Object != dstObject {
+			delete(metadata, key)
+		}
+	}
+	if key, ok := findMetadataKey(metadata, types.EventHoldMetadataKey); ok {
+		delete(metadata, key)
+	}
+	checksumKey, hasChecksum := findMetadataKey(metadata, checksum.ChecksumMetadataKey)
+	partKey, hasPartState := findMetadataKey(metadata, checksum.PartStateMetadataKey)
+	if !hasChecksum {
+		if hasPartState {
+			delete(metadata, partKey)
+		}
+		return nil
+	}
+	final, err := checksum.DecodeChecksumMetadata(metadata[checksumKey])
+	if err != nil {
+		delete(metadata, checksumKey)
+		if hasPartState {
+			delete(metadata, partKey)
+		}
+		return nil
+	}
+	var state checksum.PartState
+	stateValid := false
+	if hasPartState {
+		if decoded, decodeErr := checksum.DecodePartState(metadata[partKey]); decodeErr == nil {
+			state = decoded
+			stateValid = true
+		}
+	}
+	switch final.Type {
+	case checksum.FULL_OBJECT:
+		if stateValid && singlePartStateMatches(state, final.Algorithm, checksum.FULL_OBJECT, logicalSize) {
+			return nil
+		}
+		if final.Algorithm.SupportsFullObject() && logicalSize >= 0 {
+			if raw, decodeErr := final.Algorithm.Decode(final.Digest); decodeErr == nil {
+				if encoded, encodeErr := encodeSinglePartState(final.Algorithm, logicalSize, raw); encodeErr == nil {
+					metadata[checksum.PartStateMetadataKey] = encoded
+					if hasPartState && partKey != checksum.PartStateMetadataKey {
+						delete(metadata, partKey)
+					}
+					return nil
+				}
+			}
+		}
+		if hasPartState {
+			delete(metadata, partKey)
+		}
+	case checksum.COMPOSITE:
+		if final.Algorithm.SupportsFullObject() && stateValid && state.Algorithm == final.Algorithm && partStateCoversObject(state, logicalSize) {
+			combined, combineErr := final.Algorithm.FullObject(state.Parts)
+			if combineErr == nil {
+				encodedChecksum, encodeErr := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
+					Algorithm: final.Algorithm, Type: checksum.FULL_OBJECT, Digest: combined,
+				})
+				raw, decodeErr := final.Algorithm.Decode(combined)
+				if encodeErr == nil && decodeErr == nil {
+					if encodedState, stateErr := encodeSinglePartState(final.Algorithm, logicalSize, raw); stateErr == nil {
+						if checksumKey != checksum.ChecksumMetadataKey {
+							delete(metadata, checksumKey)
+						}
+						metadata[checksum.ChecksumMetadataKey] = encodedChecksum
+						if hasPartState && partKey != checksum.PartStateMetadataKey {
+							delete(metadata, partKey)
+						}
+						metadata[checksum.PartStateMetadataKey] = encodedState
+						return nil
+					}
+				}
+			}
+		}
+		// Never relabel a COMPOSITE value as FULL_OBJECT without recomputation.
+		delete(metadata, checksumKey)
+		if hasPartState {
+			delete(metadata, partKey)
+		}
+	}
+	return nil
+}
+
+func singlePartStateMatches(state checksum.PartState, algorithm checksum.Algorithm, kind checksum.ChecksumType, logicalSize int64) bool {
+	return state.Algorithm == algorithm && state.Type == kind && len(state.Parts) == 1 &&
+		state.Parts[0].Number == 1 && (logicalSize < 0 || state.Parts[0].Size == logicalSize)
+}
+
+func partStateCoversObject(state checksum.PartState, logicalSize int64) bool {
+	if len(state.Parts) == 0 || logicalSize < 0 {
+		return false
+	}
+	var total int64
+	for index, part := range state.Parts {
+		if part.Number != index+1 || part.Size < 0 || part.Size > logicalSize-total {
+			return false
+		}
+		total += part.Size
+	}
+	return total == logicalSize
+}
+
+func encodeSinglePartState(algorithm checksum.Algorithm, logicalSize int64, rawDigest []byte) (string, error) {
+	return checksum.EncodePartState(checksum.PartState{
+		Algorithm: algorithm,
+		Type:      checksum.FULL_OBJECT,
+		Parts:     []checksum.PartChecksum{{Number: 1, Size: logicalSize, Digest: rawDigest}},
+	})
+}
+
+// EnsureFreshUploadIdentity gives a cross-object copy its own upload identity
+// when no authoritative destination identity is already present.
+func EnsureFreshUploadIdentity(metadata map[string]string, bucket, object, versionID string, nullVersion bool, initiated time.Time, storageClass string) error {
+	if metadata == nil {
+		return nil
+	}
+	if key, ok := findMetadataKey(metadata, checksum.UploadIdentityMetadataKey); ok {
+		if identity, err := checksum.DecodeUploadIdentity(metadata[key]); err == nil && identity.Completed && identity.Bucket == bucket && identity.Object == object {
+			return nil
+		}
+		delete(metadata, key)
+	}
+	if initiated.IsZero() {
+		initiated = types.UTCNow()
+	}
+	initiated = initiated.UTC()
+	encoded, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
+		UploadID:     types.MustGetUUID(),
+		Bucket:       bucket,
+		Object:       object,
+		VersionID:    versionID,
+		NullVersion:  nullVersion,
+		Initiated:    initiated,
+		StorageClass: storageClass,
+		Completed:    true,
+	})
+	if err != nil {
+		return err
+	}
+	metadata[checksum.UploadIdentityMetadataKey] = encoded
+	return nil
+}
+
+// BindUploadIdentityVersion fills the frozen destination version ID into a
+// fresh completed copy identity after storage allocates it.
+func BindUploadIdentityVersion(metadata map[string]string, bucket, object, versionID string, nullVersion bool) error {
+	if metadata == nil {
+		return nil
+	}
+	key, ok := findMetadataKey(metadata, checksum.UploadIdentityMetadataKey)
+	if !ok {
+		return nil
+	}
+	identity, err := checksum.DecodeUploadIdentity(metadata[key])
+	if err != nil {
+		return err
+	}
+	if !identity.Completed || identity.Bucket != bucket || identity.Object != object || identity.VersionID != "" {
+		return nil
+	}
+	if nullVersion || versionID == types.NullVersionID {
+		identity.VersionID = types.NullVersionID
+		identity.NullVersion = true
+	} else if versionID != "" {
+		identity.VersionID = versionID
+		identity.NullVersion = false
+	}
+	encoded, err := checksum.EncodeUploadIdentity(identity)
+	if err != nil {
+		return err
+	}
+	metadata[key] = encoded
+	return nil
+}
+
+// LogicalCopySize returns the logical size available from copy metadata without
+// importing the crypto package into the filesystem engine. Negative means the
+// metadata describes an encrypted representation whose physical size differs.
+func LogicalCopySize(info types.ObjectInfo) int64 {
+	if raw := copyMetadataValueFold(info.UserDefined, types.ReservedMetadataPrefix+"actual-size"); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			return parsed
+		}
+		return -1
+	}
+	for key := range info.UserDefined {
+		lower := strings.ToLower(key)
+		if strings.Contains(lower, "server-side-encryption") || strings.Contains(lower, "encrypted-multipart") {
+			return -1
+		}
+	}
+	return info.Size
+}
+
+func copyMetadataValueFold(metadata map[string]string, name string) string {
+	for key, value := range metadata {
+		if strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return ""
+}

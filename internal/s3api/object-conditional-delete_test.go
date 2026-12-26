@@ -333,7 +333,6 @@ func TestConditionalDeleteLockedScope(t *testing.T) {
 		name string
 		opts types.ObjectOptions
 	}{
-		{"wildcard", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{Any: true}}},
 		{"create-only", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "etag"}, RequireNewObject: true}},
 		{"create-only-without-match", types.ObjectOptions{RequireNewObject: true}},
 		{"explicit-version", types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: "etag"}, VersionID: "null"}},
@@ -439,8 +438,8 @@ func TestConditionalDeleteProtectedObjects(t *testing.T) {
 				}
 				response = httptest.NewRecorder()
 				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodDelete, target, "", credentials, http.Header{xhttp.IfMatch: {info.ETag}}))
-				if response.Code != http.StatusNotFound {
-					t.Fatalf("current delete marker satisfied a content condition: %d %s", response.Code, response.Body.String())
+				if response.Code != http.StatusPreconditionFailed {
+					t.Fatalf("current delete marker content condition = %d, want 412: %s", response.Code, response.Body.String())
 				}
 			})
 		}
