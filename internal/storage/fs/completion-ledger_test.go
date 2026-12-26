@@ -5,6 +5,7 @@ package fs
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"runtime"
 	"testing"
@@ -384,4 +385,85 @@ func TestFSCompletedLedgerLifecycleCleanup(t *testing.T) {
 			multipartIdentityReader(t, 2, checksum.CRC64NVME, []byte("part"), nil, int64(len("part"))), types.ObjectOptions{})
 		assertFSInvalidUploadID(t, "PutObjectPart on live ledger-completed snapshot", err)
 	})
+}
+
+func TestFSListObjectsWaitsForPublicationLock(t *testing.T) {
+	obj, root := openGetPartFS(t)
+	ctx := context.Background()
+	const bucket, object = "list-publication", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	oldPayload := []byte("old-object")
+	if _, err := obj.PutObject(ctx, bucket, object,
+		mustGetPutObjReader(t, bytes.NewReader(oldPayload), int64(len(oldPayload)), types.MD5Hash(oldPayload), ""),
+		types.ObjectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	lk := obj.NewNSLock(bucket, object)
+	lockedCtx, err := lk.GetLock(ctx, obj.cfg.OperationTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := true
+	defer func() {
+		if locked {
+			lk.Unlock()
+		}
+	}()
+
+	// Simulate a publication transaction mid-swap: data is replaced before
+	// metadata while the object write lock is held.
+	newPayload := []byte("new-object-with-new-length")
+	if err := os.WriteFile(types.PathJoin(root, bucket, object), newPayload, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	type listResult struct {
+		loi types.ListObjectsInfo
+		err error
+	}
+	done := make(chan listResult, 1)
+	go func() {
+		loi, listErr := obj.ListObjects(lockedCtx, bucket, "", "", "", 100)
+		done <- listResult{loi: loi, err: listErr}
+	}()
+
+	select {
+	case result := <-done:
+		t.Fatalf("listing returned while publication write lock was held: err=%v objects=%+v", result.err, result.loi.Objects)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	newMeta := newFSMetaV1()
+	newMeta.Meta = map[string]string{
+		"etag":         types.MD5Hash(newPayload),
+		"content-type": "application/octet-stream",
+	}
+	metaBytes, err := json.Marshal(newMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFSMetadataAtomic(types.PathJoin(root, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, obj.metaJSONFile), metaBytes); err != nil {
+		t.Fatal(err)
+	}
+	lk.Unlock()
+	locked = false
+
+	select {
+	case result := <-done:
+		if result.err != nil {
+			t.Fatalf("listing failed after publication: %v", result.err)
+		}
+		if len(result.loi.Objects) != 1 {
+			t.Fatalf("listing returned %d objects, want 1: %+v", len(result.loi.Objects), result.loi.Objects)
+		}
+		info := result.loi.Objects[0]
+		if info.Name != object || info.ETag != types.MD5Hash(newPayload) || info.Size != int64(len(newPayload)) {
+			t.Fatalf("listing paired old metadata with new data: info=%+v want etag=%q size=%d", info, types.MD5Hash(newPayload), len(newPayload))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("listing did not finish after publication lock release")
+	}
 }

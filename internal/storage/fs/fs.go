@@ -987,6 +987,13 @@ func (fs *FSObjects) defaultFsJSON(object string) fsMetaV1 {
 }
 
 func (fs *FSObjects) getObjectInfoNoFSLock(ctx context.Context, bucket, object string) (oi types.ObjectInfo, e error) {
+	lk := fs.NewNSLock(bucket, object)
+	lockedCtx, lockErr := lk.GetRLock(ctx, fs.cfg.OperationTimeout)
+	if lockErr != nil {
+		return oi, lockErr
+	}
+	ctx = lockedCtx
+	defer lk.RUnlock()
 	if pending, err := fs.completionMarkerPending(ctx, bucket, object); err != nil {
 		return oi, err
 	} else if pending {
