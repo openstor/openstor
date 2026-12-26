@@ -5,6 +5,7 @@ package s3api
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/xml"
@@ -986,6 +987,165 @@ func TestCopyVersionedMultipartSelfCopyIdentity(t *testing.T) {
 			if readInfo.VersionID != types.NullVersionID {
 				t.Fatalf("null fresh read version = %q, want null", readInfo.VersionID)
 			}
+		})
+	}, nil)
+}
+
+func TestCopyEncryptedSelfCopyREPLACEValidator(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		oldKMS, oldTLS := GlobalKMS, globalIsTLS
+		GlobalKMS, globalIsTLS = conditionalMatchTestKMS(t), true
+		defer func() { GlobalKMS, globalIsTLS = oldKMS, oldTLS }()
+		crcTable := crc32.MakeTable(crc32.Castagnoli)
+		digestOf := func(body []byte) string {
+			h := crc32.New(crcTable)
+			_, _ = h.Write(body)
+			return base64.StdEncoding.EncodeToString(h.Sum(nil))
+		}
+		headerSet := func(values map[string]string) http.Header {
+			headers := http.Header{}
+			for k, v := range values {
+				headers.Set(k, v)
+			}
+			return headers
+		}
+		putEncrypted := func(t *testing.T, key string, body []byte, writeHeaders map[string]string) types.ObjectInfo {
+			t.Helper()
+			headers := map[string]string{
+				amzChecksumAlgorithm:     "CRC32C",
+				checksum.CRC32C.Header(): digestOf(body),
+			}
+			for k, v := range writeHeaders {
+				headers[k] = v
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, objectChecksumWriteRequest(t, getPutObjectURL("", bucket, key), body, credentials, headers))
+			if response.Code != http.StatusOK {
+				t.Fatalf("encrypted source PUT %s = %d: %s", key, response.Code, response.Body.String())
+			}
+			return requireCopyObjectMetadata(t, obj, bucket, key)
+		}
+		read := func(t *testing.T, key string, body []byte, readHeaders map[string]string) string {
+			t.Helper()
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodGet, "http://openstor.test/"+bucket+"/"+key, "", credentials, headerSet(readHeaders)))
+			if response.Code != http.StatusOK {
+				t.Fatalf("encrypted GET %s = %d: %s", key, response.Code, response.Body.String())
+			}
+			if !bytes.Equal(response.Body.Bytes(), body) {
+				t.Fatalf("encrypted GET %s bytes mismatch: %d vs %d", key, response.Body.Len(), len(body))
+			}
+			return conditionalMatchResponseHeader(response.Header(), xhttp.ETag)
+		}
+		verifyPreserved := func(t *testing.T, key string, body []byte, before types.ObjectInfo, beforeVisible string, readHeaders map[string]string) {
+			t.Helper()
+			after := requireCopyObjectMetadata(t, obj, bucket, key)
+			if after.ETag != before.ETag {
+				t.Fatalf("%s stored validator changed: %q -> %q", key, before.ETag, after.ETag)
+			}
+			if after.UserDefined[checksum.ChecksumMetadataKey] != before.UserDefined[checksum.ChecksumMetadataKey] ||
+				after.UserDefined[checksum.PartStateMetadataKey] != before.UserDefined[checksum.PartStateMetadataKey] {
+				t.Fatalf("%s self-copy lost checksum state: before=%v after=%v", key, before.UserDefined, after.UserDefined)
+			}
+			if after.UserDefined["X-Amz-Meta-New"] != "replaced" {
+				t.Fatalf("%s self-copy did not replace metadata: %v", key, after.UserDefined)
+			}
+			if visible := read(t, key, body, readHeaders); visible != beforeVisible {
+				t.Fatalf("%s fresh visible validator changed: %q -> %q", key, beforeVisible, visible)
+			}
+			if _, encrypted := crypto.IsEncrypted(after.UserDefined); !encrypted {
+				t.Fatalf("%s self-copy lost encryption metadata: %v", key, after.UserDefined)
+			}
+		}
+
+		t.Run(backend+"/sse-s3", func(t *testing.T) {
+			key := "encrypted-self-s3-" + strings.ToLower(backend)
+			body := []byte("encrypted sse-s3 self-copy replacement payload")
+			writeHeaders := map[string]string{xhttp.AmzServerSideEncryption: xhttp.AmzEncryptionAES}
+			before := putEncrypted(t, key, body, writeHeaders)
+			if _, encrypted := crypto.IsEncrypted(before.UserDefined); !encrypted || before.ETag == "" {
+				t.Fatalf("SSE-S3 fixture not encrypted: %+v", before)
+			}
+			beforeVisible := read(t, key, body, nil)
+			response := copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, map[string]string{
+				xhttp.AmzCopySource:           "/" + bucket + "/" + key,
+				xhttp.AmzMetadataDirective:    "REPLACE",
+				"X-Amz-Meta-New":              "replaced",
+				xhttp.AmzServerSideEncryption: xhttp.AmzEncryptionAES,
+			})
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("SSE-S3 self-copy REPLACE = %d: %s", response.Code, response.Body.String())
+			}
+			verifyPreserved(t, key, body, before, beforeVisible, nil)
+		})
+
+		t.Run(backend+"/sse-c-same-key", func(t *testing.T) {
+			key := "encrypted-self-ssec-same-" + strings.ToLower(backend)
+			body := []byte("encrypted sse-c self-copy replacement payload")
+			customer := bytes.Repeat([]byte{7}, 32)
+			digest := md5.Sum(customer)
+			ssec := map[string]string{
+				xhttp.AmzServerSideEncryptionCustomerAlgorithm: xhttp.AmzEncryptionAES,
+				xhttp.AmzServerSideEncryptionCustomerKey:       base64.StdEncoding.EncodeToString(customer),
+				xhttp.AmzServerSideEncryptionCustomerKeyMD5:    base64.StdEncoding.EncodeToString(digest[:]),
+			}
+			before := putEncrypted(t, key, body, ssec)
+			if _, encrypted := crypto.IsEncrypted(before.UserDefined); !encrypted || before.ETag == "" {
+				t.Fatalf("SSE-C fixture not encrypted: %+v", before)
+			}
+			beforeVisible := read(t, key, body, ssec)
+			copyHeaders := map[string]string{
+				xhttp.AmzCopySource:                                "/" + bucket + "/" + key,
+				xhttp.AmzMetadataDirective:                         "REPLACE",
+				"X-Amz-Meta-New":                                   "replaced",
+				xhttp.AmzServerSideEncryptionCopyCustomerAlgorithm: xhttp.AmzEncryptionAES,
+				xhttp.AmzServerSideEncryptionCopyCustomerKey:       ssec[xhttp.AmzServerSideEncryptionCustomerKey],
+				xhttp.AmzServerSideEncryptionCopyCustomerKeyMD5:    ssec[xhttp.AmzServerSideEncryptionCustomerKeyMD5],
+			}
+			for k, v := range ssec {
+				copyHeaders[k] = v
+			}
+			response := copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, copyHeaders)
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("SSE-C self-copy REPLACE = %d: %s", response.Code, response.Body.String())
+			}
+			verifyPreserved(t, key, body, before, beforeVisible, ssec)
+		})
+
+		t.Run(backend+"/sse-c-rotated-key", func(t *testing.T) {
+			key := "encrypted-self-ssec-rotate-" + strings.ToLower(backend)
+			body := []byte("encrypted sse-c rotated key self-copy payload")
+			oldCustomer := bytes.Repeat([]byte{7}, 32)
+			newCustomer := bytes.Repeat([]byte{9}, 32)
+			oldDigest, newDigest := md5.Sum(oldCustomer), md5.Sum(newCustomer)
+			oldHeaders := map[string]string{
+				xhttp.AmzServerSideEncryptionCustomerAlgorithm: xhttp.AmzEncryptionAES,
+				xhttp.AmzServerSideEncryptionCustomerKey:       base64.StdEncoding.EncodeToString(oldCustomer),
+				xhttp.AmzServerSideEncryptionCustomerKeyMD5:    base64.StdEncoding.EncodeToString(oldDigest[:]),
+			}
+			newHeaders := map[string]string{
+				xhttp.AmzServerSideEncryptionCustomerAlgorithm: xhttp.AmzEncryptionAES,
+				xhttp.AmzServerSideEncryptionCustomerKey:       base64.StdEncoding.EncodeToString(newCustomer),
+				xhttp.AmzServerSideEncryptionCustomerKeyMD5:    base64.StdEncoding.EncodeToString(newDigest[:]),
+			}
+			before := putEncrypted(t, key, body, oldHeaders)
+			beforeVisible := read(t, key, body, oldHeaders)
+			copyHeaders := map[string]string{
+				xhttp.AmzCopySource:                                "/" + bucket + "/" + key,
+				xhttp.AmzMetadataDirective:                         "REPLACE",
+				"X-Amz-Meta-New":                                   "replaced",
+				xhttp.AmzServerSideEncryptionCopyCustomerAlgorithm: xhttp.AmzEncryptionAES,
+				xhttp.AmzServerSideEncryptionCopyCustomerKey:       base64.StdEncoding.EncodeToString(oldCustomer),
+				xhttp.AmzServerSideEncryptionCopyCustomerKeyMD5:    base64.StdEncoding.EncodeToString(oldDigest[:]),
+			}
+			for k, v := range newHeaders {
+				copyHeaders[k] = v
+			}
+			response := copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, copyHeaders)
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("SSE-C rotated self-copy REPLACE = %d: %s", response.Code, response.Body.String())
+			}
+			verifyPreserved(t, key, body, before, beforeVisible, newHeaders)
 		})
 	}, nil)
 }

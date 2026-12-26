@@ -854,9 +854,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		srcInfo.MetadataOnly = true
 	}
 
-	var chStorageClass bool
 	if dstSc != "" {
-		chStorageClass = true
 		srcInfo.MetadataOnly = false
 	}
 
@@ -912,6 +910,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Handle encryption
 	var encMetadata = make(map[string]string)
+	preserveStoredEncryption := false
 	if objectAPI.IsEncryptionSupported() {
 		// Encryption parameters not applicable for this object.
 		if _, ok := crypto.IsEncrypted(srcInfo.UserDefined); !ok && crypto.SSECopy.IsRequested(r.Header) {
@@ -942,33 +941,31 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// If src == dst and either
-		// - the object is encrypted using SSE-C and two different SSE-C keys are present
-		// - the object is encrypted using SSE-S3 and the SSE-S3 header is present
-		// - the object storage class is not changing
-		// then execute a key rotation.
-		if cpSrcDstSame && (sseCopyC && sseC) && !chStorageClass {
-			oldKey, err = api.ParseSSECopyCustomerRequest(r.Header, srcInfo.UserDefined)
-			if err != nil {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-				return
-			}
-
+		// A self-copy that keeps the same encryption kind keeps the same
+		// encrypted representation, object key and stored validator. SSE-C
+		// may re-seal the same object key under a new customer key.
+		sameSSEC := sseCopyC && sseC
+		sameSSES3 := sseCopyS3 && sseS3 && !sseC
+		if cpSrcDstSame && (sameSSEC || sameSSES3) {
 			for k, v := range srcInfo.UserDefined {
 				if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
 					encMetadata[k] = v
 				}
 			}
-
-			// In case of SSE-S3 oldKey and newKey aren't used - the KMS manages the keys.
-			if err = api.rotateKey(oldKey, newKey, srcBucket, srcObject, encMetadata); err != nil {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-				return
+			if sameSSEC {
+				oldKey, err = api.ParseSSECopyCustomerRequest(r.Header, srcInfo.UserDefined)
+				if err != nil {
+					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+					return
+				}
+				if err = api.rotateKey(oldKey, newKey, srcBucket, srcObject, encMetadata); err != nil {
+					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+					return
+				}
+				srcInfo.KeyRotation = true
 			}
-
-			// Since we are rotating the keys, make sure to update the metadata.
 			srcInfo.MetadataOnly = true
-			srcInfo.KeyRotation = true
+			preserveStoredEncryption = true
 		} else {
 			if isSourceEncrypted || isTargetEncrypted {
 				// We are not only copying just metadata instead
@@ -1091,7 +1088,8 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	applyCopyChecksumMetadata(srcInfo.UserDefined, sourceMetadata, copyChecksumPlan)
-	if cpSrcDstSame && !objectEncryption && !crypto.IsSourceEncrypted(sourceMetadata) && dstOpts.CopySourceExpected != nil {
+	if cpSrcDstSame && dstOpts.CopySourceExpected != nil &&
+		((!objectEncryption && !crypto.IsSourceEncrypted(sourceMetadata)) || preserveStoredEncryption) {
 		// A self-copy preserves the stored validator because logical identity
 		// and bytes are unchanged, even when the physical representation changes.
 		srcInfo.UserDefined["etag"] = dstOpts.CopySourceExpected.ETag
