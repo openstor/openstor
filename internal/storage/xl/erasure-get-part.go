@@ -169,12 +169,20 @@ func (er ErasureObjects) getObjectPartInProgress(ctx context.Context, bucket, ob
 	syntheticFI.Parts = []types.ObjectPartInfo{selected}
 	syntheticFI.Size = selected.Size
 	pr, pw := io.Pipe()
+	producerDone := make(chan struct{})
 	go func() {
+		defer close(producerDone)
 		readErr := er.getObjectWithFileInfo(ctx, types.OpenStorMetaMultipartBucket, uploadIDPath, off, length, pw, syntheticFI, partsMetadata, onlineDisks)
 		pw.CloseWithError(readErr)
 	}()
-	reader, err := readerFn(pr, http.Header{}, nil, func() { _ = pr.Close() })
+	var stopOnce sync.Once
+	stopProducer := func() {
+		stopOnce.Do(func() { _ = pr.Close() })
+		<-producerDone
+	}
+	reader, err := readerFn(pr, http.Header{}, nil, stopProducer)
 	if err != nil {
+		stopProducer()
 		return nil, true, err
 	}
 	partOwned = true
@@ -324,12 +332,20 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 		return nil, true, err
 	}
 	pr, pw := io.Pipe()
+	producerDone := make(chan struct{})
 	go func() {
+		defer close(producerDone)
 		readErr := er.getObjectWithFileInfo(ctx, bucket, object, off, length, pw, fi, metaArr, onlineDisks)
 		pw.CloseWithError(readErr)
 	}()
-	reader, err := readerFn(pr, http.Header{}, nil, func() { _ = pr.Close() })
+	var stopOnce sync.Once
+	stopProducer := func() {
+		stopOnce.Do(func() { _ = pr.Close() })
+		<-producerDone
+	}
+	reader, err := readerFn(pr, http.Header{}, nil, stopProducer)
 	if err != nil {
+		stopProducer()
 		return nil, true, err
 	}
 	owned = true

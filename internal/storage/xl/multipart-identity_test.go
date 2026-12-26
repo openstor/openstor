@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/config/storageclass"
+	"github.com/openstor/openstor/internal/s3api"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/dsync"
@@ -44,6 +45,11 @@ func multipartIdentityXLCases() []multipartIdentityXLCase {
 
 func openMultipartIdentityXL(t *testing.T, roots []string) types.ObjectLayer {
 	t.Helper()
+	return openMultipartIdentityXLWith(t, roots, nil, false)
+}
+
+func openMultipartIdentityXLWith(t *testing.T, roots []string, wrapStorage func(types.StorageAPI) types.StorageAPI, productionReader bool) types.ObjectLayer {
+	t.Helper()
 	endpoints := mustGetNewEndpoints(roots...)
 	pools := types.EndpointServerPools{{SetCount: 1, DrivesPerSet: len(roots), Endpoints: endpoints}}
 	cfg := Config{
@@ -59,7 +65,11 @@ func openMultipartIdentityXL(t *testing.T, roots []string) types.ObjectLayer {
 			if err != nil {
 				return nil, err
 			}
-			return NewXLStorageDiskIDCheck(storage, rt), nil
+			api := types.StorageAPI(NewXLStorageDiskIDCheck(storage, rt))
+			if wrapStorage != nil {
+				api = wrapStorage(api)
+			}
+			return api, nil
 		},
 		NewLockAPI:      func(types.Endpoint) dsync.NetLocker { return rt.LocalLockServer },
 		LocalLockServer: storagelock.NewLocalLocker(""), SaveBucketMetadata: func(context.Context, types.ObjectLayer, string, types.BucketOptions) error { return nil },
@@ -115,6 +125,12 @@ func openMultipartIdentityXL(t *testing.T, roots []string) types.ObjectLayer {
 			}
 			return fn, off, length, nil
 		},
+	}
+	if productionReader {
+		handler := s3api.NewHandler(s3api.Deps{})
+		deps.NewGetObjectReader = func(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {
+			return handler.NewGetObjectReader(rs, oi, opts, cleanUpFns...)
+		}
 	}
 	rt = NewRuntime(cfg, deps)
 	obj, err := rt.newErasureServerPools(context.Background(), pools)
