@@ -523,6 +523,20 @@ func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
 			Parts: []checksum.PartChecksum{{Number: 1, Size: 8, Digest: singleRawDigest}},
 		}))
 
+		completedIdentity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
+			UploadID: "completed-single-part-upload", Bucket: "bucket", Object: "object",
+			Initiated: time.Now().UTC().Add(-time.Hour), Completed: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		missingCompletedSinglePart := objectAttributesCraftedInfo(t, nil, &checksum.ChecksumMetadata{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT, Digest: singleMetaDigest,
+		}, nil)
+		missingCompletedSinglePart.Size = 9
+		missingCompletedSinglePart.UserDefined[checksum.UploadIdentityMetadataKey] = completedIdentity
+		add("missing-state-full-object-completed-upload-identity-no-boundaries", missingCompletedSinglePart)
+
 		physicalSingleWhole := []types.ObjectPartInfo{{Number: 1, Size: 24, ActualSize: 24}}
 		preservedIdentity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
 			UploadID: "preserved-logical-parts-upload", Bucket: "bucket", Object: "object",
@@ -556,6 +570,11 @@ func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
 		})
 		validNoBoundaries.Size = 9
 		infos["state-valid-single-part-full-object-no-boundaries"] = validNoBoundaries
+		ordinarySinglePut := objectAttributesCraftedInfo(t, nil, &checksum.ChecksumMetadata{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT, Digest: singleMetaDigest,
+		}, nil)
+		ordinarySinglePut.Size = 9
+		infos["state-valid-ordinary-single-put-no-boundaries"] = ordinarySinglePut
 
 		useObjectAttributesLayer(t, &objectAttributesStubLayer{
 			ObjectLayer: obj,
@@ -606,6 +625,24 @@ func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
 			}
 			if wire.ObjectSize == nil || *wire.ObjectSize != 9 {
 				t.Fatalf("single-part no-boundary ObjectSize = %v, want 9", wire.ObjectSize)
+			}
+		})
+
+		t.Run(backend+"/valid-ordinary-single-put-no-boundaries", func(t *testing.T) {
+			key := "state-valid-ordinary-single-put-no-boundaries"
+			response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, objectAttributesHeaders("Checksum,ObjectParts,ObjectSize")))
+			wire := decodeObjectAttributesWire(t, response)
+			if wire.Checksum == nil || wire.Checksum.ChecksumType != "FULL_OBJECT" ||
+				wire.Checksum.ChecksumCRC32C != singleMetaDigest {
+				t.Fatalf("ordinary single-put checksum = %+v, want %q", wire.Checksum, singleMetaDigest)
+			}
+			if wire.ObjectParts == nil || wire.ObjectParts.PartsCount != 0 {
+				t.Fatalf("ordinary single-put ObjectParts = %+v", wire.ObjectParts)
+			}
+			if wire.ObjectSize == nil || *wire.ObjectSize != 9 {
+				t.Fatalf("ordinary single-put ObjectSize = %v, want 9", wire.ObjectSize)
 			}
 		})
 	}, nil)

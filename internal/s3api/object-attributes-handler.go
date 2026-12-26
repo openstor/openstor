@@ -519,11 +519,16 @@ func objectAttributesChecksumState(objInfo types.ObjectInfo, rawPartState string
 			if part.Number != 1 || objectAttributesPartSize(objInfo, part) != logicalSize {
 				return nil, nil, errObjectAttributesChecksumMismatch
 			}
-			if metadata.Algorithm.SupportsFullObject() &&
-				copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
-				return nil, nil, errObjectAttributesChecksumMismatch
-			}
-			return map[int]string{part.Number: metadata.Digest}, objInfo.Parts, nil
+		}
+		// A completed upload identity can only belong to a checksummed
+		// multipart destination (or a converted single-part copy), so missing
+		// part state fails closed even when the backend persists no boundaries.
+		if metadata.Algorithm.SupportsFullObject() &&
+			copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
+			return nil, nil, errObjectAttributesChecksumMismatch
+		}
+		if len(objInfo.Parts) == 1 {
+			return map[int]string{objInfo.Parts[0].Number: metadata.Digest}, objInfo.Parts, nil
 		}
 		return map[int]string{}, objInfo.Parts, nil
 	default:
