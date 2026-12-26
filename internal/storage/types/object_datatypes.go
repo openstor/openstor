@@ -221,6 +221,13 @@ type ReplicateObjectInfo struct {
 	RetryCount uint32
 }
 
+// MultipartInitiation is the immutable identity allocated when an upload starts.
+type MultipartInitiation struct {
+	UploadID  string
+	VersionID string
+	Initiated time.Time
+}
+
 // MultipartInfo captures metadata information about the uploadId
 // this data structure is used primarily for some internal purposes
 // for verifying upload type such as was the upload
@@ -239,6 +246,9 @@ type MultipartInfo struct {
 	// Date and time at which the multipart upload was initiated.
 	Initiated time.Time
 
+	// Version ID selected and frozen when the upload was initiated.
+	VersionID string
+
 	// Any metadata set during InitMultipartUpload, including encryption headers.
 	UserDefined map[string]string
 }
@@ -253,6 +263,13 @@ type ListPartsInfo struct {
 
 	// Upload ID identifying the multipart upload whose parts are being listed.
 	UploadID string
+
+	// Version ID selected and frozen when the upload was initiated.
+	VersionID string
+
+	// Checksum algorithm and type selected when the upload was initiated.
+	ChecksumAlgorithm string
+	ChecksumType      string
 
 	// The class of storage used to store the object.
 	StorageClass string
@@ -443,6 +460,14 @@ type PartInfo struct {
 
 	// Decompressed Size.
 	ActualSize int64
+
+	// Version ID selected and frozen when the upload was initiated.
+	VersionID string
+
+	// Selected-algorithm checksum and its initiation-time algorithm/type.
+	Checksum          string
+	ChecksumAlgorithm string
+	ChecksumType      string
 }
 
 // CompletePart - represents the part that was completed, this is sent by the client
@@ -454,6 +479,36 @@ type CompletePart struct {
 
 	// Entity tag returned when the part was uploaded.
 	ETag string
+
+	ChecksumCRC32     string `xml:"ChecksumCRC32,omitempty"`
+	ChecksumCRC32C    string `xml:"ChecksumCRC32C,omitempty"`
+	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
+	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
+	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
+	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
+}
+
+// ChecksumDigests returns every supplied additional-checksum XML value keyed
+// by its protocol header name. Storage validates the selection against the
+// algorithm frozen at initiation.
+func (p CompletePart) ChecksumDigests() map[string]string {
+	values := make(map[string]string, 1)
+	for header, value := range map[string]string{
+		"x-amz-checksum-crc32": p.ChecksumCRC32, "x-amz-checksum-crc32c": p.ChecksumCRC32C,
+		"x-amz-checksum-crc64nvme": p.ChecksumCRC64NVME, "x-amz-checksum-sha1": p.ChecksumSHA1,
+		"x-amz-checksum-sha256": p.ChecksumSHA256, "x-amz-checksum-sha512": p.ChecksumSHA512,
+		"x-amz-checksum-md5": p.ChecksumMD5, "x-amz-checksum-xxhash3": p.ChecksumXXHASH3,
+		"x-amz-checksum-xxhash64": p.ChecksumXXHASH64, "x-amz-checksum-xxhash128": p.ChecksumXXHASH128,
+	} {
+		if value != "" {
+			values[header] = value
+		}
+	}
+	return values
 }
 
 // CompletedParts - is a collection satisfying sort.Interface.

@@ -128,19 +128,20 @@ func TestIfMatchBackendWrites(t *testing.T) {
 			t.Run("multipart-rechecks-target-and-can-retry", func(t *testing.T) {
 				const key = "multipart"
 				old := put(t, key, "original", types.ObjectOptions{})
-				id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
+				initiation, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
+				id := initiation.UploadID
 				if err != nil {
 					t.Fatal(err)
 				}
-				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, "multipart body"), types.ObjectOptions{})
+				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, mustGetMultipartPutObjReader(t, 1, bytes.NewBufferString("multipart body"), int64(len("multipart body")), "", "", nil), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				unused, err := obj.PutObjectPart(ctx, bucket, key, id, 2, ifMatchBackendReader(t, "unused part"), types.ObjectOptions{})
+				unused, err := obj.PutObjectPart(ctx, bucket, key, id, 2, mustGetMultipartPutObjReader(t, 2, bytes.NewBufferString("unused part"), int64(len("unused part")), "", "", nil), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag}}
+				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag, ChecksumCRC64NVME: part.Checksum}}
 				fresh := put(t, key, "intervening write", types.ObjectOptions{})
 				if _, err = obj.CompleteMultipartUpload(ctx, bucket, key, id, parts, match(old.ETag)); !types.IsErrPreconditionFailed(err) {
 					t.Fatalf("stale multipart completion: %v", err)
@@ -162,15 +163,16 @@ func TestIfMatchBackendWrites(t *testing.T) {
 			t.Run("multipart-competes-with-conditional-put", func(t *testing.T) {
 				const key = "multipart-race"
 				old := put(t, key, "original", types.ObjectOptions{})
-				id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
+				initiation, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
+				id := initiation.UploadID
 				if err != nil {
 					t.Fatal(err)
 				}
-				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, "multipart winner"), types.ObjectOptions{})
+				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, mustGetMultipartPutObjReader(t, 1, bytes.NewBufferString("multipart winner"), int64(len("multipart winner")), "", "", nil), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag}}
+				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag, ChecksumCRC64NVME: part.Checksum}}
 				putReader := ifMatchBackendReader(t, "put winner")
 				start := make(chan struct{})
 				putDone, completeDone := make(chan error, 1), make(chan error, 1)
@@ -206,15 +208,16 @@ func TestIfMatchBackendWrites(t *testing.T) {
 				const key = "duplicate-multipart"
 				const body = "completed exactly once"
 				put(t, key, "existing object", types.ObjectOptions{})
-				id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
+				initiation, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
+				id := initiation.UploadID
 				if err != nil {
 					t.Fatal(err)
 				}
-				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, ifMatchBackendReader(t, body), types.ObjectOptions{})
+				part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, mustGetMultipartPutObjReader(t, 1, bytes.NewBufferString(body), int64(len(body)), "", "", nil), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag}}
+				parts := []types.CompletePart{{PartNumber: 1, ETag: part.ETag, ChecksumCRC64NVME: part.Checksum}}
 				type completion struct {
 					info types.ObjectInfo
 					err  error

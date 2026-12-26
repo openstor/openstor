@@ -1057,7 +1057,7 @@ func (s *ErasureSets) ListMultipartUploads(ctx context.Context, bucket, prefix, 
 }
 
 // Initiate a new multipart upload on a hashedSet based on object name.
-func (s *ErasureSets) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (uploadID string, err error) {
+func (s *ErasureSets) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (initiation types.MultipartInitiation, err error) {
 	set := s.GetHashedSet(object)
 	auditObjectErasureSet(ctx, object, set)
 	return set.NewMultipartUpload(ctx, bucket, object, opts)
@@ -1068,7 +1068,11 @@ func (s *ErasureSets) CopyObjectPart(ctx context.Context, _, _, destBucket, dest
 	_ int64, _ int64, srcInfo types.ObjectInfo, _, dstOpts types.ObjectOptions) (partInfo types.PartInfo, err error) {
 	destSet := s.GetHashedSet(destObject)
 	auditObjectErasureSet(ctx, destObject, destSet)
-	return destSet.PutObjectPart(ctx, destBucket, destObject, uploadID, partID, types.NewPutObjReader(srcInfo.Reader), dstOpts)
+	reader := srcInfo.PutObjReader
+	if reader == nil {
+		reader = types.NewPutObjReader(srcInfo.Reader)
+	}
+	return destSet.PutObjectPart(ctx, destBucket, destObject, uploadID, partID, reader, dstOpts)
 }
 
 // PutObjectPart - writes part of an object to hashedSet based on the object name.

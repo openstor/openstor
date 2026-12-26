@@ -88,3 +88,12 @@ var ErrIAMNotInitialized = errors.New("IAM sub-system is being initialized, plea
 
 // error returned when upload id not found
 var ErrUploadIDNotFound = errors.New("Specified Upload ID is not found")
+
+// ConditionalRequestConflictError identifies a stale suspended-null multipart completion.
+type ConditionalRequestConflictError string
+
+// Error returns the storage conflict description.
+func (e ConditionalRequestConflictError) Error() string { return string(e) }
+
+// ErrConditionalRequestConflict rejects a stale suspended-null multipart completion.
+const ErrConditionalRequestConflict ConditionalRequestConflictError = "conditional request conflict"

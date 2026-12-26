@@ -41,13 +41,13 @@ func TestIfMatchReviewAuthorizesStoredTagsForBothActions(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						part, err := obj.PutObjectPart(ctx, bucket, key, id, 1, mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", ""), types.ObjectOptions{})
+						part, err := obj.PutObjectPart(ctx, bucket, key, id.UploadID, 1, mustGetMultipartPutObjReader(t, 1, strings.NewReader(body), int64(len(body)), "", "", nil), types.ObjectOptions{})
 						if err != nil {
 							t.Fatal(err)
 						}
 						method = http.MethodPost
-						target = getCompleteMultipartUploadURL("http://openstor.test", bucket, key, id)
-						body = fmt.Sprintf(`<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"%s"</ETag></Part></CompleteMultipartUpload>`, part.ETag)
+						target = getCompleteMultipartUploadURL("http://openstor.test", bucket, key, id.UploadID)
+						body = fmt.Sprintf(`<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"%s"</ETag><ChecksumCRC64NVME>%s</ChecksumCRC64NVME></Part></CompleteMultipartUpload>`, part.ETag, part.Checksum)
 					}
 					response := httptest.NewRecorder()
 					router.ServeHTTP(response, conditionalMatchRequest(t, signature, method, target, body, user, http.Header{xhttp.IfMatch: {info.ETag}}))

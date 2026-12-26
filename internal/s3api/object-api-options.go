@@ -352,9 +352,9 @@ func (s3 *Handler) putOpts(ctx context.Context, r *http.Request, bucket, object 
 		}
 	}
 	mtimeStr := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceMTime))
-	mtime := types.UTCNow()
+	var mtime time.Time
 	if mtimeStr != "" {
-		mtime, err = time.Parse(time.RFC3339, mtimeStr)
+		mtime, err = time.Parse(time.RFC3339Nano, mtimeStr)
 		if err != nil {
 			return opts, types.InvalidArgument{
 				Bucket: bucket,
@@ -380,6 +380,7 @@ func (s3 *Handler) putOpts(ctx context.Context, r *http.Request, bucket, object 
 	}
 	opts.VersionID = vid
 	opts.Versioned = versioned
+	opts.VersionSuspended = s3.Bucket.Versioning.Suspended(bucket)
 	opts.MTime = mtime
 	return opts, nil
 }

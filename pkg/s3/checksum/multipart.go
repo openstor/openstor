@@ -18,6 +18,7 @@
 package checksum
 
 import (
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"math/bits"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/klauspost/crc32"
 )
@@ -98,6 +100,114 @@ func (a Algorithm) FullObject(parts []PartChecksum) (string, error) {
 	default:
 		return "", fmt.Errorf("algorithm %s does not support full-object checksums", a)
 	}
+}
+
+// Finalize selects a consecutive completed-part sequence and derives the
+// object checksum without reading object data. Uploaded parts outside the
+// selected sequence are excluded from both returned state and digest.
+func (s PartState) Finalize(partNumbers []int) (ChecksumMetadata, PartState, error) {
+	if err := validatePartState(s); err != nil {
+		return ChecksumMetadata{}, PartState{}, err
+	}
+	if len(partNumbers) == 0 {
+		return ChecksumMetadata{}, PartState{}, errors.New("no completed parts given")
+	}
+	byNumber := make(map[int]PartChecksum, len(s.Parts))
+	for _, part := range s.Parts {
+		byNumber[part.Number] = part
+	}
+	selected := PartState{Algorithm: s.Algorithm, Type: s.Type, Parts: make([]PartChecksum, len(partNumbers))}
+	for i, number := range partNumbers {
+		if i > 0 && number != partNumbers[i-1]+1 {
+			return ChecksumMetadata{}, PartState{}, fmt.Errorf("completed parts must be consecutive: got part %d after part %d", number, partNumbers[i-1])
+		}
+		part, ok := byNumber[number]
+		if !ok {
+			return ChecksumMetadata{}, PartState{}, fmt.Errorf("completed part %d has no selected-algorithm checksum", number)
+		}
+		selected.Parts[i] = part
+	}
+	var (
+		digest string
+		err    error
+	)
+	switch s.Type {
+	case COMPOSITE:
+		digest, err = s.Algorithm.Composite(selected.Parts)
+	case FULL_OBJECT:
+		digest, err = s.Algorithm.FullObject(selected.Parts)
+	default:
+		err = fmt.Errorf("invalid multipart checksum type %v", s.Type)
+	}
+	if err != nil {
+		return ChecksumMetadata{}, PartState{}, err
+	}
+	return ChecksumMetadata{Algorithm: s.Algorithm, Type: s.Type, Digest: digest}, selected, nil
+}
+
+// ValidatePartDigest requires exactly one valid digest for the selected
+// algorithm. A completion part cannot omit it or select another algorithm.
+func (s PartState) ValidatePartDigest(values map[string]string) error {
+	if len(values) != 1 {
+		return fmt.Errorf("expected exactly one %s part checksum, got %d", s.Algorithm, len(values))
+	}
+	value, ok := values[s.Algorithm.Header()]
+	if !ok {
+		return fmt.Errorf("part checksum must use selected algorithm %s", s.Algorithm)
+	}
+	if _, err := s.Algorithm.Decode(value); err != nil {
+		return fmt.Errorf("invalid %s part checksum: %w", s.Algorithm, err)
+	}
+	return nil
+}
+
+// ValidateFinalDigest compares an optional client-supplied final checksum with
+// the server-calculated value. Composite values may include or omit -N; a
+// supplied suffix must contain only digits and equal the completed part count.
+func ValidateFinalDigest(metadata ChecksumMetadata, supplied string, partCount int) error {
+	if supplied == "" {
+		return nil
+	}
+	if err := validateChecksumMetadata(metadata); err != nil {
+		return err
+	}
+	if partCount <= 0 {
+		return errors.New("invalid completed part count")
+	}
+	wantBase64 := metadata.Digest
+	gotBase64 := supplied
+	if metadata.Type == COMPOSITE {
+		separator := strings.LastIndexByte(wantBase64, '-')
+		wantBase64 = wantBase64[:separator]
+		if separator = strings.LastIndexByte(gotBase64, '-'); separator >= 0 {
+			suffix := gotBase64[separator+1:]
+			if suffix == "" {
+				return errors.New("composite checksum has an empty part count")
+			}
+			for _, digit := range suffix {
+				if digit < '0' || digit > '9' {
+					return fmt.Errorf("invalid composite checksum part count %q", suffix)
+				}
+			}
+			count, err := strconv.Atoi(suffix)
+			if err != nil || count != partCount {
+				return fmt.Errorf("composite checksum part count %q does not match %d", suffix, partCount)
+			}
+			gotBase64 = gotBase64[:separator]
+		}
+	}
+	want, err := metadata.Algorithm.Decode(wantBase64)
+	if err != nil {
+		return err
+	}
+	got, err := metadata.Algorithm.Decode(gotBase64)
+	if err != nil {
+		return err
+	}
+	if subtle.ConstantTimeCompare(want, got) != 1 {
+		return errors.New("final checksum does not match calculated value")
+	}
+	return nil
 }
 
 func (a Algorithm) validateParts(parts []PartChecksum) ([]PartChecksum, error) {

@@ -9,10 +9,12 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/google/uuid"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/osxl"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // XLMetaV2 is the server-domain adapter over the OSXL 1.0 shallow metadata
@@ -394,6 +396,21 @@ func (z *XLMetaV2) AddVersion(fi types.FileInfo) error {
 		return err
 	}
 	entry := osxl.Entry{Header: header, Payload: payload}
+	if version.Type == osxl.ObjectType && fi.VersionID == "" && multipart.NullUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey]) {
+		for _, existing := range staged.Entries {
+			if existing.Header.VersionID != id {
+				continue
+			}
+			current, err := osxl.DecodeEntry(existing)
+			if err != nil {
+				return types.ErrFileCorrupt
+			}
+			if current.Type == osxl.ObjectType && current.Object != nil && current.Object.ModTime > version.Object.ModTime &&
+				!multipart.SameUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey], string(current.Object.MetaSys[checksum.UploadIdentityMetadataKey])) {
+				return types.ErrConditionalRequestConflict
+			}
+		}
+	}
 	replaced := false
 	for i := range staged.Entries {
 		if staged.Entries[i].Header.VersionID == id {

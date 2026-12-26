@@ -31,8 +31,8 @@ func newFSFinalizationUpload(t *testing.T) (*FSObjects, string, string, string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadataPath := types.PathJoin(fs.getUploadIDDir(bucket, object, uploadID), fs.metaJSONFile)
-	return fs, bucket, object, uploadID, metadataPath
+	metadataPath := types.PathJoin(fs.getUploadIDDir(bucket, object, uploadID.UploadID), fs.metaJSONFile)
+	return fs, bucket, object, uploadID.UploadID, metadataPath
 }
 
 func finalizedFSPartReader(t *testing.T, data []byte, finalize func(map[string]string) error) *types.PutObjReader {

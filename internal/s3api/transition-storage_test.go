@@ -824,13 +824,13 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 					data = compressed.Bytes()
 				}
 				raw.Write(data)
-				part, err := obj.PutObjectPart(ctx, bucket, object, upload, i+1, reader(data, int64(len(plain))), types.ObjectOptions{})
+				part, err := obj.PutObjectPart(ctx, bucket, object, upload.UploadID, i+1, mustGetMultipartPutObjReaderLogical(t, i+1, bytes.NewReader(data), int64(len(data)), plain), types.ObjectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
-				completed[i] = types.CompletePart{PartNumber: i + 1, ETag: part.ETag}
+				completed[i] = types.CompletePart{PartNumber: i + 1, ETag: part.ETag, ChecksumCRC64NVME: part.Checksum}
 			}
-			source, err := obj.CompleteMultipartUpload(ctx, bucket, object, upload, completed, types.ObjectOptions{})
+			source, err := obj.CompleteMultipartUpload(ctx, bucket, object, upload.UploadID, completed, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}

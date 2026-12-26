@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // Tests cleanup multipart uploads for filesystem backend.
@@ -64,7 +65,7 @@ func TestFSCleanupMultipartUploadsInRoutine(t *testing.T) {
 	cleanupWg.Wait()
 
 	// Check if upload id was already purged.
-	if err = obj.AbortMultipartUpload(context.Background(), bucketName, objectName, uploadID, types.ObjectOptions{}); err != nil {
+	if err = obj.AbortMultipartUpload(context.Background(), bucketName, objectName, uploadID.UploadID, types.ObjectOptions{}); err != nil {
 		if _, ok := err.(types.InvalidUploadID); !ok {
 			t.Fatal("Unexpected err: ", err)
 		}
@@ -124,7 +125,7 @@ func TestPutObjectPartFaultyDisk(t *testing.T) {
 	newDisk := filepath.Join(os.TempDir(), "openstor-"+nextSuffix())
 	defer os.RemoveAll(newDisk)
 	obj = initFSObjects(newDisk, t)
-	if _, err = obj.PutObjectPart(context.Background(), bucketName, objectName, uploadID, 1, mustGetPutObjReader(t, bytes.NewReader(data), dataLen, md5Hex, sha256sum), types.ObjectOptions{}); err != nil {
+	if _, err = obj.PutObjectPart(context.Background(), bucketName, objectName, uploadID.UploadID, 1, mustGetPutObjReader(t, bytes.NewReader(data), dataLen, md5Hex, sha256sum), types.ObjectOptions{}); err != nil {
 		if !isSameType(err, types.BucketNotFound{}) {
 			t.Fatal("Unexpected error ", err)
 		}
@@ -157,7 +158,7 @@ func TestCompleteMultipartUploadFaultyDisk(t *testing.T) {
 	newDisk := filepath.Join(os.TempDir(), "openstor-"+nextSuffix())
 	defer os.RemoveAll(newDisk)
 	obj = initFSObjects(newDisk, t)
-	if _, err := obj.CompleteMultipartUpload(context.Background(), bucketName, objectName, uploadID, parts, types.ObjectOptions{}); err != nil {
+	if _, err := obj.CompleteMultipartUpload(context.Background(), bucketName, objectName, uploadID.UploadID, parts, types.ObjectOptions{}); err != nil {
 		if !isSameType(err, types.BucketNotFound{}) {
 			t.Fatal("Unexpected error ", err)
 		}
@@ -184,14 +185,13 @@ func TestCompleteMultipartUpload(t *testing.T) {
 		t.Fatal("Unexpected error ", err)
 	}
 
-	md5Hex := types.MD5Hash(data)
-
-	if _, err := obj.PutObjectPart(context.Background(), bucketName, objectName, uploadID, 1, mustGetPutObjReader(t, bytes.NewReader(data), 5, md5Hex, ""), types.ObjectOptions{}); err != nil {
+	part, err := obj.PutObjectPart(context.Background(), bucketName, objectName, uploadID.UploadID, 1, multipartIdentityReader(t, 1, checksum.CRC64NVME, data, nil, int64(len(data))), types.ObjectOptions{})
+	if err != nil {
 		t.Fatal("Unexpected error ", err)
 	}
 
-	parts := []types.CompletePart{{PartNumber: 1, ETag: md5Hex}}
-	if _, err := obj.CompleteMultipartUpload(context.Background(), bucketName, objectName, uploadID, parts, types.ObjectOptions{}); err != nil {
+	parts := []types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}
+	if _, err := obj.CompleteMultipartUpload(context.Background(), bucketName, objectName, uploadID.UploadID, parts, types.ObjectOptions{}); err != nil {
 		t.Fatal("Unexpected error ", err)
 	}
 }
@@ -224,10 +224,10 @@ func TestAbortMultipartUpload(t *testing.T) {
 	md5Hex := types.MD5Hash(data)
 
 	opts := types.ObjectOptions{}
-	if _, err := obj.PutObjectPart(context.Background(), bucketName, objectName, uploadID, 1, mustGetPutObjReader(t, bytes.NewReader(data), 5, md5Hex, ""), opts); err != nil {
+	if _, err := obj.PutObjectPart(context.Background(), bucketName, objectName, uploadID.UploadID, 1, mustGetPutObjReader(t, bytes.NewReader(data), 5, md5Hex, ""), opts); err != nil {
 		t.Fatal("Unexpected error ", err)
 	}
-	if err := obj.AbortMultipartUpload(context.Background(), bucketName, objectName, uploadID, opts); err != nil {
+	if err := obj.AbortMultipartUpload(context.Background(), bucketName, objectName, uploadID.UploadID, opts); err != nil {
 		t.Fatal("Unexpected error ", err)
 	}
 }

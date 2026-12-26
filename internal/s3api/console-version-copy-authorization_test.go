@@ -214,7 +214,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 							query[name] = values
 						}
 					}
-					var uploadID string
+					var uploadID types.MultipartInitiation
 					if operation == "UploadPartCopy" {
 						var err error
 						uploadID, err = obj.NewMultipartUpload(ctx, destination, object, types.ObjectOptions{Versioned: true, VersionID: test.destinationVersion})
@@ -222,7 +222,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 							t.Fatal(err)
 						}
 						query.Set("partNumber", "1")
-						query.Set("uploadId", uploadID)
+						query.Set("uploadId", uploadID.UploadID)
 					}
 					if test.destinationVersion != "" {
 						query.Set("versionId", test.destinationVersion)
@@ -270,7 +270,7 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 							t.Fatalf("want AccessDenied, got %d %s", recorder.Code, recorder.Body.String())
 						}
 						if operation == "UploadPartCopy" {
-							parts, err := obj.ListObjectParts(ctx, destination, object, uploadID, 0, 100, types.ObjectOptions{})
+							parts, err := obj.ListObjectParts(ctx, destination, object, uploadID.UploadID, 0, 100, types.ObjectOptions{})
 							if err != nil || len(parts.Parts) != 0 {
 								t.Fatalf("rejected copy persisted parts: %+v, %v", parts.Parts, err)
 							}
@@ -286,14 +286,14 @@ func testConsoleVersionAuthorizationCopySourceHTTPStorage(obj types.ObjectLayer,
 							if err := xml.Unmarshal(recorder.Body.Bytes(), &response); err != nil || response.ETag == "" {
 								t.Fatalf("invalid successful copy part result: %s, %v", recorder.Body.String(), err)
 							}
-							if _, err := obj.CompleteMultipartUpload(ctx, destination, object, uploadID, []types.CompletePart{{PartNumber: 1, ETag: types.CanonicalizeETag(response.ETag)}}, types.ObjectOptions{Versioned: true, VersionID: test.destinationVersion}); err != nil {
+							if _, err := obj.CompleteMultipartUpload(ctx, destination, object, uploadID.UploadID, []types.CompletePart{{PartNumber: 1, ETag: types.CanonicalizeETag(response.ETag), ChecksumCRC64NVME: response.ChecksumCRC64NVME}}, types.ObjectOptions{Versioned: true, VersionID: test.destinationVersion}); err != nil {
 								t.Fatal(err)
 							}
 						}
 						read(object, want)
 					}
 					if operation == "UploadPartCopy" && want == "" {
-						if err := obj.AbortMultipartUpload(ctx, destination, object, uploadID, types.ObjectOptions{}); err != nil {
+						if err := obj.AbortMultipartUpload(ctx, destination, object, uploadID.UploadID, types.ObjectOptions{}); err != nil {
 							t.Fatal(err)
 						}
 					}

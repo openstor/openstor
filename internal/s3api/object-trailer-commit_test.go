@@ -144,7 +144,7 @@ func TestTrailerMultipartFinalizeMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewMultipartUpload: %v", err)
 			}
-			return uploadID
+			return uploadID.UploadID
 		}
 		listParts := func(t *testing.T, key, uploadID string) []types.PartInfo {
 			t.Helper()
@@ -265,11 +265,10 @@ func TestTrailerMultipartFinalizeMetadata(t *testing.T) {
 		tt.Run("finalized metadata survives reread and completion "+instance, func(t *testing.T) {
 			key := "multipart-persisted-metadata"
 			uploadID := newUpload(t, key)
-			reader := newTrailerCommitReader(t, []byte("abc"), nil)
-			reader.FinalizeMetadata = func(metadata map[string]string) error {
+			reader := mustGetMultipartPutObjReader(t, 1, &trailerCommitReader{data: []byte("abc")}, 3, "", "", func(metadata map[string]string) error {
 				metadata["computed"] = "verified"
 				return nil
-			}
+			})
 			part, err := obj.PutObjectPart(ctx, bucket, key, uploadID, 1, reader, types.ObjectOptions{})
 			if err != nil {
 				t.Fatalf("PutObjectPart: %v", err)
@@ -282,7 +281,7 @@ func TestTrailerMultipartFinalizeMetadata(t *testing.T) {
 				t.Fatalf("metadata lost by post-rename refresh: %v", uploadInfo.UserDefined)
 			}
 			if _, err = obj.CompleteMultipartUpload(ctx, bucket, key, uploadID, []types.CompletePart{
-				{PartNumber: part.PartNumber, ETag: part.ETag},
+				{PartNumber: part.PartNumber, ETag: part.ETag, ChecksumCRC64NVME: part.Checksum},
 			}, types.ObjectOptions{}); err != nil {
 				t.Fatalf("CompleteMultipartUpload: %v", err)
 			}

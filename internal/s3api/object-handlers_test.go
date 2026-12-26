@@ -1493,7 +1493,8 @@ func testAPICopyObjectPartHandlerSanity(obj types.ObjectLayer, instanceType, buc
 	// PutObjectPart API HTTP Handler has to be tested in isolation,
 	// that is without any other handler being registered,
 	// That's why NewMultipartUpload is initiated using ObjectLayer.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
@@ -1540,8 +1541,9 @@ func testAPICopyObjectPartHandlerSanity(obj types.ObjectLayer, instanceType, buc
 		}
 
 		parts = append(parts, types.CompletePart{
-			PartNumber: partNumber,
-			ETag:       types.CanonicalizeETag(resp.ETag),
+			PartNumber:        partNumber,
+			ETag:              types.CanonicalizeETag(resp.ETag),
+			ChecksumCRC64NVME: resp.ChecksumCRC64NVME,
 		})
 	}
 
@@ -1616,7 +1618,8 @@ func testAPICopyObjectPartHandler(obj types.ObjectLayer, instanceType, bucketNam
 	// PutObjectPart API HTTP Handler has to be tested in isolation,
 	// that is without any other handler being registered,
 	// That's why NewMultipartUpload is initiated using ObjectLayer.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
@@ -2488,7 +2491,8 @@ func testAPICompleteMultipartHandler(obj types.ObjectLayer, instanceType, bucket
 
 	for i := 0; i < 2; i++ {
 		// initiate new multipart uploadID.
-		uploadID, err = obj.NewMultipartUpload(context.Background(), bucketName, objectName, opts)
+		initiation, err := obj.NewMultipartUpload(context.Background(), bucketName, objectName, opts)
+		uploadID = initiation.UploadID
 		if err != nil {
 			// Failed to create NewMultipartUpload, abort.
 			t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
@@ -2527,12 +2531,14 @@ func testAPICompleteMultipartHandler(obj types.ObjectLayer, instanceType, bucket
 		{bucketName, objectName, uploadIDs[1], 1, string(validPart), validPartMD5, int64(len(string(validPart)))},
 		{bucketName, objectName, uploadIDs[1], 2, string(validPart), validPartMD5, int64(len(string(validPart)))},
 	}
+	uploadedChecksums := make(map[int]string)
 	// Iterating over creatPartCases to generate multipart chunks.
 	for _, part := range parts {
-		_, err = obj.PutObjectPart(context.Background(), part.bucketName, part.objName, part.uploadID, part.PartID,
-			mustGetPutObjReader(t, strings.NewReader(part.inputReaderData), part.inputDataSize, part.inputMd5, ""), opts)
-		if err != nil {
-			t.Fatalf("%s : %s", instanceType, err)
+		partInfo, putErr := obj.PutObjectPart(context.Background(), part.bucketName, part.objName, part.uploadID, part.PartID,
+			mustGetMultipartPutObjReader(t, part.PartID, strings.NewReader(part.inputReaderData), part.inputDataSize, part.inputMd5, "", nil), opts)
+		uploadedChecksums[part.PartID] = partInfo.Checksum
+		if putErr != nil {
+			t.Fatalf("%s : %s", instanceType, putErr)
 		}
 	}
 	// Parts to be sent as input for CompleteMultipartUpload.
@@ -2571,12 +2577,11 @@ func testAPICompleteMultipartHandler(obj types.ObjectLayer, instanceType, bucket
 			},
 		},
 		// inputParts - 4.
-		// Case with valid part.
-		// Part size greater than 5 MiB.
+		// Case with valid parts.
 		{
 			[]types.CompletePart{
-				{ETag: validPartMD5, PartNumber: 5},
-				{ETag: validPartMD5, PartNumber: 6},
+				{ETag: validPartMD5, PartNumber: 5, ChecksumCRC64NVME: uploadedChecksums[5]},
+				{ETag: validPartMD5, PartNumber: 6, ChecksumCRC64NVME: uploadedChecksums[6]},
 			},
 		},
 
@@ -2585,8 +2590,8 @@ func testAPICompleteMultipartHandler(obj types.ObjectLayer, instanceType, bucket
 		// Part size greater than 5 MiB.
 		{
 			[]types.CompletePart{
-				{ETag: validPartMD5, PartNumber: 1},
-				{ETag: validPartMD5, PartNumber: 2},
+				{ETag: validPartMD5, PartNumber: 1, ChecksumCRC64NVME: uploadedChecksums[1]},
+				{ETag: validPartMD5, PartNumber: 2, ChecksumCRC64NVME: uploadedChecksums[2]},
 			},
 		},
 	}
@@ -2859,7 +2864,8 @@ func testAPIAbortMultipartHandler(obj types.ObjectLayer, instanceType, bucketNam
 
 	for i := 0; i < 2; i++ {
 		// initiate new multipart uploadID.
-		uploadID, err = obj.NewMultipartUpload(context.Background(), bucketName, objectName, opts)
+		initiation, err := obj.NewMultipartUpload(context.Background(), bucketName, objectName, opts)
+		uploadID = initiation.UploadID
 		if err != nil {
 			// Failed to create NewMultipartUpload, abort.
 			t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
@@ -3246,7 +3252,8 @@ func testAPIPutObjectPartHandler(obj types.ObjectLayer, instanceType, bucketName
 	// PutObjectPart API HTTP Handler has to be tested in isolation,
 	// that is without any other handler being registered,
 	// That's why NewMultipartUpload is initiated using ObjectLayer.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)
@@ -3612,7 +3619,8 @@ func testAPIListObjectPartsHandler(obj types.ObjectLayer, instanceType, bucketNa
 	// PutObjectPart API HTTP Handler has to be tested in isolation,
 	// that is without any other handler being registered,
 	// That's why NewMultipartUpload is initiated using ObjectLayer.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucketName, testObject, opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("OpenStor %s : <ERROR>  %s", instanceType, err)

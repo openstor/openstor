@@ -432,12 +432,12 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			part, err := obj.PutObjectPart(ctx, bucket, key, upload, 1, mustGetPutObjReader(t, strings.NewReader("multipart new"), 13, "", ""), types.ObjectOptions{})
+			part, err := obj.PutObjectPart(ctx, bucket, key, upload.UploadID, 1, mustGetMultipartPutObjReader(t, 1, strings.NewReader("multipart new"), 13, "", "", nil), types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			payload := fmt.Sprintf(`<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"%s"</ETag></Part></CompleteMultipartUpload>`, part.ETag)
-			url := getCompleteMultipartUploadURL("http://openstor.test", bucket, key, upload)
+			payload := fmt.Sprintf(`<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"%s"</ETag><ChecksumCRC64NVME>%s</ChecksumCRC64NVME></Part></CompleteMultipartUpload>`, part.ETag, part.Checksum)
+			url := getCompleteMultipartUploadURL("http://openstor.test", bucket, key, upload.UploadID)
 			for _, match := range []string{part.ETag, old.ETag} {
 				response := httptest.NewRecorder()
 				router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodPost, url, payload, credentials, http.Header{xhttp.IfMatch: {match}}))
@@ -498,7 +498,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 							if response.Code != http.StatusOK {
 								t.Fatalf("part %s: %d %s", key, response.Code, response.Body.String())
 							}
-							payload := `<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>` + conditionalMatchResponseHeader(response.Header(), xhttp.ETag) + `</ETag></Part></CompleteMultipartUpload>`
+							payload := `<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>` + conditionalMatchResponseHeader(response.Header(), xhttp.ETag) + `</ETag><ChecksumCRC64NVME>` + conditionalMatchResponseHeader(response.Header(), "x-amz-checksum-crc64nvme") + `</ChecksumCRC64NVME></Part></CompleteMultipartUpload>`
 							partETag := types.CanonicalizeETag(conditionalMatchResponseHeader(response.Header(), xhttp.ETag))
 							listed := httptest.NewRecorder()
 							router.ServeHTTP(listed, conditionalMatchRequest(t, "v4", http.MethodGet, getCompleteMultipartUploadURL("http://openstor.test", bucket, key, created.UploadID), "", credentials, readHeaders))

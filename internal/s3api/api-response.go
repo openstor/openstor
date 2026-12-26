@@ -160,6 +160,17 @@ type Part struct {
 	LastModified string
 	ETag         string
 	Size         int64
+
+	ChecksumCRC32     string `xml:"ChecksumCRC32,omitempty"`
+	ChecksumCRC32C    string `xml:"ChecksumCRC32C,omitempty"`
+	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
+	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
+	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
+	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
 }
 
 // ListPartsResponse - format for list parts response.
@@ -175,6 +186,9 @@ type ListPartsResponse struct {
 
 	// The class of storage used to store the object.
 	StorageClass string
+
+	ChecksumAlgorithm string `xml:",omitempty"`
+	ChecksumType      string `xml:",omitempty"`
 
 	PartNumberMarker     int
 	NextPartNumberMarker int
@@ -240,6 +254,7 @@ func invalidS3Argument(description string) APIError {
 type Upload struct {
 	Key          string
 	UploadID     string `xml:"UploadId"`
+	VersionID    string `xml:"VersionId,omitempty"`
 	Initiator    Initiator
 	Owner        Owner
 	StorageClass string
@@ -338,6 +353,17 @@ type CopyObjectPartResponse struct {
 	XMLName      xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ CopyPartResult" json:"-"`
 	LastModified string   // time string of format "2006-01-02T15:04:05.000Z"
 	ETag         string   // md5sum of the copied object part.
+
+	ChecksumCRC32     string `xml:"ChecksumCRC32,omitempty"`
+	ChecksumCRC32C    string `xml:"ChecksumCRC32C,omitempty"`
+	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
+	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
+	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
+	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
 }
 
 // Initiator inherit from Owner struct, fields are same
@@ -669,6 +695,8 @@ func (s3 *Handler) generateListPartsResponse(partsInfo types.ListPartsInfo, enco
 	listPartsResponse.Key = s3.s3EncodeName(partsInfo.Object, encodingType)
 	listPartsResponse.UploadID = partsInfo.UploadID
 	listPartsResponse.StorageClass = globalOpenStorDefaultStorageClass
+	listPartsResponse.ChecksumAlgorithm = partsInfo.ChecksumAlgorithm
+	listPartsResponse.ChecksumType = partsInfo.ChecksumType
 
 	// Dumb values not meaningful
 	listPartsResponse.Initiator = Initiator{
@@ -691,7 +719,29 @@ func (s3 *Handler) generateListPartsResponse(partsInfo types.ListPartsInfo, enco
 		newPart.PartNumber = part.PartNumber
 		newPart.ETag = "\"" + part.ETag + "\""
 		newPart.Size = part.Size
-		newPart.LastModified = part.LastModified.UTC().Format(iso8601TimeFormat)
+		newPart.LastModified = part.LastModified.UTC().Format(time.RFC3339Nano)
+		switch part.ChecksumAlgorithm {
+		case "CRC32":
+			newPart.ChecksumCRC32 = part.Checksum
+		case "CRC32C":
+			newPart.ChecksumCRC32C = part.Checksum
+		case "CRC64NVME":
+			newPart.ChecksumCRC64NVME = part.Checksum
+		case "SHA1":
+			newPart.ChecksumSHA1 = part.Checksum
+		case "SHA256":
+			newPart.ChecksumSHA256 = part.Checksum
+		case "SHA512":
+			newPart.ChecksumSHA512 = part.Checksum
+		case "MD5":
+			newPart.ChecksumMD5 = part.Checksum
+		case "XXHASH3":
+			newPart.ChecksumXXHASH3 = part.Checksum
+		case "XXHASH64":
+			newPart.ChecksumXXHASH64 = part.Checksum
+		case "XXHASH128":
+			newPart.ChecksumXXHASH128 = part.Checksum
+		}
 		listPartsResponse.Parts[index] = newPart
 	}
 	return listPartsResponse
@@ -720,8 +770,9 @@ func (s3 *Handler) generateListMultipartUploadsResponse(bucket string, multipart
 	for index, upload := range multipartsInfo.Uploads {
 		newUpload := Upload{}
 		newUpload.UploadID = upload.UploadID
+		newUpload.VersionID = upload.VersionID
 		newUpload.Key = s3.s3EncodeName(upload.Object, encodingType)
-		newUpload.Initiated = upload.Initiated.UTC().Format(iso8601TimeFormat)
+		newUpload.Initiated = upload.Initiated.UTC().Format(time.RFC3339Nano)
 		listMultipartUploadsResponse.Uploads[index] = newUpload
 	}
 	return listMultipartUploadsResponse

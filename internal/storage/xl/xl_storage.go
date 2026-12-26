@@ -41,6 +41,7 @@ import (
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -50,6 +51,7 @@ import (
 	"github.com/openstor/openstor/pkg/env"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/osxl"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 const (
@@ -1901,6 +1903,19 @@ func (s *XLStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 			(intent != "" && intent != fi.Metadata[types.TransitionDeleteIntentKey]) ||
 			!types.SameTransitionSource(s.rt.objectInfo(fi, dstVolume, dstPath), &previousInfo) {
 			return types.ErrMethodNotAllowed
+		}
+	}
+
+	if fi.VersionID == "" && multipart.NullUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey]) {
+		current, currentErr := xlMeta.ToFileInfo(dstVolume, dstPath, "")
+		if currentErr == nil && current.VersionID == "" && current.ModTime.After(fi.ModTime) &&
+			!multipart.SameUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey], current.Metadata[checksum.UploadIdentityMetadataKey]) {
+			// Reject before AddVersion or oldDstDataPath cleanup can replace
+			// the newer null generation or move its data to deleted storage.
+			return types.ErrConditionalRequestConflict
+		}
+		if currentErr != nil && currentErr != types.ErrFileNotFound && currentErr != types.ErrFileVersionNotFound {
+			return currentErr
 		}
 	}
 

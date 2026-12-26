@@ -65,6 +65,7 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // TestMain to set up global env.
@@ -191,6 +192,76 @@ func mustGetPutObjReader(t TestErrHandler, data io.Reader, size int64, md5hex, s
 		t.Fatal(err)
 	}
 	return types.NewPutObjReader(hr)
+}
+
+func mustGetMultipartPutObjReader(t TestErrHandler, partNumber int, data io.Reader, size int64, md5hex, sha256hex string, extraFinalize func(map[string]string) error) *types.PutObjReader {
+	t.Helper()
+	hasher := checksum.CRC64NVME.New()
+	reader := mustGetPutObjReader(t, io.TeeReader(data, hasher), size, md5hex, sha256hex)
+	reader.FinalizeMetadata = func(metadata map[string]string) error {
+		state, err := checksum.DecodePartState(metadata[checksum.PartStateMetadataKey])
+		if err != nil {
+			return err
+		}
+		part := checksum.PartChecksum{Number: partNumber, Size: size, Digest: hasher.Sum(nil)}
+		replaced := false
+		for i := range state.Parts {
+			if state.Parts[i].Number == partNumber {
+				state.Parts[i] = part
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			state.Parts = append(state.Parts, part)
+		}
+		encoded, err := checksum.EncodePartState(state)
+		if err != nil {
+			return err
+		}
+		metadata[checksum.PartStateMetadataKey] = encoded
+		if extraFinalize != nil {
+			return extraFinalize(metadata)
+		}
+		return nil
+	}
+	return reader
+}
+
+func mustGetMultipartPutObjReaderLogical(t TestErrHandler, partNumber int, stored io.Reader, storedSize int64, logical []byte) *types.PutObjReader {
+	t.Helper()
+	raw, err := hash.NewReader(stored, storedSize, "", "", int64(len(logical)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := types.NewPutObjReader(raw)
+	hasher := checksum.CRC64NVME.New()
+	_, _ = hasher.Write(logical)
+	reader.FinalizeMetadata = func(metadata map[string]string) error {
+		state, err := checksum.DecodePartState(metadata[checksum.PartStateMetadataKey])
+		if err != nil {
+			return err
+		}
+		part := checksum.PartChecksum{Number: partNumber, Size: int64(len(logical)), Digest: hasher.Sum(nil)}
+		replaced := false
+		for i := range state.Parts {
+			if state.Parts[i].Number == partNumber {
+				state.Parts[i] = part
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			state.Parts = append(state.Parts, part)
+		}
+		encoded, err := checksum.EncodePartState(state)
+		if err != nil {
+			return err
+		}
+		metadata[checksum.PartStateMetadataKey] = encoded
+		return nil
+	}
+	return reader
 }
 
 // calculateSignedChunkLength - calculates the length of the overall stream (data + metadata)
@@ -2192,7 +2263,7 @@ func uploadTestObject(t *testing.T, apiRouter http.Handler, creds auth.Credentia
 				if etag == "" {
 					t.Fatalf("Unexpected empty etag")
 				}
-				cp = append(cp, types.CompletePart{PartNumber: partID, ETag: etag[1 : len(etag)-1]})
+				cp = append(cp, types.CompletePart{PartNumber: partID, ETag: etag[1 : len(etag)-1], ChecksumCRC64NVME: conditionalMatchResponseHeader(header, "x-amz-checksum-crc64nvme")})
 			} else {
 				t.Fatalf("Missing etag header")
 			}

@@ -22,9 +22,10 @@ const (
 )
 
 type objectChecksumSelection struct {
-	algorithm checksum.Algorithm
-	digest    string
-	trailer   bool
+	algorithm    checksum.Algorithm
+	checksumType checksum.ChecksumType
+	digest       string
+	trailer      bool
 }
 
 // checksumDigestHeaders returns all supported additional-checksum header
@@ -119,11 +120,19 @@ func postObjectChecksumRequest(r *http.Request, formValues map[string][]string) 
 }
 
 func parseObjectChecksumSelection(r *http.Request) (objectChecksumSelection, APIErrorCode) {
+	return parseObjectChecksumSelectionForMultipart(r, nil)
+}
+
+func parseObjectChecksumSelectionForMultipart(r *http.Request, state *checksum.PartState) (objectChecksumSelection, APIErrorCode) {
 	digestHeaders, code := checksumDigestHeaders(r.Header)
 	if code != ErrNone {
 		return objectChecksumSelection{}, code
 	}
-	selection := objectChecksumSelection{algorithm: checksum.CRC64NVME}
+	selection := objectChecksumSelection{algorithm: checksum.CRC64NVME, checksumType: checksum.FULL_OBJECT}
+	if state != nil {
+		selection.algorithm = state.Algorithm
+		selection.checksumType = state.Type
+	}
 	if len(digestHeaders) > 1 {
 		return selection, ErrInvalidRequest
 	}
@@ -146,11 +155,18 @@ func parseObjectChecksumSelection(r *http.Request) (objectChecksumSelection, API
 		if len(digestHeaders) == 1 && selection.algorithm != algorithm {
 			return selection, ErrInvalidRequest
 		}
+		if state != nil && selection.algorithm != algorithm {
+			return selection, ErrInvalidRequest
+		}
 		selection.algorithm = algorithm
 	}
 
 	if types := checksumHeaderValues(r.Header, amzChecksumType); len(types) != 0 {
-		if len(types) != 1 || types[0] != checksum.FULL_OBJECT.String() {
+		if len(types) != 1 {
+			return selection, ErrInvalidRequest
+		}
+		selectedType, err := checksum.ParseChecksumType(types[0])
+		if err != nil || selectedType != selection.checksumType {
 			return selection, ErrInvalidRequest
 		}
 	}
@@ -174,7 +190,7 @@ func parseObjectChecksumSelection(r *http.Request) (objectChecksumSelection, API
 		matched := false
 		for _, algorithm := range streamingChecksumAlgorithms {
 			if declared[0] == algorithm.Header() {
-				if selected && algorithm != selection.algorithm {
+				if (selected || state != nil) && algorithm != selection.algorithm {
 					return selection, ErrInvalidRequest
 				}
 				selection.algorithm = algorithm
@@ -191,10 +207,13 @@ func parseObjectChecksumSelection(r *http.Request) (objectChecksumSelection, API
 }
 
 type objectChecksumStream struct {
-	request   *http.Request
-	selection objectChecksumSelection
-	hasher    stdhash.Hash
-	digest    string
+	request     *http.Request
+	selection   objectChecksumSelection
+	hasher      stdhash.Hash
+	digest      string
+	multipart   bool
+	partNumber  int
+	logicalSize int64
 }
 
 func newObjectChecksumStream(r *http.Request, reader io.Reader) (*objectChecksumStream, io.Reader, APIErrorCode) {
@@ -204,6 +223,57 @@ func newObjectChecksumStream(r *http.Request, reader io.Reader) (*objectChecksum
 	}
 	stream := &objectChecksumStream{request: r, selection: selection, hasher: selection.algorithm.New()}
 	return stream, io.TeeReader(reader, stream.hasher), ErrNone
+}
+
+func newMultipartChecksumStream(r *http.Request, reader io.Reader, metadata map[string]string, partNumber int, logicalSize int64) (*objectChecksumStream, io.Reader, APIErrorCode) {
+	var state *checksum.PartState
+	if encoded := metadata[checksum.PartStateMetadataKey]; encoded != "" {
+		decoded, err := checksum.DecodePartState(encoded)
+		if err != nil {
+			return nil, nil, ErrInvalidRequest
+		}
+		state = &decoded
+	}
+	selection, code := parseObjectChecksumSelectionForMultipart(r, state)
+	if code != ErrNone {
+		return nil, nil, code
+	}
+	stream := &objectChecksumStream{
+		request: r, selection: selection, hasher: selection.algorithm.New(),
+		multipart: state != nil, partNumber: partNumber, logicalSize: logicalSize,
+	}
+	return stream, io.TeeReader(reader, stream.hasher), ErrNone
+}
+
+func parseMultipartUploadChecksum(r *http.Request) (checksum.PartState, APIErrorCode) {
+	state := checksum.PartState{Algorithm: checksum.CRC64NVME, Type: checksum.FULL_OBJECT}
+	if digests, code := checksumDigestHeaders(r.Header); code != ErrNone {
+		return state, code
+	} else if len(digests) != 0 {
+		return state, ErrInvalidRequest
+	}
+	algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header)
+	if code != ErrNone {
+		return state, code
+	}
+	if selected {
+		state.Algorithm = algorithm
+	}
+	types := checksumHeaderValues(r.Header, amzChecksumType)
+	if len(types) > 1 {
+		return state, ErrInvalidRequest
+	}
+	if len(types) == 1 {
+		selectedType, err := checksum.ParseChecksumType(types[0])
+		if err != nil {
+			return state, ErrInvalidRequest
+		}
+		state.Type = selectedType
+	}
+	if _, err := checksum.EncodePartState(state); err != nil {
+		return state, ErrInvalidRequest
+	}
+	return state, ErrNone
 }
 
 func (s *objectChecksumStream) finalizeMetadata(metadata map[string]string) error {
@@ -222,6 +292,35 @@ func (s *objectChecksumStream) finalizeMetadata(metadata map[string]string) erro
 			return hashpkg.BadDigest{ExpectedMD5: expected, CalculatedMD5: computed}
 		}
 	}
+	if s.multipart {
+		state, err := checksum.DecodePartState(metadata[checksum.PartStateMetadataKey])
+		if err != nil {
+			return err
+		}
+		if state.Algorithm != s.selection.algorithm || state.Type != s.selection.checksumType {
+			return hashpkg.BadDigest{ExpectedMD5: "multipart checksum selection changed"}
+		}
+		part := checksum.PartChecksum{Number: s.partNumber, Size: s.logicalSize, Digest: hasherSum(s.hasher)}
+		replaced := false
+		for i := range state.Parts {
+			if state.Parts[i].Number == s.partNumber {
+				state.Parts[i] = part
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			state.Parts = append(state.Parts, part)
+		}
+		encoded, err := checksum.EncodePartState(state)
+		if err != nil {
+			return err
+		}
+		metadata[checksum.PartStateMetadataKey] = encoded
+		delete(metadata, checksum.ChecksumMetadataKey)
+		s.digest = computed
+		return nil
+	}
 	encoded, err := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
 		Algorithm: s.selection.algorithm,
 		Type:      checksum.FULL_OBJECT,
@@ -235,10 +334,42 @@ func (s *objectChecksumStream) finalizeMetadata(metadata map[string]string) erro
 	return nil
 }
 
+func hasherSum(hasher stdhash.Hash) []byte {
+	return append([]byte(nil), hasher.Sum(nil)...)
+}
+
 func (s *objectChecksumStream) setResponseHeaders(w http.ResponseWriter) {
 	if s == nil || s.digest == "" {
 		return
 	}
 	w.Header().Set(s.selection.algorithm.Header(), s.digest)
-	w.Header().Set(amzChecksumType, checksum.FULL_OBJECT.String())
+	w.Header().Set(amzChecksumType, s.selection.checksumType.String())
+}
+
+func (s *objectChecksumStream) setCopyPartResponse(response *CopyObjectPartResponse) {
+	if s == nil || s.digest == "" {
+		return
+	}
+	switch s.selection.algorithm {
+	case checksum.CRC32:
+		response.ChecksumCRC32 = s.digest
+	case checksum.CRC32C:
+		response.ChecksumCRC32C = s.digest
+	case checksum.CRC64NVME:
+		response.ChecksumCRC64NVME = s.digest
+	case checksum.SHA1:
+		response.ChecksumSHA1 = s.digest
+	case checksum.SHA256:
+		response.ChecksumSHA256 = s.digest
+	case checksum.SHA512:
+		response.ChecksumSHA512 = s.digest
+	case checksum.MD5:
+		response.ChecksumMD5 = s.digest
+	case checksum.XXHASH3:
+		response.ChecksumXXHASH3 = s.digest
+	case checksum.XXHASH64:
+		response.ChecksumXXHASH64 = s.digest
+	case checksum.XXHASH128:
+		response.ChecksumXXHASH128 = s.digest
+	}
 }

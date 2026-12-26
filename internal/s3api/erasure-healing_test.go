@@ -23,6 +23,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -188,17 +189,19 @@ func TestHealObjectCorrupted(t *testing.T) {
 
 	var uploadedParts []types.CompletePart
 	for _, partID := range []int{2, 1} {
-		pInfo, err1 := objLayer.PutObjectPart(ctx, bucket, object, uploadID, partID, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), opts)
+		pInfo, err1 := objLayer.PutObjectPart(ctx, bucket, object, uploadID.UploadID, partID, mustGetMultipartPutObjReader(t, partID, bytes.NewReader(data), int64(len(data)), "", "", nil), opts)
 		if err1 != nil {
 			t.Fatalf("Failed to upload a part - %v", err1)
 		}
 		uploadedParts = append(uploadedParts, types.CompletePart{
-			PartNumber: pInfo.PartNumber,
-			ETag:       pInfo.ETag,
+			PartNumber:        pInfo.PartNumber,
+			ETag:              pInfo.ETag,
+			ChecksumCRC64NVME: pInfo.Checksum,
 		})
 	}
 
-	_, err = objLayer.CompleteMultipartUpload(ctx, bucket, object, uploadID, uploadedParts, types.ObjectOptions{})
+	sort.Sort(types.CompletedParts(uploadedParts))
+	_, err = objLayer.CompleteMultipartUpload(ctx, bucket, object, uploadID.UploadID, uploadedParts, types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("Failed to complete multipart upload - %v", err)
 	}
@@ -339,13 +342,14 @@ func TestHealObjectErasure(t *testing.T) {
 
 	var uploadedParts []types.CompletePart
 	for _, partID := range []int{2, 1} {
-		pInfo, err1 := obj.PutObjectPart(ctx, bucket, object, uploadID, partID, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), opts)
+		pInfo, err1 := obj.PutObjectPart(ctx, bucket, object, uploadID.UploadID, partID, mustGetMultipartPutObjReader(t, partID, bytes.NewReader(data), int64(len(data)), "", "", nil), opts)
 		if err1 != nil {
 			t.Fatalf("Failed to upload a part - %v", err1)
 		}
 		uploadedParts = append(uploadedParts, types.CompletePart{
-			PartNumber: pInfo.PartNumber,
-			ETag:       pInfo.ETag,
+			PartNumber:        pInfo.PartNumber,
+			ETag:              pInfo.ETag,
+			ChecksumCRC64NVME: pInfo.Checksum,
 		})
 	}
 
@@ -354,7 +358,8 @@ func TestHealObjectErasure(t *testing.T) {
 	er := z.ServerPools[0].Sets[0]
 	firstDisk := er.GetDisks()[0]
 
-	_, err = obj.CompleteMultipartUpload(ctx, bucket, object, uploadID, uploadedParts, types.ObjectOptions{})
+	sort.Sort(types.CompletedParts(uploadedParts))
+	_, err = obj.CompleteMultipartUpload(ctx, bucket, object, uploadID.UploadID, uploadedParts, types.ObjectOptions{})
 	if err != nil {
 		t.Fatalf("Failed to complete multipart upload - %v", err)
 	}

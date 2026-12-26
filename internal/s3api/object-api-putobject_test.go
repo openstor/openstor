@@ -374,7 +374,8 @@ func testObjectAPIMultipartPutObjectStaleFiles(obj types.ObjectLayer, instanceTy
 	}
 	opts := types.ObjectOptions{}
 	// Initiate Multipart Upload on the above created bucket.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucket, object, opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucket, object, opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -386,7 +387,7 @@ func testObjectAPIMultipartPutObjectStaleFiles(obj types.ObjectLayer, instanceTy
 	md5Writer.Write(fiveMBBytes)
 	etag1 := hex.EncodeToString(md5Writer.Sum(nil))
 	sha256sum := ""
-	_, err = obj.PutObjectPart(context.Background(), bucket, object, uploadID, 1, mustGetPutObjReader(t, bytes.NewReader(fiveMBBytes), int64(len(fiveMBBytes)), etag1, sha256sum), opts)
+	part1, err := obj.PutObjectPart(context.Background(), bucket, object, uploadID, 1, mustGetMultipartPutObjReader(t, 1, bytes.NewReader(fiveMBBytes), int64(len(fiveMBBytes)), etag1, sha256sum, nil), opts)
 	if err != nil {
 		// Failed to upload object part, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -397,7 +398,7 @@ func testObjectAPIMultipartPutObjectStaleFiles(obj types.ObjectLayer, instanceTy
 	md5Writer = md5.New()
 	md5Writer.Write(data)
 	etag2 := hex.EncodeToString(md5Writer.Sum(nil))
-	_, err = obj.PutObjectPart(context.Background(), bucket, object, uploadID, 2, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), etag2, sha256sum), opts)
+	part2, err := obj.PutObjectPart(context.Background(), bucket, object, uploadID, 2, mustGetMultipartPutObjReader(t, 2, bytes.NewReader(data), int64(len(data)), etag2, sha256sum, nil), opts)
 	if err != nil {
 		// Failed to upload object part, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -405,8 +406,8 @@ func testObjectAPIMultipartPutObjectStaleFiles(obj types.ObjectLayer, instanceTy
 
 	// Complete multipart.
 	parts := []types.CompletePart{
-		{ETag: etag1, PartNumber: 1},
-		{ETag: etag2, PartNumber: 2},
+		{ETag: etag1, PartNumber: 1, ChecksumCRC64NVME: part1.Checksum},
+		{ETag: etag2, PartNumber: 2, ChecksumCRC64NVME: part2.Checksum},
 	}
 	_, err = obj.CompleteMultipartUpload(context.Background(), bucket, object, uploadID, parts, types.ObjectOptions{})
 	if err != nil {

@@ -104,7 +104,8 @@ func TestObjectSizePartCopyQuotaUsesCopiedLength(t *testing.T) {
 	makeSizeTestBucket(t, obj, "bucket")
 	putSizeTestObject(t, obj, "bucket", "source", bytes.Repeat([]byte("x"), 100))
 	setSizeTestQuota(t, "bucket", 2)
-	uploadID, err := obj.NewMultipartUpload(context.Background(), "bucket", "destination", types.ObjectOptions{})
+	initiation, err := obj.NewMultipartUpload(context.Background(), "bucket", "destination", types.ObjectOptions{})
+	uploadID := initiation.UploadID
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +142,11 @@ func (o *completeSizeObjectLayer) IsEncryptionSupported() bool  { return false }
 func (o *completeSizeObjectLayer) IsCompressionSupported() bool { return false }
 func (o *completeSizeObjectLayer) ListObjectParts(context.Context, string, string, string, int, int, types.ObjectOptions) (types.ListPartsInfo, error) {
 	return types.ListPartsInfo{Parts: append([]types.PartInfo(nil), o.parts...)}, nil
+}
+func (o *completeSizeObjectLayer) GetMultipartInfo(context.Context, string, string, string, types.ObjectOptions) (types.MultipartInfo, error) {
+	// Arithmetic tests model a pre-checksum upload, which is exempt from
+	// selected-algorithm completion state while retaining the exact size cap.
+	return types.MultipartInfo{}, nil
 }
 func (o *completeSizeObjectLayer) CompleteMultipartUpload(context.Context, string, string, string, []types.CompletePart, types.ObjectOptions) (types.ObjectInfo, error) {
 	o.completeCalls++
@@ -210,7 +216,8 @@ func TestObjectSizeMultipartLogicalCeilingAndQuota(t *testing.T) {
 
 func TestObjectSizeListObjectPartsReturnsLogicalSize(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, instance, bucket string, _ http.Handler, _ auth.Credentials, t *testing.T) {
-		uploadID, err := obj.NewMultipartUpload(context.Background(), bucket, "logical-size", types.ObjectOptions{})
+		initiation, err := obj.NewMultipartUpload(context.Background(), bucket, "logical-size", types.ObjectOptions{})
+		uploadID := initiation.UploadID
 		if err != nil {
 			t.Fatal(err)
 		}

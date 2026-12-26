@@ -14,6 +14,7 @@ import (
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 var fsSelfCopyPayload = []byte("self-copy completion must not deadlock")
@@ -75,8 +76,8 @@ func newFSSelfCopyFixture(t *testing.T) *fsSelfCopyFixture {
 
 	// Completion must see a valid part while the replacement copy is still
 	// streaming. Otherwise it correctly returns InvalidPart before lock nesting.
-	seed, err := fs.PutObjectPart(ctx, bucket, object, uploadID, 1,
-		mustGetPutObjReader(t, bytes.NewReader(fsSelfCopyPayload), int64(len(fsSelfCopyPayload)), types.MD5Hash(fsSelfCopyPayload), ""),
+	seed, err := fs.PutObjectPart(ctx, bucket, object, uploadID.UploadID, 1,
+		multipartIdentityReader(t, 1, checksum.CRC64NVME, fsSelfCopyPayload, nil, int64(len(fsSelfCopyPayload))),
 		types.ObjectOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +95,23 @@ func newFSSelfCopyFixture(t *testing.T) *fsSelfCopyFixture {
 	}
 	putReader := mustGetPutObjReader(t, gate, int64(len(fsSelfCopyPayload)), types.MD5Hash(fsSelfCopyPayload), "")
 	putReader.FinalizeMetadata = func(metadata map[string]string) error {
+		state, err := checksum.DecodePartState(metadata[checksum.PartStateMetadataKey])
+		if err != nil {
+			return err
+		}
+		h := checksum.CRC64NVME.New()
+		_, _ = h.Write(fsSelfCopyPayload)
+		part := checksum.PartChecksum{Number: 1, Size: int64(len(fsSelfCopyPayload)), Digest: h.Sum(nil)}
+		for i := range state.Parts {
+			if state.Parts[i].Number == 1 {
+				state.Parts[i] = part
+			}
+		}
+		encoded, err := checksum.EncodePartState(state)
+		if err != nil {
+			return err
+		}
+		metadata[checksum.PartStateMetadataKey] = encoded
 		metadata["copy-finalized"] = "verified"
 		return nil
 	}
@@ -105,11 +123,11 @@ func newFSSelfCopyFixture(t *testing.T) *fsSelfCopyFixture {
 		fs:       fs,
 		bucket:   bucket,
 		object:   object,
-		uploadID: uploadID,
+		uploadID: uploadID.UploadID,
 		reader:   gr,
 		gate:     gate,
 		srcInfo:  srcInfo,
-		part:     types.CompletePart{PartNumber: 1, ETag: seed.ETag},
+		part:     types.CompletePart{PartNumber: 1, ETag: seed.ETag, ChecksumCRC64NVME: seed.Checksum},
 	}
 	t.Cleanup(func() {
 		fixture.releaseCopy()

@@ -62,7 +62,8 @@ func testObjectNewMultipartUpload(obj types.ObjectLayer, instanceType string, t 
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucket, "\\", opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucket, "\\", opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
@@ -96,7 +97,8 @@ func testObjectAbortMultipartUpload(obj types.ObjectLayer, instanceType string, 
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucket, object, opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucket, object, opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
@@ -174,7 +176,8 @@ func testObjectAPIPutObjectPart(obj types.ObjectLayer, instanceType string, t Te
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 	// Initiate Multipart Upload on the above created bucket.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucket, object, opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucket, object, opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -310,7 +313,8 @@ func testListMultipartUploads(obj types.ObjectLayer, instanceType string, t Test
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 	// Initiate Multipart Upload on the above created bucket.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -330,7 +334,8 @@ func testListMultipartUploads(obj types.ObjectLayer, instanceType string, t Test
 	for i := 0; i < 3; i++ {
 		// Initiate Multipart Upload on bucketNames[1] for the same object 3 times.
 		//  Used to test the listing for the case of multiple uploadID's for a given object.
-		uploadID, err = obj.NewMultipartUpload(context.Background(), bucketNames[1], objectNames[0], opts)
+		initiation, err := obj.NewMultipartUpload(context.Background(), bucketNames[1], objectNames[0], opts)
+		uploadID = initiation.UploadID
 		if err != nil {
 			// Failed to create NewMultipartUpload, abort.
 			t.Fatalf("%s : %s", instanceType, err.Error())
@@ -352,7 +357,8 @@ func testListMultipartUploads(obj types.ObjectLayer, instanceType string, t Test
 	//  Used to test the listing for the case of multiple objects for a given bucket.
 	for i := 0; i < 6; i++ {
 		var uploadID string
-		uploadID, err = obj.NewMultipartUpload(context.Background(), bucketNames[2], objectNames[i], opts)
+		initiation, err := obj.NewMultipartUpload(context.Background(), bucketNames[2], objectNames[i], opts)
+		uploadID = initiation.UploadID
 		if err != nil {
 			// Failed to create NewMultipartUpload, abort.
 			t.Fatalf("%s : %s", instanceType, err.Error())
@@ -1172,7 +1178,8 @@ func testListObjectPartsDiskNotFound(obj types.ObjectLayer, instanceType string,
 	}
 	opts := types.ObjectOptions{}
 	// Initiate Multipart Upload on the above created bucket.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -1416,7 +1423,8 @@ func testListObjectParts(obj types.ObjectLayer, instanceType string, t TestErrHa
 		t.Fatalf("%s : %s", instanceType, err.Error())
 	}
 	// Initiate Multipart Upload on the above created bucket.
-	uploadID, err := obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("%s : %s", instanceType, err.Error())
@@ -1662,7 +1670,8 @@ func testObjectCompleteMultipartUpload(obj types.ObjectLayer, instanceType strin
 		t.Fatalf("%s : %s", instanceType, err)
 	}
 	// Initiate Multipart Upload on the above created bucket.
-	uploadID, err = obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], types.ObjectOptions{UserDefined: map[string]string{"X-Amz-Meta-Id": "id"}})
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucketNames[0], objectNames[0], types.ObjectOptions{UserDefined: map[string]string{"X-Amz-Meta-Id": "id"}})
+	uploadID = initiation.UploadID
 	if err != nil {
 		// Failed to create NewMultipartUpload, abort.
 		t.Fatalf("%s : %s", instanceType, err)
@@ -1697,11 +1706,13 @@ func testObjectCompleteMultipartUpload(obj types.ObjectLayer, instanceType strin
 	}
 	sha256sum := ""
 	var opts types.ObjectOptions
+	uploadedChecksums := make(map[int]string)
 	// Iterating over creatPartCases to generate multipart chunks.
 	for _, part := range parts {
-		_, err = obj.PutObjectPart(context.Background(), part.bucketName, part.objName, part.uploadID, part.PartID, mustGetPutObjReader(t, bytes.NewBufferString(part.inputReaderData), part.inputDataSize, part.inputMd5, sha256sum), opts)
-		if err != nil {
-			t.Fatalf("%s : %s", instanceType, err)
+		partInfo, putErr := obj.PutObjectPart(context.Background(), part.bucketName, part.objName, part.uploadID, part.PartID, mustGetMultipartPutObjReader(t, part.PartID, bytes.NewBufferString(part.inputReaderData), part.inputDataSize, part.inputMd5, sha256sum, nil), opts)
+		uploadedChecksums[part.PartID] = partInfo.Checksum
+		if putErr != nil {
+			t.Fatalf("%s : %s", instanceType, putErr)
 		}
 	}
 	// Parts to be sent as input for CompleteMultipartUpload.
@@ -1735,7 +1746,7 @@ func testObjectCompleteMultipartUpload(obj types.ObjectLayer, instanceType strin
 		// Part size greater than 5MB.
 		{
 			[]types.CompletePart{
-				{ETag: fmt.Sprintf("\"\"\"\"\"%s\"\"\"", validPartMD5), PartNumber: 5},
+				{ETag: fmt.Sprintf("\"\"\"\"\"%s\"\"\"", validPartMD5), PartNumber: 5, ChecksumCRC64NVME: uploadedChecksums[5]},
 			},
 		},
 		// inputParts - 4.

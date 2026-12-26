@@ -79,7 +79,8 @@ func testObjectSizePartCopyNonzeroRangeTransformedSource(obj types.ObjectLayer, 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			destinationObject := tc.destination
-			uploadID, err := obj.NewMultipartUpload(context.Background(), bucketName, destinationObject, types.ObjectOptions{})
+			initiation, err := obj.NewMultipartUpload(context.Background(), bucketName, destinationObject, types.ObjectOptions{})
+			uploadID := initiation.UploadID
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,8 +106,9 @@ func testObjectSizePartCopyNonzeroRangeTransformedSource(obj types.ObjectLayer, 
 			}
 
 			completed, err := obj.CompleteMultipartUpload(context.Background(), bucketName, destinationObject, uploadID, []types.CompletePart{{
-				PartNumber: 1,
-				ETag:       types.CanonicalizeETag(copied.ETag),
+				PartNumber:        1,
+				ETag:              types.CanonicalizeETag(copied.ETag),
+				ChecksumCRC64NVME: copied.ChecksumCRC64NVME,
 			}}, types.ObjectOptions{})
 			if err != nil {
 				t.Fatal(err)

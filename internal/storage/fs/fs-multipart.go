@@ -32,6 +32,7 @@ import (
 	jsoniter "github.com/json-iterator/go"
 	"github.com/openstor/openstor/internal/logger"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/trie"
@@ -171,11 +172,20 @@ func (fs *FSObjects) ListMultipartUploads(ctx context.Context, bucket, object, k
 		if err != nil {
 			return result, types.ToObjectErr(err, bucket, object)
 		}
-		uploads = append(uploads, types.MultipartInfo{
+		upload := types.MultipartInfo{
+			Bucket:    bucket,
 			Object:    object,
 			UploadID:  strings.TrimSuffix(uploadID, types.SlashSeparator),
 			Initiated: fi.ModTime(),
-		})
+		}
+		metadata, readErr := readFSMultipartMetadata(metaFilePath)
+		if readErr != nil {
+			return result, types.ToObjectErr(readErr, bucket, object)
+		}
+		if err := multipart.PopulateMultipartInfo(&upload, metadata.Meta); err != nil {
+			return result, types.ToObjectErr(err, bucket, object, upload.UploadID)
+		}
+		uploads = append(uploads, upload)
 	}
 	sort.Slice(uploads, func(i int, j int) bool {
 		return uploads[i].Initiated.Before(uploads[j].Initiated)
@@ -219,40 +229,56 @@ func (fs *FSObjects) ListMultipartUploads(ctx context.Context, bucket, object, k
 // subsequent request each UUID is unique.
 //
 // Implements S3 compatible initiate multipart API.
-func (fs *FSObjects) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (string, error) {
+func (fs *FSObjects) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.MultipartInitiation, error) {
 	if err := checkNewMultipartArgs(ctx, bucket, object, fs); err != nil {
-		return "", types.ToObjectErr(err, bucket)
+		return types.MultipartInitiation{}, types.ToObjectErr(err, bucket)
 	}
 
 	if _, err := fs.statBucketDir(ctx, bucket); err != nil {
-		return "", types.ToObjectErr(err, bucket)
+		return types.MultipartInitiation{}, types.ToObjectErr(err, bucket)
 	}
 
 	uploadID := newUUID()
+	initiation, metadata, err := multipart.Initiate(bucket, object, uploadID, opts)
+	if err != nil {
+		return types.MultipartInitiation{}, err
+	}
 	uploadIDDir := fs.getUploadIDDir(bucket, object, uploadID)
 
-	err := types.MkdirAll(uploadIDDir, 0755)
+	err = types.MkdirAll(uploadIDDir, 0755)
 	if err != nil {
 		fs.logIf(ctx, err)
-		return "", err
+		return types.MultipartInitiation{}, err
 	}
 
 	// Initialize fs.json values.
 	fsMeta := newFSMetaV1()
-	fsMeta.Meta = opts.UserDefined
+	fsMeta.Meta = metadata
 
 	fsMetaBytes, err := json.Marshal(fsMeta)
 	if err != nil {
 		fs.logIf(ctx, err)
-		return "", err
+		return types.MultipartInitiation{}, err
 	}
 
 	if err = os.WriteFile(types.PathJoin(uploadIDDir, fs.metaJSONFile), fsMetaBytes, 0644); err != nil {
 		fs.logIf(ctx, err)
-		return "", err
+		return types.MultipartInitiation{}, err
 	}
 
-	return uploadID, nil
+	return initiation, nil
+}
+
+func readFSMultipartMetadata(path string) (fsMetaV1, error) {
+	raw, err := xioutil.ReadFile(path)
+	if err != nil {
+		return fsMetaV1{}, err
+	}
+	var metadata fsMetaV1
+	if err := json.Unmarshal(raw, &metadata); err != nil {
+		return fsMetaV1{}, err
+	}
+	return metadata, nil
 }
 
 // CopyObjectPart - similar to PutObjectPart but reads data from an existing
@@ -342,6 +368,7 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 	var (
 		originalMetadata  []byte
 		metadataFinalized bool
+		fsMeta            fsMetaV1
 	)
 
 	// Stream into the temporary directory before taking the upload lock. The
@@ -359,18 +386,17 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		return pi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
+	originalMetadata, err = xioutil.ReadFile(metadataPath)
+	if err != nil {
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	if err = json.Unmarshal(originalMetadata, &fsMeta); err != nil {
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	if fsMeta.Meta == nil {
+		fsMeta.Meta = make(map[string]string)
+	}
 	if r.FinalizeMetadata != nil {
-		originalMetadata, err = xioutil.ReadFile(metadataPath)
-		if err != nil {
-			return pi, types.ToObjectErr(err, bucket, object, uploadID)
-		}
-		var fsMeta fsMetaV1
-		if err = json.Unmarshal(originalMetadata, &fsMeta); err != nil {
-			return pi, types.ToObjectErr(err, bucket, object, uploadID)
-		}
-		if fsMeta.Meta == nil {
-			fsMeta.Meta = make(map[string]string)
-		}
 		if err = r.Finalize(fsMeta.Meta); err != nil {
 			return pi, types.ToObjectErr(err, bucket, object, uploadID)
 		}
@@ -391,6 +417,15 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 	}
 
 	partPath := types.PathJoin(uploadIDDir, fs.encodePartFile(partID, etag, data.ActualSize()))
+	pi = types.PartInfo{PartNumber: partID, ETag: etag, ActualSize: data.ActualSize()}
+	if err = multipart.ApplyPartInfo(&pi, fsMeta.Meta, bucket, object, uploadID); err != nil {
+		if metadataFinalized {
+			if restoreErr := writeFSMetadataAtomic(metadataPath, originalMetadata); restoreErr != nil {
+				return pi, types.ToObjectErr(errors.Join(err, fmt.Errorf("restore multipart metadata: %w", restoreErr)), bucket, object, uploadID)
+			}
+		}
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
 
 	// Make sure not to create parent directories if they don't exist - the upload might have been aborted.
 	if err = fs.fsSimpleRenameFile(ctx, tmpPartPath, partPath); err != nil {
@@ -411,13 +446,9 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 	if err != nil {
 		return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, partPath)
 	}
-	return types.PartInfo{
-		PartNumber:   partID,
-		LastModified: fi.ModTime(),
-		ETag:         etag,
-		Size:         fi.Size(),
-		ActualSize:   data.ActualSize(),
-	}, nil
+	pi.LastModified = fi.ModTime()
+	pi.Size = fi.Size()
+	return pi, nil
 }
 
 // GetMultipartInfo returns multipart metadata uploaded during newMultipartUpload, used
@@ -461,6 +492,9 @@ func (fs *FSObjects) GetMultipartInfo(ctx context.Context, bucket, object, uploa
 	}
 
 	minfo.UserDefined = fsMeta.Meta
+	if err := multipart.PopulateMultipartInfo(&minfo, fsMeta.Meta); err != nil {
+		return minfo, types.ToObjectErr(err, bucket, object, uploadID)
+	}
 	return minfo, nil
 }
 
@@ -590,6 +624,12 @@ func (fs *FSObjects) ListObjectParts(ctx context.Context, bucket, object, upload
 	}
 
 	result.UserDefined = fsMeta.Meta
+	for i := range result.Parts {
+		result.Parts[i].Size = result.Parts[i].ActualSize
+	}
+	if err := multipart.PopulateListPartsInfo(&result, fsMeta.Meta); err != nil {
+		return result, types.ToObjectErr(err, bucket, object, uploadID)
+	}
 	return result, nil
 }
 
@@ -653,8 +693,25 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		parts[i].ETag = types.CanonicalizeETag(parts[i].ETag)
 	}
 
-	fsMeta := fsMetaV1{}
-
+	fsMeta, err := readFSMultipartMetadata(types.PathJoin(uploadIDDir, fs.metaJSONFile))
+	if err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	identity, identityFound, err := multipart.Identity(fsMeta.Meta, bucket, object, uploadID)
+	if err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	if identityFound && identity.NullVersion {
+		current, currentErr := fs.getObjectInfo(ctx, bucket, object)
+		switch {
+		case currentErr == nil:
+			if err := multipart.CheckStaleNull(identity, current.VersionID, current.ModTime); err != nil {
+				return oi, err
+			}
+		case !errors.Is(currentErr, types.ErrFileNotFound):
+			return oi, types.ToObjectErr(currentErr, bucket, object)
+		}
+	}
 	// Allocate parts similar to incoming slice.
 	fsMeta.Parts = make([]types.ObjectPartInfo, len(parts))
 
@@ -729,6 +786,11 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 				PartETag:   part.ETag,
 			}
 		}
+	}
+
+	checksumUpdates, _, err := multipart.Finalize(fsMeta.Meta, bucket, object, uploadID, parts)
+	if err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
 	appendFallback := true // In case background-append did not append the required parts.
@@ -835,20 +897,13 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		}
 	}()
 
-	// Read saved fs metadata for ongoing multipart.
-	fsMetaBuf, err := xioutil.ReadFile(types.PathJoin(uploadIDDir, fs.metaJSONFile))
-	if err != nil {
-		fs.logIf(ctx, err)
-		return oi, types.ToObjectErr(err, bucket, object)
-	}
-	err = json.Unmarshal(fsMetaBuf, &fsMeta)
-	if err != nil {
-		fs.logIf(ctx, err)
-		return oi, types.ToObjectErr(err, bucket, object)
-	}
-	// Save additional metadata.
+	// Save additional metadata only after every part, digest, size and
+	// destination condition has been validated.
 	if fsMeta.Meta == nil {
 		fsMeta.Meta = make(map[string]string)
+	}
+	for key, value := range checksumUpdates {
+		fsMeta.Meta[key] = value
 	}
 	fsMeta.Meta["etag"] = s3MD5
 	// Save consolidated actual size.

@@ -1072,9 +1072,9 @@ func (z *ErasureServerPools) ListMultipartUploads(ctx context.Context, bucket, p
 }
 
 // Initiate a new multipart upload on a hashedSet based on object name.
-func (z *ErasureServerPools) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (string, error) {
+func (z *ErasureServerPools) NewMultipartUpload(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.MultipartInitiation, error) {
 	if err := z.rt.CheckNewMultipartArgs(ctx, bucket, object, z); err != nil {
-		return "", err
+		return types.MultipartInitiation{}, err
 	}
 
 	if z.SinglePool() {
@@ -1084,7 +1084,7 @@ func (z *ErasureServerPools) NewMultipartUpload(ctx context.Context, bucket, obj
 	for idx, pool := range z.ServerPools {
 		result, err := pool.ListMultipartUploads(ctx, bucket, object, "", "", "", types.MaxUploadsList)
 		if err != nil {
-			return "", err
+			return types.MultipartInitiation{}, err
 		}
 		// If there is a multipart upload with the same bucket/object name,
 		// create the new multipart in the same pool, this will avoid
@@ -1097,7 +1097,7 @@ func (z *ErasureServerPools) NewMultipartUpload(ctx context.Context, bucket, obj
 	// We multiply the size by 2 to account for erasure coding.
 	idx := z.getAvailablePoolIdx(ctx, (1<<30)*2)
 	if idx < 0 {
-		return "", types.ToObjectErr(types.ErrDiskFull)
+		return types.MultipartInitiation{}, types.ToObjectErr(types.ErrDiskFull)
 	}
 
 	return z.ServerPools[idx].NewMultipartUpload(ctx, bucket, object, opts)
@@ -1109,7 +1109,11 @@ func (z *ErasureServerPools) CopyObjectPart(ctx context.Context, srcBucket, srcO
 		return types.PartInfo{}, err
 	}
 
-	return z.PutObjectPart(ctx, destBucket, destObject, uploadID, partID, types.NewPutObjReader(srcInfo.Reader), dstOpts)
+	reader := srcInfo.PutObjReader
+	if reader == nil {
+		reader = types.NewPutObjReader(srcInfo.Reader)
+	}
+	return z.PutObjectPart(ctx, destBucket, destObject, uploadID, partID, reader, dstOpts)
 }
 
 // PutObjectPart - writes part of an object to hashedSet based on the object name.

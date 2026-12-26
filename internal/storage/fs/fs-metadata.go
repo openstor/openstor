@@ -32,6 +32,7 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/lock"
 	"github.com/openstor/openstor/pkg/mimedb"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 	"github.com/openstor/openstor/pkg/safe"
 )
 
@@ -197,6 +198,12 @@ func (m fsMetaV1) ToObjectInfo(bucket, object string, fi os.FileInfo, defaultSto
 
 	// All the parts per object.
 	objInfo.Parts = m.Parts
+	if encoded := m.Meta[checksum.UploadIdentityMetadataKey]; encoded != "" {
+		if identity, err := checksum.DecodeUploadIdentity(encoded); err == nil && identity.Completed {
+			objInfo.ModTime = identity.Initiated
+			objInfo.VersionID = identity.VersionID
+		}
+	}
 
 	// Success..
 	return objInfo

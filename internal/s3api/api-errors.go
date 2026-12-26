@@ -20,6 +20,7 @@ package s3api
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -2063,6 +2064,11 @@ var noError = APIError{}
 func (s3 *Handler) toAPIError(ctx context.Context, err error) APIError {
 	if err == nil {
 		return noError
+	}
+	if errors.Is(err, types.ErrConditionalRequestConflict) {
+		return APIError{
+			Code: "ConditionalRequestConflict", Description: "The conditional request could not be completed because it conflicts with the current object state.", HTTPStatusCode: http.StatusConflict,
+		}
 	}
 
 	var apiErr = s3.errorCodes().ToAPIErr(s3.toAPIErrorCode(ctx, err))

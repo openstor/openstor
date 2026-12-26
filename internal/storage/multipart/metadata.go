@@ -1,0 +1,274 @@
+// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+
+// Package multipart owns the versioned metadata shared by multipart storage engines.
+package multipart
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
+	hashpkg "github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/s3/checksum"
+)
+
+// Initiate freezes version, time, checksum and encryption state in one metadata map.
+func Initiate(bucket, object, uploadID string, opts types.ObjectOptions) (types.MultipartInitiation, map[string]string, error) {
+	metadata := types.CloneMSS(opts.UserDefined)
+	initiated := opts.MTime
+	if initiated.IsZero() {
+		initiated = types.UTCNow()
+	}
+	initiated = initiated.UTC()
+	initiation := types.MultipartInitiation{UploadID: uploadID, Initiated: initiated}
+	switch {
+	case opts.Versioned:
+		initiation.VersionID = opts.VersionID
+		if initiation.VersionID == "" {
+			initiation.VersionID = types.MustGetUUID()
+		}
+	case opts.VersionSuspended:
+		initiation.VersionID = types.NullVersionID
+	}
+	identity := checksum.UploadIdentity{
+		UploadID: uploadID, Bucket: bucket, Object: object, VersionID: initiation.VersionID,
+		NullVersion: initiation.VersionID == types.NullVersionID, Initiated: initiated,
+		StorageClass: metadata[xhttp.AmzStorageClass], Encryption: encryptionState(metadata),
+	}
+	encodedIdentity, err := checksum.EncodeUploadIdentity(identity)
+	if err != nil {
+		return types.MultipartInitiation{}, nil, err
+	}
+	if encodedState := metadata[checksum.PartStateMetadataKey]; encodedState != "" {
+		if _, err = checksum.DecodePartState(encodedState); err != nil {
+			return types.MultipartInitiation{}, nil, err
+		}
+	} else {
+		encodedState, err = checksum.EncodePartState(checksum.PartState{Algorithm: checksum.CRC64NVME, Type: checksum.FULL_OBJECT})
+		if err != nil {
+			return types.MultipartInitiation{}, nil, err
+		}
+		metadata[checksum.PartStateMetadataKey] = encodedState
+	}
+	metadata[checksum.UploadIdentityMetadataKey] = encodedIdentity
+	// A new upload never inherits an object-level digest from another object.
+	delete(metadata, checksum.ChecksumMetadataKey)
+	return initiation, metadata, nil
+}
+
+func encryptionState(metadata map[string]string) map[string]string {
+	var state map[string]string
+	for key, value := range metadata {
+		lower := strings.ToLower(key)
+		if strings.Contains(lower, "server-side-encryption") || strings.Contains(lower, "encrypted-multipart") {
+			if state == nil {
+				state = make(map[string]string)
+			}
+			state[key] = value
+		}
+	}
+	return state
+}
+
+// Identity decodes and authoritatively matches an upload identity. A missing
+// identity is reported separately for pre-identity uploads; malformed or
+// mismatched state always fails closed.
+func Identity(metadata map[string]string, bucket, object, uploadID string) (checksum.UploadIdentity, bool, error) {
+	encoded := metadata[checksum.UploadIdentityMetadataKey]
+	if encoded == "" {
+		return checksum.UploadIdentity{}, false, nil
+	}
+	identity, err := checksum.DecodeUploadIdentity(encoded)
+	if err != nil {
+		return checksum.UploadIdentity{}, true, err
+	}
+	if identity.UploadID != uploadID || identity.Bucket != bucket || identity.Object != object {
+		return checksum.UploadIdentity{}, true, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	return identity, true, nil
+}
+
+// ApplyPartInfo exposes persisted identity and selected-algorithm checksum state.
+func ApplyPartInfo(info *types.PartInfo, metadata map[string]string, bucket, object, uploadID string) error {
+	identity, found, err := Identity(metadata, bucket, object, uploadID)
+	if err != nil {
+		return err
+	}
+	if found {
+		info.VersionID = identity.VersionID
+	}
+	encoded := metadata[checksum.PartStateMetadataKey]
+	if encoded == "" {
+		return nil
+	}
+	state, err := checksum.DecodePartState(encoded)
+	if err != nil {
+		return err
+	}
+	info.ChecksumAlgorithm = state.Algorithm.String()
+	info.ChecksumType = state.Type.String()
+	for _, part := range state.Parts {
+		if part.Number == info.PartNumber {
+			info.Checksum = checksumBase64(state.Algorithm, part.Digest)
+			break
+		}
+	}
+	return nil
+}
+
+// PopulateMultipartInfo applies immutable identity to an upload listing item.
+func PopulateMultipartInfo(info *types.MultipartInfo, metadata map[string]string) error {
+	identity, found, err := Identity(metadata, info.Bucket, info.Object, info.UploadID)
+	if err != nil {
+		return err
+	}
+	if found {
+		info.Initiated = identity.Initiated
+		info.VersionID = identity.VersionID
+	}
+	return nil
+}
+
+// PopulateListPartsInfo applies immutable identity and checksum selection to a part listing.
+func PopulateListPartsInfo(info *types.ListPartsInfo, metadata map[string]string) error {
+	identity, found, err := Identity(metadata, info.Bucket, info.Object, info.UploadID)
+	if err != nil {
+		return err
+	}
+	if found {
+		info.VersionID = identity.VersionID
+	}
+	encoded := metadata[checksum.PartStateMetadataKey]
+	if encoded == "" {
+		return nil
+	}
+	state, err := checksum.DecodePartState(encoded)
+	if err != nil {
+		return err
+	}
+	info.ChecksumAlgorithm = state.Algorithm.String()
+	info.ChecksumType = state.Type.String()
+	for i := range info.Parts {
+		if err := ApplyPartInfo(&info.Parts[i], metadata, info.Bucket, info.Object, info.UploadID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Finalize validates all selected part digests and returns the metadata updates
+// that must be committed before the object rename. Legacy uploads with neither
+// identity nor part state return committed=false and retain legacy behavior.
+func Finalize(metadata map[string]string, bucket, object, uploadID string, parts []types.CompletePart) (updates map[string]string, committed bool, err error) {
+	identity, identityFound, err := Identity(metadata, bucket, object, uploadID)
+	if err != nil {
+		return nil, false, err
+	}
+	encodedState := metadata[checksum.PartStateMetadataKey]
+	if !identityFound && encodedState == "" {
+		return nil, false, nil
+	}
+	if !identityFound || encodedState == "" {
+		return nil, false, errors.New("multipart upload has incomplete identity/checksum state")
+	}
+	state, err := checksum.DecodePartState(encodedState)
+	if err != nil {
+		return nil, false, err
+	}
+	partNumbers := make([]int, len(parts))
+	for i, part := range parts {
+		partNumbers[i] = part.PartNumber
+		if err := state.ValidatePartDigest(part.ChecksumDigests()); err != nil {
+			return nil, false, err
+		}
+	}
+	final, selected, err := state.Finalize(partNumbers)
+	if err != nil {
+		return nil, false, err
+	}
+	for i, part := range parts {
+		supplied, decodeErr := state.Algorithm.Decode(part.ChecksumDigests()[state.Algorithm.Header()])
+		if decodeErr != nil {
+			return nil, false, decodeErr
+		}
+		if !bytes.Equal(supplied, selected.Parts[i].Digest) {
+			return nil, false, hashpkg.BadDigest{
+				ExpectedMD5: part.ChecksumDigests()[state.Algorithm.Header()], CalculatedMD5: checksumBase64(state.Algorithm, selected.Parts[i].Digest),
+			}
+		}
+	}
+	encodedFinal, err := checksum.EncodeChecksumMetadata(final)
+	if err != nil {
+		return nil, false, err
+	}
+	encodedParts, err := checksum.EncodePartState(selected)
+	if err != nil {
+		return nil, false, err
+	}
+	identity.Completed = true
+	encodedIdentity, err := checksum.EncodeUploadIdentity(identity)
+	if err != nil {
+		return nil, false, err
+	}
+	return map[string]string{
+		checksum.ChecksumMetadataKey: encodedFinal, checksum.PartStateMetadataKey: encodedParts, checksum.UploadIdentityMetadataKey: encodedIdentity,
+	}, true, nil
+}
+
+// ValidateClientFinal checks an optional final request checksum before commit.
+func ValidateClientFinal(metadata map[string]string, parts []types.CompletePart, supplied string) error {
+	state, err := checksum.DecodePartState(metadata[checksum.PartStateMetadataKey])
+	if err != nil {
+		return err
+	}
+	partNumbers := make([]int, len(parts))
+	for i, part := range parts {
+		partNumbers[i] = part.PartNumber
+	}
+	final, _, err := state.Finalize(partNumbers)
+	if err != nil {
+		return err
+	}
+	if err := checksum.ValidateFinalDigest(final, supplied, len(parts)); err != nil {
+		return hashpkg.BadDigest{ExpectedMD5: supplied, CalculatedMD5: final.Digest}
+	}
+	return nil
+}
+
+// NullUploadIdentity reports whether the identity belongs to a suspended-null upload.
+func NullUploadIdentity(encoded string) bool {
+	identity, err := checksum.DecodeUploadIdentity(encoded)
+	return err == nil && identity.NullVersion
+}
+
+// SameUploadIdentity reports whether two versioned records describe the same
+// logical upload, allowing its in-progress-to-completed metadata transition.
+func SameUploadIdentity(left, right string) bool {
+	if left == "" || right == "" {
+		return false
+	}
+	leftIdentity, leftErr := checksum.DecodeUploadIdentity(left)
+	rightIdentity, rightErr := checksum.DecodeUploadIdentity(right)
+	if leftErr != nil || rightErr != nil {
+		return false
+	}
+	return leftIdentity.UploadID == rightIdentity.UploadID && leftIdentity.Bucket == rightIdentity.Bucket &&
+		leftIdentity.Object == rightIdentity.Object && leftIdentity.VersionID == rightIdentity.VersionID &&
+		leftIdentity.Initiated.Equal(rightIdentity.Initiated)
+}
+
+// CheckStaleNull rejects an older suspended-null upload without mutating it.
+func CheckStaleNull(identity checksum.UploadIdentity, currentVersion string, currentModTime time.Time) error {
+	if identity.NullVersion && currentVersion == types.NullVersionID && currentModTime.After(identity.Initiated) {
+		return types.ErrConditionalRequestConflict
+	}
+	return nil
+}
+
+func checksumBase64(_ checksum.Algorithm, digest []byte) string {
+	return base64.StdEncoding.EncodeToString(digest)
+}

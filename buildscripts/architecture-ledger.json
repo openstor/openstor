@@ -5096,9 +5096,33 @@
         ]
       },
       {
+        "sourcePrefix": "internal/storage/multipart",
+        "allowedProjectPrefixes": [
+          "pkg/hash",
+          "pkg/s3/checksum",
+          "internal/storage/types",
+          "internal/xhttp"
+        ],
+        "forbiddenTransitivePrefixes": [
+          "cmd/",
+          "internal/crypto",
+          "internal/storage/fs",
+          "internal/storage/xl",
+          "internal/metacache",
+          "internal/iam",
+          "internal/bucket",
+          "internal/notify",
+          "internal/s3api",
+          "internal/adminapi",
+          "internal/server"
+        ]
+      },
+      {
         "sourcePrefix": "internal/storage/xlmeta",
         "allowedProjectPrefixes": [
           "pkg/osxl",
+          "pkg/s3/checksum",
+          "internal/storage/multipart",
           "internal/storage/types",
           "internal/xhttp",
           "pkg/bucket/lifecycle",
@@ -5125,6 +5149,7 @@
           "pkg/",
           "internal/storage/types",
           "internal/storage/lock",
+          "internal/storage/multipart",
           "internal/config",
           "internal/logger",
           "internal/xhttp"
@@ -5147,6 +5172,7 @@
           "pkg/",
           "internal/storage/types",
           "internal/storage/lock",
+          "internal/storage/multipart",
           "internal/storage/xlmeta",
           "internal/metacache",
           "internal/config",
@@ -5407,6 +5433,7 @@
           "internal/bucket",
           "internal/notify",
           "internal/storage/types",
+          "internal/storage/multipart",
           "internal/storage/xlmeta",
           "internal/crypto",
           "internal/config",

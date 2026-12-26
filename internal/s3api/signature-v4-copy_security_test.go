@@ -111,7 +111,8 @@ func testAPISignedHeaderCopyIsolation(obj types.ObjectLayer, instanceType, bucke
 			readPublic(t, secret)
 
 			// An UploadPart URL must not acquire UploadPartCopy semantics.
-			uploadID, err := obj.NewMultipartUpload(ctx, bucket, "multipart", types.ObjectOptions{})
+			initiation, err := obj.NewMultipartUpload(ctx, bucket, "multipart", types.ObjectOptions{})
+			uploadID := initiation.UploadID
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -131,7 +132,11 @@ func testAPISignedHeaderCopyIsolation(obj types.ObjectLayer, instanceType, bucke
 			injected = request(t, mode, http.MethodPut, partPath, "", nil, cred)
 			injected.Header.Set(xhttp.AmzCopySource, copyHeaders.Get(xhttp.AmzCopySource))
 			send(t, injected, http.StatusForbidden, "AccessDenied")
-			if _, err := obj.CompleteMultipartUpload(ctx, bucket, "multipart", uploadID, []types.CompletePart{{PartNumber: 1, ETag: etag}}, types.ObjectOptions{}); err != nil {
+			listed, err := obj.ListObjectParts(ctx, bucket, "multipart", uploadID, 0, 10, types.ObjectOptions{})
+			if err != nil || len(listed.Parts) != 1 {
+				t.Fatalf("list uploaded part: %+v, %v", listed.Parts, err)
+			}
+			if _, err := obj.CompleteMultipartUpload(ctx, bucket, "multipart", uploadID, []types.CompletePart{{PartNumber: 1, ETag: etag, ChecksumCRC64NVME: listed.Parts[0].Checksum}}, types.ObjectOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			reader, err := obj.GetObjectNInfo(ctx, bucket, "multipart", nil, nil, types.ReadLock, types.ObjectOptions{})

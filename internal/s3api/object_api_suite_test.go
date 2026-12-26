@@ -96,7 +96,8 @@ func testMultipartObjectCreation(obj types.ObjectLayer, instanceType string, t T
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
-	uploadID, err := obj.NewMultipartUpload(context.Background(), "bucket", "key", opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), "bucket", "key", opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
@@ -107,7 +108,7 @@ func testMultipartObjectCreation(obj types.ObjectLayer, instanceType string, t T
 		expectedETaghex := getMD5Hash(data)
 
 		var calcPartInfo types.PartInfo
-		calcPartInfo, err = obj.PutObjectPart(context.Background(), "bucket", "key", uploadID, i, mustGetPutObjReader(t, bytes.NewBuffer(data), int64(len(data)), expectedETaghex, ""), opts)
+		calcPartInfo, err = obj.PutObjectPart(context.Background(), "bucket", "key", uploadID, i, mustGetMultipartPutObjReader(t, i, bytes.NewBuffer(data), int64(len(data)), expectedETaghex, "", nil), opts)
 		if err != nil {
 			t.Errorf("%s: <ERROR> %s", instanceType, err)
 		}
@@ -115,8 +116,9 @@ func testMultipartObjectCreation(obj types.ObjectLayer, instanceType string, t T
 			t.Errorf("MD5 Mismatch")
 		}
 		completedParts.Parts = append(completedParts.Parts, types.CompletePart{
-			PartNumber: i,
-			ETag:       calcPartInfo.ETag,
+			PartNumber:        i,
+			ETag:              calcPartInfo.ETag,
+			ChecksumCRC64NVME: calcPartInfo.Checksum,
 		})
 	}
 	objInfo, err := obj.CompleteMultipartUpload(context.Background(), "bucket", "key", uploadID, completedParts.Parts, types.ObjectOptions{})
@@ -140,7 +142,8 @@ func testMultipartObjectAbort(obj types.ObjectLayer, instanceType string, t Test
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}
-	uploadID, err := obj.NewMultipartUpload(context.Background(), "bucket", "key", opts)
+	initiation, err := obj.NewMultipartUpload(context.Background(), "bucket", "key", opts)
+	uploadID := initiation.UploadID
 	if err != nil {
 		t.Fatalf("%s: <ERROR> %s", instanceType, err)
 	}

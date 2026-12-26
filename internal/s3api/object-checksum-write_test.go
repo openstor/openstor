@@ -5,6 +5,7 @@ package s3api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -77,6 +78,38 @@ func assertObjectChecksumWriteMetadata(t *testing.T, metadata map[string]string,
 	}
 }
 
+func multipartChecksumWriteOptions(t *testing.T, algorithmName string) types.ObjectOptions {
+	t.Helper()
+	algorithm, err := checksum.ParseAlgorithm(algorithmName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind := checksum.COMPOSITE
+	switch algorithm {
+	case checksum.CRC32, checksum.CRC32C, checksum.CRC64NVME:
+		kind = checksum.FULL_OBJECT
+	}
+	encoded, err := checksum.EncodePartState(checksum.PartState{Algorithm: algorithm, Type: kind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return types.ObjectOptions{UserDefined: map[string]string{checksum.PartStateMetadataKey: encoded}}
+}
+
+func assertMultipartChecksumWriteMetadata(t *testing.T, metadata map[string]string, algorithm, digest string) {
+	t.Helper()
+	state, err := checksum.DecodePartState(metadata[checksum.PartStateMetadataKey])
+	if err != nil {
+		t.Fatalf("decode multipart checksum state: %v", err)
+	}
+	if state.Algorithm.String() != algorithm || len(state.Parts) != 1 {
+		t.Fatalf("multipart checksum state = %+v, want one %s part", state, algorithm)
+	}
+	if got := base64.StdEncoding.EncodeToString(state.Parts[0].Digest); got != digest {
+		t.Fatalf("part checksum = %q, want %q", got, digest)
+	}
+}
+
 func TestPutObjectChecksumWriteAlgorithms(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		payload := []byte("123456789")
@@ -115,7 +148,8 @@ func TestUploadPartChecksumWriteAlgorithms(t *testing.T) {
 		for _, vector := range objectChecksumWriteVectors {
 			t.Run(backend+"/"+vector.name, func(t *testing.T) {
 				key := "part-" + strings.ToLower(vector.name)
-				uploadID, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
+				initiation, err := obj.NewMultipartUpload(ctx, bucket, key, multipartChecksumWriteOptions(t, vector.name))
+				uploadID := initiation.UploadID
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -136,7 +170,7 @@ func TestUploadPartChecksumWriteAlgorithms(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				assertObjectChecksumWriteMetadata(t, info.UserDefined, vector.name, vector.digest)
+				assertMultipartChecksumWriteMetadata(t, info.UserDefined, vector.name, vector.digest)
 			})
 		}
 	}, []string{"PutObjectPart"})
@@ -155,7 +189,8 @@ func TestObjectChecksumWriteContentMD5OnlyDefault(t *testing.T) {
 				uploadID := ""
 				if multipart {
 					var err error
-					uploadID, err = obj.NewMultipartUpload(context.Background(), bucket, key, types.ObjectOptions{})
+					initiation, err := obj.NewMultipartUpload(context.Background(), bucket, key, types.ObjectOptions{})
+					uploadID = initiation.UploadID
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -180,7 +215,7 @@ func TestObjectChecksumWriteContentMD5OnlyDefault(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					assertObjectChecksumWriteMetadata(t, info.UserDefined, "CRC64NVME", "rosUhgp5mIg=")
+					assertMultipartChecksumWriteMetadata(t, info.UserDefined, "CRC64NVME", "rosUhgp5mIg=")
 					return
 				}
 				info, err := obj.GetObjectInfo(context.Background(), bucket, key, types.ObjectOptions{})
@@ -239,7 +274,8 @@ func TestObjectChecksumWriteDuplicateHeadersNoCommit(t *testing.T) {
 					uploadID := ""
 					if multipart {
 						var err error
-						uploadID, err = obj.NewMultipartUpload(context.Background(), bucket, key, types.ObjectOptions{})
+						initiation, err := obj.NewMultipartUpload(context.Background(), bucket, key, types.ObjectOptions{})
+						uploadID = initiation.UploadID
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -273,7 +309,8 @@ func TestObjectChecksumWriteMismatchNoCommit(t *testing.T) {
 					uploadID := ""
 					if multipart {
 						var err error
-						uploadID, err = obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
+						initiation, err := obj.NewMultipartUpload(ctx, bucket, key, multipartChecksumWriteOptions(t, "CRC32C"))
+						uploadID = initiation.UploadID
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -328,7 +365,8 @@ func TestObjectChecksumWriteMalformedSelectionNoCommit(t *testing.T) {
 					uploadID := ""
 					if multipart {
 						var err error
-						uploadID, err = obj.NewMultipartUpload(context.Background(), bucket, key, types.ObjectOptions{})
+						initiation, err := obj.NewMultipartUpload(context.Background(), bucket, key, types.ObjectOptions{})
+						uploadID = initiation.UploadID
 						if err != nil {
 							t.Fatal(err)
 						}

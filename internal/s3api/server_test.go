@@ -2543,12 +2543,14 @@ func (s *TestSuiteCommon) TestObjectMultipart(c *check) {
 	completeUploads := &types.CompleteMultipartUpload{
 		Parts: []types.CompletePart{
 			{
-				PartNumber: 1,
-				ETag:       response1.Header.Get("ETag"),
+				PartNumber:        1,
+				ETag:              response1.Header.Get("ETag"),
+				ChecksumCRC64NVME: conditionalMatchResponseHeader(response1.Header, "x-amz-checksum-crc64nvme"),
 			},
 			{
-				PartNumber: 2,
-				ETag:       response2.Header.Get("ETag"),
+				PartNumber:        2,
+				ETag:              response2.Header.Get("ETag"),
+				ChecksumCRC64NVME: conditionalMatchResponseHeader(response2.Header, "x-amz-checksum-crc64nvme"),
 			},
 		},
 	}

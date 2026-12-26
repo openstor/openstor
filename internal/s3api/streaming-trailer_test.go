@@ -726,7 +726,8 @@ func testAPIStreamingTrailerAuthentication(obj types.ObjectLayer, instanceType, 
 				target := getPutObjectURL("", bucketName, key)
 				uploadID := ""
 				if operation.multipart {
-					uploadID, err = obj.NewMultipartUpload(ctx, bucketName, key, types.ObjectOptions{})
+					initiation, err := obj.NewMultipartUpload(ctx, bucketName, key, multipartChecksumWriteOptions(t, "CRC32C"))
+					uploadID = initiation.UploadID
 					if err != nil {
 						t.Fatalf("NewMultipartUpload: %v", err)
 					}
@@ -829,7 +830,7 @@ func testAPIStreamingTrailerAuthentication(obj types.ObjectLayer, instanceType, 
 						t.Fatalf("committed parts = %+v, want one %d-byte part", parts.Parts, len(payload))
 					}
 					if _, completeErr := obj.CompleteMultipartUpload(ctx, bucketName, key, uploadID, []types.CompletePart{
-						{PartNumber: 1, ETag: parts.Parts[0].ETag},
+						{PartNumber: 1, ETag: parts.Parts[0].ETag, ChecksumCRC32C: parts.Parts[0].Checksum},
 					}, types.ObjectOptions{}); completeErr != nil {
 						t.Fatalf("CompleteMultipartUpload: %v", completeErr)
 					}

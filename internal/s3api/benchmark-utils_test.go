@@ -85,7 +85,8 @@ func runPutObjectPartBenchmark(b *testing.B, obj types.ObjectLayer, partSize int
 
 	// PutObjectPart returns etag of the object inserted.
 	// etag variable is assigned with that value.
-	var etag, uploadID string
+	var etag string
+	var uploadID types.MultipartInitiation
 	// get text data generated for number of bytes equal to object size.
 	textData := generateBytesData(objSize)
 	// generate md5sum for the generated data.
@@ -113,7 +114,7 @@ func runPutObjectPartBenchmark(b *testing.B, obj types.ObjectLayer, partSize int
 			}
 			md5hex := getMD5Hash([]byte(textPartData))
 			var partInfo types.PartInfo
-			partInfo, err = obj.PutObjectPart(context.Background(), bucket, object, uploadID, j,
+			partInfo, err = obj.PutObjectPart(context.Background(), bucket, object, uploadID.UploadID, j,
 				mustGetPutObjReader(b, bytes.NewReader(textPartData), int64(len(textPartData)), md5hex, sha256hex), types.ObjectOptions{})
 			if err != nil {
 				b.Fatal(err)

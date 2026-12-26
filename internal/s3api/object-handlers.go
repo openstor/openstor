@@ -57,6 +57,7 @@ import (
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/ioutil"
 	xnet "github.com/openstor/openstor/pkg/net"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // supportedHeadGetReqParams - supported request parameters for GET and HEAD presigned request.
@@ -1782,6 +1783,17 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 	}
 
+	checksumState, checksumCode := parseMultipartUploadChecksum(r)
+	if checksumCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
+		return
+	}
+	encodedChecksumState, err := checksum.EncodePartState(checksumState)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	metadata[checksum.PartStateMetadataKey] = encodedChecksumState
 	opts, err := api.putOpts(ctx, r, bucket, object, metadata)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
@@ -1789,13 +1801,18 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	}
 	newMultipartUpload := objectAPI.NewMultipartUpload
 
-	uploadID, err := newMultipartUpload(ctx, bucket, object, opts)
+	initiation, err := newMultipartUpload(ctx, bucket, object, opts)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	if initiation.VersionID != "" {
+		w.Header().Set(xhttp.AmzVersionID, initiation.VersionID)
+	}
+	w.Header().Set(amzChecksumAlgorithm, checksumState.Algorithm.String())
+	w.Header().Set(amzChecksumType, checksumState.Type.String())
 
-	response := api.generateInitiateMultipartUploadResponse(bucket, object, uploadID)
+	response := api.generateInitiateMultipartUploadResponse(bucket, object, initiation.UploadID)
 	encodedSuccessResponse := api.encodeResponse(response)
 
 	// Write success response.
@@ -2013,6 +2030,12 @@ func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	checksumStream, reader, checksumCode := newMultipartChecksumStream(r, reader, mi.UserDefined, partID, actualPartSize)
+	if checksumCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
+		return
+	}
+
 	// Read compression metadata preserved in the init multipart for the decision.
 	_, isCompressed := mi.UserDefined[types.ReservedMetadataPrefix+"compression"]
 	// Compress only if the compression is enabled during initial multipart.
@@ -2037,6 +2060,7 @@ func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request
 
 	rawReader := srcInfo.Reader
 	pReader := types.NewPutObjReader(rawReader)
+	pReader.FinalizeMetadata = checksumStream.finalizeMetadata
 
 	_, isEncrypted := crypto.IsEncrypted(mi.UserDefined)
 	var objectEncryptionKey crypto.ObjectKey
@@ -2104,7 +2128,11 @@ func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request
 		partInfo.ETag = crypto.TryDecryptETag(objectEncryptionKey[:], partInfo.ETag, crypto.SSEC.IsRequested(r.Header))
 	}
 
+	if partInfo.VersionID != "" {
+		w.Header().Set(xhttp.AmzVersionID, partInfo.VersionID)
+	}
 	response := api.generateCopyObjectPartResponse(partInfo.ETag, partInfo.LastModified)
+	checksumStream.setCopyPartResponse(&response)
 	encodedSuccessResponse := api.encodeResponse(response)
 
 	// Write success response.
@@ -2226,12 +2254,6 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	checksumStream, reader, s3Error := newObjectChecksumStream(r, reader)
-	if s3Error != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
-		return
-	}
-
 	if err := api.enforceBucketQuota(ctx, bucket, size); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
@@ -2252,6 +2274,12 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 	mi, err := objectAPI.GetMultipartInfo(ctx, bucket, object, uploadID, opts)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+
+	checksumStream, reader, s3Error := newMultipartChecksumStream(r, reader, mi.UserDefined, partID, actualSize)
+	if s3Error != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 		return
 	}
 
@@ -2374,6 +2402,9 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 	// clients expect the ETag header key to be literally "ETag" - not "Etag" (case-sensitive).
 	// Therefore, we have to set the ETag directly as map entry.
 	w.Header()[xhttp.ETag] = []string{"\"" + etag + "\""}
+	if partInfo.VersionID != "" {
+		w.Header().Set(xhttp.AmzVersionID, partInfo.VersionID)
+	}
 	checksumStream.setResponseHeaders(w)
 
 	api.writeSuccessResponseHeadersOnly(w)
@@ -2410,9 +2441,17 @@ func (api *Handler) AbortMultipartUploadHandler(w http.ResponseWriter, r *http.R
 		return
 	}
 	opts := types.ObjectOptions{}
+	uploadInfo, err := objectAPI.GetMultipartInfo(ctx, bucket, object, uploadID, opts)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
 	if err := abortMultipartUpload(ctx, bucket, object, uploadID, opts); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
+	}
+	if uploadInfo.VersionID != "" {
+		w.Header().Set(xhttp.AmzVersionID, uploadInfo.VersionID)
 	}
 
 	api.writeSuccessNoContent(w)
@@ -2481,19 +2520,15 @@ func (api *Handler) ListObjectPartsHandler(w http.ResponseWriter, r *http.Reques
 		for i := range listPartsInfo.Parts {
 			curp := listPartsInfo.Parts[i]
 			curp.ETag = crypto.TryDecryptETag(objectEncryptionKey, curp.ETag, ssec)
-			if !ssec {
-				var partSize uint64
-				partSize, err = sio.DecryptedSize(uint64(curp.Size))
-				if err != nil {
-					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-					return
-				}
-				curp.Size = int64(partSize)
-			}
+			// Storage listings expose logical plaintext sizes on every backend.
+			curp.Size = curp.ActualSize
 			listPartsInfo.Parts[i] = curp
 		}
 	}
 
+	if listPartsInfo.VersionID != "" {
+		w.Header().Set(xhttp.AmzVersionID, listPartsInfo.VersionID)
+	}
 	response := api.generateListPartsResponse(listPartsInfo, encodingType)
 	encodedSuccessResponse := api.encodeResponse(response)
 
@@ -2640,14 +2675,14 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
+	mi, err := objectAPI.GetMultipartInfo(ctx, bucket, object, uploadID, types.ObjectOptions{})
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
 	var objectEncryptionKey []byte
 	var isEncrypted, ssec bool
 	if objectAPI.IsEncryptionSupported() {
-		mi, err := objectAPI.GetMultipartInfo(ctx, bucket, object, uploadID, types.ObjectOptions{})
-		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-			return
-		}
 		if _, ok := crypto.IsEncrypted(mi.UserDefined); ok {
 			var key []byte
 			isEncrypted = true
@@ -2695,19 +2730,26 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 	completeParts := make([]types.CompletePart, 0, len(complMultipartUpload.Parts))
 	for _, part := range complMultipartUpload.Parts {
 		part.ETag = types.CanonicalizeETag(part.ETag)
-		if isEncrypted {
-			// ETag is stored in the backend in encrypted form. Validate client sent ETag with
-			// decrypted ETag.
-			if bkPartInfo, ok := partsMap[strconv.Itoa(part.PartNumber)]; ok {
-				bkETag := crypto.TryDecryptETag(objectEncryptionKey, bkPartInfo.ETag, ssec)
-				if bkETag != part.ETag {
-					api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidPart), r.URL)
-					return
-				}
+		if bkPartInfo, ok := partsMap[strconv.Itoa(part.PartNumber)]; ok {
+			bkETag := bkPartInfo.ETag
+			if isEncrypted {
+				// ETag is stored in the backend in encrypted form. Validate client sent ETag with
+				// decrypted ETag.
+				bkETag = crypto.TryDecryptETag(objectEncryptionKey, bkPartInfo.ETag, ssec)
+			}
+			if bkETag != part.ETag {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidPart), r.URL)
+				return
+			}
+			if isEncrypted {
 				part.ETag = bkPartInfo.ETag
 			}
 		}
 		completeParts = append(completeParts, part)
+	}
+	if checksumCode := validateMultipartCompletion(r, bucket, object, uploadID, mi, completeParts, logicalSize); checksumCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
+		return
 	}
 
 	completeMultiPartUpload := objectAPI.CompleteMultipartUpload
