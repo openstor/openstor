@@ -515,9 +515,41 @@ func TestConfigToRetentionEventOnlyDefault(t *testing.T) {
 	}{}
 	config.Rule.DefaultRetention.Mode = RetGovernance
 
-	retention := config.ToRetention()
+	retention, err := config.ToRetention()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !retention.LockEnabled || retention.Mode != RetGovernance || retention.Validity != 0 {
 		t.Fatalf("event-only default converted to %+v, want enabled governance with zero fixed validity", retention)
+	}
+}
+
+func TestConfigToRetentionCombinedDefaultNTPFailureFailsClosed(t *testing.T) {
+	previousNTPServer := ntpServer
+	ntpServer = "127.0.0.1:notaport"
+	t.Cleanup(func() { ntpServer = previousNTPServer })
+
+	configPayload := `<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled><Rule><DefaultRetention><Mode>COMPLIANCE</Mode><Days>30</Days><DefaultEventHold><Years>2</Years></DefaultEventHold></DefaultRetention></Rule></ObjectLockConfiguration>`
+	config, err := ParseObjectLockConfig(strings.NewReader(configPayload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	retention, err := config.ToRetention()
+	if err == nil {
+		t.Fatalf("combined default silently dropped fixed validity on NTP failure: %+v", retention)
+	}
+	if retention != (Retention{}) {
+		t.Fatalf("NTP failure returned partial retention %+v", retention)
+	}
+
+	eventOnlyPayload := `<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled><Rule><DefaultRetention><Mode>GOVERNANCE</Mode><DefaultEventHold><Days>7</Days></DefaultEventHold></DefaultRetention></Rule></ObjectLockConfiguration>`
+	eventOnly, err := ParseObjectLockConfig(strings.NewReader(eventOnlyPayload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	retention, err = eventOnly.ToRetention()
+	if err != nil || retention.EventHold == nil || retention.Validity != 0 || !retention.LockEnabled {
+		t.Fatalf("event-only default should not require NTP: %+v, %v", retention, err)
 	}
 }
 

@@ -251,7 +251,7 @@ func (config *Config) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error
 }
 
 // ToRetention - convert to Retention type.
-func (config *Config) ToRetention() Retention {
+func (config *Config) ToRetention() (Retention, error) {
 	r := Retention{
 		LockEnabled: config.ObjectLockEnabled == "Enabled",
 	}
@@ -262,13 +262,11 @@ func (config *Config) ToRetention() Retention {
 			r.EventHold = &duration
 		}
 		if config.Rule.DefaultRetention.Days == nil && config.Rule.DefaultRetention.Years == nil {
-			return r
+			return r, nil
 		}
 
 		if _, err := UTCNowNTP(); err != nil {
-			// Do not change any configuration
-			// upon NTP failure.
-			return r
+			return Retention{}, fmt.Errorf("object lock retention time source unavailable: %w", err)
 		}
 
 		if config.Rule.DefaultRetention.Days != nil {
@@ -278,7 +276,7 @@ func (config *Config) ToRetention() Retention {
 		}
 	}
 
-	return r
+	return r, nil
 }
 
 // Maximum 4KiB size per object lock config.

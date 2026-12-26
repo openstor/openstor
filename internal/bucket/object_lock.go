@@ -22,7 +22,7 @@ func (sys *BucketObjectLockSys) Get(bucketName string) (r objectlock.Retention, 
 		return r, err
 
 	}
-	return config.ToRetention(), nil
+	return config.ToRetention()
 }
 
 // enforceRetentionForDeletion checks if it is appropriate to remove an

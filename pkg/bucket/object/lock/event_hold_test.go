@@ -142,7 +142,10 @@ func TestEventHoldXMLParsingAndBucketDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retention := config.ToRetention()
+	retention, err := config.ToRetention()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !retention.LockEnabled || retention.Mode != RetGovernance || retention.Validity != 0 || retention.EventHold == nil ||
 		retention.EventHold.Days == nil || *retention.EventHold.Days != 7 {
 		t.Fatalf("event-only ToRetention = %+v", retention)
@@ -152,8 +155,12 @@ func TestEventHoldXMLParsingAndBucketDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if combined.ToRetention().EventHold == nil || combined.ToRetention().EventHold.Years == nil || *combined.ToRetention().EventHold.Years != 2 {
-		t.Fatalf("combined ToRetention = %+v", combined.ToRetention())
+	combinedRetention, err := combined.ToRetention()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if combinedRetention.EventHold == nil || combinedRetention.EventHold.Years == nil || *combinedRetention.EventHold.Years != 2 || combinedRetention.Validity != 30*24*time.Hour {
+		t.Fatalf("combined ToRetention = %+v", combinedRetention)
 	}
 	for _, payload := range []string{
 		`<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled><Rule><DefaultRetention><Mode>GOVERNANCE</Mode></DefaultRetention></Rule></ObjectLockConfiguration>`,
