@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
@@ -130,9 +131,13 @@ type fsCompletedUploadRecord struct {
 	Identity string `json:"identity"`
 }
 
-func (fs *FSObjects) completedUploadRecordPath(bucket, object, uploadID string) string {
+func (fs *FSObjects) completedUploadRecordDir(bucket, object string) string {
 	shadir := types.SHA256Hash([]byte(types.PathJoin(bucket, object)))
-	return types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, fsCompletedUploadDir, shadir, uploadID+".json")
+	return types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, fsCompletedUploadDir, shadir)
+}
+
+func (fs *FSObjects) completedUploadRecordPath(bucket, object, uploadID string) string {
+	return types.PathJoin(fs.completedUploadRecordDir(bucket, object), uploadID+".json")
 }
 
 func (fs *FSObjects) writeCompletedUploadRecord(bucket, object, uploadID string, identity checksum.UploadIdentity) error {
@@ -199,6 +204,272 @@ func (fs *FSObjects) readCompletedUploadRecord(bucket, object, uploadID string) 
 		return checksum.UploadIdentity{}, true, fmt.Errorf("completed upload record identity mismatch for %s/%s upload %s", bucket, object, uploadID)
 	}
 	return identity, true, nil
+}
+
+type fsCompletedUploadEntry struct {
+	UploadID string
+	Identity checksum.UploadIdentity
+}
+
+func (fs *FSObjects) listCompletedUploadRecordsForObject(bucket, object string) ([]fsCompletedUploadEntry, error) {
+	entries, err := types.ReadDir(fs.completedUploadRecordDir(bucket, object))
+	if err != nil {
+		if err == types.ErrFileNotFound {
+			return nil, nil
+		}
+		return nil, types.ToFileErr(err)
+	}
+	records := make([]fsCompletedUploadEntry, 0, len(entries))
+	for _, entry := range entries {
+		if strings.HasSuffix(entry, types.SlashSeparator) || !strings.HasSuffix(entry, ".json") {
+			continue
+		}
+		uploadID := strings.TrimSuffix(entry, ".json")
+		identity, found, err := fs.readCompletedUploadRecord(bucket, object, uploadID)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			continue
+		}
+		records = append(records, fsCompletedUploadEntry{UploadID: uploadID, Identity: identity})
+	}
+	return records, nil
+}
+
+func (fs *FSObjects) readCurrentCompletedUploadIdentity(ctx context.Context, bucket, object string) (*checksum.UploadIdentity, error) {
+	pending, err := fs.completionMarkerPending(ctx, bucket, object)
+	if err != nil {
+		return nil, err
+	}
+	if pending {
+		return nil, errFSCompletionPending
+	}
+	fsMetaPath := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, types.BucketMetaPrefix, bucket, object, fs.metaJSONFile)
+	raw, err := os.ReadFile(fsMetaPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, types.ToFileErr(err)
+	}
+	var fsMeta fsMetaV1
+	if err := json.Unmarshal(raw, &fsMeta); err != nil {
+		return nil, err
+	}
+	encoded := multipart.MetadataValue(fsMeta.Meta, checksum.UploadIdentityMetadataKey)
+	if encoded == "" {
+		return nil, nil
+	}
+	identity, err := checksum.DecodeUploadIdentity(encoded)
+	if err != nil {
+		return nil, err
+	}
+	if !identity.Completed {
+		return nil, nil
+	}
+	if identity.Bucket != bucket || identity.Object != object {
+		return nil, fmt.Errorf("completed object identity mismatch for %s/%s", bucket, object)
+	}
+	return &identity, nil
+}
+
+func sameCompletedUploadIdentity(left, right checksum.UploadIdentity) bool {
+	return left.UploadID == right.UploadID &&
+		left.Bucket == right.Bucket &&
+		left.Object == right.Object &&
+		left.VersionID == right.VersionID &&
+		left.NullVersion == right.NullVersion
+}
+
+// removeCompletedUploadStateAndRecord removes the residual upload state before
+// deleting the durable completion record, so a crash cannot leave an active
+// upload snapshot unguarded by the ledger.
+func (fs *FSObjects) removeCompletedUploadStateAndRecord(ctx context.Context, bucket, object, uploadID string) error {
+	uploadLock := fs.newMultipartUploadLock(bucket, object, uploadID)
+	lockedCtx, lockErr := uploadLock.GetLock(ctx, fs.cfg.OperationTimeout)
+	if lockErr != nil {
+		return lockErr
+	}
+	ctx = lockedCtx
+	defer uploadLock.Unlock()
+
+	if _, found, err := fs.readCompletedUploadRecord(bucket, object, uploadID); err != nil {
+		return err
+	} else if !found {
+		return nil
+	}
+
+	partCtx, unlockParts, err := fs.lockMultipartParts(ctx, bucket, object, uploadID)
+	if err != nil {
+		return err
+	}
+	ctx = partCtx
+	defer unlockParts()
+
+	fs.appendFileMapMu.Lock()
+	if file := fs.appendFileMap[uploadID]; file != nil {
+		_ = fs.fsRemoveFile(ctx, file.filePath)
+	}
+	delete(fs.appendFileMap, uploadID)
+	fs.appendFileMapMu.Unlock()
+
+	if err := fs.fsRemoveAll(ctx, fs.getUploadIDDir(bucket, object, uploadID)); err != nil {
+		return err
+	}
+	_ = fs.fsRemoveDir(ctx, fs.getMultipartSHADir(bucket, object))
+	return fs.removeCompletedUploadRecord(ctx, bucket, object, uploadID)
+}
+
+func (fs *FSObjects) cleanupCompletedUploadRecordsForObject(ctx context.Context, bucket, object string, current *checksum.UploadIdentity) error {
+	records, err := fs.listCompletedUploadRecordsForObject(bucket, object)
+	if err != nil {
+		return err
+	}
+	for _, record := range records {
+		if current != nil && sameCompletedUploadIdentity(record.Identity, *current) {
+			continue
+		}
+		if err := fs.removeCompletedUploadStateAndRecord(ctx, bucket, object, record.UploadID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (fs *FSObjects) cleanupCompletedUploadStateAfterObjectChange(ctx context.Context, bucket, object string) error {
+	if bucket == types.OpenStorMetaBucket {
+		return nil
+	}
+	current, err := fs.readCurrentCompletedUploadIdentity(ctx, bucket, object)
+	if err != nil {
+		if errors.Is(err, errFSCompletionPending) {
+			return nil
+		}
+		return err
+	}
+	return fs.cleanupCompletedUploadRecordsForObject(ctx, bucket, object, current)
+}
+
+func (fs *FSObjects) cleanupOrphanCompletedUploadRecord(ctx context.Context, bucket, object, uploadID string) {
+	lk := fs.NewNSLock(bucket, object)
+	lockedCtx, err := lk.GetRLock(ctx, fs.cfg.OperationTimeout)
+	if err != nil {
+		return
+	}
+	defer lk.RUnlock()
+
+	current, err := fs.readCurrentCompletedUploadIdentity(lockedCtx, bucket, object)
+	if err != nil {
+		return
+	}
+	recordIdentity, found, err := fs.readCompletedUploadRecord(bucket, object, uploadID)
+	if err != nil || !found {
+		return
+	}
+	if current != nil && sameCompletedUploadIdentity(recordIdentity, *current) {
+		return
+	}
+	if err := fs.removeCompletedUploadStateAndRecord(lockedCtx, bucket, object, uploadID); err != nil {
+		fs.logIf(lockedCtx, err)
+	}
+}
+
+// cleanupOrphanCompletedUploadRecords removes completed ledger entries and
+// their residual upload state when the associated object version no longer
+// exists. Entries for live versions are retained regardless of record age.
+func (fs *FSObjects) cleanupOrphanCompletedUploadRecords(ctx context.Context) {
+	baseDir := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, fsCompletedUploadDir)
+	shadirs, err := types.ReadDir(baseDir)
+	if err != nil {
+		return
+	}
+	for _, shadir := range shadirs {
+		if !strings.HasSuffix(shadir, types.SlashSeparator) {
+			continue
+		}
+		dirPath := types.PathJoin(baseDir, strings.TrimSuffix(shadir, types.SlashSeparator))
+		entries, err := types.ReadDir(dirPath)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if strings.HasSuffix(entry, types.SlashSeparator) || !strings.HasSuffix(entry, ".json") {
+				continue
+			}
+			uploadID := strings.TrimSuffix(entry, ".json")
+			raw, err := os.ReadFile(types.PathJoin(dirPath, entry))
+			if err != nil {
+				continue
+			}
+			var record fsCompletedUploadRecord
+			if err := json.Unmarshal(raw, &record); err != nil {
+				continue
+			}
+			if record.Version != fsCompletedRecordVersion || record.Bucket == "" || record.Object == "" || record.UploadID != uploadID {
+				continue
+			}
+			if fs.completedUploadRecordPath(record.Bucket, record.Object, record.UploadID) != types.PathJoin(dirPath, entry) {
+				continue
+			}
+			fs.cleanupOrphanCompletedUploadRecord(ctx, record.Bucket, record.Object, record.UploadID)
+		}
+	}
+}
+
+func (fs *FSObjects) cleanupCompletedUploadRecordsForBucket(ctx context.Context, bucket string) error {
+	baseDir := types.PathJoin(fs.fsPath, types.OpenStorMetaBucket, fsCompletedUploadDir)
+	shadirs, err := types.ReadDir(baseDir)
+	if err != nil {
+		if err == types.ErrFileNotFound {
+			return nil
+		}
+		return types.ToFileErr(err)
+	}
+	for _, shadir := range shadirs {
+		if !strings.HasSuffix(shadir, types.SlashSeparator) {
+			continue
+		}
+		dirPath := types.PathJoin(baseDir, strings.TrimSuffix(shadir, types.SlashSeparator))
+		entries, err := types.ReadDir(dirPath)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if strings.HasSuffix(entry, types.SlashSeparator) || !strings.HasSuffix(entry, ".json") {
+				continue
+			}
+			uploadID := strings.TrimSuffix(entry, ".json")
+			raw, err := os.ReadFile(types.PathJoin(dirPath, entry))
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				return types.ToFileErr(err)
+			}
+			var record fsCompletedUploadRecord
+			if err := json.Unmarshal(raw, &record); err != nil {
+				continue
+			}
+			if record.Version != fsCompletedRecordVersion || record.Bucket != bucket || record.UploadID != uploadID || record.Object == "" {
+				continue
+			}
+			if fs.completedUploadRecordPath(record.Bucket, record.Object, record.UploadID) != types.PathJoin(dirPath, entry) {
+				continue
+			}
+			lk := fs.NewNSLock(record.Bucket, record.Object)
+			lockedCtx, lockErr := lk.GetLock(ctx, fs.cfg.OperationTimeout)
+			if lockErr != nil {
+				return lockErr
+			}
+			err = fs.removeCompletedUploadStateAndRecord(lockedCtx, record.Bucket, record.Object, record.UploadID)
+			lk.Unlock()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // publishCompletedMultipart commits a validated multipart object with a durable

@@ -1413,14 +1413,11 @@ func TestGetPartCompletionTransactionFS(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ledgerPath := obj.completedUploadRecordPath(bucket, object, initiation.UploadID)
+		uploadDir := obj.getUploadIDDir(bucket, object, initiation.UploadID)
+		assertFSPathGone(t, "completed ledger after overwrite", ledgerPath)
+		assertFSPathGone(t, "restored upload state after overwrite", uploadDir)
 		obj = reopenGetPartFS(t, obj, root)
-		var authorizedInfo types.ObjectInfo
-		authCalled := false
-		readOpts.AuthorizeReadFn = func(info types.ObjectInfo) bool {
-			authCalled = true
-			authorizedInfo = info
-			return false
-		}
 		gr, err := obj.GetObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, nil, readOpts)
 		if err == nil {
 			body, info := readGetPart(t, gr)
@@ -1428,9 +1425,6 @@ func TestGetPartCompletionTransactionFS(t *testing.T) {
 		}
 		if _, ok := err.(types.InvalidUploadID); !ok {
 			t.Fatalf("restored pre-completion snapshot error = %T %v, want InvalidUploadID", err, err)
-		}
-		if !authCalled || !decodeUploadIdentityFS(t, authorizedInfo).Completed {
-			t.Fatal("restored pre-completion snapshot did not authorize as COMPLETED")
 		}
 		if body, info := readObjectPayloadFS(t, obj, bucket, object); !bytes.Equal(body, newerPayload) || info.ETag != newer.ETag {
 			t.Fatalf("restored pre-completion snapshot changed newer object body=%q etag=%q want etag=%q", body, info.ETag, newer.ETag)

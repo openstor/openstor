@@ -1082,6 +1082,9 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	if err != nil {
 		return oi, types.ToObjectErr(err, bucket, object)
 	}
+	if cleanupErr := fs.cleanupCompletedUploadStateAfterObjectChange(ctx, bucket, object); cleanupErr != nil {
+		return oi, types.ToObjectErr(cleanupErr, bucket, object)
+	}
 
 	return objectMeta.ToObjectInfo(bucket, object, fi, fs.cfg.DefaultStorageClass), nil
 }
@@ -1188,6 +1191,7 @@ func (fs *FSObjects) cleanupStaleUploads(ctx context.Context, cleanupInterval, e
 			// Reset for the next interval
 			timer.Reset(cleanupInterval)
 
+			fs.cleanupOrphanCompletedUploadRecords(ctx)
 			now := time.Now()
 			entries, err := types.ReadDir(types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket))
 			if err != nil {

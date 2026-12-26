@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/s3/checksum"
@@ -153,4 +155,233 @@ func TestFSCompletedLedgerRejectsUploadMutatorsOnRestoredActiveSnapshot(t *testi
 	if err := obj.AbortMultipartUpload(ctx, bucket, object, fresh.UploadID, types.ObjectOptions{}); err != nil {
 		t.Fatalf("fresh upload AbortMultipartUpload: %v", err)
 	}
+}
+
+func assertFSPathGone(t *testing.T, label, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("%s still exists at %s: %v", label, path, err)
+	}
+}
+
+func completeLedgerFSUploadWithActiveSnapshot(t *testing.T, obj *FSObjects, bucket, object, payload string) (string, types.ObjectOptions, string) {
+	t.Helper()
+	initiation, uploadOpts, _ := initGetPartFSUpload(t, obj, bucket, object, "")
+	part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, []byte(payload))
+	snapshot := snapshotUploadDir(t, obj, bucket, object, initiation.UploadID)
+	if _, err := obj.CompleteMultipartUpload(context.Background(), bucket, object, initiation.UploadID,
+		[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+		t.Fatal(err)
+	}
+	restorePublishingResidualWithoutState(t, obj, bucket, object, initiation.UploadID, snapshot)
+	return initiation.UploadID, uploadOpts, snapshot
+}
+
+func TestFSCompletedLedgerLifecycleCleanup(t *testing.T) {
+	t.Run("object-overwrite", func(t *testing.T) {
+		obj, _ := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "ledger-cleanup-overwrite", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		uploadID, _, _ := completeLedgerFSUploadWithActiveSnapshot(t, obj, bucket, object, "old-completed")
+		ledgerPath := obj.completedUploadRecordPath(bucket, object, uploadID)
+		uploadDir := obj.getUploadIDDir(bucket, object, uploadID)
+		if _, err := os.Stat(ledgerPath); err != nil {
+			t.Fatalf("expected completed ledger before overwrite: %v", err)
+		}
+		if _, err := os.Stat(uploadDir); err != nil {
+			t.Fatalf("expected restored upload state before overwrite: %v", err)
+		}
+
+		newerPayload := []byte("newer-object-after-overwrite")
+		newer, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(newerPayload), int64(len(newerPayload)), types.MD5Hash(newerPayload), ""),
+			types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertFSPathGone(t, "completed ledger", ledgerPath)
+		assertFSPathGone(t, "upload directory", uploadDir)
+		assertFSPathGone(t, "completed ledger shadir", types.PathJoin(obj.fsPath, types.OpenStorMetaBucket, fsCompletedUploadDir, types.SHA256Hash([]byte(types.PathJoin(bucket, object)))))
+
+		body, info := readObjectPayloadFS(t, obj, bucket, object)
+		if !bytes.Equal(body, newerPayload) || info.ETag != newer.ETag {
+			t.Fatalf("overwrite cleanup damaged newer object: body=%q etag=%q want etag=%q", body, info.ETag, newer.ETag)
+		}
+		_, err = obj.GetObjectPart(ctx, bucket, object, uploadID, 1, nil, types.ObjectOptions{})
+		assertFSInvalidUploadID(t, "GetObjectPart after overwrite cleanup", err)
+		_, err = obj.PutObjectPart(ctx, bucket, object, uploadID, 2,
+			multipartIdentityReader(t, 2, checksum.CRC64NVME, []byte("part"), nil, int64(len("part"))), types.ObjectOptions{})
+		assertFSInvalidUploadID(t, "PutObjectPart after overwrite cleanup", err)
+	})
+
+	t.Run("multipart-overwrite", func(t *testing.T) {
+		obj, _ := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "ledger-cleanup-multipart-overwrite", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		firstUploadID, _, _ := completeLedgerFSUploadWithActiveSnapshot(t, obj, bucket, object, "first-completed")
+		firstLedger := obj.completedUploadRecordPath(bucket, object, firstUploadID)
+		firstUploadDir := obj.getUploadIDDir(bucket, object, firstUploadID)
+
+		second, secondOpts, _ := initGetPartFSUpload(t, obj, bucket, object, "")
+		secondPayload := []byte("second-completed-payload")
+		secondPart := putGetPartFSPart(t, obj, bucket, object, second.UploadID, 1, secondPayload)
+		if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, second.UploadID,
+			[]types.CompletePart{multipartIdentityCompletePart(secondPart, checksum.CRC64NVME)}, secondOpts); err != nil {
+			t.Fatal(err)
+		}
+		assertFSPathGone(t, "previous completed ledger", firstLedger)
+		assertFSPathGone(t, "previous upload directory", firstUploadDir)
+		if _, err := os.Stat(obj.completedUploadRecordPath(bucket, object, second.UploadID)); err != nil {
+			t.Fatalf("second completed ledger missing: %v", err)
+		}
+		body, _ := readObjectPayloadFS(t, obj, bucket, object)
+		if !bytes.Equal(body, secondPayload) {
+			t.Fatalf("second completed object body = %q, want %q", body, secondPayload)
+		}
+		gr, err := obj.GetObjectPart(ctx, bucket, object, second.UploadID, 1, nil, types.ObjectOptions{})
+		if err != nil {
+			t.Fatalf("second completed GetPart: %v", err)
+		}
+		got, _ := readGetPart(t, gr)
+		if !bytes.Equal(got, secondPayload) {
+			t.Fatalf("second completed GetPart body = %q, want %q", got, secondPayload)
+		}
+		_, err = obj.GetObjectPart(ctx, bucket, object, firstUploadID, 1, nil, types.ObjectOptions{})
+		assertFSInvalidUploadID(t, "first completed GetPart after overwrite", err)
+	})
+
+	t.Run("object-delete", func(t *testing.T) {
+		obj, _ := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "ledger-cleanup-delete", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		uploadID, _, _ := completeLedgerFSUploadWithActiveSnapshot(t, obj, bucket, object, "deleted-completed")
+		ledgerPath := obj.completedUploadRecordPath(bucket, object, uploadID)
+		uploadDir := obj.getUploadIDDir(bucket, object, uploadID)
+		if _, err := obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		assertFSPathGone(t, "completed ledger after delete", ledgerPath)
+		assertFSPathGone(t, "upload directory after delete", uploadDir)
+		if _, err := obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{}); err == nil {
+			t.Fatal("deleted object still exists")
+		}
+		_, err := obj.GetObjectPart(ctx, bucket, object, uploadID, 1, nil, types.ObjectOptions{})
+		assertFSInvalidUploadID(t, "GetObjectPart after delete cleanup", err)
+		assertFSInvalidUploadID(t, "AbortMultipartUpload after delete cleanup",
+			obj.AbortMultipartUpload(ctx, bucket, object, uploadID, types.ObjectOptions{}))
+	})
+
+	t.Run("bucket-delete", func(t *testing.T) {
+		obj, _ := openGetPartFS(t)
+		ctx := context.Background()
+		const bucketA, bucketB = "ledger-cleanup-bucket-a", "ledger-cleanup-bucket-b"
+		const objectA, objectB = "key-a", "key-b"
+		for _, bucket := range []string{bucketA, bucketB} {
+			if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		uploadA, _, _ := completeLedgerFSUploadWithActiveSnapshot(t, obj, bucketA, objectA, "bucket-a-completed")
+		uploadB, _, _ := completeLedgerFSUploadWithActiveSnapshot(t, obj, bucketB, objectB, "bucket-b-completed")
+		ledgerA := obj.completedUploadRecordPath(bucketA, objectA, uploadA)
+		uploadDirA := obj.getUploadIDDir(bucketA, objectA, uploadA)
+		ledgerB := obj.completedUploadRecordPath(bucketB, objectB, uploadB)
+		if err := obj.DeleteBucket(ctx, bucketA, true); err != nil {
+			t.Fatal(err)
+		}
+		assertFSPathGone(t, "bucket-a completed ledger", ledgerA)
+		assertFSPathGone(t, "bucket-a upload directory", uploadDirA)
+		if _, err := os.Stat(ledgerB); err != nil {
+			t.Fatalf("bucket-b completed ledger unexpectedly removed: %v", err)
+		}
+		gr, err := obj.GetObjectPart(ctx, bucketB, objectB, uploadB, 1, nil, types.ObjectOptions{})
+		if err != nil {
+			t.Fatalf("bucket-b GetPart after other bucket delete: %v", err)
+		}
+		body, _ := readGetPart(t, gr)
+		if string(body) != "bucket-b-completed" {
+			t.Fatalf("bucket-b GetPart body = %q", body)
+		}
+		_, err = obj.GetObjectPart(ctx, bucketA, objectA, uploadA, 1, nil, types.ObjectOptions{})
+		if err == nil {
+			t.Fatal("bucket-a completed upload readable after bucket delete")
+		}
+	})
+
+	t.Run("stale-cleanup", func(t *testing.T) {
+		obj, _ := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket = "ledger-cleanup-stale"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		const liveObject, goneObject = "live", "gone"
+		liveUpload, _, _ := completeLedgerFSUploadWithActiveSnapshot(t, obj, bucket, liveObject, "live-completed")
+		goneUpload, _, _ := completeLedgerFSUploadWithActiveSnapshot(t, obj, bucket, goneObject, "gone-completed")
+		goneLedger := obj.completedUploadRecordPath(bucket, goneObject, goneUpload)
+		goneUploadDir := obj.getUploadIDDir(bucket, goneObject, goneUpload)
+		liveLedger := obj.completedUploadRecordPath(bucket, liveObject, liveUpload)
+		liveUploadDir := obj.getUploadIDDir(bucket, liveObject, liveUpload)
+		newerPayload := []byte("newer-gone-object")
+		newer := overwriteFSObjectWithoutLifecycleCleanup(t, obj, bucket, goneObject, newerPayload)
+
+		cleanupCtx, cancel := context.WithCancel(context.Background())
+		cleanupDone := make(chan struct{})
+		go func() {
+			obj.cleanupStaleUploads(cleanupCtx, time.Millisecond, 24*time.Hour)
+			close(cleanupDone)
+		}()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			_, ledgerErr := os.Stat(goneLedger)
+			_, dirErr := os.Stat(goneUploadDir)
+			if os.IsNotExist(ledgerErr) && os.IsNotExist(dirErr) {
+				break
+			}
+			if time.Now().After(deadline) {
+				cancel()
+				<-cleanupDone
+				t.Fatalf("stale cleanup did not remove orphan ledger/upload state: ledger=%v uploadDir=%v", ledgerErr, dirErr)
+			}
+			runtime.Gosched()
+		}
+		cancel()
+		<-cleanupDone
+
+		assertFSPathGone(t, "orphan completed ledger", goneLedger)
+		assertFSPathGone(t, "orphan upload directory", goneUploadDir)
+		body, info := readObjectPayloadFS(t, obj, bucket, goneObject)
+		if !bytes.Equal(body, newerPayload) || info.ETag != newer.ETag {
+			t.Fatalf("stale cleanup damaged newer object: body=%q etag=%q", body, info.ETag)
+		}
+		_, err := obj.GetObjectPart(ctx, bucket, goneObject, goneUpload, 1, nil, types.ObjectOptions{})
+		assertFSInvalidUploadID(t, "GetObjectPart after stale cleanup", err)
+
+		if _, err := os.Stat(liveLedger); err != nil {
+			t.Fatalf("stale cleanup removed ledger for live version: %v", err)
+		}
+		if _, err := os.Stat(liveUploadDir); err != nil {
+			t.Fatalf("stale cleanup removed fresh upload state for live version: %v", err)
+		}
+		gr, err := obj.GetObjectPart(ctx, bucket, liveObject, liveUpload, 1, nil, types.ObjectOptions{})
+		if err != nil {
+			t.Fatalf("live completed GetPart after stale cleanup: %v", err)
+		}
+		body, _ = readGetPart(t, gr)
+		if string(body) != "live-completed" {
+			t.Fatalf("live completed GetPart body = %q", body)
+		}
+		_, err = obj.PutObjectPart(ctx, bucket, liveObject, liveUpload, 2,
+			multipartIdentityReader(t, 2, checksum.CRC64NVME, []byte("part"), nil, int64(len("part"))), types.ObjectOptions{})
+		assertFSInvalidUploadID(t, "PutObjectPart on live ledger-completed snapshot", err)
+	})
 }

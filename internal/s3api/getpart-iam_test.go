@@ -179,15 +179,18 @@ func TestGetPartCompletedOnlyAuthorizationPreResolutionErrors(t *testing.T) {
 				if err != nil {
 					t.Fatalf("read completed object metadata: %v", err)
 				}
+				if _, err = obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{}); err != nil {
+					t.Fatalf("delete completed object: %v", err)
+				}
+				// Keep a completed residual upload marker for the authorization
+				// class without relying on a ledger entry that cleanup removes
+				// with the deleted object version.
 				uploadDir := types.PathJoin(root, types.OpenStorMetaMultipartBucket, types.SHA256Hash([]byte(types.PathJoin(bucket, key))), uploadID)
 				if err = os.MkdirAll(uploadDir, 0755); err != nil {
 					t.Fatal(err)
 				}
 				if err = os.WriteFile(types.PathJoin(uploadDir, "fs.json"), raw, 0644); err != nil {
 					t.Fatal(err)
-				}
-				if _, err = obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{}); err != nil {
-					t.Fatalf("delete completed object: %v", err)
 				}
 
 				completedOnly := completedDoc("fs-completed", []string{"s3:GetObject"}, nil, "")
@@ -287,6 +290,13 @@ func TestGetPartPublishingCrashAuthorizationFS(t *testing.T) {
 			snapshot := t.TempDir()
 			copyGetPartIAMDir(t, uploadDir, snapshot)
 			completeGetPartWireUpload(t, obj, bucket, key, uploadID, part, types.ObjectOptions{})
+
+			// Remove the completed ledger so this probes the publishing-state
+			// hint branch rather than the completed-ledger branch.
+			ledgerPath := types.PathJoin(root, types.OpenStorMetaBucket, "completed-multipart", types.SHA256Hash([]byte(types.PathJoin(bucket, key))), uploadID+".json")
+			if err := os.Remove(ledgerPath); err != nil {
+				t.Fatal(err)
+			}
 
 			// Simulate a crash after publication began, before the final
 			// COMPLETED upload marker, then overwrite the object.

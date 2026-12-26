@@ -589,6 +589,10 @@ func (fs *FSObjects) DeleteBucket(ctx context.Context, bucket string, forceDelet
 		return types.ToObjectErr(err, bucket)
 	}
 
+	if err = fs.cleanupCompletedUploadRecordsForBucket(ctx, bucket); err != nil {
+		return types.ToObjectErr(err, bucket)
+	}
+
 	// Delete all bucket metadata.
 	if fs.cfg.BucketMetadata != nil {
 		if err := fs.cfg.BucketMetadata.DeleteBucket(ctx, fs, bucket); err != nil {
@@ -758,6 +762,9 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 	}
 	if markerErr := fs.removeCompletionMarker(ctx, dstBucket, dstObject); markerErr != nil {
 		return oi, types.ToObjectErr(markerErr, dstBucket, dstObject)
+	}
+	if cleanupErr := fs.cleanupCompletedUploadStateAfterObjectChange(ctx, dstBucket, dstObject); cleanupErr != nil {
+		return oi, types.ToObjectErr(cleanupErr, dstBucket, dstObject)
 	}
 
 	return objInfo, nil
@@ -1211,6 +1218,9 @@ func (fs *FSObjects) PutObject(ctx context.Context, bucket string, object string
 	if markerErr := fs.removeCompletionMarker(ctx, bucket, object); markerErr != nil {
 		return objInfo, types.ToObjectErr(markerErr, bucket, object)
 	}
+	if cleanupErr := fs.cleanupCompletedUploadStateAfterObjectChange(ctx, bucket, object); cleanupErr != nil {
+		return objInfo, types.ToObjectErr(cleanupErr, bucket, object)
+	}
 	return objInfo, nil
 }
 
@@ -1544,6 +1554,9 @@ func (fs *FSObjects) deleteObjectLocked(ctx context.Context, bucket, object stri
 		}
 		if markerErr := fs.removeCompletionMarker(ctx, bucket, object); markerErr != nil {
 			return objInfo, types.ToObjectErr(markerErr, bucket, object)
+		}
+		if cleanupErr := fs.cleanupCompletedUploadStateAfterObjectChange(ctx, bucket, object); cleanupErr != nil {
+			return objInfo, types.ToObjectErr(cleanupErr, bucket, object)
 		}
 	}
 	return types.ObjectInfo{Bucket: bucket, Name: object}, nil
