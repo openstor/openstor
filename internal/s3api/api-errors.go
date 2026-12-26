@@ -1835,7 +1835,7 @@ func (s3 *Handler) toAPIErrorCode(ctx context.Context, err error) (apiErr APIErr
 		apiErr = ErrEntityTooLarge
 	case types.ErrDataTooSmall:
 		apiErr = ErrEntityTooSmall
-	case errAuthentication:
+	case errAuthentication, types.ErrConditionalAuthorizationAborted:
 		apiErr = ErrAccessDenied
 	case auth.ErrInvalidAccessKeyLength:
 		apiErr = ErrAdminInvalidAccessKey

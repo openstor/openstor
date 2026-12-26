@@ -1350,19 +1350,82 @@ func (fs *FSObjects) putObject(ctx context.Context, bucket string, object string
 func (fs *FSObjects) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
 	errs := make([]error, len(objects))
 	dobjects := make([]types.DeletedObject, len(objects))
+	if len(objects) == 0 {
+		return dobjects, errs
+	}
+	if !opts.NoLock {
+		uniqueNames := make(map[string]struct{}, len(objects))
+		names := make([]string, 0, len(objects))
+		for _, object := range objects {
+			if _, ok := uniqueNames[object.ObjectName]; ok {
+				continue
+			}
+			uniqueNames[object.ObjectName] = struct{}{}
+			names = append(names, object.ObjectName)
+		}
+		lk := fs.NewNSLock(bucket, names...)
+		lockedCtx, err := lk.GetLock(ctx, fs.cfg.OperationTimeout)
+		if err != nil {
+			for i := range errs {
+				errs[i] = err
+			}
+			return dobjects, errs
+		}
+		defer lk.Unlock()
+		ctx = lockedCtx
+		opts.NoLock = true
+	}
+
+	itemOptsList := make([]types.ObjectOptions, len(objects))
+	preErrors := make([]error, len(objects))
+	authorizationFailed := false
 	for idx, object := range objects {
+		itemOpts := opts
+		itemOpts.IfMatch = object.ObjectIfMatchCondition
+		itemOptsList[idx] = itemOpts
 		if object.VersionID != "" {
-			errs[idx] = types.VersionNotFound{
+			preErrors[idx] = types.VersionNotFound{
 				Bucket:    bucket,
 				Object:    object.ObjectName,
 				VersionID: object.VersionID,
 			}
 			continue
 		}
-		itemOpts := opts
-		itemOpts.IfMatch = object.ObjectIfMatchCondition
-		_, errs[idx] = fs.DeleteObject(ctx, bucket, object.ObjectName, itemOpts)
-		if errs[idx] == nil || (itemOpts.IfMatch == nil && types.IsErrObjectNotFound(errs[idx])) {
+		if itemOpts.IfMatch == nil {
+			continue
+		}
+		if fs.cfg.Runtime == nil {
+			preErrors[idx] = types.NotImplemented{}
+			continue
+		}
+		err := fs.cfg.Runtime.CheckDeletePreconditions(ctx, bucket, object.ObjectName, itemOpts, func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
+			return fs.getObjectInfo(ctx, bucket, object)
+		})
+		if err != nil {
+			preErrors[idx] = types.ToObjectErr(err, bucket, object.ObjectName)
+			if types.IsConditionalAuthorizationError(err) && !errors.Is(err, types.ErrConditionalAuthorizationAborted) {
+				authorizationFailed = true
+			}
+		}
+	}
+	if authorizationFailed {
+		for idx := range objects {
+			if preErrors[idx] != nil {
+				errs[idx] = preErrors[idx]
+			} else {
+				errs[idx] = types.ErrConditionalAuthorizationAborted
+			}
+		}
+		return dobjects, errs
+	}
+	for idx, object := range objects {
+		if preErrors[idx] != nil {
+			errs[idx] = preErrors[idx]
+			continue
+		}
+		_, err := fs.deleteObjectLocked(ctx, bucket, object.ObjectName, itemOptsList[idx], false)
+		errs[idx] = err
+		if errs[idx] == nil || (itemOptsList[idx].IfMatch == nil && types.IsErrObjectNotFound(errs[idx])) {
 			dobjects[idx] = types.DeletedObject{
 				ObjectName: object.ObjectName,
 			}
@@ -1395,7 +1458,13 @@ func (fs *FSObjects) DeleteObject(ctx context.Context, bucket, object string, op
 		}
 		defer lk.Unlock()
 	}
+	return fs.deleteObjectLocked(ctx, bucket, object, opts, true)
+}
 
+func (fs *FSObjects) deleteObjectLocked(ctx context.Context, bucket, object string, opts types.ObjectOptions, checkPreconditions bool) (objInfo types.ObjectInfo, err error) {
+	if opts.TransitionStatus != "" || opts.TransitionedObject != nil || opts.TransitionExpected != nil {
+		return objInfo, types.NotImplemented{}
+	}
 	if err = checkDelObjArgs(ctx, bucket, object); err != nil {
 		return objInfo, err
 	}
@@ -1414,10 +1483,12 @@ func (fs *FSObjects) DeleteObject(ctx context.Context, bucket, object string, op
 	if fs.cfg.Runtime == nil {
 		return objInfo, types.NotImplemented{}
 	}
-	if err = fs.cfg.Runtime.CheckDeletePreconditions(ctx, bucket, object, opts, func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
-		return fs.getObjectInfo(ctx, bucket, object)
-	}); err != nil {
-		return objInfo, types.ToObjectErr(err, bucket, object)
+	if checkPreconditions {
+		if err = fs.cfg.Runtime.CheckDeletePreconditions(ctx, bucket, object, opts, func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
+			return fs.getObjectInfo(ctx, bucket, object)
+		}); err != nil {
+			return objInfo, types.ToObjectErr(err, bucket, object)
+		}
 	}
 
 	var rwlk *lock.LockedFile

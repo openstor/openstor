@@ -494,3 +494,60 @@ func TestDeleteObjectsRejectsPresentEmptyETag(t *testing.T) {
 		}
 	}, nil)
 }
+
+type deleteBatchTagRaceLayer struct {
+	types.ObjectLayer
+	targetKey string
+	newTags   string
+	mutated   bool
+	mutateErr error
+}
+
+func (l *deleteBatchTagRaceLayer) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
+	if !l.mutated {
+		l.mutated = true
+		_, l.mutateErr = l.ObjectLayer.PutObjectTags(ctx, bucket, l.targetKey, l.newTags, types.ObjectOptions{})
+	}
+	if l.mutateErr != nil {
+		errs := make([]error, len(objects))
+		for i := range errs {
+			errs[i] = l.mutateErr
+		}
+		return make([]types.DeletedObject, len(objects)), errs
+	}
+	return l.ObjectLayer.DeleteObjects(ctx, bucket, objects, opts)
+}
+
+func TestDeleteObjectsLockedReauthorizationAbortsWholeBatch(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, _ http.Handler, _ auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		put := func(key, tags string) types.ObjectInfo {
+			t.Helper()
+			info, err := obj.PutObject(ctx, bucket, key, ifMatchBackendReader(t, "keep race "+key), types.ObjectOptions{UserDefined: map[string]string{xhttp.AmzObjectTagging: tags}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+		first := put("race-first", "environment=prod")
+		second := put("race-second", "environment=prod")
+		user := consoleReviewUser(t, obj, "delete-batch-reauth-"+backend, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::`+bucket+`/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`)
+		body := "<Delete>" + deleteItemXML("race-first", `"`+first.ETag+`"`, "") + deleteItemXML("race-second", `"`+second.ETag+`"`, "") + "</Delete>"
+		wrapper := &deleteBatchTagRaceLayer{ObjectLayer: obj, targetKey: "race-second", newTags: "environment=dev"}
+		api := testHandlerWithObjectAPI(func() types.ObjectLayer { return wrapper })
+		events := subscribeModernDeleteEvents(t, bucket)
+		request := setURLVarsOnRequest(conditionalDeleteBatchRequest(t, user, bucket, body), map[string]string{"bucket": bucket})
+		response := httptest.NewRecorder()
+		api.DeleteMultipleObjectsHandler(response, request)
+		result := decodeConditionalDeleteBatch(t, response)
+		if len(result.DeletedObjects) != 0 {
+			t.Fatalf("aborted batch reported deleted entries: %+v", result.DeletedObjects)
+		}
+		if len(result.Errors) != 1 || result.Errors[0].Key != "race-second" || result.Errors[0].Code != "AccessDenied" {
+			t.Fatalf("aborted batch errors = %+v, want only race-second AccessDenied", result.Errors)
+		}
+		ifMatchBackendContents(t, obj, bucket, "race-first", "keep race race-first")
+		ifMatchBackendContents(t, obj, bucket, "race-second", "keep race race-second")
+		assertModernDeleteEvents(t, events, nil, nil)
+	}, nil)
+}

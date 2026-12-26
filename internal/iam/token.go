@@ -7,14 +7,14 @@ package iam
 
 import (
 	"encoding/base64"
-	"errors"
 
+	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // ErrAuthentication reports an invalid credential token.
-var ErrAuthentication = errors.New("Authentication failed, check your access credentials")
+var ErrAuthentication = types.ErrAuthentication
 
 // ClaimsFromToken validates and decodes a session token using the root secret.
 // It enforces mandatory policy claims and decodes any inline session policy.

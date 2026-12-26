@@ -1039,28 +1039,22 @@ func (er ErasureObjects) deleteObject(ctx context.Context, bucket, object string
 	return types.ReduceWriteQuorumErrs(ctx, g.Wait(), objectOpIgnoredErrs(), writeQuorum)
 }
 
-// DeleteObjects deletes objects/versions in bulk, this function will still automatically split objects list
-// into smaller bulks if some object names are found to be duplicated in the delete list, splitting
-// into smaller bulks will avoid holding twice the write lock of the duplicated object names.
-func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
-	errs := make([]error, len(objects))
-	dobjects := make([]types.DeletedObject, len(objects))
-	writeQuorums := make([]int, len(objects))
+type preparedErasureDelete struct {
+	version  types.FileInfo
+	itemOpts types.ObjectOptions
+	current  types.ObjectInfo
+	cleanup  bool
+	err      error
+}
 
-	storageDisks := er.getDisks()
-
+// prepareDeleteObjects evaluates every locked condition and lookup before any
+// transition cleanup or disk mutation. Authentication denial from one callback
+// is reported separately so the caller can suppress the entire batch.
+func (er ErasureObjects) prepareDeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]preparedErasureDelete, bool) {
+	prepared := make([]preparedErasureDelete, len(objects))
+	authorizationFailed := false
 	for i := range objects {
-		// Assume (N/2 + 1) quorums for all objects
-		// this is a theoretical assumption such that
-		// for delete's we do not need to honor storage
-		// class for objects which have reduced quorum
-		// storage class only needs to be honored for
-		// Read() requests alone which we already do.
-		writeQuorums[i] = types.GetWriteQuorum(len(storageDisks))
-	}
-
-	versions := make([]types.FileInfo, len(objects))
-	for i := range objects {
+		var version types.FileInfo
 		if objects[i].VersionID == "" {
 			modTime := opts.MTime
 			if opts.MTime.IsZero() {
@@ -1071,7 +1065,7 @@ func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 				uuid = types.MustGetUUID()
 			}
 			if opts.Versioned || opts.VersionSuspended {
-				versions[i] = types.FileInfo{
+				version = types.FileInfo{
 					Name:                          objects[i].ObjectName,
 					ModTime:                       modTime,
 					Deleted:                       true, // delete marker
@@ -1079,24 +1073,19 @@ func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 					VersionPurgeStatus:            objects[i].VersionPurgeStatus,
 				}
 				if opts.Versioned {
-					versions[i].VersionID = uuid
+					version.VersionID = uuid
 				}
-				continue
 			}
 		}
-		versions[i] = types.FileInfo{
-			Name:                          objects[i].ObjectName,
-			VersionID:                     objects[i].VersionID,
-			DeleteMarkerReplicationStatus: objects[i].DeleteMarkerReplicationStatus,
-			VersionPurgeStatus:            objects[i].VersionPurgeStatus,
+		if version.Name == "" {
+			version = types.FileInfo{
+				Name:                          objects[i].ObjectName,
+				VersionID:                     objects[i].VersionID,
+				DeleteMarkerReplicationStatus: objects[i].DeleteMarkerReplicationStatus,
+				VersionPurgeStatus:            objects[i].VersionPurgeStatus,
+			}
 		}
-	}
-
-	// The caller holds the bulk object lock. Resolve each permanent deletion
-	// afresh before any disk is asked to remove its recovery metadata.
-	deletingVersions := make([]types.FileInfo, 0, len(versions))
-	versionIndexes := make([]int, len(versions))
-	for i, version := range versions {
+		prepared[i].version = version
 		itemOpts := opts
 		itemOpts.VersionID = objects[i].VersionID
 		itemOpts.VersionPurgeStatus = objects[i].VersionPurgeStatus
@@ -1104,30 +1093,71 @@ func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 		itemOpts.NoLock = true
 		if condition := objects[i].ObjectIfMatchCondition; condition != nil {
 			itemOpts.IfMatch = condition
+			prepared[i].itemOpts = itemOpts
 			liveOpts := types.ObjectOptions{NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended}
 			get := func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
 				return er.getObjectInfo(ctx, bucket, object, liveOpts)
 			}
 			if err := er.rt.CheckDeletePreconditions(ctx, bucket, objects[i].ObjectName, itemOpts, get); err != nil {
+				prepared[i].err = err
+				if types.IsConditionalAuthorizationError(err) && !errors.Is(err, types.ErrConditionalAuthorizationAborted) {
+					authorizationFailed = true
+				}
+				continue
+			}
+		}
+		prepared[i].itemOpts = itemOpts
+		if !version.Deleted || opts.VersionSuspended && !opts.Versioned {
+			current, readErr := er.getObjectInfo(ctx, bucket, objects[i].ObjectName, itemOpts)
+			if readErr != nil && !types.IsErrObjectNotFound(readErr) && !types.IsErrVersionNotFound(readErr) && !current.DeleteMarker {
+				prepared[i].err = readErr
+				continue
+			}
+			if readErr == nil {
+				prepared[i].current = current
+				prepared[i].cleanup = true
+			}
+		}
+	}
+	return prepared, authorizationFailed
+}
+
+func (er ErasureObjects) deletePreparedObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions, prepared []preparedErasureDelete, authorizationFailed bool) ([]types.DeletedObject, []error) {
+	errs := make([]error, len(objects))
+	dobjects := make([]types.DeletedObject, len(objects))
+	if authorizationFailed {
+		for i := range objects {
+			if prepared[i].err != nil {
+				errs[i] = prepared[i].err
+			} else {
+				errs[i] = types.ErrConditionalAuthorizationAborted
+			}
+		}
+		return dobjects, errs
+	}
+	for i := range objects {
+		errs[i] = prepared[i].err
+	}
+	storageDisks := er.getDisks()
+	writeQuorums := make([]int, len(objects))
+	for i := range objects {
+		writeQuorums[i] = types.GetWriteQuorum(len(storageDisks))
+	}
+
+	deletingVersions := make([]types.FileInfo, 0, len(objects))
+	versionIndexes := make([]int, len(objects))
+	for i := range objects {
+		if errs[i] != nil {
+			continue
+		}
+		if prepared[i].cleanup {
+			if err := er.rt.CleanupTransitionBeforeDelete(ctx, prepared[i].current, prepared[i].itemOpts); err != nil {
 				errs[i] = err
 				continue
 			}
 		}
-		if !version.Deleted || opts.VersionSuspended && !opts.Versioned {
-			current, readErr := er.getObjectInfo(ctx, bucket, objects[i].ObjectName, itemOpts)
-			if readErr != nil && !types.IsErrObjectNotFound(readErr) && !types.IsErrVersionNotFound(readErr) && !current.DeleteMarker {
-				errs[i] = readErr
-				continue
-			}
-			if readErr == nil {
-				if err := er.rt.CleanupTransitionBeforeDelete(ctx, current, itemOpts); err != nil {
-					errs[i] = err
-					continue
-				}
-			}
-		}
 		versionIndexes[i] = len(deletingVersions)
-		deletingVersions = append(deletingVersions, version)
+		deletingVersions = append(deletingVersions, prepared[i].version)
 	}
 
 	// Initialize list of errors.
@@ -1177,29 +1207,31 @@ func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 			er.rt.depsObjectPathUpdated(types.PathJoin(bucket, objects[objIndex].ObjectName))
 		}
 
-		if versions[objIndex].Deleted {
+		version := prepared[objIndex].version
+		if version.Deleted {
 			dobjects[objIndex] = types.DeletedObject{
-				DeleteMarker:                  versions[objIndex].Deleted,
-				DeleteMarkerVersionID:         versions[objIndex].VersionID,
-				DeleteMarkerMTime:             types.DeleteMarkerMTime{Time: versions[objIndex].ModTime},
-				DeleteMarkerReplicationStatus: versions[objIndex].DeleteMarkerReplicationStatus,
-				ObjectName:                    versions[objIndex].Name,
-				VersionPurgeStatus:            versions[objIndex].VersionPurgeStatus,
+				DeleteMarker:                  version.Deleted,
+				DeleteMarkerVersionID:         version.VersionID,
+				DeleteMarkerMTime:             types.DeleteMarkerMTime{Time: version.ModTime},
+				DeleteMarkerReplicationStatus: version.DeleteMarkerReplicationStatus,
+				ObjectName:                    version.Name,
+				VersionPurgeStatus:            version.VersionPurgeStatus,
 				PurgeTransitioned:             objects[objIndex].PurgeTransitioned,
 			}
 		} else {
 			dobjects[objIndex] = types.DeletedObject{
-				ObjectName:                    versions[objIndex].Name,
-				VersionID:                     versions[objIndex].VersionID,
-				VersionPurgeStatus:            versions[objIndex].VersionPurgeStatus,
-				DeleteMarkerReplicationStatus: versions[objIndex].DeleteMarkerReplicationStatus,
+				ObjectName:                    version.Name,
+				VersionID:                     version.VersionID,
+				VersionPurgeStatus:            version.VersionPurgeStatus,
+				DeleteMarkerReplicationStatus: version.DeleteMarkerReplicationStatus,
 				PurgeTransitioned:             objects[objIndex].PurgeTransitioned,
 			}
 		}
 	}
 
 	// Check failed deletes across multiple objects
-	for _, version := range versions {
+	for _, preparedObj := range prepared {
+		version := preparedObj.version
 		// Check if there is any offline disk and add it to the MRF list
 		for _, disk := range storageDisks {
 			if disk != nil && disk.IsOnline() {
@@ -1215,6 +1247,14 @@ func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objec
 	}
 
 	return dobjects, errs
+}
+
+// DeleteObjects deletes objects/versions in bulk, this function will still automatically split objects list
+// into smaller bulks if some object names are found to be duplicated in the delete list, splitting
+// into smaller bulks will avoid holding twice the write lock of the duplicated object names.
+func (er ErasureObjects) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
+	prepared, authorizationFailed := er.prepareDeleteObjects(ctx, bucket, objects, opts)
+	return er.deletePreparedObjects(ctx, bucket, objects, opts, prepared, authorizationFailed)
 }
 
 // DeleteObject - deletes an object, this call doesn't necessary reply

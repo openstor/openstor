@@ -25,6 +25,21 @@ import (
 	"path"
 )
 
+var (
+	// ErrAuthentication reports an authorization denial from a locked
+	// conditional callback. Batch deletion must abort every entry on it.
+	ErrAuthentication = errors.New("Authentication failed, check your access credentials")
+	// ErrConditionalAuthorizationAborted marks other entries in a batch that
+	// was suppressed because one locked conditional authorization failed.
+	ErrConditionalAuthorizationAborted = errors.New("conditional batch authorization aborted")
+)
+
+// IsConditionalAuthorizationError reports whether err is a batch-wide
+// conditional authorization signal rather than a per-item condition result.
+func IsConditionalAuthorizationError(err error) bool {
+	return errors.Is(err, ErrAuthentication) || errors.Is(err, ErrConditionalAuthorizationAborted)
+}
+
 // Converts underlying storage error. Convenience function written to
 // handle all cases where we have known types of errors returned by
 // underlying storage layer.

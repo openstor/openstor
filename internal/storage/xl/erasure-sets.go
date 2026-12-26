@@ -948,8 +948,11 @@ func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 		// object to delete
 		object types.ObjectToDelete
 	}
+	type delGroup struct {
+		set  *ErasureObjects
+		objs []delObj
+	}
 
-	// Transform []delObj to the list of object names
 	toNames := func(delObjs []delObj) []types.ObjectToDelete {
 		objs := make([]types.ObjectToDelete, len(delObjs))
 		for i, obj := range delObjs {
@@ -958,31 +961,66 @@ func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 		return objs
 	}
 
-	// The result of delete operation on all passed objects
-	var delErrs = make([]error, len(objects))
-
-	// The result of delete objects
-	var delObjects = make([]types.DeletedObject, len(objects))
-
-	// A map between a set and its associated objects
-	var objSetMap = make(map[int][]delObj)
-
-	// Group objects by set index
-	for i, object := range objects {
-		index := s.getHashedSetIndex(object.ObjectName)
-		objSetMap[index] = append(objSetMap[index], delObj{setIndex: index, origIndex: i, object: object})
+	if !opts.NoLock && len(objects) != 0 {
+		uniqueNames := make(map[string]struct{}, len(objects))
+		names := make([]string, 0, len(objects))
+		for _, object := range objects {
+			if _, ok := uniqueNames[object.ObjectName]; ok {
+				continue
+			}
+			uniqueNames[object.ObjectName] = struct{}{}
+			names = append(names, object.ObjectName)
+		}
+		lock := s.NewNSLock(bucket, names...)
+		lockedCtx, err := lock.GetLock(ctx, s.rt.operationTimeout())
+		if err != nil {
+			errs := make([]error, len(objects))
+			for i := range errs {
+				errs[i] = err
+			}
+			return make([]types.DeletedObject, len(objects)), errs
+		}
+		defer lock.Unlock()
+		ctx = lockedCtx
+		opts.NoLock = true
 	}
 
-	// Invoke bulk delete on objects per set and save
-	// the result of the delete operation
-	for _, objsGroup := range objSetMap {
-		set := s.GetHashedSet(objsGroup[0].object.ObjectName)
-		dobjects, errs := set.DeleteObjects(ctx, bucket, toNames(objsGroup), opts)
-		for i, obj := range objsGroup {
+	// The result of delete operation on all passed objects
+	var delErrs = make([]error, len(objects))
+	var delObjects = make([]types.DeletedObject, len(objects))
+
+	var groups []delGroup
+	groupBySet := make(map[int]int)
+	for i, object := range objects {
+		index := s.getHashedSetIndex(object.ObjectName)
+		groupIndex, ok := groupBySet[index]
+		if !ok {
+			groupIndex = len(groups)
+			groupBySet[index] = groupIndex
+			groups = append(groups, delGroup{set: s.GetHashedSet(object.ObjectName)})
+		}
+		groups[groupIndex].objs = append(groups[groupIndex].objs, delObj{setIndex: index, origIndex: i, object: object})
+	}
+
+	// Evaluate every locked condition before mutating any set in the batch.
+	preparedByGroup := make([][]preparedErasureDelete, len(groups))
+	authorizationFailed := false
+	for groupIndex, group := range groups {
+		prepared, failed := group.set.prepareDeleteObjects(ctx, bucket, toNames(group.objs), opts)
+		preparedByGroup[groupIndex] = prepared
+		if failed {
+			authorizationFailed = true
+		}
+	}
+
+	// Invoke bulk deletion on objects per set and save the result.
+	for groupIndex, group := range groups {
+		dobjects, errs := group.set.deletePreparedObjects(ctx, bucket, toNames(group.objs), opts, preparedByGroup[groupIndex], authorizationFailed)
+		for i, obj := range group.objs {
 			delErrs[obj.origIndex] = errs[i]
 			delObjects[obj.origIndex] = dobjects[i]
 			if errs[i] == nil {
-				auditObjectErasureSet(ctx, obj.object.ObjectName, set)
+				auditObjectErasureSet(ctx, obj.object.ObjectName, group.set)
 			}
 		}
 	}
@@ -990,7 +1028,6 @@ func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 	return delObjects, delErrs
 }
 
-// CopyObject - copies objects from one hashedSet to another hashedSet, on server side.
 func (s *ErasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstBucket, dstObject string, srcInfo types.ObjectInfo, srcOpts, dstOpts types.ObjectOptions) (objInfo types.ObjectInfo, err error) {
 	if err = s.rt.CheckConditionalCopyOptions(dstOpts); err != nil {
 		return objInfo, err

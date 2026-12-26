@@ -534,12 +534,14 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 
 	deleteList := make([]types.ObjectToDelete, 0, len(uniqueObjects))
 	backendIndexes := make([]int, len(uniqueObjects))
+	backendUniqueIndexes := make([]int, 0, len(uniqueObjects))
 	for u := range uniqueObjects {
 		backendIndexes[u] = -1
 		if preErrors[u].Code != "" {
 			continue
 		}
 		backendIndexes[u] = len(deleteList)
+		backendUniqueIndexes = append(backendUniqueIndexes, u)
 		deleteList = append(deleteList, uniqueObjects[u].object)
 	}
 	var backendObjects []types.DeletedObject
@@ -558,8 +560,33 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 	outcomes := make([]deleteOutcome, len(uniqueObjects))
 	uniqueErrors := make([]DeleteError, len(uniqueObjects))
 	copy(uniqueErrors, preErrors)
+	backendAuthorizationFailed := false
+	for backendIndex, err := range backendErrors {
+		if err == nil || backendIndex >= len(backendUniqueIndexes) {
+			continue
+		}
+		u := backendUniqueIndexes[backendIndex]
+		if errors.Is(err, types.ErrConditionalAuthorizationAborted) {
+			backendAuthorizationFailed = true
+			continue
+		}
+		conditional := uniqueObjects[u].condition != nil
+		if !conditional && (types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err)) {
+			continue
+		}
+		if errors.Is(err, errAuthentication) {
+			backendAuthorizationFailed = true
+		}
+		apiErr := api.toAPIError(ctx, err)
+		uniqueErrors[u] = DeleteError{
+			Code:      apiErr.Code,
+			Message:   apiErr.Description,
+			Key:       uniqueObjects[u].object.ObjectName,
+			VersionID: uniqueObjects[u].object.VersionID,
+		}
+	}
 	for u := range uniqueObjects {
-		if uniqueErrors[u].Code != "" || authorizationFailed {
+		if uniqueErrors[u].Code != "" || authorizationFailed || backendAuthorizationFailed {
 			continue
 		}
 		backendIndex := backendIndexes[u]
