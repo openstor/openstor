@@ -941,3 +941,131 @@ func TestEventHoldCopyDefaultsAndClearDeletesState(t *testing.T) {
 		}
 	}, nil)
 }
+
+func TestEventHoldSelfCopyPreservesAuthoritativeState(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, _ string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return
+		}
+		bucket := "event-hold-self-copy-preserve"
+		setupEventHoldBucket(t, obj, backend, bucket, eventHoldEnabledConfig)
+		ctx := context.Background()
+		putEvent := func(key string, days string) types.ObjectInfo {
+			t.Helper()
+			resp := serveEventHoldRequest(t, router, http.MethodPut, "http://openstor.test/"+bucket+"/"+key, key+" payload", credentials, http.Header{
+				"X-Amz-Object-Lock-Mode":                     {"GOVERNANCE"},
+				"X-Amz-Object-Lock-Event-Hold":               {"ON"},
+				"X-Amz-Object-Lock-Event-Hold-Duration-Days": {days},
+			})
+			if resp.Code != http.StatusOK {
+				t.Fatalf("put event %s = %d: %s", key, resp.Code, resp.Body.String())
+			}
+			info, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+		selfCopy := func(key string) types.ObjectInfo {
+			t.Helper()
+			resp := copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, map[string]string{
+				xhttp.AmzCopySource:        "/" + bucket + "/" + key,
+				xhttp.AmzMetadataDirective: "REPLACE",
+				"X-Amz-Meta-Self":          "replaced",
+			})
+			if resp.Code != http.StatusOK || strings.Contains(resp.Body.String(), "<Error>") {
+				t.Fatalf("self-copy %s = %d: %s", key, resp.Code, resp.Body.String())
+			}
+			info, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
+		}
+
+		// ON shortening retains the prior high-water; self-copy must not lower it
+		// back to now + the shortened duration.
+		initial := putEvent("short-on", "30")
+		initialState, ok, _ := eventHoldMetadata(initial)
+		if !ok || initialState.HighWater.Before(time.Now().UTC().Add(29*24*time.Hour)) {
+			t.Fatalf("initial shortened-ON fixture = %+v", initialState)
+		}
+		shorten := eventHoldRetentionRequest(t, http.MethodPut, bucket, "short-on", initial.VersionID,
+			`<Retention><Mode>GOVERNANCE</Mode><EventHold>ON</EventHold><EventHoldDuration><Days>2</Days></EventHoldDuration></Retention>`, credentials, nil)
+		if shorten.Code != http.StatusNoContent {
+			t.Fatalf("shorten ON retention = %d: %s", shorten.Code, shorten.Body.String())
+		}
+		beforeShortSelf, err := obj.GetObjectInfo(ctx, bucket, "short-on", types.ObjectOptions{VersionID: initial.VersionID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		shortStateBefore, ok, rawBefore := eventHoldMetadata(beforeShortSelf)
+		if !ok || shortStateBefore.Duration.Days == nil || *shortStateBefore.Duration.Days != 2 ||
+			shortStateBefore.HighWater.Before(initialState.HighWater.Add(-time.Second)) {
+			t.Fatalf("shortened state before self-copy = %+v raw=%s", shortStateBefore, rawBefore)
+		}
+		afterShortSelf := selfCopy("short-on")
+		shortStateAfter, ok, rawAfter := eventHoldMetadata(afterShortSelf)
+		if !ok || !shortStateAfter.HighWater.Equal(shortStateBefore.HighWater) || rawAfter != rawBefore {
+			t.Fatalf("self-copy lowered shortened ON high-water: before=%+v raw=%s after=%+v raw=%s", shortStateBefore, rawBefore, shortStateAfter, rawAfter)
+		}
+		if want := shortStateBefore.HighWater.UTC().Format(iso8601TimeFormat); afterShortSelf.UserDefined["x-amz-object-lock-retain-until-date"] != want {
+			t.Fatalf("self-copy lowered static ON retain-until: %q, want %s", afterShortSelf.UserDefined["x-amz-object-lock-retain-until-date"], want)
+		}
+
+		// Released OFF state must keep its final date and release timestamp.
+		releasedInfo := putEvent("off-released", "10")
+		release := eventHoldRetentionRequest(t, http.MethodPut, bucket, "off-released", releasedInfo.VersionID, `<Retention><EventHold>OFF</EventHold></Retention>`, credentials, nil)
+		if release.Code != http.StatusNoContent {
+			t.Fatalf("release OFF = %d: %s", release.Code, release.Body.String())
+		}
+		offBeforeInfo, err := obj.GetObjectInfo(ctx, bucket, "off-released", types.ObjectOptions{VersionID: releasedInfo.VersionID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		offBefore, ok, offRawBefore := eventHoldMetadata(offBeforeInfo)
+		if !ok || offBefore.State != "OFF" || offBefore.ReleasedAt.IsZero() || offBefore.HighWater.IsZero() {
+			t.Fatalf("released OFF state = %+v raw=%s", offBefore, offRawBefore)
+		}
+		offAfterInfo := selfCopy("off-released")
+		offAfter, ok, offRawAfter := eventHoldMetadata(offAfterInfo)
+		if !ok || !offAfter.HighWater.Equal(offBefore.HighWater) || !offAfter.ReleasedAt.Equal(offBefore.ReleasedAt) || offRawAfter != offRawBefore {
+			t.Fatalf("self-copy rewrote released OFF state: before=%+v raw=%s after=%+v raw=%s", offBefore, offRawBefore, offAfter, offRawAfter)
+		}
+
+		// Empty-duration explicit fixed OFF state must not be replaced with now
+		// or extended by now + duration on self-copy.
+		plain := serveEventHoldRequest(t, router, http.MethodPut, "http://openstor.test/"+bucket+"/off-empty", "plain payload", credentials, nil)
+		if plain.Code != http.StatusOK {
+			t.Fatalf("put plain OFF target = %d: %s", plain.Code, plain.Body.String())
+		}
+		plainInfo, err := obj.GetObjectInfo(ctx, bucket, "off-empty", types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixedDate := time.Now().UTC().Add(45 * 24 * time.Hour).Truncate(time.Second)
+		offBody := `<Retention><Mode>GOVERNANCE</Mode><EventHold>OFF</EventHold><RetainUntilDate>` + fixedDate.Format(time.RFC3339) + `</RetainUntilDate></Retention>`
+		setOff := eventHoldRetentionRequest(t, http.MethodPut, bucket, "off-empty", plainInfo.VersionID, offBody, credentials, nil)
+		if setOff.Code != http.StatusNoContent {
+			t.Fatalf("set explicit OFF = %d: %s", setOff.Code, setOff.Body.String())
+		}
+		emptyBeforeInfo, err := obj.GetObjectInfo(ctx, bucket, "off-empty", types.ObjectOptions{VersionID: plainInfo.VersionID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		emptyBefore, ok, emptyRawBefore := eventHoldMetadata(emptyBeforeInfo)
+		if !ok || emptyBefore.State != "OFF" || emptyBefore.Duration.Days != nil || emptyBefore.Duration.Years != nil ||
+			!emptyBefore.HighWater.Equal(fixedDate) || emptyBefore.ReleasedAt.IsZero() {
+			t.Fatalf("empty-duration OFF state = %+v raw=%s", emptyBefore, emptyRawBefore)
+		}
+		emptyAfterInfo := selfCopy("off-empty")
+		emptyAfter, ok, emptyRawAfter := eventHoldMetadata(emptyAfterInfo)
+		if !ok || !emptyAfter.HighWater.Equal(fixedDate) || !emptyAfter.ReleasedAt.Equal(emptyBefore.ReleasedAt) ||
+			emptyAfter.Duration.Days != nil || emptyAfter.Duration.Years != nil || emptyRawAfter != emptyRawBefore {
+			t.Fatalf("self-copy rewrote empty-duration OFF state: before=%+v raw=%s after=%+v raw=%s", emptyBefore, emptyRawBefore, emptyAfter, emptyRawAfter)
+		}
+		if want := fixedDate.Format(iso8601TimeFormat); emptyAfterInfo.UserDefined["x-amz-object-lock-retain-until-date"] != want {
+			t.Fatalf("self-copy changed empty-duration OFF static date: %q, want %s", emptyAfterInfo.UserDefined["x-amz-object-lock-retain-until-date"], want)
+		}
+	}, nil)
+}

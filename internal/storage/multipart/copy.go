@@ -182,7 +182,7 @@ func preserveSelfCopyMetadata(metadata, source map[string]string, preserveRepres
 	if key, ok := findMetadataKey(metadata, types.EventHoldMetadataKey); ok {
 		sourceKey, sourceValue := findMetadataEntryFold(source, types.EventHoldMetadataKey)
 		if sourceKey == "" || metadata[key] == sourceValue {
-			normalized, err := types.NormalizeCopiedEventHoldMetadata(metadata[key], time.Now().UTC())
+			normalized, err := types.NormalizeCopiedEventHoldMetadata(metadata[key])
 			if err != nil {
 				return err
 			}

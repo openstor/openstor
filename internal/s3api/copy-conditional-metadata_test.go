@@ -622,7 +622,7 @@ func TestCopyMetadataMatrix(t *testing.T) {
 			strings.ToLower(xhttp.AmzObjectLockMode):            "GOVERNANCE",
 			strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339),
 			strings.ToLower(xhttp.AmzObjectLockLegalHold):       "ON",
-			"X-OpenStor-Internal-s3-event-hold-v1":              `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5},"ExplicitMin":"2020-01-01T00:00:00Z","HighWater":"2020-01-02T00:00:00Z","ReleasedAt":"2020-01-03T00:00:00Z"}`,
+			"X-OpenStor-Internal-s3-event-hold-v1":              `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5},"ExplicitMin":"2035-01-01T00:00:00Z","HighWater":"2035-02-02T00:00:00Z","ReleasedAt":"0001-01-01T00:00:00Z"}`,
 		}
 		if _, err := obj.PutObjectMetadata(ctx, bucket, selfKey, types.ObjectOptions{UserDefined: lockMeta}); err != nil {
 			t.Fatalf("seed self-copy lock metadata: %v", err)
@@ -657,17 +657,14 @@ func TestCopyMetadataMatrix(t *testing.T) {
 			t.Fatalf("self-copy REPLACE lost object lock state: %#v", selfAfter.UserDefined)
 		}
 		if selfAfter.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"] != sourceEventHold {
-			// Event-hold state is preserved with stale timestamps recomputed.
-			if selfAfter.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"] == "" {
-				t.Fatalf("self-copy REPLACE lost event-hold state: %#v", selfAfter.UserDefined)
-			}
+			t.Fatalf("self-copy REPLACE did not preserve authoritative event-hold state: %s -> %s", sourceEventHold, selfAfter.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"])
 		}
 		if selfAfter.UserDefined["X-Amz-Meta-New"] != "replacement metadata" {
 			t.Fatalf("self-copy REPLACE did not apply replacement metadata: %#v", selfAfter.UserDefined)
 		}
 		eventHold := selfAfter.UserDefined["X-OpenStor-Internal-s3-event-hold-v1"]
-		if strings.Contains(eventHold, "2020-01-02T00:00:00Z") || strings.Contains(eventHold, "2020-01-03T00:00:00Z") {
-			t.Fatalf("self-copy leaked stale event-hold timestamps: %s", eventHold)
+		if eventHold != sourceEventHold {
+			t.Fatalf("self-copy changed event-hold timestamps: %s -> %s", sourceEventHold, eventHold)
 		}
 
 		// Cross-object COPY must convert the multipart composite CRC to a valid
@@ -1456,7 +1453,7 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			eventHold := `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5},"HighWater":"2020-01-02T00:00:00Z","ReleasedAt":"2020-01-03T00:00:00Z"}`
+			eventHold := `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5},"ExplicitMin":"2035-01-01T00:00:00Z","HighWater":"2035-02-02T00:00:00Z","ReleasedAt":"0001-01-01T00:00:00Z"}`
 			lockKeys := []string{
 				strings.ToLower(xhttp.AmzObjectLockMode),
 				strings.ToLower(xhttp.AmzObjectLockRetainUntilDate),
@@ -1498,8 +1495,8 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 			if afterSelf.UserDefined["x-amz-meta-replaced"] != "new" {
 				t.Fatalf("self copy metadata replacement lost: %#v", afterSelf.UserDefined)
 			}
-			if got := afterSelf.UserDefined[types.EventHoldMetadataKey]; got == "" || strings.Contains(got, "2020-01-02T00:00:00Z") || strings.Contains(got, "2020-01-03T00:00:00Z") {
-				t.Fatalf("self copy event-hold timestamps not recomputed: %q", got)
+			if got := afterSelf.UserDefined[types.EventHoldMetadataKey]; got != eventHold {
+				t.Fatalf("self copy changed authoritative event-hold state: got %q want %q", got, eventHold)
 			}
 
 			cross := source.Clone()

@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"time"
 
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 )
@@ -116,34 +115,17 @@ func RequireNewObject(ctx context.Context, bucket, object string, get func(conte
 	return err
 }
 
-// NormalizeCopiedEventHoldMetadata preserves event-hold configuration state
-// but recomputes destination dynamic timestamps instead of leaking stale
-// high-water or release timestamps from a source object.
-func NormalizeCopiedEventHoldMetadata(value string, now time.Time) (string, error) {
+// NormalizeCopiedEventHoldMetadata validates and canonicalizes event-hold
+// state for a same-object copy. Self-copy preserves the authoritative
+// high-water and final release state; destination-time release recomputation
+// is not an ordinary copy operation.
+func NormalizeCopiedEventHoldMetadata(value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
 	state, err := objectlock.DecodeEventHoldState(value)
 	if err != nil {
 		return "", fmt.Errorf("decode event-hold metadata: %w", err)
-	}
-	now = now.UTC()
-	effective := now
-	if days, err := state.Duration.TotalDays(); err == nil {
-		effective = now.Add(time.Duration(days) * 24 * time.Hour)
-	}
-	if state.ExplicitMin.After(effective) {
-		effective = state.ExplicitMin.UTC()
-	}
-	switch state.State {
-	case objectlock.EventHoldOn:
-		state.ReleasedAt = time.Time{}
-		state.HighWater = effective
-	case objectlock.EventHoldOff:
-		state.HighWater = effective
-		state.ReleasedAt = now
-	default:
-		return "", fmt.Errorf("invalid event-hold state %q", state.State)
 	}
 	encoded, err := state.Encode()
 	if err != nil {
