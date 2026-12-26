@@ -196,19 +196,60 @@ func assertGetPartErrorNoSuccessHeaders(t *testing.T, response *httptest.Respons
 }
 
 func TestGetPartPreBodyReaderErrorsFullAndRange(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		steps []scriptedGetPartStep
+	}{
+		{name: "zero-bytes-error", steps: []scriptedGetPartStep{{err: errors.New("corrupt first read")}}},
+		{name: "bytes-with-error", steps: []scriptedGetPartStep{{data: []byte("partial"), err: errors.New("corrupt first read with data")}}},
+	} {
+		t.Run("full/"+tc.name, func(t *testing.T) {
+			response := serveFaultGetPart(t, tc.steps, 100, "", true)
+			if response.Code == http.StatusOK || response.Code == http.StatusPartialContent {
+				t.Fatalf("full pre-body error status = %d: %s", response.Code, response.Body.String())
+			}
+			assertGetPartErrorNoSuccessHeaders(t, response)
+			if strings.Contains(response.Body.String(), "partial") {
+				t.Fatalf("full pre-body error leaked pending data: %q", response.Body.String())
+			}
+		})
+		t.Run("range/"+tc.name, func(t *testing.T) {
+			response := serveFaultGetPart(t, tc.steps, 100, "bytes=10-19", true)
+			if response.Code == http.StatusOK || response.Code == http.StatusPartialContent {
+				t.Fatalf("range pre-body error status = %d: %s", response.Code, response.Body.String())
+			}
+			assertGetPartErrorNoSuccessHeaders(t, response)
+			if strings.Contains(response.Body.String(), "partial") {
+				t.Fatalf("range pre-body error leaked pending data: %q", response.Body.String())
+			}
+		})
+	}
+}
+
+func TestGetPartPreBodyFirstChunkWithEOF(t *testing.T) {
 	t.Run("full", func(t *testing.T) {
-		response := serveFaultGetPart(t, []scriptedGetPartStep{{err: errors.New("corrupt first read")}}, 100, "", true)
-		if response.Code == http.StatusOK {
-			t.Fatalf("full pre-body error status = %d: %s", response.Code, response.Body.String())
+		response := serveFaultGetPart(t, []scriptedGetPartStep{{data: []byte("partial"), err: io.EOF}}, 7, "", true)
+		if response.Code != http.StatusOK || response.Body.String() != "partial" {
+			t.Fatalf("full first chunk EOF status = %d body=%q", response.Code, response.Body.String())
 		}
-		assertGetPartErrorNoSuccessHeaders(t, response)
+		if got := getPartWireHeader(response.Header(), "Content-Length"); got != "7" {
+			t.Fatalf("full first chunk EOF Content-Length = %q", got)
+		}
+		if got := getPartWireHeader(response.Header(), "ETag"); got != `"part-etag"` {
+			t.Fatalf("full first chunk EOF ETag = %q", got)
+		}
 	})
 	t.Run("range", func(t *testing.T) {
-		response := serveFaultGetPart(t, []scriptedGetPartStep{{err: errors.New("corrupt first read")}}, 100, "bytes=10-19", true)
-		if response.Code == http.StatusOK || response.Code == http.StatusPartialContent {
-			t.Fatalf("range pre-body error status = %d: %s", response.Code, response.Body.String())
+		response := serveFaultGetPart(t, []scriptedGetPartStep{{data: []byte("0123456789"), err: io.EOF}}, 100, "bytes=0-9", true)
+		if response.Code != http.StatusPartialContent || response.Body.String() != "0123456789" {
+			t.Fatalf("range first chunk EOF status = %d body=%q", response.Code, response.Body.String())
 		}
-		assertGetPartErrorNoSuccessHeaders(t, response)
+		if got := getPartWireHeader(response.Header(), "Content-Range"); got != "bytes 0-9/100" {
+			t.Fatalf("range first chunk EOF Content-Range = %q", got)
+		}
+		if got := getPartWireHeader(response.Header(), "Content-Length"); got != "10" {
+			t.Fatalf("range first chunk EOF Content-Length = %q", got)
+		}
 	})
 }
 

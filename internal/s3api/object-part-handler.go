@@ -313,6 +313,10 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 	for {
 		n, nextErr := gr.Read(initialBuffer)
 		if n > 0 {
+			if nextErr != nil && nextErr != io.EOF {
+				s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, nextErr), r.URL)
+				return
+			}
 			pending = initialBuffer[:n]
 			readErr = nextErr
 			break
