@@ -454,13 +454,15 @@ func objectAttributesChecksumState(objInfo types.ObjectInfo, rawPartState string
 		if !hasState || rawPartState == "" || marker != checksum.LogicalPartStateMarker(rawPartState) {
 			return nil, nil, errObjectAttributesChecksumMismatch
 		}
-		encodedIdentity := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
-		if encodedIdentity == "" {
-			return nil, nil, errObjectAttributesChecksumMismatch
-		}
-		identity, err := checksum.DecodeUploadIdentity(encodedIdentity)
-		if err != nil || !identity.Completed || identity.Bucket != objInfo.Bucket || identity.Object != objInfo.Name {
-			return nil, nil, errObjectAttributesChecksumMismatch
+		if len(state.Parts) > 1 {
+			encodedIdentity := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
+			if encodedIdentity == "" {
+				return nil, nil, errObjectAttributesChecksumMismatch
+			}
+			identity, err := checksum.DecodeUploadIdentity(encodedIdentity)
+			if err != nil || !identity.Completed || identity.Bucket != objInfo.Bucket || identity.Object != objInfo.Name {
+				return nil, nil, errObjectAttributesChecksumMismatch
+			}
 		}
 		if len(objInfo.Parts) > 1 {
 			if err := validateObjectAttributesPartStateParts(objInfo, state.Parts); err != nil {

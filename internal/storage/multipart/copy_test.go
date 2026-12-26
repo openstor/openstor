@@ -5,9 +5,11 @@ package multipart
 import (
 	"bytes"
 	"testing"
+	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 func logicalCopySizeReader(t *testing.T, logicalSize int64, actualSize int64) *types.PutObjReader {
@@ -82,6 +84,97 @@ func TestLogicalCopySizeDirectReaderFallbackAndEmptyObjects(t *testing.T) {
 		}
 		if got := LogicalCopySize(plain); got != 3 {
 			t.Fatalf("LogicalCopySize = %d, want object size 3", got)
+		}
+	})
+}
+
+func TestMarkPreservedLogicalPartStateIdentityRequirements(t *testing.T) {
+	raw := []byte{1, 2, 3, 4}
+	singleState, err := checksum.EncodePartState(checksum.PartState{
+		Algorithm: checksum.CRC32C,
+		Type:      checksum.FULL_OBJECT,
+		Parts:     []checksum.PartChecksum{{Number: 1, Size: 9, Digest: raw}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	multiState, err := checksum.EncodePartState(checksum.PartState{
+		Algorithm: checksum.CRC32C,
+		Type:      checksum.FULL_OBJECT,
+		Parts: []checksum.PartChecksum{
+			{Number: 1, Size: 4, Digest: raw},
+			{Number: 2, Size: 5, Digest: raw},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
+		UploadID:  "logical-marker-upload",
+		Bucket:    "bucket",
+		Object:    "object",
+		Initiated: time.Date(2026, 12, 25, 1, 2, 3, 0, time.UTC),
+		Completed: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("single-part-without-identity", func(t *testing.T) {
+		metadata := map[string]string{
+			checksum.PartStateMetadataKey:        singleState,
+			checksum.LogicalPartStateMetadataKey: "stale-marker",
+		}
+		if err := MarkPreservedLogicalPartState(metadata, "bucket", "object"); err != nil {
+			t.Fatalf("single-part state without identity was rejected: %v", err)
+		}
+		if marker, ok := metadata[checksum.LogicalPartStateMetadataKey]; ok {
+			t.Fatalf("single-part state wrote logical marker %q, want none", marker)
+		}
+		if metadata[checksum.PartStateMetadataKey] != singleState {
+			t.Fatalf("single-part state changed: %q", metadata[checksum.PartStateMetadataKey])
+		}
+
+		preserved := map[string]string{}
+		if err := PreserveSelfCopyStateMetadata(preserved, map[string]string{checksum.PartStateMetadataKey: singleState}, "bucket", "object"); err != nil {
+			t.Fatalf("single-part self-copy state without identity was rejected: %v", err)
+		}
+		if preserved[checksum.PartStateMetadataKey] != singleState {
+			t.Fatalf("preserved single-part state = %q, want %q", preserved[checksum.PartStateMetadataKey], singleState)
+		}
+		if marker, ok := preserved[checksum.LogicalPartStateMetadataKey]; ok {
+			t.Fatalf("preserved single-part state wrote logical marker %q, want none", marker)
+		}
+	})
+
+	t.Run("multi-part-missing-identity", func(t *testing.T) {
+		metadata := map[string]string{
+			checksum.PartStateMetadataKey:        multiState,
+			checksum.LogicalPartStateMetadataKey: "stale-marker",
+		}
+		if err := MarkPreservedLogicalPartState(metadata, "bucket", "object"); err == nil {
+			t.Fatal("multi-part logical marker accepted missing upload identity")
+		}
+		if marker, ok := metadata[checksum.LogicalPartStateMetadataKey]; ok {
+			t.Fatalf("failed marker write retained marker %q", marker)
+		}
+
+		preserved := map[string]string{}
+		if err := PreserveSelfCopyStateMetadata(preserved, map[string]string{checksum.PartStateMetadataKey: multiState}, "bucket", "object"); err == nil {
+			t.Fatal("multi-part self-copy state accepted missing upload identity")
+		}
+	})
+
+	t.Run("multi-part-completed-identity", func(t *testing.T) {
+		metadata := map[string]string{
+			checksum.PartStateMetadataKey:      multiState,
+			checksum.UploadIdentityMetadataKey: identity,
+		}
+		if err := MarkPreservedLogicalPartState(metadata, "bucket", "object"); err != nil {
+			t.Fatalf("multi-part state with completed identity was rejected: %v", err)
+		}
+		if got, want := metadata[checksum.LogicalPartStateMetadataKey], checksum.LogicalPartStateMarker(multiState); got != want {
+			t.Fatalf("multi-part marker = %q, want %q", got, want)
 		}
 	})
 }

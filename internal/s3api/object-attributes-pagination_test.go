@@ -558,6 +558,10 @@ func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
 		preservedNonconsecutive.UserDefined[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(preservedNonconsecutive.UserDefined[checksum.PartStateMetadataKey])
 		add("preserved-part-state-nonconsecutive", preservedNonconsecutive)
 
+		preservedMissingIdentity := objectAttributesCraftedInfo(t, physicalSingleWhole, &validMeta, &baseState)
+		preservedMissingIdentity.UserDefined[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(preservedMissingIdentity.UserDefined[checksum.PartStateMetadataKey])
+		add("preserved-part-state-marker-missing-identity", preservedMissingIdentity)
+
 		infos := make(map[string]types.ObjectInfo, len(cases))
 		for _, tc := range cases {
 			infos["state-"+tc.name] = tc.info.Clone()
@@ -575,6 +579,14 @@ func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
 		}, nil)
 		ordinarySinglePut.Size = 9
 		infos["state-valid-ordinary-single-put-no-boundaries"] = ordinarySinglePut
+		singlePreservedMarker := objectAttributesCraftedInfo(t, singleParts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT, Digest: singleMetaDigest,
+		}, &checksum.PartState{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT,
+			Parts: []checksum.PartChecksum{{Number: 1, Size: 9, Digest: singleRawDigest}},
+		})
+		singlePreservedMarker.UserDefined[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(singlePreservedMarker.UserDefined[checksum.PartStateMetadataKey])
+		infos["state-valid-single-part-preserved-marker-no-identity"] = singlePreservedMarker
 
 		useObjectAttributesLayer(t, &objectAttributesStubLayer{
 			ObjectLayer: obj,
@@ -643,6 +655,27 @@ func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
 			}
 			if wire.ObjectSize == nil || *wire.ObjectSize != 9 {
 				t.Fatalf("ordinary single-put ObjectSize = %v, want 9", wire.ObjectSize)
+			}
+		})
+
+		t.Run(backend+"/valid-single-part-preserved-marker-no-identity", func(t *testing.T) {
+			key := "state-valid-single-part-preserved-marker-no-identity"
+			response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, objectAttributesHeaders("Checksum,ObjectParts,ObjectSize")))
+			wire := decodeObjectAttributesWire(t, response)
+			if wire.Checksum == nil || wire.Checksum.ChecksumType != "FULL_OBJECT" ||
+				wire.Checksum.ChecksumCRC32C != singleMetaDigest {
+				t.Fatalf("single-part preserved checksum = %+v, want %q", wire.Checksum, singleMetaDigest)
+			}
+			summary := wire.ObjectParts
+			if summary == nil || summary.PartsCount != 1 || len(summary.Parts) != 1 ||
+				summary.Parts[0].PartNumber != 1 || summary.Parts[0].Size != 9 ||
+				summary.Parts[0].ChecksumCRC32C != singleMetaDigest {
+				t.Fatalf("single-part preserved ObjectParts = %+v", summary)
+			}
+			if wire.ObjectSize == nil || *wire.ObjectSize != 9 {
+				t.Fatalf("single-part preserved ObjectSize = %v, want 9", wire.ObjectSize)
 			}
 		})
 	}, nil)

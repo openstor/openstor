@@ -80,7 +80,15 @@ func MarkPreservedLogicalPartState(metadata map[string]string, bucket, object st
 	if !ok || metadata[partKey] == "" {
 		return nil
 	}
-	if err := ValidateLogicalPartStateIdentity(metadata, bucket, object); err != nil {
+	state, err := checksum.DecodePartState(metadata[partKey])
+	if err != nil {
+		return err
+	}
+	if len(state.Parts) <= 1 {
+		// Single-part state needs no logical-boundary marker.
+		return nil
+	}
+	if err = ValidateLogicalPartStateIdentity(metadata, bucket, object); err != nil {
 		return err
 	}
 	metadata[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(metadata[partKey])
