@@ -7,14 +7,43 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openstor/openstor/internal/crypto"
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
+	hashpkg "github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
+
+func newXLShortTimeout() *storagelock.DynamicTimeout {
+	return storagelock.NewDynamicTimeout(20*time.Millisecond, 10*time.Millisecond)
+}
+
+func getPartXLSet(t *testing.T, obj types.ObjectLayer, object string) *ErasureObjects {
+	t.Helper()
+	pools, ok := obj.(*ErasureServerPools)
+	if !ok || len(pools.ServerPools) == 0 {
+		t.Fatalf("unexpected XL fixture type %T", obj)
+	}
+	return pools.ServerPools[0].GetHashedSet(object)
+}
+
+func waitForXLLockHeld(t *testing.T, lock storagelock.RWLocker, label string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := lock.GetLock(context.Background(), newXLShortTimeout()); err != nil {
+			return
+		}
+		lock.Unlock()
+		runtime.Gosched()
+	}
+	t.Fatalf("%s write lock was never held", label)
+}
 
 func assertGetPartGenerationXL(t *testing.T, info types.ObjectInfo, partNumber int, payload []byte) {
 	t.Helper()
@@ -338,21 +367,30 @@ func TestGetPartPartReplacementIsolationXL(t *testing.T) {
 	if _, err := io.ReadFull(gr, prefix); err != nil {
 		t.Fatal(err)
 	}
+	assertGetPartGenerationXL(t, gr.ObjInfo, 1, oldPayload)
+	if gr.ObjInfo.ETag != oldPart.ETag {
+		t.Fatalf("active reader etag = %q, want %q", gr.ObjInfo.ETag, oldPart.ETag)
+	}
 	newPayload := bytes.Repeat([]byte("new-generation!"), 64)
 	type putResult struct {
 		part types.PartInfo
 		err  error
 	}
 	done := make(chan putResult, 1)
+	writerStarted := make(chan struct{})
 	go func() {
+		close(writerStarted)
 		part, err := obj.PutObjectPart(ctx, bucket, object, initiation.UploadID, 1,
 			multipartIdentityXLReader(t, 1, checksum.CRC64NVME, newPayload, nil, int64(len(newPayload))), types.ObjectOptions{})
 		done <- putResult{part, err}
 	}()
-	select {
-	case result := <-done:
-		t.Fatalf("replacement completed while reader active: %+v", result)
-	case <-time.After(50 * time.Millisecond):
+	<-writerStarted
+	set := getPartXLSet(t, obj, object)
+	waitForXLLockHeld(t, set.NewNSLock(bucket, multipartUploadLockPath(object, initiation.UploadID)), "replacement upload")
+	probeLock := set.NewNSLock(bucket, multipartPartLockPath(object, initiation.UploadID, 1))
+	if _, err := probeLock.GetLock(context.Background(), newXLShortTimeout()); err == nil {
+		probeLock.Unlock()
+		t.Fatal("part write lock succeeded while active reader held part lock")
 	}
 	rest, err := io.ReadAll(gr)
 	if err != nil {
@@ -361,6 +399,7 @@ func TestGetPartPartReplacementIsolationXL(t *testing.T) {
 	if !bytes.Equal(append(prefix, rest...), oldPayload) || gr.ObjInfo.ETag != oldPart.ETag {
 		t.Fatalf("active read mixed generations: len=%d etag=%q want %q", len(prefix)+len(rest), gr.ObjInfo.ETag, oldPart.ETag)
 	}
+	assertGetPartGenerationXL(t, gr.ObjInfo, 1, oldPayload)
 	if err := gr.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -377,6 +416,7 @@ func TestGetPartPartReplacementIsolationXL(t *testing.T) {
 		if !bytes.Equal(body, newPayload) || info.ETag != result.part.ETag || info.ETag == oldPart.ETag {
 			t.Fatalf("new generation len=%d info=%+v want etag=%q", len(body), info, result.part.ETag)
 		}
+		assertGetPartGenerationXL(t, info, 1, newPayload)
 	case <-time.After(5 * time.Second):
 		t.Fatal("replacement did not finish after reader close")
 	}
@@ -399,14 +439,14 @@ func TestGetPartAbortWaitsForActiveReaderXL(t *testing.T) {
 		t.Fatal(err)
 	}
 	abortDone := make(chan error, 1)
+	abortStarted := make(chan struct{})
 	go func() {
+		close(abortStarted)
 		abortDone <- obj.AbortMultipartUpload(ctx, bucket, object, initiation.UploadID, types.ObjectOptions{})
 	}()
-	select {
-	case err := <-abortDone:
-		t.Fatalf("abort completed while reader active: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
+	<-abortStarted
+	set := getPartXLSet(t, obj, object)
+	waitForXLLockHeld(t, set.NewNSLock(bucket, multipartUploadLockPath(object, initiation.UploadID)), "abort upload")
 	if err := gr.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -465,16 +505,16 @@ func TestGetPartCompleteWaitsForActiveReaderXL(t *testing.T) {
 		t.Fatal(err)
 	}
 	completeDone := make(chan error, 1)
+	completeStarted := make(chan struct{})
 	go func() {
+		close(completeStarted)
 		_, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
 			[]types.CompletePart{multipartIdentityXLCompletePart(part, checksum.CRC64NVME)}, uploadOpts)
 		completeDone <- err
 	}()
-	select {
-	case err := <-completeDone:
-		t.Fatalf("complete finished while reader active: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
+	<-completeStarted
+	set := getPartXLSet(t, obj, object)
+	waitForXLLockHeld(t, set.NewNSLock(bucket, multipartUploadLockPath(object, initiation.UploadID)), "complete upload")
 	rest, err := io.ReadAll(gr)
 	if err != nil {
 		t.Fatal(err)
@@ -519,12 +559,33 @@ func TestGetPartCompletedInvalidRangeReleasesLocksXL(t *testing.T) {
 	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 100, End: 200}, readOpts); err == nil {
 		t.Fatal("completed invalid range succeeded")
 	}
-	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	payload := []byte("write-after-invalid-range")
+	raw, err := hashpkg.NewReader(bytes.NewReader(payload), int64(len(payload)), types.MD5Hash(payload), "", int64(len(payload)))
 	if err != nil {
-		t.Fatalf("locks leaked after invalid range: %v", err)
+		t.Fatal(err)
 	}
-	body, _ := readGetPartXL(t, gr)
-	if string(body) != "range-data" {
-		t.Fatalf("body after invalid range = %q", body)
+	if _, err := obj.PutObject(writeCtx, bucket, object, types.NewPutObjReader(raw), types.ObjectOptions{}); err != nil {
+		t.Fatalf("write blocked after invalid range: %v", err)
+	}
+}
+
+func TestGetPartInProgressInvalidRangeReleasesLocksXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-invalid-range-progress", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, _, readOpts := initGetPartXLUpload(t, obj, bucket, object, "")
+	putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, []byte("range-data"))
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 100, End: 200}, readOpts); err == nil {
+		t.Fatal("in-progress invalid range succeeded")
+	}
+	abortCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := obj.AbortMultipartUpload(abortCtx, bucket, object, initiation.UploadID, types.ObjectOptions{}); err != nil {
+		t.Fatalf("abort blocked after in-progress invalid range: %v", err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,8 +62,10 @@ func (r *scriptedGetPartReader) Read(p []byte) (int, error) {
 
 type faultGetPartObjectLayer struct {
 	types.ObjectLayer
-	steps   []scriptedGetPartStep
-	payload int64
+	steps        []scriptedGetPartStep
+	payload      int64
+	customReader io.Reader
+	cleanup      func()
 }
 
 func (l *faultGetPartObjectLayer) GetObjectPart(_ context.Context, bucket, object, uploadID string, _ int, _ *types.HTTPRangeSpec, opts types.ObjectOptions) (*types.GetObjectReader, error) {
@@ -105,14 +108,24 @@ func (l *faultGetPartObjectLayer) GetObjectPart(_ context.Context, bucket, objec
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(oi) {
 		return nil, types.PreConditionFailed{}
 	}
-	steps := make([]scriptedGetPartStep, len(l.steps))
-	for i := range l.steps {
-		steps[i] = scriptedGetPartStep{data: append([]byte(nil), l.steps[i].data...), err: l.steps[i].err}
+	var reader io.Reader
+	if l.customReader != nil {
+		reader = l.customReader
+	} else {
+		steps := make([]scriptedGetPartStep, len(l.steps))
+		for i := range l.steps {
+			steps[i] = scriptedGetPartStep{data: append([]byte(nil), l.steps[i].data...), err: l.steps[i].err}
+		}
+		reader = &scriptedGetPartReader{steps: steps}
+	}
+	cleanup := l.cleanup
+	if cleanup == nil {
+		cleanup = func() {}
 	}
 	return &types.GetObjectReader{
 		ObjInfo:    oi,
-		PReader:    &scriptedGetPartReader{steps: steps},
-		CleanUpFns: []func(){func() {}},
+		PReader:    reader,
+		CleanUpFns: []func(){cleanup},
 		Opts:       opts,
 	}, nil
 }
@@ -243,5 +256,74 @@ func TestGetPartPreBodyZeroLengthSuccess(t *testing.T) {
 	}
 	if got := getPartWireHeader(response.Header(), "Content-Length"); got != "0" {
 		t.Fatalf("zero-length Content-Length = %q", got)
+	}
+}
+
+type blockingGetPartReader struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (r *blockingGetPartReader) Read([]byte) (int, error) {
+	r.once.Do(func() { close(r.started) })
+	<-r.release
+	return 0, errors.New("read canceled")
+}
+
+func TestGetPartSlowClientCancellationClosesReader(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseReader := func() { releaseOnce.Do(func() { close(release) }) }
+	cleanupCalled := make(chan struct{})
+	var cleanupOnce sync.Once
+	layer := &faultGetPartObjectLayer{
+		payload:      100,
+		customReader: &blockingGetPartReader{started: started, release: release},
+		cleanup: func() {
+			cleanupOnce.Do(func() {
+				close(cleanupCalled)
+				releaseReader()
+			})
+		},
+	}
+	_, handler := newModernRouteApp(t, layer)
+	ctx, cancel := context.WithCancel(context.Background())
+	req, err := newTestRequest(http.MethodGet, "http://openstor.test/bucket/key?part=&partNumber=1&uploadId=upload-1", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = req.WithContext(ctx)
+	req = setURLVarsOnRequest(req, map[string]string{"bucket": "bucket", "object": "key"})
+	cred := serverState.activeCred
+	if err = signRequestV4(req, cred.AccessKey, cred.SecretKey); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		handler.GetPartHandler(rec, req)
+		close(done)
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		releaseReader()
+		<-done
+		t.Fatal("handler never started reading")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(1 * time.Second):
+		releaseReader()
+		<-done
+		t.Fatal("handler did not stop after client cancellation")
+	}
+	select {
+	case <-cleanupCalled:
+	default:
+		t.Fatal("reader cleanup did not run on client cancellation")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,19 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
+
+func waitForFSLockHeld(t *testing.T, lock storagelock.RWLocker, label string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := lock.GetLock(context.Background(), newShortTimeout()); err != nil {
+			return
+		}
+		lock.Unlock()
+		runtime.Gosched()
+	}
+	t.Fatalf("%s write lock was never held", label)
+}
 
 func newShortTimeout() *storagelock.DynamicTimeout {
 	return storagelock.NewDynamicTimeout(20*time.Millisecond, 10*time.Millisecond)
@@ -493,8 +507,9 @@ func TestGetPartPartReplacementIsolationFS(t *testing.T) {
 		done <- putResult{part, err}
 	}()
 	<-writerStarted
-	// The active reader holds the part read lock, so a competing writer lock
-	// must time out instead of overwriting the generation being streamed.
+	// The writer acquires the upload lock and then blocks on the part write
+	// lock held by the active reader.
+	waitForFSLockHeld(t, obj.newMultipartUploadLock(bucket, object, initiation.UploadID), "upload")
 	probeLock := obj.newMultipartPartLock(bucket, object, initiation.UploadID, 1)
 	if _, err := probeLock.GetLock(ctx, newShortTimeout()); err == nil {
 		probeLock.Unlock()
@@ -640,14 +655,13 @@ func TestGetPartAbortWaitsForActiveReaderFS(t *testing.T) {
 		t.Fatal(err)
 	}
 	abortDone := make(chan error, 1)
+	abortStarted := make(chan struct{})
 	go func() {
+		close(abortStarted)
 		abortDone <- obj.AbortMultipartUpload(ctx, bucket, object, initiation.UploadID, types.ObjectOptions{})
 	}()
-	select {
-	case err := <-abortDone:
-		t.Fatalf("abort completed while reader active: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
+	<-abortStarted
+	waitForFSLockHeld(t, obj.newMultipartUploadLock(bucket, object, initiation.UploadID), "abort upload")
 	if err := gr.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -708,16 +722,15 @@ func TestGetPartCompleteWaitsForActiveReaderFS(t *testing.T) {
 		t.Fatal(err)
 	}
 	completeDone := make(chan error, 1)
+	completeStarted := make(chan struct{})
 	go func() {
+		close(completeStarted)
 		_, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
 			[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts)
 		completeDone <- err
 	}()
-	select {
-	case err := <-completeDone:
-		t.Fatalf("complete finished while reader active: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
+	<-completeStarted
+	waitForFSLockHeld(t, obj.newMultipartUploadLock(bucket, object, initiation.UploadID), "complete upload")
 	rest, err := io.ReadAll(gr)
 	if err != nil {
 		t.Fatal(err)

@@ -206,6 +206,15 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer gr.Close()
+	readDone := make(chan struct{})
+	defer close(readDone)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = gr.Close()
+		case <-readDone:
+		}
+	}()
 
 	objInfo := gr.ObjInfo
 	if !identityResolved {
