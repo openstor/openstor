@@ -467,3 +467,142 @@ func TestFSListObjectsWaitsForPublicationLock(t *testing.T) {
 		t.Fatal("listing did not finish after publication lock release")
 	}
 }
+
+func TestFSCompletionMarkerRecoveryAndFailClosed(t *testing.T) {
+	t.Run("pending-marker-fails-closed", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "marker-pending", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		oldPayload := []byte("old-payload-during-pending")
+		oldInfo, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(oldPayload), int64(len(oldPayload)), types.MD5Hash(oldPayload), ""),
+			types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := obj.writeCompletionMarker(ctx, bucket, object, "pending-upload"); err != nil {
+			t.Fatal(err)
+		}
+		markerPath := obj.completionMarkerPath(bucket, object)
+
+		if _, err := obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{}); err == nil {
+			t.Fatal("GetObjectInfo succeeded while completion.pending exists")
+		}
+		if gr, err := obj.GetObjectNInfo(ctx, bucket, object, nil, nil, types.ReadLock, types.ObjectOptions{}); err == nil {
+			gr.Close()
+			t.Fatal("GetObjectNInfo succeeded while completion.pending exists")
+		}
+		if loi, err := obj.ListObjects(ctx, bucket, "", "", "", 100); err == nil {
+			t.Fatalf("ListObjects succeeded while completion.pending exists: %+v", loi.Objects)
+		}
+		if loi, err := obj.ListObjectsV2(ctx, bucket, "", "", "", 100, false, ""); err == nil {
+			t.Fatalf("ListObjectsV2 succeeded while completion.pending exists: %+v", loi.Objects)
+		}
+		walked := make(chan types.ObjectInfo, 4)
+		if err := obj.Walk(ctx, bucket, "", walked, types.ObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for info := range walked {
+			t.Fatalf("Walk yielded object while completion.pending exists: %+v", info)
+		}
+
+		newPayload := []byte("must-not-write-while-pending")
+		if _, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(newPayload), int64(len(newPayload)), types.MD5Hash(newPayload), ""),
+			types.ObjectOptions{RequireNewObject: true}); err == nil {
+			t.Fatal("conditional create PutObject succeeded while completion.pending exists")
+		}
+		if _, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(newPayload), int64(len(newPayload)), types.MD5Hash(newPayload), ""),
+			types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: oldInfo.ETag}}); err == nil {
+			t.Fatal("conditional If-Match PutObject succeeded while completion.pending exists")
+		}
+		if _, err := obj.DeleteObject(ctx, bucket, object,
+			types.ObjectOptions{IfMatch: &types.ObjectIfMatchCondition{ETag: oldInfo.ETag}}); err == nil {
+			t.Fatal("conditional If-Match DeleteObject succeeded while completion.pending exists")
+		}
+		if _, err := os.Stat(markerPath); err != nil {
+			t.Fatalf("failed conditional operations removed completion.pending: %v", err)
+		}
+		raw, err := os.ReadFile(types.PathJoin(root, bucket, object))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(raw, oldPayload) {
+			t.Fatalf("failed conditional operations changed object data: %q", raw)
+		}
+	})
+
+	t.Run("putobject-recovers-pending-marker", func(t *testing.T) {
+		obj, _ := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "marker-recover-put", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		oldPayload := []byte("old-payload")
+		if _, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(oldPayload), int64(len(oldPayload)), types.MD5Hash(oldPayload), ""),
+			types.ObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := obj.writeCompletionMarker(ctx, bucket, object, "crashed-upload"); err != nil {
+			t.Fatal(err)
+		}
+		newPayload := []byte("recovered-by-putobject")
+		newInfo, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(newPayload), int64(len(newPayload)), types.MD5Hash(newPayload), ""),
+			types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertFSPathGone(t, "completion.pending after PutObject recovery", obj.completionMarkerPath(bucket, object))
+		body, info := readObjectPayloadFS(t, obj, bucket, object)
+		if !bytes.Equal(body, newPayload) || info.ETag != newInfo.ETag {
+			t.Fatalf("PutObject recovery read body=%q etag=%q want etag=%q", body, info.ETag, newInfo.ETag)
+		}
+		loi, err := obj.ListObjects(ctx, bucket, "", "", "", 100)
+		if err != nil {
+			t.Fatalf("ListObjects after PutObject recovery: %v", err)
+		}
+		if len(loi.Objects) != 1 || loi.Objects[0].ETag != newInfo.ETag || loi.Objects[0].Size != int64(len(newPayload)) {
+			t.Fatalf("ListObjects after PutObject recovery = %+v", loi.Objects)
+		}
+	})
+
+	t.Run("deleteobject-recovers-pending-marker", func(t *testing.T) {
+		obj, root := openGetPartFS(t)
+		ctx := context.Background()
+		const bucket, object = "marker-recover-delete", "key"
+		if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		oldPayload := []byte("old-payload-to-delete")
+		if _, err := obj.PutObject(ctx, bucket, object,
+			mustGetPutObjReader(t, bytes.NewReader(oldPayload), int64(len(oldPayload)), types.MD5Hash(oldPayload), ""),
+			types.ObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := obj.writeCompletionMarker(ctx, bucket, object, "crashed-upload"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{}); err != nil {
+			t.Fatalf("DeleteObject recovery: %v", err)
+		}
+		assertFSPathGone(t, "completion.pending after DeleteObject recovery", obj.completionMarkerPath(bucket, object))
+		assertFSPathGone(t, "object data after DeleteObject recovery", types.PathJoin(root, bucket, object))
+		if _, err := obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{}); err == nil {
+			t.Fatal("object still exists after DeleteObject recovery")
+		}
+		loi, err := obj.ListObjects(ctx, bucket, "", "", "", 100)
+		if err != nil {
+			t.Fatalf("ListObjects after DeleteObject recovery: %v", err)
+		}
+		if len(loi.Objects) != 0 {
+			t.Fatalf("ListObjects after DeleteObject recovery returned %+v", loi.Objects)
+		}
+	})
+}
