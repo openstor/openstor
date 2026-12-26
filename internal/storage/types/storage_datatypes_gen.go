@@ -526,8 +526,8 @@ func (z *FileInfo) DecodeMsg(dc *msgp.Reader) (err error) {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 19 {
-		err = msgp.ArrayError{Wanted: 19, Got: zb0001}
+	if zb0001 != 20 {
+		err = msgp.ArrayError{Wanted: 20, Got: zb0001}
 		return
 	}
 	z.Volume, err = dc.ReadString()
@@ -612,18 +612,36 @@ func (z *FileInfo) DecodeMsg(dc *msgp.Reader) (err error) {
 	var zb0003 uint32
 	zb0003, err = dc.ReadArrayHeader()
 	if err != nil {
+		err = msgp.WrapError(err, "DeleteMetadataKeys")
+		return
+	}
+	if cap(z.DeleteMetadataKeys) >= int(zb0003) {
+		z.DeleteMetadataKeys = (z.DeleteMetadataKeys)[:zb0003]
+	} else {
+		z.DeleteMetadataKeys = make([]string, zb0003)
+	}
+	for za0003 := range z.DeleteMetadataKeys {
+		z.DeleteMetadataKeys[za0003], err = dc.ReadString()
+		if err != nil {
+			err = msgp.WrapError(err, "DeleteMetadataKeys", za0003)
+			return
+		}
+	}
+	var zb0004 uint32
+	zb0004, err = dc.ReadArrayHeader()
+	if err != nil {
 		err = msgp.WrapError(err, "Parts")
 		return
 	}
-	if cap(z.Parts) >= int(zb0003) {
-		z.Parts = (z.Parts)[:zb0003]
+	if cap(z.Parts) >= int(zb0004) {
+		z.Parts = (z.Parts)[:zb0004]
 	} else {
-		z.Parts = make([]ObjectPartInfo, zb0003)
+		z.Parts = make([]ObjectPartInfo, zb0004)
 	}
-	for za0003 := range z.Parts {
-		err = z.Parts[za0003].DecodeMsg(dc)
+	for za0004 := range z.Parts {
+		err = z.Parts[za0004].DecodeMsg(dc)
 		if err != nil {
-			err = msgp.WrapError(err, "Parts", za0003)
+			err = msgp.WrapError(err, "Parts", za0004)
 			return
 		}
 	}
@@ -643,13 +661,13 @@ func (z *FileInfo) DecodeMsg(dc *msgp.Reader) (err error) {
 		return
 	}
 	{
-		var zb0004 string
-		zb0004, err = dc.ReadString()
+		var zb0005 string
+		zb0005, err = dc.ReadString()
 		if err != nil {
 			err = msgp.WrapError(err, "VersionPurgeStatus")
 			return
 		}
-		z.VersionPurgeStatus = VersionPurgeStatusType(zb0004)
+		z.VersionPurgeStatus = VersionPurgeStatusType(zb0005)
 	}
 	z.Data, err = dc.ReadBytes(z.Data)
 	if err != nil {
@@ -671,8 +689,8 @@ func (z *FileInfo) DecodeMsg(dc *msgp.Reader) (err error) {
 
 // EncodeMsg implements msgp.Encodable
 func (z *FileInfo) EncodeMsg(en *msgp.Writer) (err error) {
-	// array header, size 19
-	err = en.Append(0xdc, 0x0, 0x13)
+	// array header, size 20
+	err = en.Append(0xdc, 0x0, 0x14)
 	if err != nil {
 		return
 	}
@@ -743,15 +761,27 @@ func (z *FileInfo) EncodeMsg(en *msgp.Writer) (err error) {
 			return
 		}
 	}
+	err = en.WriteArrayHeader(uint32(len(z.DeleteMetadataKeys)))
+	if err != nil {
+		err = msgp.WrapError(err, "DeleteMetadataKeys")
+		return
+	}
+	for za0003 := range z.DeleteMetadataKeys {
+		err = en.WriteString(z.DeleteMetadataKeys[za0003])
+		if err != nil {
+			err = msgp.WrapError(err, "DeleteMetadataKeys", za0003)
+			return
+		}
+	}
 	err = en.WriteArrayHeader(uint32(len(z.Parts)))
 	if err != nil {
 		err = msgp.WrapError(err, "Parts")
 		return
 	}
-	for za0003 := range z.Parts {
-		err = z.Parts[za0003].EncodeMsg(en)
+	for za0004 := range z.Parts {
+		err = z.Parts[za0004].EncodeMsg(en)
 		if err != nil {
-			err = msgp.WrapError(err, "Parts", za0003)
+			err = msgp.WrapError(err, "Parts", za0004)
 			return
 		}
 	}
@@ -796,8 +826,8 @@ func (z *FileInfo) EncodeMsg(en *msgp.Writer) (err error) {
 // MarshalMsg implements msgp.Marshaler
 func (z *FileInfo) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 19
-	o = append(o, 0xdc, 0x0, 0x13)
+	// array header, size 20
+	o = append(o, 0xdc, 0x0, 0x14)
 	o = msgp.AppendString(o, z.Volume)
 	o = msgp.AppendString(o, z.Name)
 	o = msgp.AppendString(o, z.VersionID)
@@ -813,11 +843,15 @@ func (z *FileInfo) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendString(o, za0001)
 		o = msgp.AppendString(o, za0002)
 	}
+	o = msgp.AppendArrayHeader(o, uint32(len(z.DeleteMetadataKeys)))
+	for za0003 := range z.DeleteMetadataKeys {
+		o = msgp.AppendString(o, z.DeleteMetadataKeys[za0003])
+	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Parts)))
-	for za0003 := range z.Parts {
-		o, err = z.Parts[za0003].MarshalMsg(o)
+	for za0004 := range z.Parts {
+		o, err = z.Parts[za0004].MarshalMsg(o)
 		if err != nil {
-			err = msgp.WrapError(err, "Parts", za0003)
+			err = msgp.WrapError(err, "Parts", za0004)
 			return
 		}
 	}
@@ -843,8 +877,8 @@ func (z *FileInfo) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err)
 		return
 	}
-	if zb0001 != 19 {
-		err = msgp.ArrayError{Wanted: 19, Got: zb0001}
+	if zb0001 != 20 {
+		err = msgp.ArrayError{Wanted: 20, Got: zb0001}
 		return
 	}
 	z.Volume, bts, err = msgp.ReadStringBytes(bts)
@@ -929,18 +963,36 @@ func (z *FileInfo) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	var zb0003 uint32
 	zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
 	if err != nil {
+		err = msgp.WrapError(err, "DeleteMetadataKeys")
+		return
+	}
+	if cap(z.DeleteMetadataKeys) >= int(zb0003) {
+		z.DeleteMetadataKeys = (z.DeleteMetadataKeys)[:zb0003]
+	} else {
+		z.DeleteMetadataKeys = make([]string, zb0003)
+	}
+	for za0003 := range z.DeleteMetadataKeys {
+		z.DeleteMetadataKeys[za0003], bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "DeleteMetadataKeys", za0003)
+			return
+		}
+	}
+	var zb0004 uint32
+	zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
 		err = msgp.WrapError(err, "Parts")
 		return
 	}
-	if cap(z.Parts) >= int(zb0003) {
-		z.Parts = (z.Parts)[:zb0003]
+	if cap(z.Parts) >= int(zb0004) {
+		z.Parts = (z.Parts)[:zb0004]
 	} else {
-		z.Parts = make([]ObjectPartInfo, zb0003)
+		z.Parts = make([]ObjectPartInfo, zb0004)
 	}
-	for za0003 := range z.Parts {
-		bts, err = z.Parts[za0003].UnmarshalMsg(bts)
+	for za0004 := range z.Parts {
+		bts, err = z.Parts[za0004].UnmarshalMsg(bts)
 		if err != nil {
-			err = msgp.WrapError(err, "Parts", za0003)
+			err = msgp.WrapError(err, "Parts", za0004)
 			return
 		}
 	}
@@ -960,13 +1012,13 @@ func (z *FileInfo) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		return
 	}
 	{
-		var zb0004 string
-		zb0004, bts, err = msgp.ReadStringBytes(bts)
+		var zb0005 string
+		zb0005, bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "VersionPurgeStatus")
 			return
 		}
-		z.VersionPurgeStatus = VersionPurgeStatusType(zb0004)
+		z.VersionPurgeStatus = VersionPurgeStatusType(zb0005)
 	}
 	z.Data, bts, err = msgp.ReadBytesBytes(bts, z.Data)
 	if err != nil {
@@ -997,8 +1049,12 @@ func (z *FileInfo) Msgsize() (s int) {
 		}
 	}
 	s += msgp.ArrayHeaderSize
-	for za0003 := range z.Parts {
-		s += z.Parts[za0003].Msgsize()
+	for za0003 := range z.DeleteMetadataKeys {
+		s += msgp.StringPrefixSize + len(z.DeleteMetadataKeys[za0003])
+	}
+	s += msgp.ArrayHeaderSize
+	for za0004 := range z.Parts {
+		s += z.Parts[za0004].Msgsize()
 	}
 	s += z.Erasure.Msgsize() + msgp.BoolSize + msgp.StringPrefixSize + len(z.DeleteMarkerReplicationStatus) + msgp.StringPrefixSize + len(string(z.VersionPurgeStatus)) + msgp.BytesPrefixSize + len(z.Data) + msgp.IntSize + msgp.TimeSize
 	return
