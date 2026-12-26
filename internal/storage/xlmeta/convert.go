@@ -28,6 +28,7 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/replication"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // ToObjectInfoOptions supplies caller-owned versioning and storage-class
@@ -42,7 +43,11 @@ type ToObjectInfoOptions struct {
 func ToObjectInfo(fi types.FileInfo, bucket, object string, opts ToObjectInfoOptions) types.ObjectInfo {
 	object = types.DecodeDirObject(object)
 	versionID := fi.VersionID
-	if (opts.Versioned || opts.VersionSuspended) && versionID == "" {
+	if encoded := fi.Metadata[checksum.UploadIdentityMetadataKey]; encoded != "" {
+		if identity, err := checksum.DecodeUploadIdentity(encoded); err == nil {
+			versionID = identity.VersionID
+		}
+	} else if (opts.Versioned || opts.VersionSuspended) && versionID == "" {
 		versionID = types.NullVersionID
 	}
 
