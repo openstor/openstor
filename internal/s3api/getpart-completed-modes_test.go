@@ -218,3 +218,71 @@ func TestGetPartCompletedCompressedAndEncryptedMultipartRanges(t *testing.T) {
 	}, nil)
 	_ = strings.TrimSpace
 }
+
+func TestGetPartCompletedCompressedLogicalMarkerSelfCopyRanges(t *testing.T) {
+	enableCompletedPartCompression(t, true)
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		partOne := bytes.Repeat([]byte("compressible-part-one-payload-"), 5*1024*1024/30+1)[:5*1024*1024]
+		partTwo := []byte("compressed-marker-tail-part-two")
+		key := "compressed-marker-" + backend + ".txt"
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket, extraHeaders: map[string]string{xhttp.ContentType: "text/plain"}}
+		if backend != FSTestStr {
+			client.versioning("Enabled")
+		}
+		initiation, _ := client.create(key, checksum.CRC32C, checksum.FULL_OBJECT, time.Time{})
+		first, _ := client.putPart(key, initiation.UploadID, 1, checksum.CRC32C, checksum.FULL_OBJECT, partOne)
+		second, _ := client.putPart(key, initiation.UploadID, 2, checksum.CRC32C, checksum.FULL_OBJECT, partTwo)
+		if response := client.complete(key, initiation.UploadID, checksum.CRC32C, checksum.FULL_OBJECT, []types.PartInfo{first, second}, nil); response.Code != http.StatusOK || responseContainsError(response) {
+			t.Fatalf("%s compressed marker source completion = %d: %s", backend, response.Code, response.Body.String())
+		}
+		source := requireCopyObjectMetadata(t, obj, bucket, key)
+		if source.UserDefined[types.ReservedMetadataPrefix+"compression"] == "" {
+			t.Fatalf("%s compressed marker source missing compression", backend)
+		}
+		response := copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, map[string]string{
+			xhttp.AmzCopySource:        "/" + bucket + "/" + key,
+			xhttp.AmzMetadataDirective: "REPLACE",
+			amzChecksumAlgorithm:       "CRC64NVME",
+			"X-Amz-Meta-MarkerCopy":    "compressed",
+		})
+		if response.Code != http.StatusOK || responseContainsError(response) {
+			t.Fatalf("%s compressed marker self-copy = %d: %s", backend, response.Code, response.Body.String())
+		}
+		after := requireCopyObjectMetadata(t, obj, bucket, key)
+		if after.UserDefined[types.ReservedMetadataPrefix+"compression"] == "" ||
+			copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey) == "" {
+			t.Fatalf("%s compressed marker self-copy lost state: %#v", backend, after.UserDefined)
+		}
+		versionID := after.VersionID
+		if backend == FSTestStr {
+			versionID = ""
+		}
+		for _, part := range []struct {
+			number  int
+			payload []byte
+		}{{1, partOne}, {2, partTwo}} {
+			extra := url.Values{}
+			if versionID != "" {
+				extra.Set("versionId", versionID)
+			}
+			req := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, part.number, extra), credentials, http.Header{"x-amz-checksum-mode": {"ENABLED"}})
+			got := serveGetPartWireRequest(t, router, req)
+			if got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), part.payload) {
+				t.Fatalf("%s compressed marker part %d = %d len=%d: %s", backend, part.number, got.Code, got.Body.Len(), got.Body.String())
+			}
+			if value := getPartWireHeader(got.Header(), xhttp.ContentLength); value != strconv.Itoa(len(part.payload)) {
+				t.Fatalf("%s compressed marker part %d Content-Length = %q, want %d", backend, part.number, value, len(part.payload))
+			}
+			rangeHeaders := http.Header{xhttp.Range: {"bytes=3-12"}}
+			rangeReq := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, part.number, extra), credentials, rangeHeaders)
+			rangeGot := serveGetPartWireRequest(t, router, rangeReq)
+			if rangeGot.Code != http.StatusPartialContent || !bytes.Equal(rangeGot.Body.Bytes(), part.payload[3:13]) {
+				t.Fatalf("%s compressed marker part %d range = %d %q", backend, part.number, rangeGot.Code, rangeGot.Body.String())
+			}
+			wantRange := "bytes 3-12/" + strconv.Itoa(len(part.payload))
+			if value := getPartWireHeader(rangeGot.Header(), xhttp.ContentRange); value != wantRange {
+				t.Fatalf("%s compressed marker part %d Content-Range = %q, want %q", backend, part.number, value, wantRange)
+			}
+		}
+	}, nil)
+}
