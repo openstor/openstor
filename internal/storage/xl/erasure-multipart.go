@@ -735,12 +735,12 @@ func (er ErasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 	result.MaxParts = maxParts
 	result.PartNumberMarker = partNumberMarker
 	result.UserDefined = types.CloneMSS(fi.Metadata)
-	if err := multipart.PopulateListPartsInfo(&result, fi.Metadata); err != nil {
-		return result, types.ToObjectErr(err, bucket, object, uploadID)
-	}
 
 	// For empty number of parts or maxParts as zero, return right here.
 	if len(fi.Parts) == 0 || maxParts == 0 {
+		if err := multipart.PopulateListPartsInfo(&result, fi.Metadata); err != nil {
+			return result, types.ToObjectErr(err, bucket, object, uploadID)
+		}
 		return result, nil
 	}
 
@@ -764,9 +764,6 @@ func (er ErasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 			Size:         part.ActualSize,
 			ActualSize:   part.ActualSize,
 		}
-		if err := multipart.ApplyPartInfo(&partInfo, fi.Metadata, bucket, object, uploadID); err != nil {
-			return result, types.ToObjectErr(err, bucket, object, uploadID)
-		}
 		result.Parts = append(result.Parts, partInfo)
 		count--
 		if count == 0 {
@@ -780,6 +777,9 @@ func (er ErasureObjects) ListObjectParts(ctx context.Context, bucket, object, up
 		// true for subsequent listing.
 		nextPartNumberMarker := result.Parts[len(result.Parts)-1].PartNumber
 		result.NextPartNumberMarker = nextPartNumberMarker
+	}
+	if err := multipart.PopulateListPartsInfo(&result, fi.Metadata); err != nil {
+		return result, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 	return result, nil
 }
@@ -879,17 +879,22 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	// Order parts metadata in accordance with distribution order.
 	onlineDisks, partsMetadata = shuffleDisksAndPartsMetadataByIndex(onlineDisks, partsMetadata, fi)
 
-	// Save current erasure metadata for validation.
+	// Save current erasure metadata for validation and index it once for all
+	// completed-part and unused-part lookups.
 	var currentFI = fi
+	currentPartIndexes := make(map[int]int, len(currentFI.Parts))
+	for i, part := range currentFI.Parts {
+		currentPartIndexes[part.Number] = i
+	}
 
 	// Allocate parts similar to incoming slice.
 	fi.Parts = make([]types.ObjectPartInfo, len(parts))
 
 	// Validate each part and then commit to disk.
 	for i, part := range parts {
-		partIdx := ObjectPartIndex(currentFI.Parts, part.PartNumber)
+		partIdx, found := currentPartIndexes[part.PartNumber]
 		// All parts should have same part number.
-		if partIdx == -1 {
+		if !found {
 			invp := types.InvalidPart{
 				PartNumber: part.PartNumber,
 				GotETag:    part.ETag,
@@ -988,8 +993,12 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	}
 
 	// Remove parts that weren't present in CompleteMultipartUpload request.
+	selectedPartNumbers := make(map[int]struct{}, len(fi.Parts))
+	for _, part := range fi.Parts {
+		selectedPartNumbers[part.Number] = struct{}{}
+	}
 	for _, curpart := range currentFI.Parts {
-		if ObjectPartIndex(fi.Parts, curpart.Number) == -1 {
+		if _, selected := selectedPartNumbers[curpart.Number]; !selected {
 			// Delete the missing part files. e.g,
 			// Request 1: NewMultipart
 			// Request 2: PutObjectPart 1

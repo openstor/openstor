@@ -92,31 +92,62 @@ func Identity(metadata map[string]string, bucket, object, uploadID string) (chec
 	return identity, true, nil
 }
 
-// ApplyPartInfo exposes persisted identity and selected-algorithm checksum state.
-func ApplyPartInfo(info *types.PartInfo, metadata map[string]string, bucket, object, uploadID string) error {
+type decodedPartInfo struct {
+	identityFound   bool
+	versionID       string
+	stateFound      bool
+	algorithm       string
+	checksumType    string
+	digestsByNumber map[int][]byte
+}
+
+func decodePartInfo(metadata map[string]string, bucket, object, uploadID string) (decodedPartInfo, error) {
+	var decoded decodedPartInfo
 	identity, found, err := Identity(metadata, bucket, object, uploadID)
 	if err != nil {
-		return err
+		return decoded, err
 	}
 	if found {
-		info.VersionID = identity.VersionID
+		decoded.identityFound = true
+		decoded.versionID = identity.VersionID
 	}
 	encoded := metadata[checksum.PartStateMetadataKey]
 	if encoded == "" {
-		return nil
+		return decoded, nil
 	}
 	state, err := checksum.DecodePartState(encoded)
 	if err != nil {
+		return decoded, err
+	}
+	decoded.stateFound = true
+	decoded.algorithm = state.Algorithm.String()
+	decoded.checksumType = state.Type.String()
+	decoded.digestsByNumber = make(map[int][]byte, len(state.Parts))
+	for _, part := range state.Parts {
+		decoded.digestsByNumber[part.Number] = part.Digest
+	}
+	return decoded, nil
+}
+
+func (decoded decodedPartInfo) apply(info *types.PartInfo) {
+	if decoded.identityFound {
+		info.VersionID = decoded.versionID
+	}
+	if !decoded.stateFound {
+		return
+	}
+	info.ChecksumAlgorithm = decoded.algorithm
+	info.ChecksumType = decoded.checksumType
+	info.Checksum = checksumBase64(checksum.AlgorithmNone, decoded.digestsByNumber[info.PartNumber])
+}
+
+// ApplyPartInfo exposes persisted identity and selected-algorithm checksum state.
+func ApplyPartInfo(info *types.PartInfo, metadata map[string]string, bucket, object, uploadID string) error {
+	decoded, err := decodePartInfo(metadata, bucket, object, uploadID)
+	if err != nil {
 		return err
 	}
-	info.ChecksumAlgorithm = state.Algorithm.String()
-	info.ChecksumType = state.Type.String()
-	for _, part := range state.Parts {
-		if part.Number == info.PartNumber {
-			info.Checksum = checksumBase64(state.Algorithm, part.Digest)
-			break
-		}
-	}
+	decoded.apply(info)
 	return nil
 }
 
@@ -135,27 +166,19 @@ func PopulateMultipartInfo(info *types.MultipartInfo, metadata map[string]string
 
 // PopulateListPartsInfo applies immutable identity and checksum selection to a part listing.
 func PopulateListPartsInfo(info *types.ListPartsInfo, metadata map[string]string) error {
-	identity, found, err := Identity(metadata, info.Bucket, info.Object, info.UploadID)
+	decoded, err := decodePartInfo(metadata, info.Bucket, info.Object, info.UploadID)
 	if err != nil {
 		return err
 	}
-	if found {
-		info.VersionID = identity.VersionID
+	if decoded.identityFound {
+		info.VersionID = decoded.versionID
 	}
-	encoded := metadata[checksum.PartStateMetadataKey]
-	if encoded == "" {
-		return nil
+	if decoded.stateFound {
+		info.ChecksumAlgorithm = decoded.algorithm
+		info.ChecksumType = decoded.checksumType
 	}
-	state, err := checksum.DecodePartState(encoded)
-	if err != nil {
-		return err
-	}
-	info.ChecksumAlgorithm = state.Algorithm.String()
-	info.ChecksumType = state.Type.String()
 	for i := range info.Parts {
-		if err := ApplyPartInfo(&info.Parts[i], metadata, info.Bucket, info.Object, info.UploadID); err != nil {
-			return err
-		}
+		decoded.apply(&info.Parts[i])
 	}
 	return nil
 }
