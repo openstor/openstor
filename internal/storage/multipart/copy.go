@@ -3,6 +3,7 @@
 package multipart
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -43,27 +44,47 @@ func PreserveSelfCopyMetadata(metadata, source map[string]string) error {
 // PreserveSelfCopyStateMetadata preserves logical object state for a full
 // self-copy whose byte representation may be rewritten. Preserved logical
 // part boundaries are rebound to the compacted destination representation.
-func PreserveSelfCopyStateMetadata(metadata, source map[string]string) error {
+func PreserveSelfCopyStateMetadata(metadata, source map[string]string, bucket, object string) error {
 	if err := preserveSelfCopyMetadata(metadata, source, false); err != nil {
 		return err
 	}
-	MarkPreservedLogicalPartState(metadata)
+	return MarkPreservedLogicalPartState(metadata, bucket, object)
+}
+
+var errLogicalPartStateIdentity = errors.New("logical part state requires a completed upload identity matching the destination")
+
+// ValidateLogicalPartStateIdentity enforces the marker validator prerequisites:
+// the destination metadata must carry a decodable completed upload identity for
+// the same bucket and object.
+func ValidateLogicalPartStateIdentity(metadata map[string]string, bucket, object string) error {
+	key, ok := findMetadataKey(metadata, checksum.UploadIdentityMetadataKey)
+	if !ok || metadata[key] == "" {
+		return errLogicalPartStateIdentity
+	}
+	identity, err := checksum.DecodeUploadIdentity(metadata[key])
+	if err != nil || !identity.Completed || identity.Bucket != bucket || identity.Object != object {
+		return errLogicalPartStateIdentity
+	}
 	return nil
 }
 
 // MarkPreservedLogicalPartState records that the stored part state describes
 // logical boundaries preserved by a full self-copy rewrite even when the
 // destination storage compacts the physical object to one part or none.
-func MarkPreservedLogicalPartState(metadata map[string]string) {
+func MarkPreservedLogicalPartState(metadata map[string]string, bucket, object string) error {
 	if metadata == nil {
-		return
+		return nil
 	}
 	clearPreservedLogicalPartState(metadata)
 	partKey, ok := findMetadataKey(metadata, checksum.PartStateMetadataKey)
 	if !ok || metadata[partKey] == "" {
-		return
+		return nil
+	}
+	if err := ValidateLogicalPartStateIdentity(metadata, bucket, object); err != nil {
+		return err
 	}
 	metadata[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(metadata[partKey])
+	return nil
 }
 
 func clearPreservedLogicalPartState(metadata map[string]string) {

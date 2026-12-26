@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -276,6 +277,8 @@ func deleteMetadataFold(metadata map[string]string, key string) {
 }
 
 type copyChecksumFinalizer struct {
+	bucket         string
+	object         string
 	algorithm      checksum.Algorithm
 	hasher         stdhash.Hash
 	partHashers    []stdhash.Hash
@@ -288,7 +291,7 @@ type copyChecksumFinalizer struct {
 	writePartState bool
 }
 
-func newCopyChecksumFinalizer(algorithm checksum.Algorithm, expected string, logicalSize int64, writePartState bool, partSizes []int64) (*copyChecksumFinalizer, APIErrorCode) {
+func newCopyChecksumFinalizer(bucket, object string, algorithm checksum.Algorithm, expected string, logicalSize int64, writePartState bool, partSizes []int64) (*copyChecksumFinalizer, APIErrorCode) {
 	hasher := algorithm.New()
 	if hasher == nil {
 		return nil, ErrInvalidDigest
@@ -305,7 +308,7 @@ func newCopyChecksumFinalizer(algorithm checksum.Algorithm, expected string, log
 		partHashers[index] = partHasher
 	}
 	return &copyChecksumFinalizer{
-		algorithm: algorithm, hasher: hasher, partHashers: partHashers,
+		bucket: bucket, object: object, algorithm: algorithm, hasher: hasher, partHashers: partHashers,
 		partSizes: partSizes, expectedDigest: expected,
 		logicalSize: logicalSize, writePartState: writePartState,
 	}, ErrNone
@@ -356,6 +359,11 @@ func (f *copyChecksumFinalizer) finalize(metadata map[string]string) error {
 			return hashpkg.BadDigest{ExpectedMD5: f.expectedDigest, CalculatedMD5: digest}
 		}
 	}
+	if f.writePartState && f.algorithm.SupportsFullObject() && len(f.partSizes) > 1 {
+		if err := multipart.ValidateLogicalPartStateIdentity(metadata, f.bucket, f.object); err != nil {
+			return err
+		}
+	}
 	encoded, err := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
 		Algorithm: f.algorithm, Type: checksum.FULL_OBJECT, Digest: digest,
 	})
@@ -384,7 +392,7 @@ func (f *copyChecksumFinalizer) finalize(metadata map[string]string) error {
 			return err
 		}
 		metadata[checksum.PartStateMetadataKey] = state
-		if len(parts) > 1 && copyMetadataValue(metadata, checksum.UploadIdentityMetadataKey) != "" {
+		if len(parts) > 1 {
 			metadata[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(state)
 		}
 	}

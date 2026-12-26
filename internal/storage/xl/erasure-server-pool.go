@@ -948,7 +948,9 @@ func (z *ErasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 	if cpSrcDstSame {
 		// A full self-copy rewrite compacts the physical parts while preserving
 		// the original logical multipart boundaries and their checksum state.
-		multipart.MarkPreservedLogicalPartState(copyMetadata)
+		if err = multipart.MarkPreservedLogicalPartState(copyMetadata, dstBucket, dstObject); err != nil {
+			return objInfo, err
+		}
 	}
 	if !cpSrcDstSame {
 		logicalSize := multipart.LogicalCopySize(srcInfo)

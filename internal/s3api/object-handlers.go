@@ -841,7 +841,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var copyFinalizer *copyChecksumFinalizer
 	if copyChecksumPlan.recompute {
-		copyFinalizer, checksumCode = newCopyChecksumFinalizer(copyChecksumPlan.algorithm, copyChecksumPlan.expectedDigest, actualSize, copyChecksumPlan.writePartState, copyChecksumPlan.recomputePartSizes)
+		copyFinalizer, checksumCode = newCopyChecksumFinalizer(dstBucket, dstObject, copyChecksumPlan.algorithm, copyChecksumPlan.expectedDigest, actualSize, copyChecksumPlan.writePartState, copyChecksumPlan.recomputePartSizes)
 		if checksumCode != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
 			return

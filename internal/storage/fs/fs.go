@@ -735,7 +735,7 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 
 	copyMetadata := cloneMSS(srcInfo.UserDefined)
 	if cpSrcDstSame {
-		if err = multipart.PreserveSelfCopyStateMetadata(copyMetadata, currentCopySource.UserDefined); err != nil {
+		if err = multipart.PreserveSelfCopyStateMetadata(copyMetadata, currentCopySource.UserDefined, dstBucket, dstObject); err != nil {
 			return oi, err
 		}
 	} else {
