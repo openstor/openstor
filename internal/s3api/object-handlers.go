@@ -2804,7 +2804,12 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 	// Generate complete multipart response.
 	response := api.generateCompleteMultipartUploadResponse(bucket, object, location, objInfo.ETag)
 	if err = setCompleteMultipartChecksumResponse(&response, objInfo.UserDefined); err != nil {
-		writeErrorResponseWithoutXMLHeader(ctx, w, api.toAPIError(ctx, err), r.URL)
+		apiError := api.toAPIError(ctx, err)
+		if headerWritten {
+			writeErrorResponseWithoutXMLHeader(ctx, w, apiError, r.URL)
+		} else {
+			api.writeErrorResponse(ctx, w, apiError, r.URL)
+		}
 		return
 	}
 	var encodedSuccessResponse []byte
