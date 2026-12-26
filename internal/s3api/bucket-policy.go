@@ -28,6 +28,7 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/handlers"
 )
 
@@ -90,6 +91,7 @@ const (
 type inheritedEventHoldConditionsContextKey struct{}
 
 type inheritedEventHoldConditions struct {
+	bound bool
 	state string
 	days  int
 }
@@ -102,9 +104,16 @@ func withResolvedEventHoldConditions(r *http.Request, state string, days int) *h
 		return r
 	}
 	return r.WithContext(context.WithValue(r.Context(), inheritedEventHoldConditionsContextKey{}, inheritedEventHoldConditions{
+		bound: true,
 		state: state,
 		days:  days,
 	}))
+}
+
+// withAuthoritativeEventHoldAbsent binds explicit event-hold absence so raw
+// unused request headers cannot contribute condition values.
+func withAuthoritativeEventHoldAbsent(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), inheritedEventHoldConditionsContextKey{}, inheritedEventHoldConditions{}))
 }
 
 // withInheritedEventHoldConditions supplies resolved bucket defaults only
@@ -117,26 +126,52 @@ func withInheritedEventHoldConditions(r *http.Request, state string, days int) *
 }
 
 // withRequestEventHoldConditions binds event-hold values parsed from an XML
-// retention request for policy evaluation.
+// retention request for policy evaluation, including explicit XML absence.
 func withRequestEventHoldConditions(r *http.Request, retention *objectlock.ObjectRetention) *http.Request {
 	if retention == nil || retention.EventHold == "" {
-		return r
+		return withAuthoritativeEventHoldAbsent(r)
 	}
 	days := 0
 	if retention.EventHold == objectlock.EventHoldOn && retention.EventHoldDuration != nil {
 		total, err := retention.EventHoldDuration.TotalDays()
 		if err != nil {
-			return r
+			return withAuthoritativeEventHoldAbsent(r)
 		}
 		days = int(total)
 	}
-	return withResolvedEventHoldConditions(r, string(retention.EventHold), days)
+	if bound := withResolvedEventHoldConditions(r, string(retention.EventHold), days); bound != r {
+		return bound
+	}
+	return withAuthoritativeEventHoldAbsent(r)
+}
+
+// withSelfCopyEventHoldConditions binds the preserved source event-hold state
+// for a same-key self-copy without explicit retention headers.
+func withSelfCopyEventHoldConditions(r *http.Request, source map[string]string) *http.Request {
+	if objectlock.IsObjectLockRetentionRequested(r.Header) {
+		return r
+	}
+	state, present, err := objectlock.GetEventHoldStateMeta(source)
+	if err == nil && present {
+		switch state.State {
+		case objectlock.EventHoldOn:
+			if days, totalErr := state.Duration.TotalDays(); totalErr == nil {
+				return withResolvedEventHoldConditions(r, string(state.State), int(days))
+			}
+		case objectlock.EventHoldOff:
+			return withResolvedEventHoldConditions(r, string(state.State), 0)
+		}
+	}
+	return withAuthoritativeEventHoldAbsent(r)
 }
 
 // withObjectLockDefaultConditions evaluates inherited event-hold defaults for
 // PutObject, PostObject, CopyObject and CreateMultipartUpload authorization.
 func (s3 *Handler) withObjectLockDefaultConditions(r *http.Request, bucket string) *http.Request {
 	if objectlock.HasObjectLockRequestHeaders(r.Header) {
+		return r
+	}
+	if r.Header.Get(xhttp.AmzBucketReplicationStatus) == replication.Replica.String() {
 		return r
 	}
 	retentionCfg, err := s3.Bucket.ObjectLock.Get(bucket)
@@ -309,10 +344,13 @@ func (s3 *Handler) getConditionValues(r *http.Request, lc string, username strin
 		deleteHeaderFold(cloneHeader, mapping.header)
 	}
 
-	if state, days, present, valid := eventHoldConditionValues(cloneHeader); present && valid {
-		args[condition.S3ObjectLockEventHold.Name()] = []string{state}
-		if days != "" {
-			args[condition.S3ObjectLockEventHoldDurationDays.Name()] = []string{days}
+	authoritativeEventHold, hasAuthoritativeEventHold := r.Context().Value(inheritedEventHoldConditionsContextKey{}).(inheritedEventHoldConditions)
+	if !hasAuthoritativeEventHold {
+		if state, days, present, valid := eventHoldConditionValues(cloneHeader); present && valid {
+			args[condition.S3ObjectLockEventHold.Name()] = []string{state}
+			if days != "" {
+				args[condition.S3ObjectLockEventHoldDurationDays.Name()] = []string{days}
+			}
 		}
 	}
 	for _, header := range []string{
@@ -407,10 +445,14 @@ func (s3 *Handler) getConditionValues(r *http.Request, lc string, username strin
 	}
 	addTags(requestPrefix, requestTags)
 
-	if inherited, ok := r.Context().Value(inheritedEventHoldConditionsContextKey{}).(inheritedEventHoldConditions); ok {
-		args[condition.S3ObjectLockEventHold.Name()] = []string{inherited.state}
-		if inherited.days > 0 {
-			args[condition.S3ObjectLockEventHoldDurationDays.Name()] = []string{strconv.Itoa(inherited.days)}
+	if hasAuthoritativeEventHold {
+		delete(args, condition.S3ObjectLockEventHold.Name())
+		delete(args, condition.S3ObjectLockEventHoldDurationDays.Name())
+		if authoritativeEventHold.bound {
+			args[condition.S3ObjectLockEventHold.Name()] = []string{authoritativeEventHold.state}
+			if authoritativeEventHold.days > 0 {
+				args[condition.S3ObjectLockEventHoldDurationDays.Name()] = []string{strconv.Itoa(authoritativeEventHold.days)}
+			}
 		}
 	}
 

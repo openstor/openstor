@@ -653,6 +653,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	sourceAuthBase := r
 	r = api.withObjectLockDefaultConditions(r, dstBucket)
 
 	if s3Error := api.checkRequestAuthType(ctx, api.withRequestObjectTags(r, ""), policy.PutObjectAction, dstBucket, dstObject); s3Error != ErrNone && s3Error != ErrAccessDenied {
@@ -774,21 +775,26 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	sourceAuthorizationChecked := false
 	authorizeCopyMetadata := func(o types.ObjectInfo) bool {
 		sourceAuthorizationChecked = true
-		if s3Error := api.checkCopySourceAuthType(ctx, r, srcBucket, srcObject, vid, o.UserTags); s3Error != ErrNone {
+		if s3Error := api.checkCopySourceAuthType(ctx, sourceAuthBase, srcBucket, srcObject, vid, o.UserTags); s3Error != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 			return true
 		}
 		effectiveTags := effectiveCopyTags(o)
+		selfCopyRequest := r
+		if cpSrcDstSame {
+			selfCopyRequest = withSelfCopyEventHoldConditions(r, o.UserDefined)
+		}
 		if dstOpts.IfMatch != nil {
 			capturedTags := effectiveTags
+			authRequest := selfCopyRequest
 			dstOpts.IfMatch.Authorize = func(current types.ObjectInfo) error {
-				if api.authorizeCopyObjectIfMatch(ctx, r, dstBucket, dstObject, current, capturedTags) != ErrNone {
+				if api.authorizeCopyObjectIfMatch(ctx, authRequest, dstBucket, dstObject, current, capturedTags) != ErrNone {
 					return errAuthentication
 				}
 				return nil
 			}
 		} else {
-			targetRequest := api.withRequestObjectTags(api.withObjectTags(r, ""), effectiveTags)
+			targetRequest := api.withRequestObjectTags(api.withObjectTags(selfCopyRequest, ""), effectiveTags)
 			if s3Error := api.checkRequestAuthType(ctx, targetRequest, policy.PutObjectAction, dstBucket, dstObject); s3Error != ErrNone {
 				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 				return true
@@ -1113,7 +1119,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, dstBucket, dstObject, getObjectInfo, retPerms, holdPerms)
+	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, dstBucket, dstObject, getObjectInfo, retPerms, holdPerms, cpSrcDstSame)
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
@@ -1449,7 +1455,7 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
 	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
-	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retPerms, holdPerms)
+	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retPerms, holdPerms, false)
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
@@ -1724,7 +1730,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		}
 		opts.MTime = info.ModTime()
 
-		lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms)
+		lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms, false)
 		if s3Err != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 			return
@@ -1878,7 +1884,7 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 
 	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
 	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
-	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retPerms, holdPerms)
+	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retPerms, holdPerms, false)
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return

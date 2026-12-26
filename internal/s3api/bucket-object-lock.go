@@ -128,7 +128,7 @@ func lockResultMetadata(result putObjectLockResult) map[string]string {
 	return metadata
 }
 
-func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, holdPermErr APIErrorCode) (putObjectLockResult, APIErrorCode) {
+func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, holdPermErr APIErrorCode, selfCopy bool) (putObjectLockResult, APIErrorCode) {
 	var result putObjectLockResult
 	retentionRequested := objectlock.IsObjectLockRetentionRequested(rq.Header)
 	legalHoldRequested := objectlock.IsObjectLockLegalHoldRequested(rq.Header)
@@ -180,7 +180,7 @@ func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, b
 		}
 		result.Request = request
 		result.Transition = transition
-	} else if !legalHoldRequested && !replica && lockHeadersPresent == false {
+	} else if !legalHoldRequested && !replica && !selfCopy && lockHeadersPresent == false {
 		if retentionCfg.EventHold != nil {
 			duration := retentionCfg.EventHold.Copy()
 			explicitMin := time.Time{}
@@ -244,7 +244,7 @@ func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, b
 // checkPutObjectLockAllowed preserves the established four-value helper while
 // delegating to the authoritative resolver.
 func (s3 *Handler) checkPutObjectLockAllowed(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, holdPermErr APIErrorCode) (objectlock.RetMode, objectlock.RetentionDate, objectlock.ObjectLegalHold, APIErrorCode) {
-	result, code := s3.resolvePutObjectLock(ctx, rq, bucket, object, getObjectInfoFn, retentionPermErr, holdPermErr)
+	result, code := s3.resolvePutObjectLock(ctx, rq, bucket, object, getObjectInfoFn, retentionPermErr, holdPermErr, false)
 	return result.Mode, result.RetainUntilDate, result.LegalHold, code
 }
 
