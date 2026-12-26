@@ -939,28 +939,6 @@ func (s *ErasureSets) DeleteObject(ctx context.Context, bucket string, object st
 // objects are group by set first, and then bulk delete is invoked
 // for each set, the error response of each delete will be returned
 func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
-	type delObj struct {
-		// Set index associated to this object
-		setIndex int
-		// Original index from the list of arguments
-		// where this object is passed
-		origIndex int
-		// object to delete
-		object types.ObjectToDelete
-	}
-	type delGroup struct {
-		set  *ErasureObjects
-		objs []delObj
-	}
-
-	toNames := func(delObjs []delObj) []types.ObjectToDelete {
-		objs := make([]types.ObjectToDelete, len(delObjs))
-		for i, obj := range delObjs {
-			objs[i] = obj.object
-		}
-		return objs
-	}
-
 	if !opts.NoLock && len(objects) != 0 && s.rt != nil {
 		uniqueNames := make(map[string]struct{}, len(objects))
 		names := make([]string, 0, len(objects))
@@ -985,11 +963,32 @@ func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 		opts.NoLock = true
 	}
 
-	// The result of delete operation on all passed objects
-	var delErrs = make([]error, len(objects))
-	var delObjects = make([]types.DeletedObject, len(objects))
+	batch, authorizationFailed := s.prepareDeleteBatch(ctx, bucket, objects, opts)
+	return s.commitDeleteBatch(ctx, bucket, objects, opts, batch, authorizationFailed)
+}
 
-	var groups []delGroup
+type erasureDeleteObject struct {
+	origIndex int
+	object    types.ObjectToDelete
+}
+
+type erasureDeleteGroup struct {
+	set  *ErasureObjects
+	objs []erasureDeleteObject
+}
+
+type preparedErasureDeleteGroup struct {
+	set      *ErasureObjects
+	objs     []erasureDeleteObject
+	prepared []preparedErasureDelete
+}
+
+type preparedErasureDeleteBatch struct {
+	groups []preparedErasureDeleteGroup
+}
+
+func (s *ErasureSets) groupDeleteObjects(objects []types.ObjectToDelete) []erasureDeleteGroup {
+	var groups []erasureDeleteGroup
 	groupBySet := make(map[int]int)
 	for i, object := range objects {
 		index := s.getHashedSetIndex(object.ObjectName)
@@ -997,25 +996,43 @@ func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 		if !ok {
 			groupIndex = len(groups)
 			groupBySet[index] = groupIndex
-			groups = append(groups, delGroup{set: s.GetHashedSet(object.ObjectName)})
+			groups = append(groups, erasureDeleteGroup{set: s.GetHashedSet(object.ObjectName)})
 		}
-		groups[groupIndex].objs = append(groups[groupIndex].objs, delObj{setIndex: index, origIndex: i, object: object})
+		groups[groupIndex].objs = append(groups[groupIndex].objs, erasureDeleteObject{origIndex: i, object: object})
 	}
+	return groups
+}
 
-	// Evaluate every locked condition before mutating any set in the batch.
-	preparedByGroup := make([][]preparedErasureDelete, len(groups))
+func erasureDeleteNames(objs []erasureDeleteObject) []types.ObjectToDelete {
+	names := make([]types.ObjectToDelete, len(objs))
+	for i, obj := range objs {
+		names[i] = obj.object
+	}
+	return names
+}
+
+// prepareDeleteBatch evaluates every locked condition before any set mutates.
+func (s *ErasureSets) prepareDeleteBatch(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) (*preparedErasureDeleteBatch, bool) {
+	groups := s.groupDeleteObjects(objects)
+	batch := &preparedErasureDeleteBatch{groups: make([]preparedErasureDeleteGroup, len(groups))}
 	authorizationFailed := false
 	for groupIndex, group := range groups {
-		prepared, failed := group.set.prepareDeleteObjects(ctx, bucket, toNames(group.objs), opts)
-		preparedByGroup[groupIndex] = prepared
+		prepared, failed := group.set.prepareDeleteObjects(ctx, bucket, erasureDeleteNames(group.objs), opts)
+		batch.groups[groupIndex] = preparedErasureDeleteGroup{set: group.set, objs: group.objs, prepared: prepared}
 		if failed {
 			authorizationFailed = true
 		}
 	}
+	return batch, authorizationFailed
+}
 
-	// Invoke bulk deletion on objects per set and save the result.
-	for groupIndex, group := range groups {
-		dobjects, errs := group.set.deletePreparedObjects(ctx, bucket, toNames(group.objs), opts, preparedByGroup[groupIndex], authorizationFailed)
+// commitDeleteBatch mutates sets only after every prepared condition in the
+// batch succeeded. A batch-wide authorization failure suppresses all mutation.
+func (s *ErasureSets) commitDeleteBatch(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions, batch *preparedErasureDeleteBatch, authorizationFailed bool) ([]types.DeletedObject, []error) {
+	delErrs := make([]error, len(objects))
+	delObjects := make([]types.DeletedObject, len(objects))
+	for _, group := range batch.groups {
+		dobjects, errs := group.set.deletePreparedObjects(ctx, bucket, erasureDeleteNames(group.objs), opts, group.prepared, authorizationFailed)
 		for i, obj := range group.objs {
 			delErrs[obj.origIndex] = errs[i]
 			delObjects[obj.origIndex] = dobjects[i]
@@ -1024,7 +1041,6 @@ func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 			}
 		}
 	}
-
 	return delObjects, delErrs
 }
 

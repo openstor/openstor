@@ -804,55 +804,99 @@ func (z *ErasureServerPools) DeleteObjects(ctx context.Context, bucket string, o
 		derrs[i] = z.rt.CheckDelObjArgs(ctx, bucket, objects[i].ObjectName)
 		objSets.Add(objects[i].ObjectName)
 	}
+
+	if z.SinglePool() {
+		if !opts.NoLock {
+			multiDeleteLock := z.NewNSLock(bucket, objSets.ToSlice()...)
+			lockedCtx, err := multiDeleteLock.GetLock(ctx, z.rt.operationTimeout())
+			if err != nil {
+				for i := range derrs {
+					derrs[i] = err
+				}
+				return dobjects, derrs
+			}
+			ctx = lockedCtx
+			defer multiDeleteLock.Unlock()
+			opts.NoLock = true
+		}
+		return z.ServerPools[0].DeleteObjects(ctx, bucket, objects, opts)
+	}
+
+	// Hold a lock for every selected pool from before condition evaluation
+	// through commit. Acquiring in pool order avoids cross-pool lock cycles.
+	var poolLocks []storagelock.RWLocker
 	if !opts.NoLock {
-		// Hold the same lock while resolving the pool and deleting its version.
-		multiDeleteLock := z.NewNSLock(bucket, objSets.ToSlice()...)
-		lockedCtx, err := multiDeleteLock.GetLock(ctx, z.rt.operationTimeout())
+		names := objSets.ToSlice()
+		for _, pool := range z.ServerPools {
+			lock := pool.NewNSLock(bucket, names...)
+			lockedCtx, err := lock.GetLock(ctx, z.rt.operationTimeout())
+			if err != nil {
+				for i := len(poolLocks) - 1; i >= 0; i-- {
+					poolLocks[i].Unlock()
+				}
+				for j := range derrs {
+					derrs[j] = err
+				}
+				return dobjects, derrs
+			}
+			ctx = lockedCtx
+			poolLocks = append(poolLocks, lock)
+		}
+		defer func() {
+			for i := len(poolLocks) - 1; i >= 0; i-- {
+				poolLocks[i].Unlock()
+			}
+		}()
+	}
+
+	poolObjIdxMap := map[int][]types.ObjectToDelete{}
+	origIndexMap := map[int][]int{}
+	for j, obj := range objects {
+		idx, err := z.getPoolIdxExistingWithOpts(ctx, bucket, obj.ObjectName, types.ObjectOptions{NoLock: true, VersionID: obj.VersionID})
+		if types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err) {
+			derrs[j] = err
+			continue
+		}
 		if err != nil {
 			for i := range derrs {
 				derrs[i] = err
 			}
 			return dobjects, derrs
 		}
-		ctx = lockedCtx
-		defer multiDeleteLock.Unlock()
-	}
-
-	poolObjIdxMap := map[int][]types.ObjectToDelete{}
-	origIndexMap := map[int][]int{}
-	if !z.SinglePool() {
-		for j, obj := range objects {
-			idx, err := z.getPoolIdxExistingWithOpts(ctx, bucket, obj.ObjectName, types.ObjectOptions{NoLock: true, VersionID: obj.VersionID})
-			if types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err) {
-				derrs[j] = err
-				continue
-			}
-			if err != nil {
-				// Unhandled errors return right here.
-				for i := range derrs {
-					derrs[i] = err
-				}
-				return dobjects, derrs
-			}
-			poolObjIdxMap[idx] = append(poolObjIdxMap[idx], obj)
-			origIndexMap[idx] = append(origIndexMap[idx], j)
-		}
+		poolObjIdxMap[idx] = append(poolObjIdxMap[idx], obj)
+		origIndexMap[idx] = append(origIndexMap[idx], j)
 	}
 
 	opts.NoLock = true
-	if z.SinglePool() {
-		return z.ServerPools[0].DeleteObjects(ctx, bucket, objects, opts)
+	type preparedPoolDelete struct {
+		pool    *ErasureSets
+		objs    []types.ObjectToDelete
+		indexes []int
+		batch   *preparedErasureDeleteBatch
 	}
-
+	preparedPools := make([]preparedPoolDelete, 0, len(z.ServerPools))
+	authorizationFailed := false
 	for idx, pool := range z.ServerPools {
 		objs := poolObjIdxMap[idx]
-		orgIndexes := origIndexMap[idx]
-		deletedObjects, errs := pool.DeleteObjects(ctx, bucket, objs, opts)
+		if len(objs) == 0 {
+			continue
+		}
+		batch, failed := pool.prepareDeleteBatch(ctx, bucket, objs, opts)
+		if failed {
+			authorizationFailed = true
+		}
+		preparedPools = append(preparedPools, preparedPoolDelete{
+			pool: pool, objs: objs, indexes: origIndexMap[idx], batch: batch,
+		})
+	}
+
+	for _, prepared := range preparedPools {
+		deletedObjects, errs := prepared.pool.commitDeleteBatch(ctx, bucket, prepared.objs, opts, prepared.batch, authorizationFailed)
 		for i, derr := range errs {
 			if derr != nil {
-				derrs[orgIndexes[i]] = derr
+				derrs[prepared.indexes[i]] = derr
 			}
-			dobjects[orgIndexes[i]] = deletedObjects[i]
+			dobjects[prepared.indexes[i]] = deletedObjects[i]
 		}
 	}
 	return dobjects, derrs
