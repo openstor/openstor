@@ -4,6 +4,7 @@ package s3api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -26,6 +27,14 @@ func objectAttributesPartDigest(number int) []byte {
 		digest[i] = byte(number + i)
 	}
 	return digest
+}
+
+func objectAttributesCompositeDigest(parts []checksum.PartChecksum) string {
+	hasher := sha256.New()
+	for _, part := range parts {
+		_, _ = hasher.Write(part.Digest)
+	}
+	return base64.StdEncoding.EncodeToString(hasher.Sum(nil))
 }
 
 func objectAttributesPartsInfo(parts []types.ObjectPartInfo, withChecksum bool) types.ObjectInfo {
@@ -54,7 +63,7 @@ func objectAttributesPartsInfo(parts []types.ObjectPartInfo, withChecksum bool) 
 	final := checksum.ChecksumMetadata{
 		Algorithm: checksum.SHA256,
 		Type:      checksum.COMPOSITE,
-		Digest:    base64.StdEncoding.EncodeToString(objectAttributesPartDigest(parts[0].Number)) + "-" + strconv.Itoa(len(parts)),
+		Digest:    objectAttributesCompositeDigest(stateParts) + "-" + strconv.Itoa(len(parts)),
 	}
 	encodedChecksum, err := checksum.EncodeChecksumMetadata(final)
 	if err != nil {
@@ -116,9 +125,14 @@ func TestGetObjectAttributesPaginationDefaultsClampAndWalk(t *testing.T) {
 			if summary.Parts[0].ChecksumSHA256 != wantPartChecksum {
 				t.Fatalf("part checksum = %q, want %q", summary.Parts[0].ChecksumSHA256, wantPartChecksum)
 			}
+			wantRootHasher := sha256.New()
+			for number := 1; number <= 1005; number++ {
+				_, _ = wantRootHasher.Write(objectAttributesPartDigest(number))
+			}
+			wantRootDigest := base64.StdEncoding.EncodeToString(wantRootHasher.Sum(nil))
 			if wire.Checksum == nil || wire.Checksum.ChecksumType != "COMPOSITE" ||
-				wire.Checksum.ChecksumSHA256 != base64.StdEncoding.EncodeToString(objectAttributesPartDigest(1)) {
-				t.Fatalf("root checksum = %+v", wire.Checksum)
+				wire.Checksum.ChecksumSHA256 != wantRootDigest {
+				t.Fatalf("root checksum = %+v, want %q", wire.Checksum, wantRootDigest)
 			}
 		})
 
@@ -364,6 +378,295 @@ func TestGetObjectAttributesPaginationSparseExactFullAndNoChecksumParts(t *testi
 				t.Fatalf("logical ObjectSize = %v, want 31", wire.ObjectSize)
 			}
 		})
+	}, nil)
+}
+
+func objectAttributesCraftedInfo(t *testing.T, parts []types.ObjectPartInfo, metadata *checksum.ChecksumMetadata, state *checksum.PartState) types.ObjectInfo {
+	t.Helper()
+	info := types.ObjectInfo{
+		Bucket: "bucket", Name: "object", ETag: "crafted-etag", StorageClass: "STANDARD",
+		ModTime: time.Date(2026, 4, 5, 6, 7, 8, 0, time.UTC),
+		Parts:   parts, UserDefined: map[string]string{},
+	}
+	for _, part := range parts {
+		info.Size += part.ActualSize
+		if part.ActualSize == 0 {
+			info.Size += part.Size
+		}
+	}
+	if metadata != nil {
+		encoded, err := checksum.EncodeChecksumMetadata(*metadata)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info.UserDefined[checksum.ChecksumMetadataKey] = encoded
+	}
+	if state != nil {
+		encoded, err := checksum.EncodePartState(*state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info.UserDefined[checksum.PartStateMetadataKey] = encoded
+	}
+	return info
+}
+
+func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		parts := []types.ObjectPartInfo{{Number: 1, Size: 100, ActualSize: 9}, {Number: 2, Size: 200, ActualSize: 15}}
+		validInfo := objectAttributesPartsInfo(parts, true)
+		baseState, err := checksum.DecodePartState(validInfo.UserDefined[checksum.PartStateMetadataKey])
+		if err != nil {
+			t.Fatal(err)
+		}
+		validMeta, err := checksum.DecodeChecksumMetadata(validInfo.UserDefined[checksum.ChecksumMetadataKey])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		type corruptCase struct {
+			name string
+			info types.ObjectInfo
+		}
+		var cases []corruptCase
+		add := func(name string, info types.ObjectInfo) {
+			cases = append(cases, corruptCase{name: name, info: info})
+		}
+
+		malformedMetadata := validInfo.Clone()
+		malformedMetadata.UserDefined[checksum.ChecksumMetadataKey] = "{not-json"
+		add("malformed-checksum-metadata", malformedMetadata)
+
+		malformedState := validInfo.Clone()
+		malformedState.UserDefined[checksum.PartStateMetadataKey] = "{not-json"
+		add("malformed-part-state", malformedState)
+
+		mismatchedAlgorithmParts := make([]checksum.PartChecksum, len(baseState.Parts))
+		for i, part := range baseState.Parts {
+			mismatchedAlgorithmParts[i] = checksum.PartChecksum{Number: part.Number, Size: part.Size, Digest: []byte{byte(i + 1), 2, 3, 4}}
+		}
+		add("algorithm-mismatch", objectAttributesCraftedInfo(t, parts, &validMeta, &checksum.PartState{
+			Algorithm: checksum.CRC32, Type: checksum.COMPOSITE, Parts: mismatchedAlgorithmParts,
+		}))
+
+		crcParts := make([]checksum.PartChecksum, len(baseState.Parts))
+		for i, part := range baseState.Parts {
+			crcParts[i] = checksum.PartChecksum{Number: part.Number, Size: part.Size, Digest: []byte{byte(i + 1), 2, 3, 4}}
+		}
+		typeMismatchDigest, err := checksum.CRC32C.Composite(crcParts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		add("type-mismatch", objectAttributesCraftedInfo(t, parts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.CRC32C, Type: checksum.COMPOSITE, Digest: typeMismatchDigest,
+		}, &checksum.PartState{Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT, Parts: crcParts}))
+
+		missingCompositeState := validInfo.Clone()
+		delete(missingCompositeState.UserDefined, checksum.PartStateMetadataKey)
+		add("missing-state-composite", missingCompositeState)
+
+		fullObjectDigest, err := checksum.CRC32C.FullObject(crcParts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		add("missing-state-full-object", objectAttributesCraftedInfo(t, parts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT, Digest: fullObjectDigest,
+		}, nil))
+
+		staleNumbers := []checksum.PartChecksum{
+			{Number: 1, Size: 9, Digest: objectAttributesPartDigest(1)},
+			{Number: 3, Size: 15, Digest: objectAttributesPartDigest(3)},
+		}
+		add("stale-part-numbers", objectAttributesCraftedInfo(t, parts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Digest: objectAttributesCompositeDigest(staleNumbers) + "-2",
+		}, &checksum.PartState{Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Parts: staleNumbers}))
+
+		missingEntry := []checksum.PartChecksum{{Number: 1, Size: 9, Digest: objectAttributesPartDigest(1)}}
+		add("missing-state-entry", objectAttributesCraftedInfo(t, parts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Digest: objectAttributesCompositeDigest(missingEntry) + "-1",
+		}, &checksum.PartState{Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Parts: missingEntry}))
+
+		extraEntry := append(append([]checksum.PartChecksum(nil), baseState.Parts...),
+			checksum.PartChecksum{Number: 3, Size: 7, Digest: objectAttributesPartDigest(3)})
+		add("extra-state-entry", objectAttributesCraftedInfo(t, parts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Digest: objectAttributesCompositeDigest(extraEntry) + "-3",
+		}, &checksum.PartState{Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Parts: extraEntry}))
+
+		staleSize := []checksum.PartChecksum{
+			{Number: 1, Size: 9, Digest: objectAttributesPartDigest(1)},
+			{Number: 2, Size: 14, Digest: objectAttributesPartDigest(2)},
+		}
+		add("stale-part-size", objectAttributesCraftedInfo(t, parts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Digest: objectAttributesCompositeDigest(staleSize) + "-2",
+		}, &checksum.PartState{Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Parts: staleSize}))
+
+		staleDigest := []checksum.PartChecksum{
+			{Number: 1, Size: 9, Digest: objectAttributesPartDigest(1)},
+			{Number: 2, Size: 15, Digest: objectAttributesPartDigest(9)},
+		}
+		add("stale-part-digest", objectAttributesCraftedInfo(t, parts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Digest: validMeta.Digest,
+		}, &checksum.PartState{Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Parts: staleDigest}))
+
+		singleParts := []types.ObjectPartInfo{{Number: 1, Size: 100, ActualSize: 9}}
+		singleRawDigest := []byte{1, 2, 3, 4}
+		singleMetaDigest, err := checksum.CRC32C.FullObject([]checksum.PartChecksum{
+			{Number: 1, Size: 9, Digest: singleRawDigest},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		add("single-part-stale-size", objectAttributesCraftedInfo(t, singleParts, &checksum.ChecksumMetadata{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT, Digest: singleMetaDigest,
+		}, &checksum.PartState{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT,
+			Parts: []checksum.PartChecksum{{Number: 1, Size: 8, Digest: singleRawDigest}},
+		}))
+
+		infos := make(map[string]types.ObjectInfo, len(cases))
+		for _, tc := range cases {
+			infos["state-"+tc.name] = tc.info.Clone()
+		}
+		validNoBoundaries := objectAttributesCraftedInfo(t, nil, &checksum.ChecksumMetadata{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT, Digest: singleMetaDigest,
+		}, &checksum.PartState{
+			Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT,
+			Parts: []checksum.PartChecksum{{Number: 1, Size: 9, Digest: singleRawDigest}},
+		})
+		validNoBoundaries.Size = 9
+		infos["state-valid-single-part-full-object-no-boundaries"] = validNoBoundaries
+
+		useObjectAttributesLayer(t, &objectAttributesStubLayer{
+			ObjectLayer: obj,
+			getObjectInfo: func(ctx context.Context, requestBucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+				if requestBucket == bucket {
+					if info, ok := infos[object]; ok {
+						return info.Clone(), nil
+					}
+				}
+				return obj.GetObjectInfo(ctx, requestBucket, object, opts)
+			},
+		})
+
+		for _, tc := range cases {
+			t.Run(backend+"/"+tc.name, func(t *testing.T) {
+				key := "state-" + tc.name
+				response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+					objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+					credentials, objectAttributesHeaders("Checksum,ObjectParts")))
+				if response.Code != http.StatusInternalServerError || objectAttributesErrorCode(t, response) != "InternalError" {
+					t.Fatalf("status/code = %d/%s, want 500/InternalError: %s",
+						response.Code, objectAttributesErrorCode(t, response), response.Body.String())
+				}
+				if got := objectAttributesHeaderValue(response.Header(), "ETag"); got != "" {
+					t.Fatalf("state validation failure emitted HTTP ETag %q", got)
+				}
+				assertObjectAttributesDeniedHeaders(t, response)
+				for _, leaked := range []string{checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, "{not-json"} {
+					if strings.Contains(response.Body.String(), leaked) {
+						t.Fatalf("state validation error leaked %q: %s", leaked, response.Body.String())
+					}
+				}
+			})
+		}
+
+		t.Run(backend+"/valid-single-part-full-object-no-boundaries", func(t *testing.T) {
+			key := "state-valid-single-part-full-object-no-boundaries"
+			response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, objectAttributesHeaders("Checksum,ObjectParts,ObjectSize")))
+			wire := decodeObjectAttributesWire(t, response)
+			if wire.Checksum == nil || wire.Checksum.ChecksumType != "FULL_OBJECT" ||
+				wire.Checksum.ChecksumCRC32C != singleMetaDigest {
+				t.Fatalf("single-part full-object checksum = %+v, want %q", wire.Checksum, singleMetaDigest)
+			}
+			if wire.ObjectParts == nil || wire.ObjectParts.PartsCount != 0 {
+				t.Fatalf("single-part no-boundary ObjectParts = %+v", wire.ObjectParts)
+			}
+			if wire.ObjectSize == nil || *wire.ObjectSize != 9 {
+				t.Fatalf("single-part no-boundary ObjectSize = %v, want 9", wire.ObjectSize)
+			}
+		})
+	}, nil)
+}
+
+func TestGetObjectAttributesMalformedStateDeniedCaller(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, _ auth.Credentials, t *testing.T) {
+		parts := []types.ObjectPartInfo{{Number: 1, Size: 100, ActualSize: 9}, {Number: 2, Size: 200, ActualSize: 15}}
+		info := objectAttributesPartsInfo(parts, true)
+		info.UserDefined[checksum.ChecksumMetadataKey] = "{not-json"
+		const key = "malformed-denied"
+		layer := &objectAttributesStubLayer{
+			ObjectLayer: obj,
+			getObjectInfo: func(ctx context.Context, requestBucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+				if requestBucket == bucket && object == key {
+					return info.Clone(), nil
+				}
+				return obj.GetObjectInfo(ctx, requestBucket, object, opts)
+			},
+		}
+		useObjectAttributesLayer(t, layer)
+
+		for _, anonymous := range []bool{false, true} {
+			t.Run(backend+"/anonymous-"+boolString(anonymous), func(t *testing.T) {
+				document := modernDeleteItemDocument(t, bucket, []string{"s3:GetObject"}, nil, "", anonymous)
+				var response *httptest.ResponseRecorder
+				if anonymous {
+					if err := globalBucketMetadataSys.Update(bucket, bucketPolicyConfig, []byte(document)); err != nil {
+						t.Fatal(err)
+					}
+					response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+						objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+						auth.Credentials{}, objectAttributesHeaders("Checksum,ObjectParts")))
+				} else {
+					user := consoleReviewUser(t, obj, "attrs-malformed-denied-"+backend, document)
+					response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+						objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+						user, objectAttributesHeaders("Checksum,ObjectParts")))
+				}
+				if response.Code != http.StatusForbidden || objectAttributesErrorCode(t, response) != "AccessDenied" {
+					t.Fatalf("denied malformed-state response = %d/%s, want 403/AccessDenied: %s",
+						response.Code, objectAttributesErrorCode(t, response), response.Body.String())
+				}
+				assertObjectAttributesDeniedHeaders(t, response)
+				if strings.Contains(response.Body.String(), checksum.ChecksumMetadataKey) ||
+					strings.Contains(response.Body.String(), "{not-json") {
+					t.Fatalf("denied response leaked checksum state: %s", response.Body.String())
+				}
+			})
+		}
+	}, nil)
+}
+
+func TestGetObjectAttributesExplicitEmptyPaginationHeaders(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(_ types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		key := "attributes-empty-pagination"
+		payload := []byte("empty-pagination-payload")
+		putObjectAttributesFixture(t, router, bucket, credentials, key, payload)
+		for _, tc := range []struct {
+			name, header string
+		}{
+			{name: "empty-max-parts", header: maxPartsHeaderName},
+			{name: "empty-part-number-marker", header: partMarkerHeaderName},
+		} {
+			t.Run(backend+"/"+tc.name, func(t *testing.T) {
+				headers := objectAttributesHeaders("ObjectParts,Checksum")
+				headers[tc.header] = []string{""}
+				response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+					objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+					credentials, headers))
+				if response.Code != http.StatusBadRequest || objectAttributesErrorCode(t, response) != "InvalidArgument" {
+					t.Fatalf("status/code = %d/%s, want 400/InvalidArgument: %s",
+						response.Code, objectAttributesErrorCode(t, response), response.Body.String())
+				}
+				if got := objectAttributesHeaderValue(response.Header(), "ETag"); got != "" {
+					t.Fatalf("empty pagination header response emitted HTTP ETag %q", got)
+				}
+				if strings.Contains(response.Body.String(), string(payload)) {
+					t.Fatalf("empty pagination header fell through to object content: %s", response.Body.String())
+				}
+			})
+		}
 	}, nil)
 }
 

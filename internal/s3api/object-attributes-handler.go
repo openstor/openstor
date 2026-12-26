@@ -75,20 +75,14 @@ func parseObjectAttributesSelection(h http.Header) (objectAttributesSelection, b
 	return selection, selection != 0
 }
 
-// objectAttributesIntHeader returns (0, true) for an absent or empty header,
-// and rejects multiple comma-separated or repeated values as ambiguous.
+// objectAttributesIntHeader returns (0, true) only for an absent header.
+// Present-but-empty, multiple, ambiguous, and non-integer values are invalid.
 func objectAttributesIntHeader(h http.Header, name string) (int, bool) {
 	tokens, present := objectAttributesHeaderTokens(h, name)
 	if !present {
 		return 0, true
 	}
-	if len(tokens) == 0 {
-		return 0, false
-	}
-	if len(tokens) == 1 && tokens[0] == "" {
-		return 0, true
-	}
-	if len(tokens) != 1 {
+	if len(tokens) != 1 || tokens[0] == "" {
 		return 0, false
 	}
 	value, err := strconv.Atoi(tokens[0])
@@ -378,11 +372,109 @@ func setObjectAttributesPartChecksum(part *GetObjectAttributesPart, algorithm ch
 	})
 }
 
+func objectAttributesDigestMap(parts []checksum.PartChecksum) map[int]string {
+	digests := make(map[int]string, len(parts))
+	for _, part := range parts {
+		digests[part.Number] = base64.StdEncoding.EncodeToString(part.Digest)
+	}
+	return digests
+}
+
+func validateObjectAttributesPartStateParts(objInfo types.ObjectInfo, stateParts []checksum.PartChecksum) error {
+	if len(stateParts) != len(objInfo.Parts) {
+		return errObjectAttributesChecksumMismatch
+	}
+	byNumber := make(map[int]checksum.PartChecksum, len(stateParts))
+	for _, part := range stateParts {
+		byNumber[part.Number] = part
+	}
+	matched := make(map[int]struct{}, len(stateParts))
+	for _, part := range objInfo.Parts {
+		statePart, ok := byNumber[part.Number]
+		if !ok {
+			return errObjectAttributesChecksumMismatch
+		}
+		if _, duplicate := matched[part.Number]; duplicate {
+			return errObjectAttributesChecksumMismatch
+		}
+		if statePart.Size != objectAttributesPartSize(objInfo, part) {
+			return errObjectAttributesChecksumMismatch
+		}
+		matched[part.Number] = struct{}{}
+	}
+	if len(matched) != len(stateParts) {
+		return errObjectAttributesChecksumMismatch
+	}
+	return nil
+}
+
+func objectAttributesChecksumStateDigests(objInfo types.ObjectInfo, metadata checksum.ChecksumMetadata, state checksum.PartState, hasState bool) (map[int]string, error) {
+	logicalSize, err := objectAttributesLogicalSize(objInfo)
+	if err != nil {
+		return nil, err
+	}
+	switch metadata.Type {
+	case checksum.COMPOSITE:
+		if !hasState {
+			return nil, errObjectAttributesChecksumMismatch
+		}
+		if state.Algorithm != metadata.Algorithm || state.Type != metadata.Type {
+			return nil, errObjectAttributesChecksumMismatch
+		}
+		if err := validateObjectAttributesPartStateParts(objInfo, state.Parts); err != nil {
+			return nil, err
+		}
+		computed, err := state.Algorithm.Composite(state.Parts)
+		if err != nil || computed != metadata.Digest {
+			return nil, errObjectAttributesChecksumMismatch
+		}
+		return objectAttributesDigestMap(state.Parts), nil
+	case checksum.FULL_OBJECT:
+		if hasState {
+			if state.Algorithm != metadata.Algorithm || state.Type != metadata.Type {
+				return nil, errObjectAttributesChecksumMismatch
+			}
+			if len(objInfo.Parts) == 0 {
+				if len(state.Parts) != 1 || state.Parts[0].Number != 1 || state.Parts[0].Size != logicalSize {
+					return nil, errObjectAttributesChecksumMismatch
+				}
+			} else if err := validateObjectAttributesPartStateParts(objInfo, state.Parts); err != nil {
+				return nil, err
+			}
+			computed, err := state.Algorithm.FullObject(state.Parts)
+			if err != nil || computed != metadata.Digest {
+				return nil, errObjectAttributesChecksumMismatch
+			}
+			return objectAttributesDigestMap(state.Parts), nil
+		}
+		if len(objInfo.Parts) > 1 {
+			return nil, errObjectAttributesChecksumMismatch
+		}
+		if len(objInfo.Parts) == 1 {
+			part := objInfo.Parts[0]
+			if part.Number != 1 || objectAttributesPartSize(objInfo, part) != logicalSize {
+				return nil, errObjectAttributesChecksumMismatch
+			}
+			if metadata.Algorithm.SupportsFullObject() &&
+				copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
+				return nil, errObjectAttributesChecksumMismatch
+			}
+			return map[int]string{part.Number: metadata.Digest}, nil
+		}
+		return map[int]string{}, nil
+	default:
+		return nil, errObjectAttributesChecksumMismatch
+	}
+}
+
 func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selection objectAttributesSelection, maxParts, partNumberMarker int) (GetObjectAttributesResponse, *objectAttributesInternalError) {
 	var response GetObjectAttributesResponse
 
 	var checksumMeta checksum.ChecksumMetadata
+	var partState checksum.PartState
 	hasAdditionalChecksum := false
+	hasPartState := false
+	partDigests := map[int]string{}
 	if selection.has(objectAttributeChecksum) || selection.has(objectAttributeObjectParts) {
 		if encoded := copyMetadataValue(objInfo.UserDefined, checksum.ChecksumMetadataKey); encoded != "" {
 			decoded, err := checksum.DecodeChecksumMetadata(encoded)
@@ -391,6 +483,24 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 			}
 			checksumMeta = decoded
 			hasAdditionalChecksum = true
+		}
+		if encoded := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey); encoded != "" {
+			decoded, err := checksum.DecodePartState(encoded)
+			if err != nil {
+				return response, &objectAttributesInternalError{err: err}
+			}
+			partState = decoded
+			hasPartState = true
+		}
+		if hasPartState && !hasAdditionalChecksum {
+			return response, &objectAttributesInternalError{err: errObjectAttributesChecksumMismatch}
+		}
+		if hasAdditionalChecksum {
+			var err error
+			partDigests, err = objectAttributesChecksumStateDigests(objInfo, checksumMeta, partState, hasPartState)
+			if err != nil {
+				return response, &objectAttributesInternalError{err: err}
+			}
 		}
 	}
 
@@ -418,23 +528,6 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 			PartsCount:       len(objInfo.Parts),
 			PartNumberMarker: partNumberMarker,
 			MaxParts:         maxParts,
-		}
-		partDigests := make(map[int]string)
-		if hasAdditionalChecksum {
-			if encodedState := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey); encodedState != "" {
-				state, err := checksum.DecodePartState(encodedState)
-				if err != nil {
-					return response, &objectAttributesInternalError{err: err}
-				}
-				if state.Algorithm != checksumMeta.Algorithm || state.Type != checksumMeta.Type {
-					return response, &objectAttributesInternalError{err: errObjectAttributesChecksumMismatch}
-				}
-				for _, part := range state.Parts {
-					partDigests[part.Number] = base64.StdEncoding.EncodeToString(part.Digest)
-				}
-			} else if checksumMeta.Type == checksum.FULL_OBJECT && len(objInfo.Parts) == 1 {
-				partDigests[objInfo.Parts[0].Number] = checksumMeta.Digest
-			}
 		}
 		eligible := make([]types.ObjectPartInfo, 0, len(objInfo.Parts))
 		for _, part := range objInfo.Parts {

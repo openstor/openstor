@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/xml"
 	"net/http"
@@ -782,6 +783,197 @@ func TestGetObjectAttributesRealVersionedDeleteMarker(t *testing.T) {
 		oldWire := decodeObjectAttributesWire(t, oldVersion)
 		if oldWire.ETag != info.ETag || objectAttributesHeaderValue(oldVersion.Header(), xhttp.AmzVersionID) != initiation.VersionID {
 			t.Fatalf("historical version attributes = %+v, header %q", oldWire, objectAttributesHeaderValue(oldVersion.Header(), xhttp.AmzVersionID))
+		}
+	}, nil)
+}
+
+func TestGetObjectAttributesRealMultipartProjection(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(_ types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		partOne := bytes.Repeat([]byte("a"), 5*1024*1024+123)
+		partTwo := []byte("second-logical-part-payload")
+		cases := []struct {
+			name       string
+			algorithm  checksum.Algorithm
+			kind       checksum.ChecksumType
+			wantType   string
+			partDigest func([]byte) string
+			rootDigest func([]byte, []byte) string
+		}{
+			{
+				name: "composite-sha256", algorithm: checksum.SHA256, kind: checksum.COMPOSITE, wantType: "COMPOSITE",
+				partDigest: func(payload []byte) string {
+					digest := sha256.Sum256(payload)
+					return base64.StdEncoding.EncodeToString(digest[:])
+				},
+				rootDigest: func(one, two []byte) string {
+					first := sha256.Sum256(one)
+					second := sha256.Sum256(two)
+					hasher := sha256.New()
+					_, _ = hasher.Write(first[:])
+					_, _ = hasher.Write(second[:])
+					return base64.StdEncoding.EncodeToString(hasher.Sum(nil))
+				},
+			},
+			{
+				name: "full-object-crc64nvme", algorithm: checksum.CRC64NVME, kind: checksum.FULL_OBJECT, wantType: "FULL_OBJECT",
+				partDigest: func(payload []byte) string {
+					hasher := checksum.CRC64NVME.New()
+					_, _ = hasher.Write(payload)
+					return base64.StdEncoding.EncodeToString(hasher.Sum(nil))
+				},
+				rootDigest: func(one, two []byte) string {
+					hasher := checksum.CRC64NVME.New()
+					_, _ = hasher.Write(one)
+					_, _ = hasher.Write(two)
+					return base64.StdEncoding.EncodeToString(hasher.Sum(nil))
+				},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(backend+"/"+tc.name, func(t *testing.T) {
+				key := "real-multipart-" + tc.name + "-" + backend
+				initiation, _ := client.create(key, tc.algorithm, tc.kind, time.Time{})
+				first, _ := client.putPart(key, initiation.UploadID, 1, tc.algorithm, tc.kind, partOne)
+				second, _ := client.putPart(key, initiation.UploadID, 2, tc.algorithm, tc.kind, partTwo)
+				complete := client.complete(key, initiation.UploadID, tc.algorithm, tc.kind, []types.PartInfo{first, second}, nil)
+				if complete.Code != http.StatusOK || strings.Contains(complete.Body.String(), "<Error>") {
+					t.Fatalf("CompleteMultipartUpload = %d: %s", complete.Code, complete.Body.String())
+				}
+
+				response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+					objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+					credentials, objectAttributesHeaders("Checksum,ObjectParts,ObjectSize")))
+				wire := decodeObjectAttributesWire(t, response)
+				wantFirst := tc.partDigest(partOne)
+				wantSecond := tc.partDigest(partTwo)
+				wantRoot := tc.rootDigest(partOne, partTwo)
+				if wire.Checksum == nil || wire.Checksum.ChecksumType != tc.wantType {
+					t.Fatalf("root checksum = %+v, want type %s", wire.Checksum, tc.wantType)
+				}
+				var gotRoot string
+				switch tc.algorithm {
+				case checksum.SHA256:
+					gotRoot = wire.Checksum.ChecksumSHA256
+				case checksum.CRC64NVME:
+					gotRoot = wire.Checksum.ChecksumCRC64NVME
+				}
+				if gotRoot != wantRoot {
+					t.Fatalf("root digest = %q, want independently computed %q", gotRoot, wantRoot)
+				}
+				if strings.HasSuffix(gotRoot, "-2") || strings.Contains(gotRoot, "-") {
+					t.Fatalf("root digest retained composite suffix: %q", gotRoot)
+				}
+				summary := wire.ObjectParts
+				if summary == nil || summary.PartsCount != 2 || summary.MaxParts != 1000 ||
+					summary.PartNumberMarker != 0 || summary.NextPartNumberMarker != 0 ||
+					summary.IsTruncated || len(summary.Parts) != 2 {
+					t.Fatalf("ObjectParts = %+v", summary)
+				}
+				for index, want := range []struct {
+					number int
+					size   int64
+					digest string
+				}{
+					{number: 1, size: int64(len(partOne)), digest: wantFirst},
+					{number: 2, size: int64(len(partTwo)), digest: wantSecond},
+				} {
+					part := summary.Parts[index]
+					if part.PartNumber != want.number || part.Size != want.size {
+						t.Fatalf("part %d = number %d size %d, want number %d logical size %d",
+							index, part.PartNumber, part.Size, want.number, want.size)
+					}
+					switch tc.algorithm {
+					case checksum.SHA256:
+						if part.ChecksumSHA256 != want.digest {
+							t.Fatalf("part %d SHA256 = %q, want %q", want.number, part.ChecksumSHA256, want.digest)
+						}
+					case checksum.CRC64NVME:
+						if part.ChecksumCRC64NVME != want.digest {
+							t.Fatalf("part %d CRC64NVME = %q, want %q", want.number, part.ChecksumCRC64NVME, want.digest)
+						}
+					}
+				}
+				wantSize := int64(len(partOne) + len(partTwo))
+				if wire.ObjectSize == nil || *wire.ObjectSize != wantSize {
+					t.Fatalf("ObjectSize = %v, want %d", wire.ObjectSize, wantSize)
+				}
+			})
+		}
+	}, nil)
+}
+
+func TestGetObjectAttributesRealXLNullVersionAuthorization(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return
+		}
+		ctx := context.Background()
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		client.versioning("Suspended")
+		key := "real-null-version-attributes"
+		payload := []byte("null-version-attributes-payload")
+		digest := putObjectAttributesFixture(t, router, bucket, credentials, key, payload)
+		info, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: types.NullVersionID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.VersionID != types.NullVersionID {
+			t.Fatalf("stored null version = %q, want %q", info.VersionID, types.NullVersionID)
+		}
+
+		for _, anonymous := range []bool{false, true} {
+			tests := []struct {
+				name        string
+				versionID   string
+				allow       []string
+				want        int
+				wantAllowed bool
+			}{
+				{name: "explicit-null-version-actions", versionID: types.NullVersionID, allow: []string{"s3:GetObjectVersion", "s3:GetObjectVersionAttributes"}, want: http.StatusOK, wantAllowed: true},
+				{name: "explicit-null-current-actions-denied", versionID: types.NullVersionID, allow: []string{"s3:GetObject", "s3:GetObjectAttributes"}, want: http.StatusForbidden},
+				{name: "explicit-null-missing-version-attributes", versionID: types.NullVersionID, allow: []string{"s3:GetObjectVersion", "s3:GetObjectAttributes"}, want: http.StatusForbidden},
+				{name: "current-null-object-current-actions", allow: []string{"s3:GetObject", "s3:GetObjectAttributes"}, want: http.StatusOK, wantAllowed: true},
+			}
+			for _, tc := range tests {
+				t.Run(backend+"/anonymous-"+boolString(anonymous)+"/"+tc.name, func(t *testing.T) {
+					document := modernDeleteItemDocument(t, bucket, tc.allow, nil, "", anonymous)
+					query := objectAttributesQuery(key, tc.versionID)
+					var response *httptest.ResponseRecorder
+					if anonymous {
+						if err := globalBucketMetadataSys.Update(bucket, bucketPolicyConfig, []byte(document)); err != nil {
+							t.Fatal(err)
+						}
+						response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+							objectAttributesTarget(bucket, key, query), auth.Credentials{},
+							objectAttributesHeaders("ETag,Checksum,ObjectSize")))
+					} else {
+						user := consoleReviewUser(t, obj, "attrs-null-"+backend+"-"+boolString(anonymous)+"-"+tc.name, document)
+						response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+							objectAttributesTarget(bucket, key, query), user,
+							objectAttributesHeaders("ETag,Checksum,ObjectSize")))
+					}
+					if response.Code != tc.want {
+						t.Fatalf("status = %d, want %d: %s", response.Code, tc.want, response.Body.String())
+					}
+					if !tc.wantAllowed {
+						assertObjectAttributesDeniedHeaders(t, response)
+						if code := objectAttributesErrorCode(t, response); code != "AccessDenied" {
+							t.Fatalf("error = %s, want AccessDenied", code)
+						}
+						return
+					}
+					wire := decodeObjectAttributesWire(t, response)
+					if wire.ETag != info.ETag || wire.Checksum == nil ||
+						wire.Checksum.ChecksumSHA256 != digest || wire.ObjectSize == nil ||
+						*wire.ObjectSize != int64(len(payload)) {
+						t.Fatalf("null-version attributes = %+v", wire)
+					}
+					if got := objectAttributesHeaderValue(response.Header(), xhttp.AmzVersionID); got != types.NullVersionID {
+						t.Fatalf("VersionId = %q, want %q", got, types.NullVersionID)
+					}
+				})
+			}
 		}
 	}, nil)
 }
