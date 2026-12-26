@@ -1090,6 +1090,257 @@ func TestGetObjectAttributesRealMultipartSelfCopyRewrite(t *testing.T) {
 	}, nil)
 }
 
+func TestGetObjectAttributesRealSelfCopyChecksumRecompute(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		digestFor := func(algorithm checksum.Algorithm, body []byte) string {
+			hasher := algorithm.New()
+			_, _ = hasher.Write(body)
+			return base64.StdEncoding.EncodeToString(hasher.Sum(nil))
+		}
+		readFresh := func(t *testing.T, key string) ([]byte, string) {
+			t.Helper()
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodGet, "http://openstor.test/"+bucket+"/"+key, "", credentials, nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("fresh GET %s = %d: %s", key, response.Code, response.Body.String())
+			}
+			return append([]byte(nil), response.Body.Bytes()...), conditionalMatchResponseHeader(response.Header(), xhttp.ETag)
+		}
+		decodeIdentity := func(t *testing.T, metadata map[string]string) checksum.UploadIdentity {
+			t.Helper()
+			identity, err := checksum.DecodeUploadIdentity(metadata[checksum.UploadIdentityMetadataKey])
+			if err != nil {
+				t.Fatalf("decode upload identity: %v (%q)", err, metadata[checksum.UploadIdentityMetadataKey])
+			}
+			if !identity.Completed || identity.Bucket != bucket {
+				t.Fatalf("upload identity = %+v, want completed identity in bucket %q", identity, bucket)
+			}
+			return identity
+		}
+		decodeChecksum := func(t *testing.T, metadata map[string]string, algorithm checksum.Algorithm, digest string) {
+			t.Helper()
+			final, err := checksum.DecodeChecksumMetadata(metadata[checksum.ChecksumMetadataKey])
+			if err != nil {
+				t.Fatalf("decode checksum metadata: %v", err)
+			}
+			if final.Algorithm != algorithm || final.Type != checksum.FULL_OBJECT || final.Digest != digest {
+				t.Fatalf("checksum metadata = %+v, want %s FULL_OBJECT %q", final, algorithm, digest)
+			}
+		}
+
+		t.Run(backend+"/ordinary-cross-copy-then-self-recompute", func(t *testing.T) {
+			payload := []byte("ordinary cross-copy then self-copy checksum recompute payload")
+			sourceKey := "self-recompute-source-" + backend
+			crossKey := "self-recompute-cross-" + backend
+			sourceDigest := digestFor(checksum.CRC32C, payload)
+			request := objectChecksumWriteRequest(t, getPutObjectURL("", bucket, sourceKey), payload, credentials, map[string]string{
+				amzChecksumAlgorithm:     "CRC32C",
+				checksum.CRC32C.Header(): sourceDigest,
+			})
+			response := serveObjectAttributes(t, router, request)
+			if response.Code != http.StatusOK {
+				t.Fatalf("source PutObject = %d: %s", response.Code, response.Body.String())
+			}
+			response = copyTestRequest(t, router, credentials, "/"+bucket+"/"+crossKey, map[string]string{
+				xhttp.AmzCopySource: "/" + bucket + "/" + sourceKey,
+			})
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("cross-copy = %d: %s", response.Code, response.Body.String())
+			}
+			before := requireCopyObjectMetadata(t, obj, bucket, crossKey)
+			beforeIdentity := decodeIdentity(t, before.UserDefined)
+			crossState, err := checksum.DecodePartState(before.UserDefined[checksum.PartStateMetadataKey])
+			if err != nil || crossState.Algorithm != checksum.CRC32C || len(crossState.Parts) != 1 {
+				t.Fatalf("cross-copy part state = %+v / %v", crossState, err)
+			}
+			beforeBytes, beforeVisibleETag := readFresh(t, crossKey)
+			if !bytes.Equal(beforeBytes, payload) || beforeVisibleETag == "" {
+				t.Fatalf("cross-copy fresh GET bytes=%d validator=%q", len(beforeBytes), beforeVisibleETag)
+			}
+
+			newDigest := digestFor(checksum.CRC64NVME, payload)
+			response = copyTestRequest(t, router, credentials, "/"+bucket+"/"+crossKey, map[string]string{
+				xhttp.AmzCopySource:        "/" + bucket + "/" + crossKey,
+				xhttp.AmzMetadataDirective: "REPLACE",
+				"X-Amz-Meta-Recomputed":    "ordinary",
+				amzChecksumAlgorithm:       "CRC64NVME",
+			})
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("self-copy checksum recompute = %d: %s", response.Code, response.Body.String())
+			}
+			if got := conditionalMatchResponseHeader(response.Header(), checksum.CRC64NVME.Header()); got != newDigest {
+				t.Fatalf("self-copy response CRC64NVME = %q, want %q", got, newDigest)
+			}
+			after := requireCopyObjectMetadata(t, obj, bucket, crossKey)
+			if after.ETag != before.ETag {
+				t.Fatalf("self-copy validator changed: %q -> %q", before.ETag, after.ETag)
+			}
+			if after.UserDefined["X-Amz-Meta-Recomputed"] != "ordinary" {
+				t.Fatalf("self-copy replacement metadata = %#v", after.UserDefined)
+			}
+			decodeChecksum(t, after.UserDefined, checksum.CRC64NVME, newDigest)
+			state, err := checksum.DecodePartState(after.UserDefined[checksum.PartStateMetadataKey])
+			if err != nil {
+				t.Fatalf("recomputed part state: %v (%q)", err, after.UserDefined[checksum.PartStateMetadataKey])
+			}
+			if state.Algorithm != checksum.CRC64NVME || state.Type != checksum.FULL_OBJECT || len(state.Parts) != 1 ||
+				state.Parts[0].Number != 1 || state.Parts[0].Size != int64(len(payload)) ||
+				base64.StdEncoding.EncodeToString(state.Parts[0].Digest) != newDigest {
+				t.Fatalf("recomputed part state = %+v, want one CRC64NVME part of %d bytes with %q", state, len(payload), newDigest)
+			}
+			afterIdentity := decodeIdentity(t, after.UserDefined)
+			if afterIdentity.Object != crossKey || afterIdentity.UploadID != beforeIdentity.UploadID {
+				t.Fatalf("self-copy identity = %+v, want preserved upload %q for %q", afterIdentity, beforeIdentity.UploadID, crossKey)
+			}
+			if marker := after.UserDefined[checksum.LogicalPartStateMetadataKey]; marker != "" && marker != checksum.LogicalPartStateMarker(after.UserDefined[checksum.PartStateMetadataKey]) {
+				t.Fatalf("self-copy logical marker %q does not bind recomputed state", marker)
+			}
+			freshBytes, freshVisibleETag := readFresh(t, crossKey)
+			if !bytes.Equal(freshBytes, payload) || freshVisibleETag != beforeVisibleETag {
+				t.Fatalf("recomputed fresh GET bytes=%d validator=%q, want %q", len(freshBytes), freshVisibleETag, beforeVisibleETag)
+			}
+			response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, crossKey, objectAttributesQuery(crossKey, "")),
+				credentials, objectAttributesHeaders("Checksum,ObjectParts,ObjectSize")))
+			wire := decodeObjectAttributesWire(t, response)
+			if wire.Checksum == nil || wire.Checksum.ChecksumType != "FULL_OBJECT" || wire.Checksum.ChecksumCRC64NVME != newDigest {
+				t.Fatalf("recomputed attributes checksum = %+v, want CRC64NVME FULL_OBJECT %q", wire.Checksum, newDigest)
+			}
+			if wire.ObjectSize == nil || *wire.ObjectSize != int64(len(payload)) {
+				t.Fatalf("recomputed attributes ObjectSize = %v, want %d", wire.ObjectSize, len(payload))
+			}
+			if wire.ObjectParts == nil || wire.ObjectParts.PartsCount != len(after.Parts) || len(wire.ObjectParts.Parts) != len(after.Parts) {
+				t.Fatalf("recomputed attributes ObjectParts = %+v, stored physical parts = %d", wire.ObjectParts, len(after.Parts))
+			}
+			if len(after.Parts) > 1 {
+				t.Fatalf("recomputed single-object physical parts = %d, want at most 1", len(after.Parts))
+			}
+			if len(after.Parts) == 1 {
+				part := wire.ObjectParts.Parts[0]
+				if part.PartNumber != 1 || part.Size != int64(len(payload)) || part.ChecksumCRC64NVME != newDigest {
+					t.Fatalf("recomputed attributes part = %+v, want one part of %d bytes with %q", part, len(payload), newDigest)
+				}
+			}
+		})
+
+		t.Run(backend+"/multipart-self-recompute", func(t *testing.T) {
+			partOne := bytes.Repeat([]byte("m"), 5*1024*1024+17)
+			partTwo := []byte("second logical multipart payload after checksum recompute")
+			payload := append(append([]byte(nil), partOne...), partTwo...)
+			key := "self-recompute-multipart-" + backend
+			client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+			initiation, _ := client.create(key, checksum.CRC32C, checksum.FULL_OBJECT, time.Time{})
+			first, _ := client.putPart(key, initiation.UploadID, 1, checksum.CRC32C, checksum.FULL_OBJECT, partOne)
+			second, _ := client.putPart(key, initiation.UploadID, 2, checksum.CRC32C, checksum.FULL_OBJECT, partTwo)
+			complete := client.complete(key, initiation.UploadID, checksum.CRC32C, checksum.FULL_OBJECT, []types.PartInfo{first, second}, nil)
+			if complete.Code != http.StatusOK || strings.Contains(complete.Body.String(), "<Error>") {
+				t.Fatalf("CompleteMultipartUpload = %d: %s", complete.Code, complete.Body.String())
+			}
+			before := requireCopyObjectMetadata(t, obj, bucket, key)
+			beforeIdentity := decodeIdentity(t, before.UserDefined)
+			beforeState, err := checksum.DecodePartState(before.UserDefined[checksum.PartStateMetadataKey])
+			if err != nil || beforeState.Algorithm != checksum.CRC32C || len(beforeState.Parts) != 2 {
+				t.Fatalf("source multipart part state = %+v / %v", beforeState, err)
+			}
+			beforeBytes, beforeVisibleETag := readFresh(t, key)
+			if !bytes.Equal(beforeBytes, payload) || beforeVisibleETag == "" {
+				t.Fatalf("source multipart fresh GET bytes=%d validator=%q", len(beforeBytes), beforeVisibleETag)
+			}
+
+			wantRoot := digestFor(checksum.CRC64NVME, payload)
+			wantFirst := digestFor(checksum.CRC64NVME, partOne)
+			wantSecond := digestFor(checksum.CRC64NVME, partTwo)
+			response := copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, map[string]string{
+				xhttp.AmzCopySource:        "/" + bucket + "/" + key,
+				xhttp.AmzMetadataDirective: "REPLACE",
+				"X-Amz-Meta-Recomputed":    "multipart",
+				amzChecksumAlgorithm:       "CRC64NVME",
+			})
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("multipart self-copy checksum recompute = %d: %s", response.Code, response.Body.String())
+			}
+			if got := conditionalMatchResponseHeader(response.Header(), checksum.CRC64NVME.Header()); got != wantRoot {
+				t.Fatalf("multipart self-copy response CRC64NVME = %q, want %q", got, wantRoot)
+			}
+			after := requireCopyObjectMetadata(t, obj, bucket, key)
+			if after.ETag != before.ETag {
+				t.Fatalf("multipart self-copy validator changed: %q -> %q", before.ETag, after.ETag)
+			}
+			if after.UserDefined["X-Amz-Meta-Recomputed"] != "multipart" {
+				t.Fatalf("multipart self-copy replacement metadata = %#v", after.UserDefined)
+			}
+			decodeChecksum(t, after.UserDefined, checksum.CRC64NVME, wantRoot)
+			state, err := checksum.DecodePartState(after.UserDefined[checksum.PartStateMetadataKey])
+			if err != nil {
+				t.Fatalf("recomputed multipart part state: %v (%q)", err, after.UserDefined[checksum.PartStateMetadataKey])
+			}
+			if state.Algorithm != checksum.CRC64NVME || state.Type != checksum.FULL_OBJECT || len(state.Parts) != 2 {
+				t.Fatalf("recomputed multipart part state = %+v, want two CRC64NVME FULL_OBJECT parts", state)
+			}
+			for index, want := range []struct {
+				number int
+				size   int64
+				digest string
+			}{
+				{number: 1, size: int64(len(partOne)), digest: wantFirst},
+				{number: 2, size: int64(len(partTwo)), digest: wantSecond},
+			} {
+				part := state.Parts[index]
+				if part.Number != want.number || part.Size != want.size || base64.StdEncoding.EncodeToString(part.Digest) != want.digest {
+					t.Fatalf("recomputed multipart part %d = %+v, want size %d digest %q", index, part, want.size, want.digest)
+				}
+			}
+			if combined, err := state.Algorithm.FullObject(state.Parts); err != nil || combined != wantRoot {
+				t.Fatalf("recomputed multipart FullObject(parts) = %q / %v, want %q", combined, err, wantRoot)
+			}
+			if marker := after.UserDefined[checksum.LogicalPartStateMetadataKey]; marker == "" ||
+				marker != checksum.LogicalPartStateMarker(after.UserDefined[checksum.PartStateMetadataKey]) {
+				t.Fatalf("recomputed multipart logical marker = %q, want binding to recomputed state", marker)
+			}
+			afterIdentity := decodeIdentity(t, after.UserDefined)
+			if afterIdentity.Object != key || afterIdentity.UploadID != beforeIdentity.UploadID {
+				t.Fatalf("multipart self-copy identity = %+v, want preserved upload %q for %q", afterIdentity, beforeIdentity.UploadID, key)
+			}
+			freshBytes, freshVisibleETag := readFresh(t, key)
+			if !bytes.Equal(freshBytes, payload) || freshVisibleETag != beforeVisibleETag {
+				t.Fatalf("multipart recomputed fresh GET bytes=%d validator=%q, want %q", len(freshBytes), freshVisibleETag, beforeVisibleETag)
+			}
+			conditional := httptest.NewRecorder()
+			router.ServeHTTP(conditional, conditionalMatchRequest(t, "v4", http.MethodGet, "http://openstor.test/"+bucket+"/"+key, "", credentials, http.Header{xhttp.IfMatch: {beforeVisibleETag}}))
+			if conditional.Code != http.StatusOK || !bytes.Equal(conditional.Body.Bytes(), payload) {
+				t.Fatalf("multipart recomputed conditional GET = %d: %s", conditional.Code, conditional.Body.String())
+			}
+			response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, objectAttributesHeaders("Checksum,ObjectParts,ObjectSize")))
+			wire := decodeObjectAttributesWire(t, response)
+			if wire.Checksum == nil || wire.Checksum.ChecksumType != "FULL_OBJECT" || wire.Checksum.ChecksumCRC64NVME != wantRoot {
+				t.Fatalf("recomputed multipart attributes checksum = %+v, want CRC64NVME FULL_OBJECT %q", wire.Checksum, wantRoot)
+			}
+			if wire.ObjectSize == nil || *wire.ObjectSize != int64(len(payload)) {
+				t.Fatalf("recomputed multipart attributes ObjectSize = %v, want %d", wire.ObjectSize, len(payload))
+			}
+			summary := wire.ObjectParts
+			if summary == nil || summary.PartsCount != 2 || len(summary.Parts) != 2 {
+				t.Fatalf("recomputed multipart ObjectParts = %+v, want two parts", summary)
+			}
+			for index, want := range []struct {
+				number int
+				size   int64
+				digest string
+			}{
+				{number: 1, size: int64(len(partOne)), digest: wantFirst},
+				{number: 2, size: int64(len(partTwo)), digest: wantSecond},
+			} {
+				part := summary.Parts[index]
+				if part.PartNumber != want.number || part.Size != want.size || part.ChecksumCRC64NVME != want.digest {
+					t.Fatalf("recomputed multipart attributes part %d = %+v, want size %d digest %q", index, part, want.size, want.digest)
+				}
+			}
+		})
+	}, nil)
+}
+
 func TestGetObjectAttributesRealXLNullVersionAuthorization(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		if backend == FSTestStr {

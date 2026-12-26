@@ -5,6 +5,7 @@ package s3api
 import (
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	stdhash "hash"
 	"net/http"
 	"strings"
@@ -27,6 +28,8 @@ type copyChecksumPlan struct {
 	algorithm           checksum.Algorithm
 	expectedDigest      string
 	writePartState      bool
+	recomputePartSizes  []int64
+	fullRewrite         bool
 }
 
 type copyChecksumSelection struct {
@@ -91,7 +94,7 @@ func planCopyChecksum(r *http.Request, sourceMetadata map[string]string, logical
 		selfCopy:       selfCopy,
 		algorithm:      selection.algorithm,
 		expectedDigest: selection.digest,
-		writePartState: !selfCopy,
+		writePartState: true,
 	}
 	var sourceChecksum checksum.ChecksumMetadata
 	var hasSourceChecksum bool
@@ -120,6 +123,8 @@ func planCopyChecksum(r *http.Request, sourceMetadata map[string]string, logical
 			return plan, ErrNone
 		}
 		plan.recompute = true
+		plan.recomputePartSizes = recomputeCopyPartSizes(sourceState, hasSourceState, logicalSize)
+		plan.fullRewrite = !selection.algorithm.SupportsFullObject()
 		return plan, ErrNone
 	}
 
@@ -233,6 +238,20 @@ func stateCoversCopyObject(state checksum.PartState, logicalSize int64) bool {
 	return total == logicalSize
 }
 
+func recomputeCopyPartSizes(sourceState checksum.PartState, hasSourceState bool, logicalSize int64) []int64 {
+	if hasSourceState && logicalSize >= 0 && stateCoversCopyObject(sourceState, logicalSize) {
+		sizes := make([]int64, len(sourceState.Parts))
+		for index, part := range sourceState.Parts {
+			sizes[index] = part.Size
+		}
+		return sizes
+	}
+	if logicalSize < 0 {
+		return nil
+	}
+	return []int64{logicalSize}
+}
+
 func copyMetadataValue(metadata map[string]string, key string) string {
 	if metadata == nil {
 		return ""
@@ -259,23 +278,76 @@ func deleteMetadataFold(metadata map[string]string, key string) {
 type copyChecksumFinalizer struct {
 	algorithm      checksum.Algorithm
 	hasher         stdhash.Hash
+	partHashers    []stdhash.Hash
+	partSizes      []int64
+	partIndex      int
+	partOffset     int64
+	written        int64
 	expectedDigest string
 	logicalSize    int64
 	writePartState bool
 }
 
-func newCopyChecksumFinalizer(algorithm checksum.Algorithm, expected string, logicalSize int64, writePartState bool) (*copyChecksumFinalizer, APIErrorCode) {
+func newCopyChecksumFinalizer(algorithm checksum.Algorithm, expected string, logicalSize int64, writePartState bool, partSizes []int64) (*copyChecksumFinalizer, APIErrorCode) {
 	hasher := algorithm.New()
 	if hasher == nil {
 		return nil, ErrInvalidDigest
 	}
+	if len(partSizes) == 0 && logicalSize >= 0 {
+		partSizes = []int64{logicalSize}
+	}
+	partHashers := make([]stdhash.Hash, len(partSizes))
+	for index := range partSizes {
+		partHasher := algorithm.New()
+		if partHasher == nil {
+			return nil, ErrInvalidDigest
+		}
+		partHashers[index] = partHasher
+	}
 	return &copyChecksumFinalizer{
-		algorithm: algorithm, hasher: hasher, expectedDigest: expected,
+		algorithm: algorithm, hasher: hasher, partHashers: partHashers,
+		partSizes: partSizes, expectedDigest: expected,
 		logicalSize: logicalSize, writePartState: writePartState,
 	}, ErrNone
 }
 
+func (f *copyChecksumFinalizer) Write(p []byte) (int, error) {
+	original := len(p)
+	for len(p) > 0 {
+		if f.partIndex >= len(f.partSizes) {
+			return original - len(p), errors.New("copy checksum stream exceeded logical size")
+		}
+		remaining := f.partSizes[f.partIndex] - f.partOffset
+		if remaining == 0 {
+			f.partIndex++
+			f.partOffset = 0
+			continue
+		}
+		chunk := p
+		if int64(len(chunk)) > remaining {
+			chunk = chunk[:remaining]
+		}
+		if _, err := f.hasher.Write(chunk); err != nil {
+			return original - len(p), err
+		}
+		if _, err := f.partHashers[f.partIndex].Write(chunk); err != nil {
+			return original - len(p), err
+		}
+		f.partOffset += int64(len(chunk))
+		f.written += int64(len(chunk))
+		p = p[len(chunk):]
+		if f.partOffset == f.partSizes[f.partIndex] {
+			f.partIndex++
+			f.partOffset = 0
+		}
+	}
+	return original, nil
+}
+
 func (f *copyChecksumFinalizer) finalize(metadata map[string]string) error {
+	if f.written != f.logicalSize {
+		return errors.New("copy checksum stream size mismatch")
+	}
 	raw := append([]byte(nil), f.hasher.Sum(nil)...)
 	digest := base64.StdEncoding.EncodeToString(raw)
 	if f.expectedDigest != "" {
@@ -292,17 +364,29 @@ func (f *copyChecksumFinalizer) finalize(metadata map[string]string) error {
 	}
 	deleteMetadataFold(metadata, checksum.ChecksumMetadataKey)
 	deleteMetadataFold(metadata, checksum.PartStateMetadataKey)
+	deleteMetadataFold(metadata, checksum.LogicalPartStateMetadataKey)
 	metadata[checksum.ChecksumMetadataKey] = encoded
 	if f.writePartState && f.algorithm.SupportsFullObject() {
+		parts := make([]checksum.PartChecksum, len(f.partSizes))
+		for index, size := range f.partSizes {
+			parts[index] = checksum.PartChecksum{
+				Number: index + 1,
+				Size:   size,
+				Digest: append([]byte(nil), f.partHashers[index].Sum(nil)...),
+			}
+		}
 		state, err := checksum.EncodePartState(checksum.PartState{
 			Algorithm: f.algorithm,
 			Type:      checksum.FULL_OBJECT,
-			Parts:     []checksum.PartChecksum{{Number: 1, Size: f.logicalSize, Digest: raw}},
+			Parts:     parts,
 		})
 		if err != nil {
 			return err
 		}
 		metadata[checksum.PartStateMetadataKey] = state
+		if len(parts) > 1 && copyMetadataValue(metadata, checksum.UploadIdentityMetadataKey) != "" {
+			metadata[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(state)
+		}
 	}
 	return nil
 }

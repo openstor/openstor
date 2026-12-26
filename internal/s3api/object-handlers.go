@@ -841,7 +841,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var copyFinalizer *copyChecksumFinalizer
 	if copyChecksumPlan.recompute {
-		copyFinalizer, checksumCode = newCopyChecksumFinalizer(copyChecksumPlan.algorithm, copyChecksumPlan.expectedDigest, actualSize, copyChecksumPlan.writePartState)
+		copyFinalizer, checksumCode = newCopyChecksumFinalizer(copyChecksumPlan.algorithm, copyChecksumPlan.expectedDigest, actualSize, copyChecksumPlan.writePartState, copyChecksumPlan.recomputePartSizes)
 		if checksumCode != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
 			return
@@ -851,7 +851,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// We have to copy metadata only if source and destination are same.
 	// this changes for encryption which can be observed below.
 	if cpSrcDstSame {
-		srcInfo.MetadataOnly = true
+		srcInfo.MetadataOnly = !copyChecksumPlan.fullRewrite
 	}
 
 	if dstSc != "" {
@@ -860,7 +860,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	var reader io.Reader = gr
 	if copyFinalizer != nil {
-		reader = io.TeeReader(reader, copyFinalizer.hasher)
+		reader = io.TeeReader(reader, copyFinalizer)
 	}
 	logicalReader := reader
 
@@ -950,7 +950,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		sameSSEC := sseCopyC && sseC
 		sameSSES3 := sseCopyS3 && sseS3 && !sseC
 		sameEncryption := cpSrcDstSame && (sameSSEC || sameSSES3)
-		if sameEncryption && dstSc == "" {
+		if sameEncryption && dstSc == "" && !copyChecksumPlan.fullRewrite {
 			for k, v := range srcInfo.UserDefined {
 				if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
 					encMetadata[k] = v

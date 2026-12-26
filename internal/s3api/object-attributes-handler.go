@@ -463,9 +463,10 @@ func objectAttributesChecksumState(objInfo types.ObjectInfo, rawPartState string
 			return nil, nil, errObjectAttributesChecksumMismatch
 		}
 		if len(objInfo.Parts) > 1 {
-			return nil, nil, errObjectAttributesChecksumMismatch
-		}
-		if len(objInfo.Parts) == 1 {
+			if err := validateObjectAttributesPartStateParts(objInfo, state.Parts); err != nil {
+				return nil, nil, err
+			}
+		} else if len(objInfo.Parts) == 1 {
 			part := objInfo.Parts[0]
 			if part.Number != 1 || objectAttributesPartSize(objInfo, part) != logicalSize {
 				return nil, nil, errObjectAttributesChecksumMismatch

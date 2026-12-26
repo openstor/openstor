@@ -573,8 +573,12 @@ func TestCopyChecksumSelectionAndAlgorithmChange(t *testing.T) {
 		if err != nil || selectedFinal.Algorithm != checksum.CRC32C || selectedFinal.Type != checksum.FULL_OBJECT || selectedFinal.Digest != wantDigest {
 			t.Fatalf("self-copy selected checksum = %+v / %v, want CRC32C FULL_OBJECT %q", selectedFinal, err, wantDigest)
 		}
-		if selfSelected.UserDefined[checksum.PartStateMetadataKey] != "" {
-			t.Fatalf("self-copy selected checksum retained stale part state: %q", selfSelected.UserDefined[checksum.PartStateMetadataKey])
+		selfState, err := checksum.DecodePartState(selfSelected.UserDefined[checksum.PartStateMetadataKey])
+		if err != nil || selfState.Algorithm != checksum.CRC32C || selfState.Type != checksum.FULL_OBJECT ||
+			len(selfState.Parts) != 1 || selfState.Parts[0].Number != 1 ||
+			selfState.Parts[0].Size != int64(len(payload)) ||
+			base64.StdEncoding.EncodeToString(selfState.Parts[0].Digest) != wantDigest {
+			t.Fatalf("self-copy selected checksum part state = %+v / %v, want recomputed CRC32C FULL_OBJECT state %q", selfState, err, wantDigest)
 		}
 	}, nil)
 }
