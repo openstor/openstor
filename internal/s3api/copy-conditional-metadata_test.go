@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/klauspost/crc32"
+	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -742,6 +743,140 @@ func TestCopyMetadataMatrix(t *testing.T) {
 		if shaTarget.UserDefined[checksum.UploadIdentityMetadataKey] == shaSource.UserDefined[checksum.UploadIdentityMetadataKey] {
 			t.Fatal("sha cross-copy leaked source upload identity")
 		}
+	}, nil)
+}
+
+func TestCopyCrossRepresentationLogicalSizeAndChecksum(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		oldKMS, oldTLS := GlobalKMS, globalIsTLS
+		GlobalKMS, globalIsTLS = conditionalMatchTestKMS(t), true
+		defer func() { GlobalKMS, globalIsTLS = oldKMS, oldTLS }()
+		crcTable := crc32.MakeTable(crc32.Castagnoli)
+		digestOf := func(body []byte) string {
+			h := crc32.New(crcTable)
+			_, _ = h.Write(body)
+			return base64.StdEncoding.EncodeToString(h.Sum(nil))
+		}
+		putSource := func(t *testing.T, key string, body []byte, headers map[string]string) types.ObjectInfo {
+			t.Helper()
+			hs := map[string]string{
+				amzChecksumAlgorithm:     "CRC32C",
+				checksum.CRC32C.Header(): digestOf(body),
+			}
+			for k, v := range headers {
+				hs[k] = v
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, objectChecksumWriteRequest(t, getPutObjectURL("", bucket, key), body, credentials, hs))
+			if response.Code != http.StatusOK {
+				t.Fatalf("source PutObject %s = %d: %s", key, response.Code, response.Body.String())
+			}
+			return requireCopyObjectMetadata(t, obj, bucket, key)
+		}
+		copyObject := func(t *testing.T, src, dst string, headers map[string]string) *httptest.ResponseRecorder {
+			t.Helper()
+			hs := map[string]string{xhttp.AmzCopySource: "/" + bucket + "/" + src}
+			for k, v := range headers {
+				hs[k] = v
+			}
+			return copyTestRequest(t, router, credentials, "/"+bucket+"/"+dst, hs)
+		}
+		verifyTarget := func(t *testing.T, key string, body []byte) {
+			t.Helper()
+			info := requireCopyObjectMetadata(t, obj, bucket, key)
+			actual, err := crypto.GetActualSize(info)
+			if err != nil || actual != int64(len(body)) {
+				t.Fatalf("%s logical size = %d/%v, want %d: metadata=%v size=%d", key, actual, err, len(body), info.UserDefined, info.Size)
+			}
+			final, err := checksum.DecodeChecksumMetadata(info.UserDefined[checksum.ChecksumMetadataKey])
+			if err != nil || final.Algorithm != checksum.CRC32C || final.Type != checksum.FULL_OBJECT || final.Digest != digestOf(body) {
+				t.Fatalf("%s checksum = %+v / %v, want CRC32C FULL_OBJECT %s", key, final, err, digestOf(body))
+			}
+			state, err := checksum.DecodePartState(info.UserDefined[checksum.PartStateMetadataKey])
+			if err != nil || len(state.Parts) != 1 || state.Parts[0].Size != int64(len(body)) {
+				t.Fatalf("%s part state = %+v / %v, want one part size %d", key, state, err, len(body))
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodGet, "http://openstor.test/"+bucket+"/"+key, "", credentials, nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("GET %s = %d: %s", key, response.Code, response.Body.String())
+			}
+			if !bytes.Equal(response.Body.Bytes(), body) {
+				t.Fatalf("GET %s bytes = %d, want %d", key, response.Body.Len(), len(body))
+			}
+		}
+
+		t.Run(backend+"/plaintext-to-encrypted-tiny", func(t *testing.T) {
+			body := []byte("tiny!")
+			putSource(t, "plain-tiny", body, nil)
+			response := copyObject(t, "plain-tiny", "encrypted-tiny", map[string]string{xhttp.AmzServerSideEncryption: xhttp.AmzEncryptionAES})
+			if response.Code != http.StatusOK {
+				t.Fatalf("plaintext tiny encrypted copy = %d: %s", response.Code, response.Body.String())
+			}
+			verifyTarget(t, "encrypted-tiny", body)
+		})
+
+		t.Run(backend+"/encrypted-to-plaintext", func(t *testing.T) {
+			body := bytes.Repeat([]byte("encrypted source payload "), 5)
+			putSource(t, "encrypted-source", body, map[string]string{xhttp.AmzServerSideEncryption: xhttp.AmzEncryptionAES})
+			response := copyObject(t, "encrypted-source", "plain-target", nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("encrypted plaintext copy = %d: %s", response.Code, response.Body.String())
+			}
+			verifyTarget(t, "plain-target", body)
+		})
+
+		t.Run(backend+"/compressed-to-plaintext", func(t *testing.T) {
+			globalCompressConfigMu.Lock()
+			saved := globalCompressConfig
+			globalCompressConfig.Enabled = true
+			globalCompressConfig.AllowEncrypted = false
+			globalCompressConfig.Extensions = nil
+			globalCompressConfig.MimeTypes = nil
+			globalCompressConfigMu.Unlock()
+			defer func() {
+				globalCompressConfigMu.Lock()
+				globalCompressConfig = saved
+				globalCompressConfigMu.Unlock()
+			}()
+			body := bytes.Repeat([]byte("compressed source payload "), 128)
+			source := putSource(t, "compressed-source.txt", body, map[string]string{xhttp.ContentType: "text/plain"})
+			if source.UserDefined[types.ReservedMetadataPrefix+"compression"] == "" || source.Size >= int64(len(body)) {
+				t.Fatalf("source fixture was not compressed: size=%d metadata=%v", source.Size, source.UserDefined)
+			}
+			response := copyObject(t, "compressed-source.txt", "compressed-target.jpg", map[string]string{xhttp.ContentType: "image/jpeg"})
+			if response.Code != http.StatusOK {
+				t.Fatalf("compressed plaintext copy = %d: %s", response.Code, response.Body.String())
+			}
+			verifyTarget(t, "compressed-target.jpg", body)
+		})
+
+		t.Run(backend+"/compressed-to-encrypted", func(t *testing.T) {
+			globalCompressConfigMu.Lock()
+			saved := globalCompressConfig
+			globalCompressConfig.Enabled = true
+			globalCompressConfig.AllowEncrypted = false
+			globalCompressConfig.Extensions = nil
+			globalCompressConfig.MimeTypes = nil
+			globalCompressConfigMu.Unlock()
+			defer func() {
+				globalCompressConfigMu.Lock()
+				globalCompressConfig = saved
+				globalCompressConfigMu.Unlock()
+			}()
+			body := bytes.Repeat([]byte("mixed compressed encrypted payload "), 128)
+			source := putSource(t, "mixed-source.txt", body, map[string]string{xhttp.ContentType: "text/plain"})
+			if source.UserDefined[types.ReservedMetadataPrefix+"compression"] == "" || source.Size >= int64(len(body)) {
+				t.Fatalf("source fixture was not compressed: size=%d metadata=%v", source.Size, source.UserDefined)
+			}
+			response := copyObject(t, "mixed-source.txt", "mixed-target.jpg", map[string]string{
+				xhttp.ContentType: "image/jpeg", xhttp.AmzServerSideEncryption: xhttp.AmzEncryptionAES,
+			})
+			if response.Code != http.StatusOK {
+				t.Fatalf("compressed encrypted copy = %d: %s", response.Code, response.Body.String())
+			}
+			verifyTarget(t, "mixed-target.jpg", body)
+		})
 	}, nil)
 }
 

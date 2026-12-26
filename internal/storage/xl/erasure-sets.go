@@ -28,7 +28,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openstor/openstor/internal/crypto"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
@@ -1032,10 +1031,7 @@ func (s *ErasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstB
 
 	copyMetadata := types.CloneMSS(srcInfo.UserDefined)
 	if !cpSrcDstSame {
-		logicalSize, sizeErr := crypto.GetActualSize(srcInfo)
-		if sizeErr != nil {
-			return objInfo, sizeErr
-		}
+		logicalSize := multipart.LogicalCopySize(srcInfo)
 		if err = multipart.SanitizeCrossCopyMetadata(copyMetadata, dstBucket, dstObject, logicalSize); err != nil {
 			return objInfo, err
 		}

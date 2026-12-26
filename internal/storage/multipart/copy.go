@@ -299,10 +299,16 @@ func BindUploadIdentityVersion(metadata map[string]string, bucket, object, versi
 	return nil
 }
 
-// LogicalCopySize returns the logical size available from copy metadata without
-// importing the crypto package into the filesystem engine. Negative means the
-// metadata describes an encrypted representation whose physical size differs.
+// LogicalCopySize returns the logical plaintext size carried by the copy
+// reader without re-deriving it from representation metadata that the handler
+// may already have rewritten for the destination. Negative means metadata
+// describes an encrypted representation whose physical size differs.
 func LogicalCopySize(info types.ObjectInfo) int64 {
+	if info.PutObjReader != nil {
+		if size := info.PutObjReader.ActualSize(); size >= 0 {
+			return size
+		}
+	}
 	if raw := copyMetadataValueFold(info.UserDefined, types.ReservedMetadataPrefix+"actual-size"); raw != "" {
 		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil {
 			return parsed

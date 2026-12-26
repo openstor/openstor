@@ -979,21 +979,17 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			// Calculate the size of the target object
+			// Calculate the physical size of the target representation from the
+			// logical plaintext size already measured for the source. Source
+			// metadata may already describe the destination representation.
 			var targetSize int64
-
 			switch {
 			case isDstCompressed:
 				targetSize = -1
-			case !isSourceEncrypted && !isTargetEncrypted:
-				targetSize, _ = crypto.GetActualSize(srcInfo)
-			case isSourceEncrypted && isTargetEncrypted:
-				objInfo := types.ObjectInfo{Size: actualSize}
-				targetSize = crypto.EncryptedSize(objInfo)
-			case !isSourceEncrypted && isTargetEncrypted:
-				targetSize = crypto.EncryptedSize(srcInfo)
-			case isSourceEncrypted && !isTargetEncrypted:
-				targetSize, _ = crypto.DecryptedSize(&srcInfo)
+			case isTargetEncrypted:
+				targetSize = crypto.EncryptedSize(types.ObjectInfo{Size: actualSize})
+			default:
+				targetSize = actualSize
 			}
 
 			if isTargetEncrypted {
