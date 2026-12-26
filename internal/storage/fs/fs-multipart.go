@@ -35,6 +35,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 	"github.com/openstor/openstor/pkg/trie"
 )
 
@@ -48,9 +49,67 @@ func (fs *FSObjects) getMultipartSHADir(bucket, object string) string {
 	return types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, types.SHA256Hash([]byte(types.PathJoin(bucket, object))))
 }
 
+func multipartUploadLockPath(bucket, object, uploadID string) string {
+	return types.PathJoin(types.SHA256Hash([]byte(types.PathJoin(bucket, object))), uploadID)
+}
+
+func multipartPartLockPath(uploadPath string, partNumber int) string {
+	return types.PathJoin(uploadPath, "part", strconv.Itoa(partNumber))
+}
+
 func (fs *FSObjects) newMultipartUploadLock(bucket, object, uploadID string) storagelock.RWLocker {
-	uploadPath := types.PathJoin(types.SHA256Hash([]byte(types.PathJoin(bucket, object))), uploadID)
-	return fs.NewNSLock(types.OpenStorMetaMultipartBucket, uploadPath)
+	return fs.NewNSLock(types.OpenStorMetaMultipartBucket, multipartUploadLockPath(bucket, object, uploadID))
+}
+
+func (fs *FSObjects) newMultipartPartLock(bucket, object, uploadID string, partNumber int) storagelock.RWLocker {
+	uploadPath := multipartUploadLockPath(bucket, object, uploadID)
+	return fs.NewNSLock(types.OpenStorMetaMultipartBucket, multipartPartLockPath(uploadPath, partNumber))
+}
+
+func (fs *FSObjects) lockMultipartPartPaths(ctx context.Context, uploadPath string, partNumbers []int) (context.Context, func(), error) {
+	if len(partNumbers) == 0 {
+		return ctx, func() {}, nil
+	}
+	paths := make([]string, len(partNumbers))
+	for i, number := range partNumbers {
+		paths[i] = multipartPartLockPath(uploadPath, number)
+	}
+	lk := fs.NewNSLock(types.OpenStorMetaMultipartBucket, paths...)
+	lockedCtx, err := lk.GetLock(ctx, fs.cfg.OperationTimeout)
+	if err != nil {
+		return ctx, nil, err
+	}
+	return lockedCtx, lk.Unlock, nil
+}
+
+func (fs *FSObjects) multipartPartNumbers(uploadIDDir string) []int {
+	entries, err := types.ReadDir(uploadIDDir)
+	if err != nil {
+		return nil
+	}
+	seen := make(map[int]struct{}, len(entries))
+	numbers := make([]int, 0, len(entries))
+	for _, entry := range entries {
+		if entry == fs.metaJSONFile {
+			continue
+		}
+		number, _, _, err := fs.decodePartFile(entry)
+		if err != nil {
+			continue
+		}
+		if _, ok := seen[number]; ok {
+			continue
+		}
+		seen[number] = struct{}{}
+		numbers = append(numbers, number)
+	}
+	sort.Ints(numbers)
+	return numbers
+}
+
+func (fs *FSObjects) lockMultipartParts(ctx context.Context, bucket, object, uploadID string) (context.Context, func(), error) {
+	uploadIDDir := fs.getUploadIDDir(bucket, object, uploadID)
+	return fs.lockMultipartPartPaths(ctx, multipartUploadLockPath(bucket, object, uploadID), fs.multipartPartNumbers(uploadIDDir))
 }
 
 // Returns partNumber.etag
@@ -379,6 +438,12 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		return pi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 	defer uploadLock.Unlock()
+	partLock := fs.newMultipartPartLock(bucket, object, uploadID, partID)
+	ctx, err = partLock.GetLock(ctx, fs.cfg.OperationTimeout)
+	if err != nil {
+		return pi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	defer partLock.Unlock()
 	if _, err = fs.fsStatFile(ctx, metadataPath); err != nil {
 		if err == types.ErrFileNotFound || err == types.ErrFileAccessDenied {
 			return pi, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
@@ -396,10 +461,19 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 	if fsMeta.Meta == nil {
 		fsMeta.Meta = make(map[string]string)
 	}
+	metadataChanged := false
 	if r.FinalizeMetadata != nil {
 		if err = r.Finalize(fsMeta.Meta); err != nil {
 			return pi, types.ToObjectErr(err, bucket, object, uploadID)
 		}
+		metadataChanged = true
+	} else if before := fsMeta.Meta[checksum.PartStateMetadataKey]; before != "" {
+		if err = multipart.RemovePartChecksum(fsMeta.Meta, partID); err != nil {
+			return pi, types.ToObjectErr(err, bucket, object, uploadID)
+		}
+		metadataChanged = fsMeta.Meta[checksum.PartStateMetadataKey] != before
+	}
+	if metadataChanged {
 		metadataBytes, marshalErr := json.Marshal(fsMeta)
 		if marshalErr != nil {
 			return pi, types.ToObjectErr(marshalErr, bucket, object, uploadID)
@@ -684,6 +758,12 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		}
 		return oi, types.ToObjectErr(err, bucket, object)
 	}
+	partCtx, unlockParts, err := fs.lockMultipartParts(ctx, bucket, object, uploadID)
+	if err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	ctx = partCtx
+	defer unlockParts()
 
 	// Calculate s3 compatible md5sum for complete multipart.
 	s3MD5 := types.CompleteMultipartMD5(parts)
@@ -762,6 +842,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		}
 
 		fsMeta.Parts[i] = types.ObjectPartInfo{
+			ETag:       part.ETag,
 			Number:     part.PartNumber,
 			Size:       fi.Size(),
 			ActualSize: actualSize,
@@ -791,6 +872,16 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	checksumUpdates, _, err := multipart.Finalize(fsMeta.Meta, bucket, object, uploadID, parts)
 	if err != nil {
 		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	if opts.RequireNewObject || opts.IfMatch != nil {
+		if fs.cfg.Runtime == nil {
+			return oi, types.NotImplemented{}
+		}
+		if err = fs.cfg.Runtime.CheckWritePreconditions(ctx, bucket, object, opts, func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
+			return fs.getObjectInfo(ctx, bucket, object)
+		}); err != nil {
+			return oi, types.ToObjectErr(err, bucket, object)
+		}
 	}
 
 	appendFallback := true // In case background-append did not append the required parts.
@@ -854,17 +945,6 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 				fs.logIf(ctx, err)
 				return oi, types.ToObjectErr(err)
 			}
-		}
-	}
-
-	if opts.RequireNewObject || opts.IfMatch != nil {
-		if fs.cfg.Runtime == nil {
-			return oi, types.NotImplemented{}
-		}
-		if err = fs.cfg.Runtime.CheckWritePreconditions(ctx, bucket, object, opts, func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
-			return fs.getObjectInfo(ctx, bucket, object)
-		}); err != nil {
-			return oi, types.ToObjectErr(err, bucket, object)
 		}
 	}
 
@@ -985,6 +1065,12 @@ func (fs *FSObjects) AbortMultipartUpload(ctx context.Context, bucket, object, u
 		}
 		return types.ToObjectErr(err, bucket, object)
 	}
+	partCtx, unlockParts, err := fs.lockMultipartParts(ctx, bucket, object, uploadID)
+	if err != nil {
+		return types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	ctx = partCtx
+	defer unlockParts()
 
 	// Purge multipart folders
 	{
@@ -1040,11 +1126,18 @@ func (fs *FSObjects) cleanupStaleUploads(ctx context.Context, cleanupInterval, e
 						}
 						defer uploadLock.Unlock()
 
-						fi, err := fs.fsStatDir(lockCtx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry, uploadID))
+						uploadIDDir := types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry, uploadID)
+						fi, err := fs.fsStatDir(lockCtx, uploadIDDir)
 						if err != nil || now.Sub(fi.ModTime()) <= expiry {
 							return
 						}
-						fs.fsRemoveAll(lockCtx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry, uploadID))
+						lockedCtx, unlockParts, lockErr := fs.lockMultipartPartPaths(lockCtx, types.PathJoin(entry, uploadID), fs.multipartPartNumbers(uploadIDDir))
+						if lockErr != nil {
+							return
+						}
+						defer unlockParts()
+						lockCtx = lockedCtx
+						fs.fsRemoveAll(lockCtx, uploadIDDir)
 						// It is safe to ignore any directory not empty error (in case there were multiple uploadIDs on the same object)
 						fs.fsRemoveDir(lockCtx, types.PathJoin(fs.fsPath, types.OpenStorMetaMultipartBucket, entry))
 

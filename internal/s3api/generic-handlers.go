@@ -19,7 +19,6 @@ package s3api
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -31,17 +30,6 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/internal/xhttp/stats"
 )
-
-// GetPartHandler validates the ?part dispatch contract and reports the
-// operation as unsupported without falling through to ListParts or GetObject.
-func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
-	partNumber, err := strconv.ParseInt(r.URL.Query().Get(xhttp.PartNumber), 10, 64)
-	if err != nil || partNumber < 1 || partNumber > types.MaxPartID || r.URL.Query().Get(xhttp.UploadID) == "" {
-		s3.writeErrorResponse(r.Context(), w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-		return
-	}
-	s3.notImplementedHandler(w, r)
-}
 
 // Adds limiting body size middleware
 

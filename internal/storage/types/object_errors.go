@@ -598,6 +598,29 @@ func (e InvalidUploadID) Error() string {
 	return "Invalid upload id " + e.UploadID
 }
 
+// InvalidObjectState identifies an object whose archived or transitioned state
+// cannot be read through this operation.
+type InvalidObjectState struct {
+	Bucket string
+	Object string
+}
+
+func (e InvalidObjectState) Error() string {
+	return "Invalid object state: " + e.Bucket + "/" + e.Object
+}
+
+// NoSuchPart identifies a missing uploaded part while the upload identity exists.
+type NoSuchPart struct {
+	Bucket     string
+	Object     string
+	UploadID   string
+	PartNumber int
+}
+
+func (e NoSuchPart) Error() string {
+	return fmt.Sprintf("Specified part %d does not exist for upload %s of %s/%s", e.PartNumber, e.UploadID, e.Bucket, e.Object)
+}
+
 // InvalidPart One or more of the specified parts could not be found
 type InvalidPart struct {
 	PartNumber int

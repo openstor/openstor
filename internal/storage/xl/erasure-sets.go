@@ -905,6 +905,13 @@ func (s *ErasureSets) GetObjectNInfo(ctx context.Context, bucket, object string,
 	return set.GetObjectNInfo(ctx, bucket, object, rs, h, lockType, opts)
 }
 
+// GetObjectPart reads a selected multipart part from the object's hashed set.
+func (s *ErasureSets) GetObjectPart(ctx context.Context, bucket, object, uploadID string, partNumber int, rs *types.HTTPRangeSpec, opts types.ObjectOptions) (*types.GetObjectReader, error) {
+	set := s.GetHashedSet(object)
+	auditObjectErasureSet(ctx, object, set)
+	return set.GetObjectPart(ctx, bucket, object, uploadID, partNumber, rs, opts)
+}
+
 func (s *ErasureSets) parentDirIsObject(ctx context.Context, bucket, parent string) bool {
 	if parent == "." {
 		return false

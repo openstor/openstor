@@ -45,6 +45,59 @@ func (er ErasureObjects) getMultipartSHADir(bucket, object string) string {
 	return types.SHA256Hex([]byte(types.PathJoin(bucket, object)))
 }
 
+func multipartUploadLockPath(object, uploadID string) string {
+	return types.PathJoin(object, uploadID)
+}
+
+func multipartPartLockPath(object, uploadID string, partNumber int) string {
+	return types.PathJoin(object, uploadID, "part", strconv.Itoa(partNumber))
+}
+
+func (er ErasureObjects) lockMultipartParts(ctx context.Context, bucket, object, uploadID string, partNumbers []int) (context.Context, func(), error) {
+	if len(partNumbers) == 0 {
+		return ctx, func() {}, nil
+	}
+	unique := make(map[int]struct{}, len(partNumbers))
+	sorted := make([]int, 0, len(partNumbers))
+	for _, number := range partNumbers {
+		if _, ok := unique[number]; ok {
+			continue
+		}
+		unique[number] = struct{}{}
+		sorted = append(sorted, number)
+	}
+	sort.Ints(sorted)
+	paths := make([]string, len(sorted))
+	for i, number := range sorted {
+		paths[i] = multipartPartLockPath(object, uploadID, number)
+	}
+	lk := er.NewNSLock(bucket, paths...)
+	lockedCtx, err := lk.GetLock(ctx, er.rt.operationTimeout())
+	if err != nil {
+		return ctx, nil, err
+	}
+	return lockedCtx, lk.Unlock, nil
+}
+
+func multipartPartsFromMetadata(metas []types.FileInfo) []int {
+	seen := make(map[int]struct{})
+	var numbers []int
+	for _, meta := range metas {
+		if !meta.IsValid() {
+			continue
+		}
+		for _, part := range meta.Parts {
+			if _, ok := seen[part.Number]; ok {
+				continue
+			}
+			seen[part.Number] = struct{}{}
+			numbers = append(numbers, part.Number)
+		}
+	}
+	sort.Ints(numbers)
+	return numbers
+}
+
 // checkUploadIDExists - verify if a given uploadID exists and is valid.
 func (er ErasureObjects) checkUploadIDExists(ctx context.Context, bucket, object, uploadID string) (err error) {
 	defer func() {
@@ -558,6 +611,12 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 		return types.PartInfo{}, err
 	}
 	defer uploadIDLock.Unlock()
+	partLock := er.NewNSLock(bucket, multipartPartLockPath(object, uploadID, partID))
+	ctx, err = partLock.GetLock(ctx, er.rt.operationTimeout())
+	if err != nil {
+		return types.PartInfo{}, err
+	}
+	defer partLock.Unlock()
 
 	// Validates if upload ID exists.
 	if err = er.checkUploadIDExists(ctx, bucket, object, uploadID); err != nil {
@@ -586,7 +645,11 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	if finalizedMetadata == nil {
 		finalizedMetadata = make(map[string]string)
 	}
-	if err = r.Finalize(finalizedMetadata); err != nil {
+	if r.FinalizeMetadata != nil {
+		if err = r.Finalize(finalizedMetadata); err != nil {
+			return pi, types.ToObjectErr(err, bucket, object, uploadID)
+		}
+	} else if err = multipart.RemovePartChecksum(finalizedMetadata, partID); err != nil {
 		return pi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 	fi.Metadata = finalizedMetadata
@@ -944,6 +1007,13 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 			}
 		}
 	}
+	partCtx, unlockParts, err := er.lockMultipartParts(ctx, bucket, object, uploadID, multipartPartsFromMetadata(partsMetadata))
+	if err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	ctx = partCtx
+	defer unlockParts()
+
 	// Calculate full object size.
 	var objectSize int64
 
@@ -1010,6 +1080,7 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 
 		// Add incoming parts.
 		fi.Parts[i] = types.ObjectPartInfo{
+			ETag:       currentFI.Parts[partIdx].ETag,
 			Number:     part.PartNumber,
 			Size:       currentFI.Parts[partIdx].Size,
 			ActualSize: currentFI.Parts[partIdx].ActualSize,
@@ -1142,6 +1213,12 @@ func (er ErasureObjects) AbortMultipartUpload(ctx context.Context, bucket, objec
 	if err != nil {
 		return types.ToObjectErr(err, bucket, object, uploadID)
 	}
+	partCtx, unlockParts, err := er.lockMultipartParts(ctx, bucket, object, uploadID, multipartPartsFromMetadata(partsMetadata))
+	if err != nil {
+		return types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	ctx = partCtx
+	defer unlockParts()
 
 	// Cleanup all uploaded parts.
 	if err = er.deleteObject(ctx, types.OpenStorMetaMultipartBucket, uploadIDPath, writeQuorum); err != nil {

@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
+	"net/http"
 	"testing"
 	"time"
 
@@ -69,6 +71,16 @@ func openMultipartIdentityXL(t *testing.T, roots []string) types.ObjectLayer {
 		CheckAbortMultipartArgs:      func(context.Context, string, string, types.ObjectLayer) error { return nil },
 		CheckCompleteMultipartArgs:   func(context.Context, string, string, types.ObjectLayer) error { return nil },
 		CheckGetObjArgs:              func(context.Context, string, string) error { return nil },
+		CheckPutObjectArgs: func(context.Context, string, string, interface {
+			GetBucketInfo(context.Context, string) (types.BucketInfo, error)
+		}) error {
+			return nil
+		},
+		CheckDelObjArgs: func(context.Context, string, string) error { return nil },
+		CheckDeletePreconditions: func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error {
+			return nil
+		},
+		CleanupTransitionBeforeDelete: func(context.Context, types.ObjectInfo, types.ObjectOptions) error { return nil },
 		CheckWritePreconditions: func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 			if opts.RequireNewObject {
 				return types.RequireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (types.ObjectInfo, error) {
@@ -76,6 +88,32 @@ func openMultipartIdentityXL(t *testing.T, roots []string) types.ObjectLayer {
 				})
 			}
 			return nil
+		},
+		NewGetObjectReader: func(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {
+			var off, length int64
+			var err error
+			if rs != nil {
+				off, length, err = rs.GetOffsetLength(oi.Size)
+			} else {
+				off, length = 0, oi.Size
+			}
+			if err != nil {
+				for i := len(cleanUpFns) - 1; i >= 0; i-- {
+					cleanUpFns[i]()
+				}
+				return nil, 0, 0, err
+			}
+			fn := func(input io.Reader, _ http.Header, _ types.CheckPreconditionFn, cFns ...func()) (*types.GetObjectReader, error) {
+				all := append(append([]func(){}, cleanUpFns...), cFns...)
+				if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(oi) {
+					for i := len(all) - 1; i >= 0; i-- {
+						all[i]()
+					}
+					return nil, types.PreConditionFailed{}
+				}
+				return &types.GetObjectReader{ObjInfo: oi, PReader: input, CleanUpFns: all, Opts: opts}, nil
+			}
+			return fn, off, length, nil
 		},
 	}
 	rt = NewRuntime(cfg, deps)

@@ -388,6 +388,9 @@ const (
 	// hardened-rejection path from a vanilla AccessDenied. The KMS is
 	// guaranteed not to be called when this error is returned.
 	ErrKMSContextBindingConflict
+
+	// ErrNoSuchPart identifies a missing part of an existing multipart upload.
+	ErrNoSuchPart
 )
 
 type errorCodeMap map[APIErrorCode]APIError
@@ -588,6 +591,11 @@ var packageErrorCodes = errorCodeMap{
 	ErrNoSuchUpload: {
 		Code:           "NoSuchUpload",
 		Description:    "The specified multipart upload does not exist. The upload ID may be invalid, or the upload may have been aborted or completed.",
+		HTTPStatusCode: http.StatusNotFound,
+	},
+	ErrNoSuchPart: {
+		Code:           "NoSuchPart",
+		Description:    "The specified part does not exist for the multipart upload.",
 		HTTPStatusCode: http.StatusNotFound,
 	},
 	ErrInvalidVersionID: {
@@ -1930,6 +1938,8 @@ func (s3 *Handler) toAPIErrorCode(ctx context.Context, err error) (apiErr APIErr
 		apiErr = ErrMethodNotAllowed
 	case types.InvalidVersionID:
 		apiErr = ErrInvalidVersionID
+	case types.InvalidObjectState:
+		apiErr = ErrInvalidObjectState
 	case types.VersionNotFound:
 		apiErr = ErrNoSuchVersion
 	case types.ObjectAlreadyExists:
@@ -1940,6 +1950,8 @@ func (s3 *Handler) toAPIErrorCode(ctx context.Context, err error) (apiErr APIErr
 		apiErr = ErrInvalidObjectNamePrefixSlash
 	case types.InvalidUploadID:
 		apiErr = ErrNoSuchUpload
+	case types.NoSuchPart:
+		apiErr = ErrNoSuchPart
 	case types.InvalidPart:
 		apiErr = ErrInvalidPart
 	case types.InsufficientWriteQuorum:

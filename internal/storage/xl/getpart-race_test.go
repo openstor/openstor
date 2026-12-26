@@ -1,0 +1,458 @@
+// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+
+package xl
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/s3/checksum"
+)
+
+func openGetPartXL(t *testing.T) (types.ObjectLayer, []string) {
+	t.Helper()
+	roots := newMultipartIdentityXLRoots(t)
+	obj := openMultipartIdentityXL(t, roots)
+	t.Cleanup(func() { _ = obj.Shutdown(context.Background()) })
+	return obj, roots
+}
+
+func initGetPartXLUpload(t *testing.T, obj types.ObjectLayer, bucket, object, versionID string) (types.MultipartInitiation, types.ObjectOptions, types.ObjectOptions) {
+	t.Helper()
+	initiated := time.Date(2026, 12, 25, 2, 3, 4, 567890, time.UTC)
+	uploadOpts := multipartIdentityXLOptions(t, multipartIdentityXLCase{algorithm: checksum.CRC64NVME, kind: checksum.FULL_OBJECT}, versionID, initiated)
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucket, object, uploadOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readOpts := types.ObjectOptions{}
+	if versionID != "" {
+		readOpts.VersionID = versionID
+	}
+	return initiation, uploadOpts, readOpts
+}
+
+func putGetPartXLPart(t *testing.T, obj types.ObjectLayer, bucket, object, uploadID string, number int, payload []byte) types.PartInfo {
+	t.Helper()
+	part, err := obj.PutObjectPart(context.Background(), bucket, object, uploadID, number,
+		multipartIdentityXLReader(t, number, checksum.CRC64NVME, payload, nil, int64(len(payload))), types.ObjectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return part
+}
+
+func readGetPartXL(t *testing.T, gr *types.GetObjectReader) ([]byte, types.ObjectInfo) {
+	t.Helper()
+	defer gr.Close()
+	body, err := io.ReadAll(gr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body, gr.ObjInfo
+}
+
+func TestGetPartInProgressAndErrorsXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	const versionID = "00000000-0000-0000-0000-000000000031"
+	initiation, _, readOpts := initGetPartXLUpload(t, obj, bucket, object, versionID)
+	first := putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, []byte("small"))
+	second := putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 2, []byte("abcdefghij"))
+
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 2, nil, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, info := readGetPartXL(t, gr)
+	if string(body) != "abcdefghij" || info.ETag != second.ETag || info.VersionID != versionID || info.Size != 10 || len(info.Parts) != 1 {
+		t.Fatalf("part body=%q info=%+v", body, info)
+	}
+	gr, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 2, &types.HTTPRangeSpec{Start: 2, End: 5}, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, info = readGetPartXL(t, gr)
+	if string(body) != "cdef" || info.ETag != second.ETag {
+		t.Fatalf("range body=%q info=%+v", body, info)
+	}
+	gr, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, info = readGetPartXL(t, gr)
+	if string(body) != "small" || info.ETag != first.ETag {
+		t.Fatalf("part 1 body=%q info=%+v", body, info)
+	}
+
+	if _, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 99, nil, readOpts); err == nil {
+		t.Fatal("unknown part succeeded")
+	} else if _, ok := err.(types.NoSuchPart); !ok {
+		t.Fatalf("unknown part error = %T %v", err, err)
+	}
+	if _, err = obj.GetObjectPart(ctx, bucket, object, "missing-upload", 1, nil, readOpts); err == nil {
+		t.Fatal("unknown upload succeeded")
+	} else if _, ok := err.(types.InvalidUploadID); !ok {
+		t.Fatalf("unknown upload error = %T %v", err, err)
+	}
+	conflict := readOpts
+	conflict.VersionID = "00000000-0000-0000-0000-000000000032"
+	if _, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, conflict); err == nil {
+		t.Fatal("version conflict succeeded")
+	} else if _, ok := err.(types.InvalidVersionID); !ok {
+		t.Fatalf("version conflict error = %T %v", err, err)
+	}
+}
+
+func TestGetPartMalformedIdentityAndSSECXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-bad", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, _, readOpts := initGetPartXLUpload(t, obj, bucket, object, "")
+	putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, []byte("data"))
+	stripMultipartLegacyXL(t, obj, bucket, object, initiation.UploadID)
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts); err == nil {
+		t.Fatal("upload without identity succeeded")
+	}
+
+	ssecOpts := types.ObjectOptions{UserDefined: map[string]string{crypto.MetaSealedKeySSEC: "sealed"}}
+	ssec, err := obj.NewMultipartUpload(ctx, bucket, "ssec", ssecOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putGetPartXLPart(t, obj, bucket, "ssec", ssec.UploadID, 1, []byte("secret"))
+	if _, err := obj.GetObjectPart(ctx, bucket, "ssec", ssec.UploadID, 1, nil, types.ObjectOptions{}); err == nil {
+		t.Fatal("SSE-C GetPart succeeded")
+	}
+}
+
+func TestGetPartCompletedHistoricalRestartXL(t *testing.T) {
+	obj, roots := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-history", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	const version1 = "00000000-0000-0000-0000-000000000041"
+	const version2 = "00000000-0000-0000-0000-000000000042"
+	init1, opts1, read1 := initGetPartXLUpload(t, obj, bucket, object, version1)
+	part1 := putGetPartXLPart(t, obj, bucket, object, init1.UploadID, 1, []byte("first-version"))
+	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, init1.UploadID,
+		[]types.CompletePart{multipartIdentityXLCompletePart(part1, checksum.CRC64NVME)}, opts1); err != nil {
+		t.Fatal(err)
+	}
+	init2, opts2, read2 := initGetPartXLUpload(t, obj, bucket, object, version2)
+	part2 := putGetPartXLPart(t, obj, bucket, object, init2.UploadID, 1, []byte("second-version"))
+	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, init2.UploadID,
+		[]types.CompletePart{multipartIdentityXLCompletePart(part2, checksum.CRC64NVME)}, opts2); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		uploadID string
+		version  string
+		want     string
+		etag     string
+	}{{"first", init1.UploadID, version1, "first-version", part1.ETag}, {"second", init2.UploadID, version2, "second-version", part2.ETag}} {
+		opts := types.ObjectOptions{VersionID: tc.version}
+		gr, err := obj.GetObjectPart(ctx, bucket, object, tc.uploadID, 1, nil, opts)
+		if err != nil {
+			t.Fatalf("%s read: %v", tc.name, err)
+		}
+		body, info := readGetPartXL(t, gr)
+		if string(body) != tc.want || info.ETag != tc.etag || info.VersionID != tc.version {
+			t.Fatalf("%s body=%q info=%+v", tc.name, body, info)
+		}
+	}
+	_ = read1
+	_ = read2
+
+	if err := obj.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obj = openMultipartIdentityXL(t, roots)
+	defer obj.Shutdown(ctx)
+	for _, tc := range []struct {
+		uploadID, version, want string
+	}{{init1.UploadID, version1, "first-version"}, {init2.UploadID, version2, "second-version"}} {
+		gr, err := obj.GetObjectPart(ctx, bucket, object, tc.uploadID, 1, nil, types.ObjectOptions{VersionID: tc.version})
+		if err != nil {
+			t.Fatalf("restart read %s: %v", tc.version, err)
+		}
+		body, _ := readGetPartXL(t, gr)
+		if string(body) != tc.want {
+			t.Fatalf("restart %s body = %q", tc.version, body)
+		}
+	}
+
+	if _, err := obj.DeleteObject(ctx, bucket, object, types.ObjectOptions{Versioned: true, VersionID: version1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := obj.GetObjectPart(ctx, bucket, object, init1.UploadID, 1, nil, types.ObjectOptions{VersionID: version1}); err == nil {
+		t.Fatal("purged historical upload remained readable")
+	}
+	gr, err := obj.GetObjectPart(ctx, bucket, object, init2.UploadID, 1, nil, types.ObjectOptions{VersionID: version2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := readGetPartXL(t, gr)
+	if string(body) != "second-version" {
+		t.Fatalf("remaining version body = %q", body)
+	}
+}
+
+func TestGetPartRejectsNonConsecutiveCompletedXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-gap", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	state := checksum.PartState{Algorithm: checksum.CRC64NVME, Type: checksum.FULL_OBJECT, Parts: []checksum.PartChecksum{
+		{Number: 1, Size: 1, Digest: bytes.Repeat([]byte{1}, checksum.CRC64NVME.RawSize())},
+		{Number: 3, Size: 1, Digest: bytes.Repeat([]byte{2}, checksum.CRC64NVME.RawSize())},
+	}}
+	encodedState, err := checksum.EncodePartState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const uploadID = "gap-upload"
+	identity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
+		UploadID: uploadID, Bucket: bucket, Object: object, Initiated: time.Now().UTC(), Completed: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := map[string]string{
+		checksum.PartStateMetadataKey:      encodedState,
+		checksum.UploadIdentityMetadataKey: identity,
+	}
+	if _, err := obj.PutObject(ctx, bucket, object, multipartIdentityXLReader(t, 1, checksum.CRC64NVME, []byte("ab"), nil, 2), types.ObjectOptions{UserDefined: metadata}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := obj.GetObjectPart(ctx, bucket, object, uploadID, 1, nil, types.ObjectOptions{}); err == nil {
+		t.Fatal("non-consecutive completed part state succeeded")
+	}
+}
+
+func TestGetPartPartReplacementIsolationXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-race", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, _, readOpts := initGetPartXLUpload(t, obj, bucket, object, "")
+	oldPayload := bytes.Repeat([]byte("old-generation-"), 64)
+	oldPart := putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, oldPayload)
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := make([]byte, 64)
+	if _, err := io.ReadFull(gr, prefix); err != nil {
+		t.Fatal(err)
+	}
+	newPayload := bytes.Repeat([]byte("new-generation!"), 64)
+	type putResult struct {
+		part types.PartInfo
+		err  error
+	}
+	done := make(chan putResult, 1)
+	go func() {
+		part, err := obj.PutObjectPart(ctx, bucket, object, initiation.UploadID, 1,
+			multipartIdentityXLReader(t, 1, checksum.CRC64NVME, newPayload, nil, int64(len(newPayload))), types.ObjectOptions{})
+		done <- putResult{part, err}
+	}()
+	select {
+	case result := <-done:
+		t.Fatalf("replacement completed while reader active: %+v", result)
+	case <-time.After(50 * time.Millisecond):
+	}
+	rest, err := io.ReadAll(gr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(append(prefix, rest...), oldPayload) || gr.ObjInfo.ETag != oldPart.ETag {
+		t.Fatalf("active read mixed generations: len=%d etag=%q want %q", len(prefix)+len(rest), gr.ObjInfo.ETag, oldPart.ETag)
+	}
+	if err := gr.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-done:
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		gr, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, info := readGetPartXL(t, gr)
+		if !bytes.Equal(body, newPayload) || info.ETag != result.part.ETag || info.ETag == oldPart.ETag {
+			t.Fatalf("new generation len=%d info=%+v want etag=%q", len(body), info, result.part.ETag)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("replacement did not finish after reader close")
+	}
+}
+
+func TestGetPartAbortWaitsForActiveReaderXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-abort", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, _, readOpts := initGetPartXLUpload(t, obj, bucket, object, "")
+	putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, bytes.Repeat([]byte("a"), 1024))
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(gr, make([]byte, 16)); err != nil {
+		t.Fatal(err)
+	}
+	abortDone := make(chan error, 1)
+	go func() {
+		abortDone <- obj.AbortMultipartUpload(ctx, bucket, object, initiation.UploadID, types.ObjectOptions{})
+	}()
+	select {
+	case err := <-abortDone:
+		t.Fatalf("abort completed while reader active: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := gr.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-abortDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("abort did not finish after reader close")
+	}
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts); err == nil {
+		t.Fatal("aborted upload still readable")
+	}
+}
+
+func TestGetPartCompletedReaderConditionalXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-cond", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, uploadOpts, readOpts := initGetPartXLUpload(t, obj, bucket, object, "")
+	part := putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, []byte("cond-data"))
+	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+		[]types.CompletePart{multipartIdentityXLCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+		t.Fatal(err)
+	}
+	readOpts.CheckPrecondFn = func(types.ObjectInfo) bool { return true }
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if gr != nil {
+		gr.Close()
+	}
+	if !types.IsErrPreconditionFailed(err) {
+		t.Fatalf("precondition error = %T %v, want PreConditionFailed", err, err)
+	}
+}
+
+func TestGetPartCompleteWaitsForActiveReaderXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-complete-race", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, uploadOpts, readOpts := initGetPartXLUpload(t, obj, bucket, object, "")
+	payload := bytes.Repeat([]byte("c"), 1024)
+	part := putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, payload)
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := make([]byte, 16)
+	if _, err := io.ReadFull(gr, prefix); err != nil {
+		t.Fatal(err)
+	}
+	completeDone := make(chan error, 1)
+	go func() {
+		_, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+			[]types.CompletePart{multipartIdentityXLCompletePart(part, checksum.CRC64NVME)}, uploadOpts)
+		completeDone <- err
+	}()
+	select {
+	case err := <-completeDone:
+		t.Fatalf("complete finished while reader active: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	rest, err := io.ReadAll(gr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(append(prefix, rest...), payload) {
+		t.Fatal("active read changed bytes during completion")
+	}
+	if err := gr.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-completeDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("completion did not finish after reader close")
+	}
+	gr, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := readGetPartXL(t, gr)
+	if !bytes.Equal(body, payload) {
+		t.Fatal("completed read changed bytes")
+	}
+}
+
+func TestGetPartCompletedInvalidRangeReleasesLocksXL(t *testing.T) {
+	obj, _ := openGetPartXL(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-invalid-range", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, uploadOpts, readOpts := initGetPartXLUpload(t, obj, bucket, object, "")
+	part := putGetPartXLPart(t, obj, bucket, object, initiation.UploadID, 1, []byte("range-data"))
+	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+		[]types.CompletePart{multipartIdentityXLCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 100, End: 200}, readOpts); err == nil {
+		t.Fatal("completed invalid range succeeded")
+	}
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatalf("locks leaked after invalid range: %v", err)
+	}
+	body, _ := readGetPartXL(t, gr)
+	if string(body) != "range-data" {
+		t.Fatalf("body after invalid range = %q", body)
+	}
+}

@@ -37,6 +37,10 @@ func (o *modernRouteObjectLayer) GetObjectNInfo(_ context.Context, bucket, objec
 	return nil, types.ObjectNotFound{Bucket: bucket, Object: object}
 }
 
+func (o *modernRouteObjectLayer) GetObjectPart(_ context.Context, bucket, object, _ string, _ int, _ *types.HTTPRangeSpec, _ types.ObjectOptions) (*types.GetObjectReader, error) {
+	return nil, types.NotImplemented{}
+}
+
 func (o *modernRouteObjectLayer) PutObject(context.Context, string, string, *types.PutObjReader, types.ObjectOptions) (types.ObjectInfo, error) {
 	return types.ObjectInfo{}, types.ErrInvalidArgument
 }
