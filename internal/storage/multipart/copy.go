@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -120,6 +121,11 @@ func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject 
 	if key, ok := findMetadataKey(metadata, checksum.UploadIdentityMetadataKey); ok {
 		identity, err := checksum.DecodeUploadIdentity(metadata[key])
 		if err != nil || !identity.Completed || identity.Bucket != dstBucket || identity.Object != dstObject {
+			delete(metadata, key)
+		}
+	}
+	for _, lockKey := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, xhttp.AmzObjectLockLegalHold} {
+		if key, ok := findMetadataKey(metadata, lockKey); ok {
 			delete(metadata, key)
 		}
 	}

@@ -871,13 +871,20 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 				t.Fatal(err)
 			}
 			eventHold := `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5},"HighWater":"2020-01-02T00:00:00Z","ReleasedAt":"2020-01-03T00:00:00Z"}`
+			lockKeys := []string{
+				strings.ToLower(xhttp.AmzObjectLockMode),
+				strings.ToLower(xhttp.AmzObjectLockRetainUntilDate),
+				strings.ToLower(xhttp.AmzObjectLockLegalHold),
+			}
 			metadata := map[string]string{
-				checksum.ChecksumMetadataKey:                  compositeMeta,
-				checksum.PartStateMetadataKey:                 partState,
-				checksum.UploadIdentityMetadataKey:            identity,
-				strings.ToLower(xhttp.AmzObjectLockLegalHold): "ON",
-				types.EventHoldMetadataKey:                    eventHold,
-				"x-amz-meta-original":                         "source",
+				checksum.ChecksumMetadataKey:       compositeMeta,
+				checksum.PartStateMetadataKey:      partState,
+				checksum.UploadIdentityMetadataKey: identity,
+				lockKeys[0]:                        "GOVERNANCE",
+				lockKeys[1]:                        time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339),
+				lockKeys[2]:                        "ON",
+				types.EventHoldMetadataKey:         eventHold,
+				"x-amz-meta-original":              "source",
 			}
 			if _, err := obj.PutObject(ctx, bucket, "direct-source", mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{UserDefined: metadata}); err != nil {
 				t.Fatal(err)
@@ -897,7 +904,7 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, key := range []string{checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, checksum.UploadIdentityMetadataKey, strings.ToLower(xhttp.AmzObjectLockLegalHold)} {
+			for _, key := range append([]string{checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, checksum.UploadIdentityMetadataKey}, lockKeys...) {
 				if afterSelf.UserDefined[key] != source.UserDefined[key] {
 					t.Fatalf("self copy lost %s: %q -> %q", key, source.UserDefined[key], afterSelf.UserDefined[key])
 				}
@@ -932,6 +939,11 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 			}
 			if target.UserDefined[types.EventHoldMetadataKey] != "" {
 				t.Fatalf("storage cross-copy leaked event-hold state: %#v", target.UserDefined)
+			}
+			for _, key := range lockKeys {
+				if target.UserDefined[key] != "" {
+					t.Fatalf("storage cross-copy leaked object lock metadata %s: %#v", key, target.UserDefined)
+				}
 			}
 			if target.UserDefined[checksum.PartStateMetadataKey] != "" {
 				state, err := checksum.DecodePartState(target.UserDefined[checksum.PartStateMetadataKey])
