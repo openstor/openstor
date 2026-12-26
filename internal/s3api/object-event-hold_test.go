@@ -1204,3 +1204,21 @@ func TestEventHoldReadHeadersSurviveMissingOrInvalidStaticMode(t *testing.T) {
 		}
 	}, nil)
 }
+
+func TestEventHoldFSUnsupportedTopology(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, _ http.Handler, credentials auth.Credentials, t *testing.T) {
+		if backend != FSTestStr {
+			return
+		}
+		api := currentHandler()
+		config := `<ObjectLockConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ObjectLockEnabled>Enabled</ObjectLockEnabled><Rule><DefaultRetention><Mode>GOVERNANCE</Mode><DefaultEventHold><Days>7</Days></DefaultEventHold></DefaultRetention></Rule></ObjectLockConfiguration>`
+		request := objectLockSecurityRequest(t, http.MethodPut, "http://openstor.test/"+bucket+"?object-lock=", config, credentials, nil)
+		request = setURLVarsOnRequest(request, map[string]string{"bucket": bucket})
+		response := httptest.NewRecorder()
+		api.PutBucketObjectLockConfigHandler(response, request)
+		if response.Code != http.StatusNotImplemented || !strings.Contains(response.Header().Get(xhttp.ContentType), "application/xml") ||
+			objectLockSecurityErrorCode(t, response) != api.errorCodes().ToAPIErr(ErrNotImplemented).Code {
+			t.Fatalf("FS object-lock event default topology = %d %q %s, want XML NotImplemented", response.Code, response.Header().Get(xhttp.ContentType), response.Body.String())
+		}
+	}, nil)
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 type tarEntry struct {
@@ -184,5 +185,156 @@ func TestEventHoldPutObjectExtractOverwriteProtection(t *testing.T) {
 			})
 		}
 		_ = bucket
+	}, nil)
+}
+
+func TestEventHoldOverwriteProtectionPaths(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, _ string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return
+		}
+		ctx := context.Background()
+		for _, topology := range []struct {
+			name       string
+			versioning string
+		}{
+			{name: "unversioned", versioning: ""},
+			{name: "suspended", versioning: `<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Suspended</Status></VersioningConfiguration>`},
+		} {
+			t.Run(topology.name, func(t *testing.T) {
+				bucket := "overwrite-paths-" + topology.name + "-" + strings.ToLower(backend)
+				setupLockBucketTopology(t, obj, bucket, topology.versioning)
+				if _, err := obj.PutObject(ctx, bucket, "copy-source", mustGetPutObjReader(t, strings.NewReader("copied-body"), int64(len("copied-body")), "", ""), types.ObjectOptions{VersionSuspended: topology.versioning != ""}); err != nil {
+					t.Fatal(err)
+				}
+				putUser := eventHoldConditionUser(t, obj, "overwrite-put-"+topology.name+"-"+backend, bucket, []string{"s3:PutObject"}, "")
+				copyUser := eventHoldConditionUser(t, obj, "overwrite-copy-"+topology.name+"-"+backend, bucket, []string{"s3:PutObject", "s3:GetObject"}, "")
+
+				putRequest := func(key, body string, user auth.Credentials, bypass bool) *httptest.ResponseRecorder {
+					headers := map[string]string{}
+					if bypass {
+						headers[xhttp.AmzObjectLockBypassGovernance] = "true"
+					}
+					req, err := newTestSignedRequestV4(http.MethodPut, getPutObjectURL("", bucket, key), int64(len(body)), strings.NewReader(body), user.AccessKey, user.SecretKey, headers)
+					if err != nil {
+						t.Fatal(err)
+					}
+					resp := httptest.NewRecorder()
+					router.ServeHTTP(resp, req)
+					return resp
+				}
+				copyRequest := func(key string, user auth.Credentials, bypass bool) *httptest.ResponseRecorder {
+					headers := map[string]string{xhttp.AmzCopySource: "/" + bucket + "/copy-source"}
+					if bypass {
+						headers[xhttp.AmzObjectLockBypassGovernance] = "true"
+					}
+					req, err := newTestSignedRequestV4(http.MethodPut, getPutObjectURL("", bucket, key), 0, nil, user.AccessKey, user.SecretKey, headers)
+					if err != nil {
+						t.Fatal(err)
+					}
+					resp := httptest.NewRecorder()
+					router.ServeHTTP(resp, req)
+					return resp
+				}
+				completeRequest := func(key string, bypass bool) *httptest.ResponseRecorder {
+					client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+					initiation, _ := client.create(key, checksum.CRC64NVME, checksum.FULL_OBJECT, time.Time{})
+					part, _ := client.putPart(key, initiation.UploadID, 1, checksum.CRC64NVME, checksum.FULL_OBJECT, []byte("multipart-replacement"))
+					headers := map[string]string{}
+					if bypass {
+						headers[xhttp.AmzObjectLockBypassGovernance] = "true"
+					}
+					return client.complete(key, initiation.UploadID, checksum.CRC64NVME, checksum.FULL_OBJECT, []types.PartInfo{part}, headers)
+				}
+				_ = putUser
+
+				for _, protected := range []struct {
+					name      string
+					mode      string
+					legalHold bool
+					canBypass bool
+				}{
+					{name: "governance", mode: "GOVERNANCE", canBypass: true},
+					{name: "compliance", mode: "COMPLIANCE"},
+					{name: "legal-hold", mode: "GOVERNANCE", legalHold: true},
+				} {
+					t.Run(protected.name, func(t *testing.T) {
+						want := currentHandler().errorCodes().ToAPIErr(ErrObjectLocked)
+						checkDenied := func(name string, resp *httptest.ResponseRecorder, key string) {
+							t.Helper()
+							if strings.Contains(name, "unauthorized-bypass") {
+								if resp.Code != http.StatusForbidden || objectLockSecurityErrorCode(t, resp) != "AccessDenied" {
+									t.Fatalf("%s = %d: %s, want AccessDenied", name, resp.Code, resp.Body.String())
+								}
+							} else if resp.Code != want.HTTPStatusCode || objectLockSecurityErrorCode(t, resp) != want.Code {
+								t.Fatalf("%s = %d: %s, want %s", name, resp.Code, resp.Body.String(), want.Code)
+							}
+							if got := objectBodyString(t, obj, bucket, key); got != "original-body" {
+								t.Fatalf("%s overwrote protected object: %q", name, got)
+							}
+						}
+
+						// PutObject overwrite.
+						putKey := "put-" + protected.name + ".txt"
+						putProtectedOverwriteTarget(t, obj, bucket, putKey, protected.mode, protected.legalHold)
+						if protected.name == "governance" {
+							checkDenied("put-unauthorized-bypass", putRequest(putKey, "replacement", putUser, true), putKey)
+						}
+						checkDenied("put-no-bypass", putRequest(putKey, "replacement", credentials, false), putKey)
+						bypass := putRequest(putKey, "replacement", credentials, true)
+						if protected.canBypass {
+							if bypass.Code != http.StatusOK {
+								t.Fatalf("put allowed bypass = %d: %s", bypass.Code, bypass.Body.String())
+							}
+							if got := objectBodyString(t, obj, bucket, putKey); got != "replacement" {
+								t.Fatalf("put allowed bypass body = %q", got)
+							}
+						} else {
+							checkDenied("put-bypass-denied", bypass, putKey)
+						}
+
+						// CopyObject overwrite.
+						copyKey := "copy-" + protected.name + ".txt"
+						putProtectedOverwriteTarget(t, obj, bucket, copyKey, protected.mode, protected.legalHold)
+						if protected.name == "governance" {
+							checkDenied("copy-unauthorized-bypass", copyRequest(copyKey, copyUser, true), copyKey)
+						}
+						checkDenied("copy-no-bypass", copyRequest(copyKey, credentials, false), copyKey)
+						copyBypass := copyRequest(copyKey, credentials, true)
+						if protected.canBypass {
+							if copyBypass.Code != http.StatusOK {
+								t.Fatalf("copy allowed bypass = %d: %s", copyBypass.Code, copyBypass.Body.String())
+							}
+							if got := objectBodyString(t, obj, bucket, copyKey); got != "copied-body" {
+								t.Fatalf("copy allowed bypass body = %q", got)
+							}
+						} else {
+							checkDenied("copy-bypass-denied", copyBypass, copyKey)
+						}
+
+						// CompleteMultipartUpload overwrite.
+						completeKey := "complete-" + protected.name + ".txt"
+						putProtectedOverwriteTarget(t, obj, bucket, completeKey, protected.mode, protected.legalHold)
+						completeDenied := completeRequest(completeKey, false)
+						if completeDenied.Code == http.StatusOK {
+							t.Fatalf("complete without bypass succeeded: %s", completeDenied.Body.String())
+						}
+						if got := objectBodyString(t, obj, bucket, completeKey); got != "original-body" {
+							t.Fatalf("complete without bypass overwrote protected object: %q", got)
+						}
+						// CompleteMultipartUpload rejects Object Lock bypass headers by
+						// contract, so protected overwrites remain blocked even when the
+						// caller is otherwise authorized to bypass governance retention.
+						completeBypass := completeRequest(completeKey, true)
+						if completeBypass.Code != want.HTTPStatusCode || objectLockSecurityErrorCode(t, completeBypass) != want.Code {
+							t.Fatalf("complete with bypass header = %d: %s, want %s", completeBypass.Code, completeBypass.Body.String(), want.Code)
+						}
+						if got := objectBodyString(t, obj, bucket, completeKey); got != "original-body" {
+							t.Fatalf("complete bypass overwrote %s: %q", protected.name, got)
+						}
+					})
+				}
+			})
+		}
 	}, nil)
 }
