@@ -118,7 +118,12 @@ func (api *Handler) ListObjectVersionsHandler(w http.ResponseWriter, r *http.Req
 
 	api.concurrentDecryptETag(ctx, listObjectVersionsInfo.Objects)
 
-	response := api.generateListVersionsResponse(bucket, prefix, marker, versionIDMarker, delimiter, encodingType, maxkeys, listObjectVersionsInfo)
+	response, err := api.generateListVersionsResponse(bucket, prefix, marker, versionIDMarker, delimiter, encodingType, maxkeys, listObjectVersionsInfo)
+	if err != nil {
+		api.Logger.LogIf(ctx, err)
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 
 	// Write success response.
 	if api.consoleVersionAuthorizationSupported() {
@@ -185,9 +190,14 @@ func (api *Handler) ListObjectsV2MHandler(w http.ResponseWriter, r *http.Request
 	// The next continuation token has id@node_index format to optimize paginated listing
 	nextContinuationToken := listObjectsV2Info.NextContinuationToken
 
-	response := api.generateListObjectsV2Response(bucket, prefix, token, nextContinuationToken, startAfter,
+	response, err := api.generateListObjectsV2Response(bucket, prefix, token, nextContinuationToken, startAfter,
 		delimiter, encodingType, fetchOwner, listObjectsV2Info.IsTruncated,
 		maxKeys, listObjectsV2Info.Objects, listObjectsV2Info.Prefixes, true)
+	if err != nil {
+		api.Logger.LogIf(ctx, err)
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 
 	// Write success response.
 	api.writeSuccessResponseXML(w, api.encodeResponse(response))
@@ -248,9 +258,14 @@ func (api *Handler) ListObjectsV2Handler(w http.ResponseWriter, r *http.Request)
 
 	api.concurrentDecryptETag(ctx, listObjectsV2Info.Objects)
 
-	response := api.generateListObjectsV2Response(bucket, prefix, token, listObjectsV2Info.NextContinuationToken, startAfter,
+	response, err := api.generateListObjectsV2Response(bucket, prefix, token, listObjectsV2Info.NextContinuationToken, startAfter,
 		delimiter, encodingType, fetchOwner, listObjectsV2Info.IsTruncated,
 		maxKeys, listObjectsV2Info.Objects, listObjectsV2Info.Prefixes, false)
+	if err != nil {
+		api.Logger.LogIf(ctx, err)
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 
 	// Write success response.
 	api.writeSuccessResponseXML(w, api.encodeResponse(response))
@@ -343,7 +358,12 @@ func (api *Handler) ListObjectsV1Handler(w http.ResponseWriter, r *http.Request)
 
 	api.concurrentDecryptETag(ctx, listObjectsInfo.Objects)
 
-	response := api.generateListObjectsV1Response(bucket, prefix, marker, delimiter, encodingType, maxKeys, listObjectsInfo)
+	response, err := api.generateListObjectsV1Response(bucket, prefix, marker, delimiter, encodingType, maxKeys, listObjectsInfo)
+	if err != nil {
+		api.Logger.LogIf(ctx, err)
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 
 	// Write success response.
 	api.writeSuccessResponseXML(w, api.encodeResponse(response))

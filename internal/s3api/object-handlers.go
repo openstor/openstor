@@ -133,6 +133,11 @@ func (api *Handler) GetObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 		return
 	}
+	checksumMode, checksumModeValid := parseChecksumMode(r.Header)
+	if !checksumModeValid {
+		api.writeErrorResponse(ctx, w, invalidChecksumModeError(), r.URL)
+		return
+	}
 
 	getObjectNInfo := objectAPI.GetObjectNInfo
 
@@ -273,6 +278,15 @@ func (api *Handler) GetObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// filter object lock metadata if permission does not permit
 	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
 
+	var checksumHeaders map[string]string
+	if checksumMode {
+		checksumHeaders, err = readObjectChecksumHeaders(objInfo, rs, opts.PartNumber)
+		if err != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			return
+		}
+	}
+
 	// Set encryption response headers
 	if objectAPI.IsEncryptionSupported() {
 		switch kind, _ := crypto.IsEncrypted(objInfo.UserDefined); kind {
@@ -287,6 +301,9 @@ func (api *Handler) GetObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if err = api.setObjectHeaders(w, objInfo, rs, opts); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
+	}
+	for name, value := range checksumHeaders {
+		w.Header().Set(name, value)
 	}
 
 	// Set Parts Count Header
@@ -383,6 +400,11 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// be finalized after the requested object/version metadata is loaded.
 	if s3Error := api.checkRequestAuthType(ctx, api.withObjectTags(r, ""), policy.GetObjectAction, bucket, object); s3Error != ErrNone && s3Error != ErrAccessDenied {
 		api.writeErrorResponseHeadersOnly(w, api.errorCodes().ToAPIErr(s3Error))
+		return
+	}
+	checksumMode, checksumModeValid := parseChecksumMode(r.Header)
+	if !checksumModeValid {
+		api.writeErrorResponseHeadersOnly(w, invalidChecksumModeError())
 		return
 	}
 
@@ -484,6 +506,15 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var checksumHeaders map[string]string
+	if checksumMode {
+		checksumHeaders, err = readObjectChecksumHeaders(objInfo, rs, opts.PartNumber)
+		if err != nil {
+			api.writeErrorResponseHeadersOnly(w, api.toAPIError(ctx, err))
+			return
+		}
+	}
+
 	// Set encryption response headers
 	if objectAPI.IsEncryptionSupported() {
 		switch kind, _ := crypto.IsEncrypted(objInfo.UserDefined); kind {
@@ -504,6 +535,9 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if err = api.setObjectHeaders(w, objInfo, rs, opts); err != nil {
 		api.writeErrorResponseHeadersOnly(w, api.toAPIError(ctx, err))
 		return
+	}
+	for name, value := range checksumHeaders {
+		w.Header().Set(name, value)
 	}
 
 	// Set Parts Count Header

@@ -32,6 +32,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/handlers"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 const (
@@ -390,6 +391,9 @@ type Object struct {
 	// The class of storage used to store the object.
 	StorageClass string
 
+	ChecksumAlgorithm string `xml:"ChecksumAlgorithm,omitempty"`
+	ChecksumType      string `xml:"ChecksumType,omitempty"`
+
 	// UserMetadata user-defined metadata
 	UserMetadata StringMap `xml:"UserMetadata,omitempty"`
 }
@@ -545,8 +549,22 @@ func (s3 *Handler) generateListBucketsResponse(buckets []types.BucketInfo, prefi
 	return data
 }
 
+func setListObjectChecksum(content *Object, object types.ObjectInfo) error {
+	encoded := copyMetadataValue(object.UserDefined, checksum.ChecksumMetadataKey)
+	if encoded == "" {
+		return nil
+	}
+	metadata, err := checksum.DecodeChecksumMetadata(encoded)
+	if err != nil {
+		return err
+	}
+	content.ChecksumAlgorithm = metadata.Algorithm.String()
+	content.ChecksumType = metadata.Type.String()
+	return nil
+}
+
 // generates an ListBucketVersions response for the said bucket with other enumerated options.
-func (s3 *Handler) generateListVersionsResponse(bucket, prefix, marker, versionIDMarker, delimiter, encodingType string, maxKeys int, resp types.ListObjectVersionsInfo) ListVersionsResponse {
+func (s3 *Handler) generateListVersionsResponse(bucket, prefix, marker, versionIDMarker, delimiter, encodingType string, maxKeys int, resp types.ListObjectVersionsInfo) (ListVersionsResponse, error) {
 	versions := make([]ObjectVersion, 0, len(resp.Objects))
 	var owner = Owner{
 		ID:          globalOpenStorDefaultOwnerID,
@@ -577,6 +595,9 @@ func (s3 *Handler) generateListVersionsResponse(bucket, prefix, marker, versionI
 		}
 		content.IsLatest = object.IsLatest
 		content.isDeleteMarker = object.DeleteMarker
+		if err := setListObjectChecksum(&content.Object, object); err != nil {
+			return data, err
+		}
 		versions = append(versions, content)
 	}
 
@@ -600,11 +621,11 @@ func (s3 *Handler) generateListVersionsResponse(bucket, prefix, marker, versionI
 		prefixes = append(prefixes, prefixItem)
 	}
 	data.CommonPrefixes = prefixes
-	return data
+	return data, nil
 }
 
 // generates an ListObjectsV1 response for the said bucket with other enumerated options.
-func (s3 *Handler) generateListObjectsV1Response(bucket, prefix, marker, delimiter, encodingType string, maxKeys int, resp types.ListObjectsInfo) ListObjectsResponse {
+func (s3 *Handler) generateListObjectsV1Response(bucket, prefix, marker, delimiter, encodingType string, maxKeys int, resp types.ListObjectsInfo) (ListObjectsResponse, error) {
 	contents := make([]Object, 0, len(resp.Objects))
 	var owner = Owner{
 		ID:          globalOpenStorDefaultOwnerID,
@@ -629,6 +650,9 @@ func (s3 *Handler) generateListObjectsV1Response(bucket, prefix, marker, delimit
 			content.StorageClass = globalOpenStorDefaultStorageClass
 		}
 		content.Owner = owner
+		if err := setListObjectChecksum(&content, object); err != nil {
+			return data, err
+		}
 		contents = append(contents, content)
 	}
 	data.Name = bucket
@@ -649,11 +673,11 @@ func (s3 *Handler) generateListObjectsV1Response(bucket, prefix, marker, delimit
 		prefixes = append(prefixes, prefixItem)
 	}
 	data.CommonPrefixes = prefixes
-	return data
+	return data, nil
 }
 
 // generates an ListObjectsV2 response for the said bucket with other enumerated options.
-func (s3 *Handler) generateListObjectsV2Response(bucket, prefix, token, nextToken, startAfter, delimiter, encodingType string, _, isTruncated bool, maxKeys int, objects []types.ObjectInfo, prefixes []string, metadata bool) ListObjectsV2Response {
+func (s3 *Handler) generateListObjectsV2Response(bucket, prefix, token, nextToken, startAfter, delimiter, encodingType string, _, isTruncated bool, maxKeys int, objects []types.ObjectInfo, prefixes []string, metadata bool) (ListObjectsV2Response, error) {
 	contents := make([]Object, 0, len(objects))
 	var owner = Owner{
 		ID:          globalOpenStorDefaultOwnerID,
@@ -678,12 +702,14 @@ func (s3 *Handler) generateListObjectsV2Response(bucket, prefix, token, nextToke
 			content.StorageClass = globalOpenStorDefaultStorageClass
 		}
 		content.Owner = owner
+		if err := setListObjectChecksum(&content, object); err != nil {
+			return data, err
+		}
 		if metadata {
 			content.UserMetadata = make(StringMap)
 			for k, v := range s3.CleanOpenStorInternalMetadataKeys(object.UserDefined) {
-				if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
-					// Do not need to send any internal metadata
-					// values to client.
+				if s3.hasReservedMetadataPrefix(k) {
+					// Do not send any internal or legacy wrapped metadata to clients.
 					continue
 				}
 				// https://github.com/google/security-research/security/advisories/GHSA-76wf-9vgp-pj7w
@@ -715,7 +741,7 @@ func (s3 *Handler) generateListObjectsV2Response(bucket, prefix, token, nextToke
 	}
 	data.CommonPrefixes = commonPrefixes
 	data.KeyCount = len(data.Contents) + len(data.CommonPrefixes)
-	return data
+	return data, nil
 }
 
 // generates CopyObjectResponse from etag and lastModified time.

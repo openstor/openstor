@@ -31,6 +31,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 const (
@@ -101,6 +102,122 @@ func (s3 *Handler) consoleVersionAuthorizationSupported() bool {
 	return s3.newObjectLayerFn() != nil && s3.Capabilities.ConsoleVersionAuthorization()
 }
 
+func parseChecksumMode(header http.Header) (enabled bool, valid bool) {
+	values := checksumHeaderValues(header, "x-amz-checksum-mode")
+	if len(values) == 0 {
+		return false, true
+	}
+	if len(values) != 1 || !strings.EqualFold(values[0], "ENABLED") {
+		return false, false
+	}
+	return true, true
+}
+
+func invalidChecksumModeError() APIError {
+	return invalidS3Argument("Value for x-amz-checksum-mode is invalid.")
+}
+
+func readObjectChecksumMetadata(objInfo types.ObjectInfo) (checksum.ChecksumMetadata, bool, error) {
+	encoded := copyMetadataValue(objInfo.UserDefined, checksum.ChecksumMetadataKey)
+	if encoded == "" {
+		return checksum.ChecksumMetadata{}, false, nil
+	}
+	metadata, err := checksum.DecodeChecksumMetadata(encoded)
+	if err != nil {
+		return checksum.ChecksumMetadata{}, false, err
+	}
+	return metadata, true, nil
+}
+
+func resolveObjectPartialChecksum(objInfo types.ObjectInfo, metadata checksum.ChecksumMetadata, rs *types.HTTPRangeSpec, partNumber int) (checksum.ChecksumMetadata, bool, error) {
+	rawState := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey)
+	hasState := rawState != ""
+	var state checksum.PartState
+	var err error
+	if hasState {
+		state, err = checksum.DecodePartState(rawState)
+		if err != nil {
+			return checksum.ChecksumMetadata{}, false, err
+		}
+	}
+	partDigests, logicalParts, err := objectAttributesChecksumState(objInfo, rawState, metadata, state, hasState)
+	if err != nil {
+		return checksum.ChecksumMetadata{}, false, err
+	}
+	if partNumber > 0 {
+		if len(logicalParts) == 0 {
+			if partNumber == 1 && metadata.Type == checksum.FULL_OBJECT {
+				return metadata, true, nil
+			}
+			return checksum.ChecksumMetadata{}, false, nil
+		}
+		for _, part := range logicalParts {
+			if part.Number != partNumber {
+				continue
+			}
+			if digest, ok := partDigests[part.Number]; ok {
+				return checksum.ChecksumMetadata{Algorithm: metadata.Algorithm, Type: metadata.Type, Digest: digest}, true, nil
+			}
+			if len(logicalParts) == 1 && part.Number == 1 && metadata.Type == checksum.FULL_OBJECT {
+				return metadata, true, nil
+			}
+			return checksum.ChecksumMetadata{}, false, nil
+		}
+		return checksum.ChecksumMetadata{}, false, nil
+	}
+	totalSize, err := crypto.GetActualSize(objInfo)
+	if err != nil {
+		return checksum.ChecksumMetadata{}, false, err
+	}
+	start, length, err := rs.GetOffsetLength(totalSize)
+	if err != nil {
+		return checksum.ChecksumMetadata{}, false, err
+	}
+	if len(logicalParts) == 0 {
+		if metadata.Type == checksum.FULL_OBJECT && start == 0 && length == totalSize {
+			return metadata, true, nil
+		}
+		return checksum.ChecksumMetadata{}, false, nil
+	}
+	var offset int64
+	for _, part := range logicalParts {
+		partSize := objectAttributesPartSize(objInfo, part)
+		if partSize < 0 {
+			return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
+		}
+		if partSize > 0 && start == offset && length == partSize {
+			if digest, ok := partDigests[part.Number]; ok {
+				return checksum.ChecksumMetadata{Algorithm: metadata.Algorithm, Type: metadata.Type, Digest: digest}, true, nil
+			}
+			if len(logicalParts) == 1 && metadata.Type == checksum.FULL_OBJECT {
+				return metadata, true, nil
+			}
+			return checksum.ChecksumMetadata{}, false, nil
+		}
+		offset += partSize
+	}
+	return checksum.ChecksumMetadata{}, false, nil
+}
+
+func readObjectChecksumHeaders(objInfo types.ObjectInfo, rs *types.HTTPRangeSpec, partNumber int) (map[string]string, error) {
+	metadata, ok, err := readObjectChecksumMetadata(objInfo)
+	if err != nil || !ok {
+		return nil, err
+	}
+	resolved := metadata
+	if rs != nil || partNumber > 0 {
+		resolved, ok, err = resolveObjectPartialChecksum(objInfo, metadata, rs, partNumber)
+		if err != nil || !ok {
+			return nil, err
+		}
+	}
+	return map[string]string{
+		resolved.Algorithm.Header(): resolved.Digest,
+		amzChecksumType:             resolved.Type.String(),
+		amzChecksumAlgorithm:        resolved.Algorithm.String(),
+	}, nil
+}
+
 // Write object header
 func (s3 *Handler) setObjectHeaders(w http.ResponseWriter, objInfo types.ObjectInfo, rs *types.HTTPRangeSpec, opts types.ObjectOptions) (err error) {
 	// set common headers
@@ -137,9 +254,8 @@ func (s3 *Handler) setObjectHeaders(w http.ResponseWriter, objInfo types.ObjectI
 
 	// Set all other user defined metadata.
 	for k, v := range objInfo.UserDefined {
-		if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
-			// Do not need to send any internal metadata
-			// values to client.
+		if s3.hasReservedMetadataPrefix(k) {
+			// Do not send any internal or legacy wrapped metadata to clients.
 			continue
 		}
 

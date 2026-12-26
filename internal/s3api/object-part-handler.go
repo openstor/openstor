@@ -39,11 +39,6 @@ func (c *getPartHeaderCapture) Header() http.Header       { return c.header }
 func (c *getPartHeaderCapture) Write([]byte) (int, error) { return 0, nil }
 func (c *getPartHeaderCapture) WriteHeader(int)           {}
 
-func getPartChecksumEnabled(header http.Header) bool {
-	values := checksumHeaderValues(header, "x-amz-checksum-mode")
-	return len(values) == 1 && strings.EqualFold(values[0], "ENABLED")
-}
-
 func getPartHeaderObjectInfo(objInfo types.ObjectInfo) types.ObjectInfo {
 	raw := copyMetadataValue(objInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size")
 	if raw == "" {
@@ -148,6 +143,11 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 	// denial is finalized once the upload identity selects its version.
 	if s3Error := s3.checkRequestAuthType(ctx, s3.withObjectTags(r, ""), policy.GetObjectAction, bucket, object); s3Error != ErrNone && s3Error != ErrAccessDenied {
 		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
+		return
+	}
+	checksumMode, checksumModeValid := parseChecksumMode(r.Header)
+	if !checksumModeValid {
+		s3.writeErrorResponse(ctx, w, invalidChecksumModeError(), r.URL)
 		return
 	}
 
@@ -284,7 +284,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var checksumHeaders map[string]string
-	if getPartChecksumEnabled(r.Header) {
+	if checksumMode {
 		if checksumHeaders, err = getGetPartChecksumHeaders(objInfo, partNumber); err != nil {
 			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return
