@@ -910,7 +910,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Handle encryption
 	var encMetadata = make(map[string]string)
-	preserveStoredEncryption := false
+	preserveStoredValidator := false
 	if objectAPI.IsEncryptionSupported() {
 		// Encryption parameters not applicable for this object.
 		if _, ok := crypto.IsEncrypted(srcInfo.UserDefined); !ok && crypto.SSECopy.IsRequested(r.Header) {
@@ -941,12 +941,16 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// A self-copy that keeps the same encryption kind keeps the same
-		// encrypted representation, object key and stored validator. SSE-C
-		// may re-seal the same object key under a new customer key.
+		// A self-copy that keeps the same encryption kind and physical
+		// storage class keeps the same encrypted representation, object key
+		// and stored validator. SSE-C may re-seal the same object key under a
+		// new customer key. A requested storage-class change must still
+		// rewrite the object bytes and erasure parity while preserving the
+		// logical self-copy validator.
 		sameSSEC := sseCopyC && sseC
 		sameSSES3 := sseCopyS3 && sseS3 && !sseC
-		if cpSrcDstSame && (sameSSEC || sameSSES3) {
+		sameEncryption := cpSrcDstSame && (sameSSEC || sameSSES3)
+		if sameEncryption && dstSc == "" {
 			for k, v := range srcInfo.UserDefined {
 				if strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {
 					encMetadata[k] = v
@@ -965,8 +969,13 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 				srcInfo.KeyRotation = true
 			}
 			srcInfo.MetadataOnly = true
-			preserveStoredEncryption = true
+			preserveStoredValidator = true
 		} else {
+			if cpSrcDstSame && sameSSEC {
+				// SSE-C exposes the stored validator suffix; retain it across
+				// the full representation rewrite with a new object key.
+				preserveStoredValidator = true
+			}
 			if isSourceEncrypted || isTargetEncrypted {
 				// We are not only copying just metadata instead
 				// we are creating a new object at this point, even
@@ -1099,7 +1108,7 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	applyCopyChecksumMetadata(srcInfo.UserDefined, sourceMetadata, copyChecksumPlan)
 	if cpSrcDstSame && dstOpts.CopySourceExpected != nil &&
-		((!objectEncryption && !crypto.IsSourceEncrypted(sourceMetadata)) || preserveStoredEncryption) {
+		((!objectEncryption && !crypto.IsSourceEncrypted(sourceMetadata)) || preserveStoredValidator) {
 		// A self-copy preserves the stored validator because logical identity
 		// and bytes are unchanged, even when the physical representation changes.
 		srcInfo.UserDefined["etag"] = dstOpts.CopySourceExpected.ETag
