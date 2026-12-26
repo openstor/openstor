@@ -3088,11 +3088,10 @@ func (api *Handler) DeleteObjectHandler(w http.ResponseWriter, r *http.Request) 
 	apiErr := ErrNone
 	if rcfg, _ := api.Bucket.ObjectLock.Get(bucket); rcfg.LockEnabled {
 		versioningEnabled := api.Bucket.Versioning.Enabled(bucket)
-		versioningSuspended := api.Bucket.Versioning.Suspended(bucket)
-		enforce := vID != ""
-		if !enforce && vID == "" && !versioningEnabled && !goi.DeleteMarker && (!versioningEnabled || versioningSuspended) {
-			enforce = true
-		}
+		// Explicit versions and current-object deletes in unversioned or
+		// suspended buckets replace protected data; versioned current deletes
+		// create a delete marker without removing protected versions.
+		enforce := vID != "" || (!versioningEnabled && !goi.DeleteMarker)
 		if enforce {
 			apiErr = api.enforceRetentionBypassForDelete(ctx, r, bucket, types.ObjectToDelete{
 				ObjectName: object,

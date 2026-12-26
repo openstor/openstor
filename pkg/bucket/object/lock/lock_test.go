@@ -25,8 +25,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	xhttp "github.com/openstor/openstor/internal/xhttp"
 )
 
 func TestParseMode(t *testing.T) {
@@ -304,76 +302,6 @@ func TestIsObjectLockGovernanceBypassSet(t *testing.T) {
 		actualVal := IsObjectLockGovernanceBypassSet(tt.header)
 		if actualVal != tt.expectedVal {
 			t.Fatalf("error: expected %v, actual %v", tt.expectedVal, actualVal)
-		}
-	}
-}
-
-func TestParseObjectLockRetentionHeaders(t *testing.T) {
-	tests := []struct {
-		header      http.Header
-		expectedErr error
-	}{
-		{
-			header: http.Header{
-				"Authorization":        []string{"AWS4-HMAC-SHA256 <cred_string>"},
-				"X-Amz-Content-Sha256": []string{""},
-				"Content-Encoding":     []string{""},
-			},
-			expectedErr: ErrObjectLockInvalidHeaders,
-		},
-		{
-			header: http.Header{
-				xhttp.AmzObjectLockMode:            []string{"lock"},
-				xhttp.AmzObjectLockRetainUntilDate: []string{"2017-01-02"},
-			},
-			expectedErr: ErrUnknownWORMModeDirective,
-		},
-		{
-			header: http.Header{
-				xhttp.AmzObjectLockMode: []string{"governance"},
-			},
-			expectedErr: ErrObjectLockInvalidHeaders,
-		},
-		{
-			header: http.Header{
-				xhttp.AmzObjectLockRetainUntilDate: []string{"2017-01-02"},
-				xhttp.AmzObjectLockMode:            []string{"governance"},
-			},
-			expectedErr: ErrInvalidRetentionDate,
-		},
-		{
-			header: http.Header{
-				xhttp.AmzObjectLockRetainUntilDate: []string{"2017-01-02T15:04:05Z"},
-				xhttp.AmzObjectLockMode:            []string{"governance"},
-			},
-			expectedErr: ErrPastObjectLockRetainDate,
-		},
-		{
-			header: http.Header{
-				xhttp.AmzObjectLockMode:            []string{"governance"},
-				xhttp.AmzObjectLockRetainUntilDate: []string{"2017-01-02T15:04:05Z"},
-			},
-			expectedErr: ErrPastObjectLockRetainDate,
-		},
-		{
-			header: http.Header{
-				xhttp.AmzObjectLockMode:            []string{"governance"},
-				xhttp.AmzObjectLockRetainUntilDate: []string{"2087-01-02T15:04:05Z"},
-			},
-			expectedErr: nil,
-		},
-	}
-
-	for i, tt := range tests {
-		_, _, err := ParseObjectLockRetentionHeaders(tt.header)
-		if tt.expectedErr == nil {
-			if err != nil {
-				t.Fatalf("Case %d error: expected = <nil>, got = %v", i, err)
-			}
-		} else if err == nil {
-			t.Fatalf("Case %d error: expected = %v, got = <nil>", i, tt.expectedErr)
-		} else if tt.expectedErr.Error() != err.Error() {
-			t.Fatalf("Case %d error: expected = %v, got = %v", i, tt.expectedErr, err)
 		}
 	}
 }

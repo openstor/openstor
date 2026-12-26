@@ -466,7 +466,10 @@ func (s3 *Handler) applySelfCopyLockMetadata(ctx context.Context, r *http.Reques
 		if legalHoldRequested {
 			result.LegalHold = lockResult.LegalHold
 		}
-		result.Metadata = lockResultMetadata(result)
+		result.Metadata, err = lockResultMetadata(result)
+		if err != nil {
+			return err
+		}
 		applyLockResultMetadata(metadata, result)
 		return nil
 	}

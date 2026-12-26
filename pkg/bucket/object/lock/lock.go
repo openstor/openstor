@@ -388,41 +388,6 @@ func IsObjectLockRequested(h http.Header) bool {
 	return IsObjectLockLegalHoldRequested(h) || IsObjectLockRetentionRequested(h)
 }
 
-// ParseObjectLockRetentionHeaders parses http headers to extract retention mode and retention date
-func ParseObjectLockRetentionHeaders(h http.Header) (rmode RetMode, r RetentionDate, err error) {
-	retMode := h.Get(AmzObjectLockMode)
-	dateStr := h.Get(AmzObjectLockRetainUntilDate)
-	if len(retMode) == 0 || len(dateStr) == 0 {
-		return rmode, r, ErrObjectLockInvalidHeaders
-	}
-
-	rmode = parseRetMode(retMode)
-	if !rmode.Valid() {
-		return rmode, r, ErrUnknownWORMModeDirective
-	}
-
-	var retDate time.Time
-	// While AWS documentation mentions that the date specified
-	// must be present in ISO 8601 format, in reality they allow
-	// users to provide RFC 3339 compliant dates.
-	retDate, err = time.Parse(time.RFC3339, dateStr)
-	if err != nil {
-		return rmode, r, ErrInvalidRetentionDate
-	}
-
-	t, err := UTCNowNTP()
-	if err != nil {
-		return rmode, r, ErrPastObjectLockRetainDate
-	}
-
-	if retDate.Before(t) {
-		return rmode, r, ErrPastObjectLockRetainDate
-	}
-
-	return rmode, RetentionDate{retDate}, nil
-
-}
-
 func lookupObjectLockMetadata(meta map[string]string, key string) (string, bool) {
 	if value, ok := meta[strings.ToLower(key)]; ok {
 		return value, true

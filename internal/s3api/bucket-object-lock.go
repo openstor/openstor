@@ -19,7 +19,6 @@ package s3api
 
 import (
 	"context"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -27,7 +26,6 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/bucket/replication"
@@ -111,21 +109,23 @@ type putObjectLockResult struct {
 	Metadata        map[string]string
 }
 
-func lockResultMetadata(result putObjectLockResult) map[string]string {
+func lockResultMetadata(result putObjectLockResult) (map[string]string, error) {
 	metadata := make(map[string]string, 4)
 	if !result.Transition.Clear && result.Transition.StaticMode.Valid() && !result.Transition.StaticRetainUntilDate.IsZero() {
 		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(result.Transition.StaticMode)
 		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = result.Transition.StaticRetainUntilDate.UTC().Format(iso8601TimeFormat)
 	}
 	if result.Transition.EventHoldState != nil {
-		if encoded, err := result.Transition.EventHoldState.Encode(); err == nil {
-			metadata[types.EventHoldMetadataKey] = encoded
+		encoded, err := result.Transition.EventHoldState.Encode()
+		if err != nil {
+			return nil, err
 		}
+		metadata[types.EventHoldMetadataKey] = encoded
 	}
 	if result.LegalHold.Status.Valid() {
 		metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(result.LegalHold.Status)
 	}
-	return metadata
+	return metadata, nil
 }
 
 func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, holdPermErr APIErrorCode, selfCopy bool) (putObjectLockResult, APIErrorCode) {
@@ -237,7 +237,10 @@ func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, b
 		result.RetainUntilDate = objectlock.RetentionDate{Time: result.Transition.StaticRetainUntilDate}
 	}
 	result.EventHoldState = result.Transition.EventHoldState
-	result.Metadata = lockResultMetadata(result)
+	result.Metadata, err = lockResultMetadata(result)
+	if err != nil {
+		return result, s3.toAPIErrorCode(ctx, err)
+	}
 	return result, ErrNone
 }
 
@@ -305,40 +308,6 @@ func applyLockResultMetadata(metadata map[string]string, result putObjectLockRes
 	for key, value := range result.Metadata {
 		metadata[key] = value
 	}
-}
-
-// enforceRetentionBypassForPut evaluates one retention request against an
-// existing object using the authoritative transition and authorization path.
-func (s3 *Handler) enforceRetentionBypassForPut(ctx context.Context, r *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, objRetention *objectlock.ObjectRetention, cred auth.Credentials, owner bool, claims map[string]interface{}) (types.ObjectInfo, APIErrorCode) {
-	opts, err := s3.getOpts(ctx, r, bucket, object)
-	if err != nil {
-		return types.ObjectInfo{}, s3.toAPIErrorCode(ctx, err)
-	}
-	oi, err := getObjectInfoFn(ctx, bucket, object, opts)
-	if err != nil {
-		return oi, s3.toAPIErrorCode(ctx, err)
-	}
-	t, err := objectlock.UTCNowNTP()
-	if err != nil {
-		s3.Logger.LogIf(ctx, err)
-		return oi, ErrObjectLocked
-	}
-	transition, err := objectlock.TransitionRetention(oi.UserDefined, objRetention, t)
-	if err != nil {
-		return oi, s3.toAPIErrorCode(ctx, err)
-	}
-	byPassSet := objectlock.IsObjectLockGovernanceBypassSet(r.Header)
-	if transition.GovernanceBypassRequired && !byPassSet {
-		return oi, ErrObjectLocked
-	}
-	effectiveBypass := transition.GovernanceBypassRequired && byPassSet
-	existing, _, _ := objectlock.EvaluateRetention(oi.UserDefined, t)
-	retDate := objRetention.RetainUntilDate.Time
-	days := int(math.Ceil(math.Abs(retDate.Sub(t).Hours()) / 24))
-	retMode := objRetention.Mode
-	condRequest := withRequestEventHoldConditions(r, objRetention)
-	perm := s3.isPutRetentionAllowed(bucket, object, days, retDate, retMode, existing.Mode, effectiveBypass, condRequest, cred, owner, claims)
-	return oi, perm
 }
 
 // applyObjectLockReadHeaders rebuilds response retention and event-hold
