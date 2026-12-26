@@ -42,6 +42,7 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	ioutilx "github.com/openstor/openstor/pkg/ioutil"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // Type to capture different modifications to API request to simulate failure cases.
@@ -2601,6 +2602,11 @@ func testAPICompleteMultipartHandler(obj types.ObjectLayer, instanceType, bucket
 
 	// generating the response body content for the success case.
 	successResponse := generateCompleteMultipartUploadResponse(bucketName, objectName, getGetObjectURL("", bucketName, objectName), s3MD5)
+	wholeObjectHash := checksum.CRC64NVME.New()
+	_, _ = wholeObjectHash.Write(validPart)
+	_, _ = wholeObjectHash.Write(validPart)
+	successResponse.ChecksumCRC64NVME = base64.StdEncoding.EncodeToString(wholeObjectHash.Sum(nil))
+	successResponse.ChecksumType = checksum.FULL_OBJECT.String()
 	encodedSuccessResponse := encodeResponse(successResponse)
 
 	ctx := context.Background()
