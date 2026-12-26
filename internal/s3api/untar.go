@@ -92,7 +92,7 @@ var magicHeaders = []struct {
 	},
 }
 
-func (s3 *Handler) untar(r io.Reader, putObject func(reader io.Reader, info os.FileInfo, name string)) error {
+func (s3 *Handler) untar(r io.Reader, putObject func(reader io.Reader, info os.FileInfo, name string) error) error {
 	bf := bufio.NewReader(r)
 	switch f := s3.detect(bf); f {
 	case formatGzip:
@@ -146,9 +146,13 @@ func (s3 *Handler) untar(r io.Reader, putObject func(reader io.Reader, info os.F
 
 		switch header.Typeflag {
 		case tar.TypeDir: // = directory
-			putObject(tarReader, header.FileInfo(), s3.trimLeadingSlash(types.PathJoin(name, slashSeparator)))
+			if err := putObject(tarReader, header.FileInfo(), s3.trimLeadingSlash(types.PathJoin(name, slashSeparator))); err != nil {
+				return err
+			}
 		case tar.TypeReg, tar.TypeChar, tar.TypeBlock, tar.TypeFifo, tar.TypeGNUSparse: // = regular
-			putObject(tarReader, header.FileInfo(), s3.trimLeadingSlash(path.Clean(name)))
+			if err := putObject(tarReader, header.FileInfo(), s3.trimLeadingSlash(path.Clean(name))); err != nil {
+				return err
+			}
 		default:
 			// ignore symlink'ed
 			continue

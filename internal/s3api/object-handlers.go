@@ -1553,6 +1553,8 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var errExtractResponseWritten = errors.New("object extract error response written")
+
 // PutObjectExtractHandler - PUT Object extract is an extended API
 // based off from AWS Snowball feature to auto extract compressed
 // stream will be extracted in the same directory it is stored in
@@ -1688,7 +1690,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 
 	getObjectInfo := objectAPI.GetObjectInfo
 
-	putObjectTar := func(reader io.Reader, info os.FileInfo, object string) {
+	putObjectTar := func(reader io.Reader, info os.FileInfo, object string) error {
 		size := info.Size()
 		metadata := map[string]string{
 			xhttp.AmzStorageClass: sc,
@@ -1703,7 +1705,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 			actualReader, err := hash.NewReader(reader, size, "", "", actualSize)
 			if err != nil {
 				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-				return
+				return errExtractResponseWritten
 			}
 
 			// Set compression metrics.
@@ -1716,7 +1718,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		hashReader, err := hash.NewReader(reader, size, "", "", actualSize)
 		if err != nil {
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-			return
+			return errExtractResponseWritten
 		}
 
 		rawReader := hashReader
@@ -1726,14 +1728,18 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		opts, err := api.putOpts(ctx, r, bucket, object, metadata)
 		if err != nil {
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-			return
+			return errExtractResponseWritten
 		}
 		opts.MTime = info.ModTime()
 
+		if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, opts, getObjectInfo); overwriteErr != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
+			return errExtractResponseWritten
+		}
 		lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms, false)
 		if s3Err != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
-			return
+			return errExtractResponseWritten
 		}
 		applyLockResultMetadata(metadata, lockResult)
 
@@ -1744,7 +1750,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		if r.Header.Get(xhttp.AmzBucketReplicationStatus) == replication.Replica.String() {
 			if s3Err = api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.ReplicateObjectAction); s3Err != ErrNone {
 				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
-				return
+				return errExtractResponseWritten
 			}
 		}
 
@@ -1753,13 +1759,13 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 			if _, ok := crypto.IsRequested(r.Header); ok && !types.HasSuffix(object, types.SlashSeparator) { // handle SSE requests
 				if crypto.SSECopy.IsRequested(r.Header) {
 					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, crypto.ErrInvalidEncryptionParameters), r.URL)
-					return
+					return errExtractResponseWritten
 				}
 
 				reader, objectEncryptionKey, err = api.EncryptRequest(hashReader, r, bucket, object, metadata)
 				if err != nil {
 					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-					return
+					return errExtractResponseWritten
 				}
 
 				wantSize := int64(-1)
@@ -1772,13 +1778,13 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 				hashReader, err = hash.NewReader(etag.Wrap(reader, hashReader), wantSize, "", "", actualSize)
 				if err != nil {
 					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-					return
+					return errExtractResponseWritten
 				}
 
 				pReader, err = crypto.WithEncryption(pReader, hashReader, &objectEncryptionKey)
 				if err != nil {
 					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-					return
+					return errExtractResponseWritten
 				}
 			}
 		}
@@ -1790,16 +1796,22 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		objInfo, err := putObject(ctx, bucket, object, pReader, opts)
 		if err != nil {
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-			return
+			return errExtractResponseWritten
 		}
 
 		if replicate, sync := api.mustReplicate(ctx, r, bucket, object, metadata, ""); replicate {
 			api.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
 		}
-
+		return nil
 	}
 
-	api.untar(hreader, putObjectTar)
+	if err := api.untar(hreader, putObjectTar); err != nil {
+		if errors.Is(err, errExtractResponseWritten) {
+			return
+		}
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
 
 	w.Header()[xhttp.ETag] = []string{`"` + hex.EncodeToString(hreader.MD5Current()) + `"`}
 	api.writeSuccessResponseHeadersOnly(w)
