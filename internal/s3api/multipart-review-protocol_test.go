@@ -23,6 +23,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 type multipartReviewExchange struct {
@@ -331,4 +332,33 @@ func TestMultipartReviewUploadPartCopyChecksumTypeXML(t *testing.T) {
 			}
 		})
 	}, []string{"NewMultipart", "CopyObjectPart", "PutObject", "AbortMultipart"})
+}
+
+func TestMultipartReviewLegacyPartFinalizerChecksumFree(t *testing.T) {
+	for _, partNumber := range []int{1, 2} {
+		t.Run(strconv.Itoa(partNumber), func(t *testing.T) {
+			payload := []byte("legacy-resumed-part")
+			req := httptest.NewRequest(http.MethodPut, "/bucket/object?uploadId=legacy&partNumber="+strconv.Itoa(partNumber), nil)
+			metadata := map[string]string{"content-type": "application/octet-stream"}
+			stream, reader, code := newMultipartChecksumStream(req, bytes.NewReader(payload), metadata, partNumber, int64(len(payload)))
+			if code != ErrNone {
+				t.Fatalf("newMultipartChecksumStream code = %v", code)
+			}
+			if _, err := io.ReadAll(reader); err != nil {
+				t.Fatal(err)
+			}
+			if err := stream.finalizeMetadata(metadata); err != nil {
+				t.Fatal(err)
+			}
+			if digest := metadata[checksum.ChecksumMetadataKey]; digest != "" {
+				t.Fatalf("legacy part %d invented whole-object checksum %q in metadata %v", partNumber, digest, metadata)
+			}
+			if state := metadata[checksum.PartStateMetadataKey]; state != "" {
+				t.Fatalf("legacy part %d invented part state %q", partNumber, state)
+			}
+			if stream.digest != "" {
+				t.Fatalf("legacy part %d exposed whole-object digest %q", partNumber, stream.digest)
+			}
+		})
+	}
 }

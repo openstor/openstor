@@ -170,6 +170,9 @@ func Finalize(metadata map[string]string, bucket, object, uploadID string, parts
 	}
 	encodedState := metadata[checksum.PartStateMetadataKey]
 	if !identityFound && encodedState == "" {
+		if metadata[checksum.ChecksumMetadataKey] != "" {
+			return nil, false, errors.New("legacy multipart upload has an unverifiable whole-object checksum")
+		}
 		return nil, false, nil
 	}
 	if !identityFound || encodedState == "" {

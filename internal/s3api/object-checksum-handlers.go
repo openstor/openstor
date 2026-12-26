@@ -207,13 +207,14 @@ func parseObjectChecksumSelectionForMultipart(r *http.Request, state *checksum.P
 }
 
 type objectChecksumStream struct {
-	request     *http.Request
-	selection   objectChecksumSelection
-	hasher      stdhash.Hash
-	digest      string
-	multipart   bool
-	partNumber  int
-	logicalSize int64
+	request         *http.Request
+	selection       objectChecksumSelection
+	hasher          stdhash.Hash
+	digest          string
+	multipart       bool
+	legacyMultipart bool
+	partNumber      int
+	logicalSize     int64
 }
 
 func newObjectChecksumStream(r *http.Request, reader io.Reader) (*objectChecksumStream, io.Reader, APIErrorCode) {
@@ -240,7 +241,7 @@ func newMultipartChecksumStream(r *http.Request, reader io.Reader, metadata map[
 	}
 	stream := &objectChecksumStream{
 		request: r, selection: selection, hasher: selection.algorithm.New(),
-		multipart: state != nil, partNumber: partNumber, logicalSize: logicalSize,
+		multipart: state != nil, legacyMultipart: state == nil, partNumber: partNumber, logicalSize: logicalSize,
 	}
 	return stream, io.TeeReader(reader, stream.hasher), ErrNone
 }
@@ -294,6 +295,12 @@ func (s *objectChecksumStream) finalizeMetadata(metadata map[string]string) erro
 		if err != nil || subtle.ConstantTimeCompare(got, want) != 1 {
 			return hashpkg.BadDigest{ExpectedMD5: expected, CalculatedMD5: computed}
 		}
+	}
+	if s.legacyMultipart {
+		// A pre-part-state upload has no authoritative whole-object checksum
+		// selection. Verify any supplied digest, but never persist a part digest
+		// as object state or invent a new selection for the legacy upload.
+		return nil
 	}
 	if s.multipart {
 		state, err := checksum.DecodePartState(metadata[checksum.PartStateMetadataKey])
