@@ -121,6 +121,9 @@ func (s3 *Handler) untar(r io.Reader, putObject func(reader io.Reader, info os.F
 		return fmt.Errorf("Unsupported format %s", f)
 	}
 	tarReader := tar.NewReader(r)
+	// Entries are handed to putObject as the stream advances. Returning the
+	// first error prevents later entries from being written but cannot roll
+	// back entries already committed.
 	for {
 		header, err := tarReader.Next()
 

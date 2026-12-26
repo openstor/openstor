@@ -138,10 +138,13 @@ func TestEventHoldPutObjectExtractOverwriteProtection(t *testing.T) {
 				} {
 					t.Run(protected.name, func(t *testing.T) {
 						key := "locked-" + protected.name + ".txt"
+						beforeKey := "before-" + protected.name + ".txt"
+						afterKey := "after-" + protected.name + ".txt"
 						putProtectedOverwriteTarget(t, obj, lockBucket, key, protected.mode, protected.legalHold)
 						archive := makeTarArchive(t, []tarEntry{
+							{name: beforeKey, body: "committed-before-error"},
 							{name: key, body: "overwritten-by-extract"},
-							{name: "after-" + protected.name + ".txt", body: "must-not-be-written"},
+							{name: afterKey, body: "must-not-be-written"},
 						})
 
 						denied := extractArchiveRequest(t, router, lockBucket, archiveKey, archiveKey, archive, credentials, false)
@@ -152,7 +155,10 @@ func TestEventHoldPutObjectExtractOverwriteProtection(t *testing.T) {
 						if got := objectBodyString(t, obj, lockBucket, key); got != "original-body" {
 							t.Fatalf("denied extract overwrote protected target: %q", got)
 						}
-						if _, err := obj.GetObjectInfo(ctx, lockBucket, "after-"+protected.name+".txt", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+						if got := objectBodyString(t, obj, lockBucket, beforeKey); got != "committed-before-error" {
+							t.Fatalf("streaming extract did not leave earlier committed entry: %q", got)
+						}
+						if _, err := obj.GetObjectInfo(ctx, lockBucket, afterKey, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 							t.Fatalf("extract continued writing after protected target: %v", err)
 						}
 
@@ -164,7 +170,10 @@ func TestEventHoldPutObjectExtractOverwriteProtection(t *testing.T) {
 							if got := objectBodyString(t, obj, lockBucket, key); got != "original-body" {
 								t.Fatalf("unbypassable extract overwrote target: %q", got)
 							}
-							if _, err := obj.GetObjectInfo(ctx, lockBucket, "after-"+protected.name+".txt", types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+							if got := objectBodyString(t, obj, lockBucket, beforeKey); got != "committed-before-error" {
+								t.Fatalf("unbypassable extract changed earlier committed entry: %q", got)
+							}
+							if _, err := obj.GetObjectInfo(ctx, lockBucket, afterKey, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
 								t.Fatalf("unbypassable extract continued writing: %v", err)
 							}
 							return
@@ -177,7 +186,10 @@ func TestEventHoldPutObjectExtractOverwriteProtection(t *testing.T) {
 						if got := objectBodyString(t, obj, lockBucket, key); got != "overwritten-by-extract" {
 							t.Fatalf("authorized bypass extract body = %q", got)
 						}
-						if got := objectBodyString(t, obj, lockBucket, "after-"+protected.name+".txt"); got != "must-not-be-written" {
+						if got := objectBodyString(t, obj, lockBucket, beforeKey); got != "committed-before-error" {
+							t.Fatalf("authorized extract changed earlier entry: %q", got)
+						}
+						if got := objectBodyString(t, obj, lockBucket, afterKey); got != "must-not-be-written" {
 							t.Fatalf("authorized extract did not write following entry: %q", got)
 						}
 					})

@@ -1690,6 +1690,9 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 
 	getObjectInfo := objectAPI.GetObjectInfo
 
+	// Archive extraction is streaming and stops at the first per-entry error.
+	// Entries committed before a protected target or later failure remain
+	// stored; a failed request does not roll them back.
 	putObjectTar := func(reader io.Reader, info os.FileInfo, object string) error {
 		size := info.Size()
 		metadata := map[string]string{
