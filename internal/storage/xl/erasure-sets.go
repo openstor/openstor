@@ -961,7 +961,7 @@ func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects 
 		return objs
 	}
 
-	if !opts.NoLock && len(objects) != 0 {
+	if !opts.NoLock && len(objects) != 0 && s.rt != nil {
 		uniqueNames := make(map[string]struct{}, len(objects))
 		names := make([]string, 0, len(objects))
 		for _, object := range objects {
