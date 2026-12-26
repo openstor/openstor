@@ -156,6 +156,9 @@ func (er ErasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 	if err = multipart.PreserveSelfCopyMetadata(metadata, currentCopySource.UserDefined); err != nil {
 		return oi, err
 	}
+	if err = multipart.BindUploadIdentityVersion(metadata, dstBucket, dstObject, versionID, dstOpts.VersionSuspended && !dstOpts.Versioned); err != nil {
+		return oi, err
+	}
 	// A metadata-only copy retains the source data and its stored validator.
 	// The reader's ETag can be a client-visible, decrypted representation.
 	metadata["etag"] = currentCopySource.ETag
@@ -719,9 +722,6 @@ func (er ErasureObjects) putObject(ctx context.Context, bucket string, object st
 			fi.VersionID = types.MustGetUUID()
 		}
 	}
-	if err = multipart.BindUploadIdentityVersion(opts.UserDefined, bucket, object, fi.VersionID, opts.VersionSuspended && !opts.Versioned); err != nil {
-		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
-	}
 	fi.DataDir = types.MustGetUUID()
 
 	// Initialize erasure metadata.
@@ -888,6 +888,9 @@ func (er ErasureObjects) putObject(ctx context.Context, bucket string, object st
 		}
 	}
 
+	if err = multipart.BindUploadIdentityVersion(opts.UserDefined, bucket, object, fi.VersionID, opts.VersionSuspended && !opts.Versioned); err != nil {
+		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
+	}
 	for i, w := range writers {
 		if w == nil {
 			onlineDisks[i] = nil

@@ -267,8 +267,11 @@ func EnsureFreshUploadIdentity(metadata map[string]string, bucket, object, versi
 	return nil
 }
 
-// BindUploadIdentityVersion fills the frozen destination version ID into a
-// fresh completed copy identity after storage allocates it.
+// BindUploadIdentityVersion rebinds the selected destination version ID into
+// a completed copy identity after storage allocates or selects the actual
+// destination version under its write lock. A self-copy preserves the logical
+// upload identity while replacing its version selection; a cross-copy also
+// fills a freshly created identity.
 func BindUploadIdentityVersion(metadata map[string]string, bucket, object, versionID string, nullVersion bool) error {
 	if metadata == nil {
 		return nil
@@ -281,13 +284,13 @@ func BindUploadIdentityVersion(metadata map[string]string, bucket, object, versi
 	if err != nil {
 		return err
 	}
-	if !identity.Completed || identity.Bucket != bucket || identity.Object != object || identity.VersionID != "" {
+	if !identity.Completed || identity.Bucket != bucket || identity.Object != object {
 		return nil
 	}
 	if nullVersion || versionID == types.NullVersionID {
 		identity.VersionID = types.NullVersionID
 		identity.NullVersion = true
-	} else if versionID != "" {
+	} else {
 		identity.VersionID = versionID
 		identity.NullVersion = false
 	}

@@ -880,6 +880,116 @@ func TestCopyCrossRepresentationLogicalSizeAndChecksum(t *testing.T) {
 	}, nil)
 }
 
+func TestCopyVersionedMultipartSelfCopyIdentity(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return // FS cannot enable bucket versioning.
+		}
+		ctx := context.Background()
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		createMultipart := func(t *testing.T, key string) (types.MultipartInitiation, []byte) {
+			t.Helper()
+			initiation, _ := client.create(key, checksum.CRC32C, checksum.COMPOSITE, time.Time{})
+			payload := []byte("versioned multipart self-copy payload")
+			part, _ := client.putPart(key, initiation.UploadID, 1, checksum.CRC32C, checksum.COMPOSITE, payload)
+			response := client.complete(key, initiation.UploadID, checksum.CRC32C, checksum.COMPOSITE, []types.PartInfo{part}, nil)
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("multipart completion for %s = %d: %s", key, response.Code, response.Body.String())
+			}
+			return initiation, payload
+		}
+		decodeIdentity := func(t *testing.T, info types.ObjectInfo) checksum.UploadIdentity {
+			t.Helper()
+			identity, err := checksum.DecodeUploadIdentity(info.UserDefined[checksum.UploadIdentityMetadataKey])
+			if err != nil {
+				t.Fatalf("decode upload identity: %v metadata=%v", err, info.UserDefined)
+			}
+			return identity
+		}
+		selfCopy := func(t *testing.T, key string) *httptest.ResponseRecorder {
+			t.Helper()
+			return copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, map[string]string{
+				xhttp.AmzCopySource:        "/" + bucket + "/" + key,
+				xhttp.AmzMetadataDirective: "REPLACE",
+				"X-Amz-Meta-Self":          "replaced",
+			})
+		}
+
+		t.Run(backend+"/enabled-new-version", func(t *testing.T) {
+			client.versioning("Enabled")
+			key := "versioned-self-copy-multipart"
+			initiation, payload := createMultipart(t, key)
+			before := requireCopyObjectMetadata(t, obj, bucket, key)
+			sourceIdentity := decodeIdentity(t, before)
+			if before.VersionID == "" || before.VersionID != initiation.VersionID || sourceIdentity.VersionID != before.VersionID {
+				t.Fatalf("source version/identity mismatch: version=%q initiation=%q identity=%+v", before.VersionID, initiation.VersionID, sourceIdentity)
+			}
+			response := selfCopy(t, key)
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("versioned multipart self-copy = %d: %s", response.Code, response.Body.String())
+			}
+			responseVersion := conditionalMatchResponseHeader(response.Header(), xhttp.AmzVersionID)
+			if responseVersion == "" || responseVersion == before.VersionID || responseVersion == types.NullVersionID {
+				t.Fatalf("copy response version = %q, source=%q", responseVersion, before.VersionID)
+			}
+			after := requireCopyObjectMetadata(t, obj, bucket, key)
+			if after.VersionID != responseVersion {
+				t.Fatalf("fresh current version = %q, response=%q", after.VersionID, responseVersion)
+			}
+			if after.UserDefined["X-Amz-Meta-Self"] != "replaced" {
+				t.Fatalf("self-copy replacement metadata missing: %v", after.UserDefined)
+			}
+			if after.UserDefined[checksum.ChecksumMetadataKey] != before.UserDefined[checksum.ChecksumMetadataKey] ||
+				after.UserDefined[checksum.PartStateMetadataKey] != before.UserDefined[checksum.PartStateMetadataKey] {
+				t.Fatalf("self-copy lost multipart checksum state: before=%v after=%v", before.UserDefined, after.UserDefined)
+			}
+			identity := decodeIdentity(t, after)
+			if identity.UploadID != sourceIdentity.UploadID || identity.Bucket != bucket || identity.Object != key ||
+				identity.VersionID != responseVersion || identity.NullVersion || !identity.Initiated.Equal(sourceIdentity.Initiated) {
+				t.Fatalf("destination identity = %+v, want source upload rebound to version %q", identity, responseVersion)
+			}
+			readInfo := ifMatchBackendContents(t, obj, bucket, key, string(payload))
+			if readInfo.VersionID != responseVersion {
+				t.Fatalf("fresh read version = %q, response=%q", readInfo.VersionID, responseVersion)
+			}
+			oldVersion, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{VersionID: before.VersionID})
+			if err != nil || oldVersion.VersionID != before.VersionID || oldVersion.ETag != before.ETag {
+				t.Fatalf("source version was altered: %+v / %v", oldVersion, err)
+			}
+		})
+
+		t.Run(backend+"/suspended-null", func(t *testing.T) {
+			client.versioning("Suspended")
+			key := "null-self-copy-multipart"
+			initiation, payload := createMultipart(t, key)
+			before := requireCopyObjectMetadata(t, obj, bucket, key)
+			sourceIdentity := decodeIdentity(t, before)
+			if before.VersionID != types.NullVersionID || initiation.VersionID != types.NullVersionID || !sourceIdentity.NullVersion || sourceIdentity.VersionID != types.NullVersionID {
+				t.Fatalf("null source version/identity mismatch: version=%q initiation=%q identity=%+v", before.VersionID, initiation.VersionID, sourceIdentity)
+			}
+			response := selfCopy(t, key)
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("null multipart self-copy = %d: %s", response.Code, response.Body.String())
+			}
+			if responseVersion := conditionalMatchResponseHeader(response.Header(), xhttp.AmzVersionID); responseVersion != types.NullVersionID {
+				t.Fatalf("null copy response version = %q, want null", responseVersion)
+			}
+			after := requireCopyObjectMetadata(t, obj, bucket, key)
+			if after.VersionID != types.NullVersionID {
+				t.Fatalf("null copy fresh version = %q, want null", after.VersionID)
+			}
+			identity := decodeIdentity(t, after)
+			if identity.UploadID != sourceIdentity.UploadID || !identity.NullVersion || identity.VersionID != types.NullVersionID {
+				t.Fatalf("null destination identity = %+v, want source upload with null version", identity)
+			}
+			readInfo := ifMatchBackendContents(t, obj, bucket, key, string(payload))
+			if readInfo.VersionID != types.NullVersionID {
+				t.Fatalf("null fresh read version = %q, want null", readInfo.VersionID)
+			}
+		})
+	}, nil)
+}
+
 func TestCopyPartArbitraryRangeChecksumRecompute(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 		ctx := context.Background()
