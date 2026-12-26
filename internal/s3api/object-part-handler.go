@@ -194,12 +194,11 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var invalidVersion types.InvalidVersionID
-		var invalidArg types.InvalidArgument
-		if errors.As(err, &invalidVersion) || errors.As(err, &invalidArg) {
+		if errors.As(err, &invalidVersion) {
 			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return
 		}
-		if authCode := s3.checkGetPartAuthType(ctx, r, bucket, object, "", false, false, "", err); authCode != ErrNone {
+		if authCode := s3.checkUnknownGetPartAuthType(ctx, r, bucket, object); authCode != ErrNone {
 			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(authCode), r.URL)
 			return
 		}

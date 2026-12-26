@@ -432,6 +432,29 @@ func (s3 *Handler) checkGetPartAuthType(ctx context.Context, r *http.Request, bu
 	return s3.checkObjectReadActionsAuthType(ctx, policyRequest, bucket, object, objectTags, lookupErr, incompleteAction, incompleteAction)
 }
 
+// checkUnknownGetPartAuthType authorizes an unknown upload without assuming
+// its versioned or in-progress state. Callers must be allowed across every
+// possible upload state before receiving NoSuchUpload.
+func (s3 *Handler) checkUnknownGetPartAuthType(ctx context.Context, r *http.Request, bucket, object string) APIErrorCode {
+	request := r.WithContext(context.WithValue(r.Context(), getPartVersionContextKey{}, getPartVersion{}))
+	actions := []policy.Action{policy.GetObjectAction, policy.GetObjectVersionAction, policy.GetIncompleteUploadAction}
+	denied := false
+	for _, action := range actions {
+		result := s3.checkRequestAuthType(ctx, request, action, bucket, object)
+		if result == ErrNone {
+			continue
+		}
+		if result != ErrAccessDenied {
+			return result
+		}
+		denied = true
+	}
+	if denied {
+		return ErrAccessDenied
+	}
+	return ErrNone
+}
+
 // checkDeleteObjectItemAuthType authorizes one DeleteObjects entry using only
 // that entry's version and ETag. Strong validators require read and delete
 // permission; wildcard existence checks require only delete permission.

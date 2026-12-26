@@ -26,12 +26,18 @@ func ValidateReadIdentity(metadata map[string]string, bucket, object, uploadID, 
 	if queryVersionID != "" && queryVersionID != identity.VersionID {
 		return checksum.UploadIdentity{}, types.InvalidVersionID{Bucket: bucket, Object: object, VersionID: queryVersionID}
 	}
+	return identity, nil
+}
+
+// ValidateReadEncryption rejects stored SSE-C uploads after the caller has
+// been authorized for the resolved upload identity.
+func ValidateReadEncryption(metadata map[string]string, identity checksum.UploadIdentity, bucket, object string) error {
 	if crypto.SSEC.IsEncrypted(metadata) || crypto.SSEC.IsEncrypted(identity.Encryption) {
-		return checksum.UploadIdentity{}, types.InvalidArgument{
+		return types.InvalidArgument{
 			Bucket: bucket, Object: object, Err: errors.New("SSE-C is not supported for GetPart"),
 		}
 	}
-	return identity, nil
+	return nil
 }
 
 // DecodePartStateForRead decodes the persisted multipart checksum state when present.

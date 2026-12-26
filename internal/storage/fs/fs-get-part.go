@@ -114,6 +114,9 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 		return nil, true, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
+	if err := multipart.ValidateReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
+		return nil, true, err
+	}
 
 	partLock := fs.newMultipartPartLock(bucket, object, uploadID, partNumber)
 	ctx, err = partLock.GetRLock(ctx, fs.cfg.OperationTimeout)
@@ -234,6 +237,9 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 		return nil, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
+	if err := multipart.ValidateReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
+		return nil, err
+	}
 	if base.TransitionStatus != "" {
 		return nil, types.InvalidObjectState{Bucket: bucket, Object: object}
 	}

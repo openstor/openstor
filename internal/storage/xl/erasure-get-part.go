@@ -99,6 +99,9 @@ func (er ErasureObjects) getObjectPartInProgress(ctx context.Context, bucket, ob
 		return nil, true, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
+	if err := multipart.ValidateReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
+		return nil, true, err
+	}
 
 	var (
 		selected types.ObjectPartInfo
@@ -218,6 +221,9 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 		return nil, true, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
+	if err := multipart.ValidateReadEncryption(fi.Metadata, identity, bucket, object); err != nil {
+		return nil, true, err
+	}
 	if base.TransitionStatus != "" {
 		return nil, true, types.InvalidObjectState{Bucket: bucket, Object: object}
 	}
