@@ -523,6 +523,27 @@ func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
 			Parts: []checksum.PartChecksum{{Number: 1, Size: 8, Digest: singleRawDigest}},
 		}))
 
+		physicalSingleWhole := []types.ObjectPartInfo{{Number: 1, Size: 24, ActualSize: 24}}
+		preservedIdentity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
+			UploadID: "preserved-logical-parts-upload", Bucket: "bucket", Object: "object",
+			Initiated: time.Now().UTC().Add(-time.Hour), Completed: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		markerMismatch := objectAttributesCraftedInfo(t, physicalSingleWhole, &validMeta, &baseState)
+		markerMismatch.UserDefined[checksum.UploadIdentityMetadataKey] = preservedIdentity
+		markerMismatch.UserDefined[checksum.LogicalPartStateMetadataKey] = "marker-from-another-state"
+		add("preserved-part-state-marker-mismatch", markerMismatch)
+
+		nonconsecutiveState := checksum.PartState{Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Parts: staleNumbers}
+		preservedNonconsecutive := objectAttributesCraftedInfo(t, physicalSingleWhole, &checksum.ChecksumMetadata{
+			Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Digest: objectAttributesCompositeDigest(staleNumbers) + "-2",
+		}, &nonconsecutiveState)
+		preservedNonconsecutive.UserDefined[checksum.UploadIdentityMetadataKey] = preservedIdentity
+		preservedNonconsecutive.UserDefined[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(preservedNonconsecutive.UserDefined[checksum.PartStateMetadataKey])
+		add("preserved-part-state-nonconsecutive", preservedNonconsecutive)
+
 		infos := make(map[string]types.ObjectInfo, len(cases))
 		for _, tc := range cases {
 			infos["state-"+tc.name] = tc.info.Clone()

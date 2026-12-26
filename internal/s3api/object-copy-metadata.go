@@ -313,16 +313,19 @@ func applyCopyChecksumMetadata(metadata, source map[string]string, plan *copyChe
 			copyOrDeleteMetadata(metadata, source, checksum.ChecksumMetadataKey)
 			copyOrDeleteMetadata(metadata, source, checksum.PartStateMetadataKey)
 			copyOrDeleteMetadata(metadata, source, checksum.UploadIdentityMetadataKey)
+			copyOrDeleteMetadata(metadata, source, checksum.LogicalPartStateMetadataKey)
 			return
 		}
 		deleteMetadataFold(metadata, checksum.ChecksumMetadataKey)
 		deleteMetadataFold(metadata, checksum.PartStateMetadataKey)
+		deleteMetadataFold(metadata, checksum.LogicalPartStateMetadataKey)
 		copyOrDeleteMetadata(metadata, source, checksum.UploadIdentityMetadataKey)
 		return
 	}
 	deleteMetadataFold(metadata, checksum.ChecksumMetadataKey)
 	deleteMetadataFold(metadata, checksum.PartStateMetadataKey)
 	deleteMetadataFold(metadata, checksum.UploadIdentityMetadataKey)
+	deleteMetadataFold(metadata, checksum.LogicalPartStateMetadataKey)
 	if plan.hasFixedChecksum {
 		metadata[checksum.ChecksumMetadataKey] = plan.fixedChecksum
 	}

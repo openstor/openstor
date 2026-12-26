@@ -1,6 +1,7 @@
 package checksum
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,9 +19,20 @@ const (
 	PartStateMetadataKey = "X-OpenStor-Internal-S3-Part-Checksums-V1"
 	// UploadIdentityMetadataKey stores the stable identity of a multipart upload.
 	UploadIdentityMetadataKey = "X-OpenStor-Internal-S3-Upload-Identity-V1"
+	// LogicalPartStateMetadataKey binds logical multipart boundaries preserved
+	// across a full self-copy rewrite whose physical parts were compacted.
+	LogicalPartStateMetadataKey = "X-OpenStor-Internal-S3-Logical-Parts-V1"
 
 	metadataVersion = 1
 )
+
+// LogicalPartStateMarker binds a preserved logical part state to its exact
+// encoded metadata value so a compacted self-copy can project the original
+// boundaries while still rejecting stale or modified state.
+func LogicalPartStateMarker(encodedPartState string) string {
+	digest := sha256.Sum256([]byte(encodedPartState))
+	return base64.StdEncoding.EncodeToString(digest[:])
+}
 
 // ChecksumMetadata is the persisted checksum state of an object.
 type ChecksumMetadata struct {

@@ -19,6 +19,7 @@ import (
 	openstor "github.com/openstor/openstor-sdk/v8"
 	sdkcredentials "github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
@@ -897,6 +898,192 @@ func TestGetObjectAttributesRealMultipartProjection(t *testing.T) {
 				wantSize := int64(len(partOne) + len(partTwo))
 				if wire.ObjectSize == nil || *wire.ObjectSize != wantSize {
 					t.Fatalf("ObjectSize = %v, want %d", wire.ObjectSize, wantSize)
+				}
+			})
+		}
+	}, nil)
+}
+
+func TestGetObjectAttributesRealMultipartSelfCopyRewrite(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		savedStorageClass := testStorageClassSnapshot()
+		testSetStorageClass(storageclass.Config{
+			Standard: storageclass.StorageClass{Parity: 4},
+			RRS:      storageclass.StorageClass{Parity: 2},
+		})
+		defer testSetStorageClass(savedStorageClass)
+
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		partOne := bytes.Repeat([]byte("a"), 5*1024*1024+123)
+		partTwo := []byte("second-logical-part-payload-after-rewrite")
+		payload := append(append([]byte(nil), partOne...), partTwo...)
+		cases := []struct {
+			name       string
+			algorithm  checksum.Algorithm
+			kind       checksum.ChecksumType
+			wantType   string
+			partDigest func([]byte) string
+			rootDigest func([]byte, []byte) string
+		}{
+			{
+				name: "composite-sha256", algorithm: checksum.SHA256, kind: checksum.COMPOSITE, wantType: "COMPOSITE",
+				partDigest: func(body []byte) string {
+					digest := sha256.Sum256(body)
+					return base64.StdEncoding.EncodeToString(digest[:])
+				},
+				rootDigest: func(one, two []byte) string {
+					first := sha256.Sum256(one)
+					second := sha256.Sum256(two)
+					hasher := sha256.New()
+					_, _ = hasher.Write(first[:])
+					_, _ = hasher.Write(second[:])
+					return base64.StdEncoding.EncodeToString(hasher.Sum(nil))
+				},
+			},
+			{
+				name: "full-object-crc64nvme", algorithm: checksum.CRC64NVME, kind: checksum.FULL_OBJECT, wantType: "FULL_OBJECT",
+				partDigest: func(body []byte) string {
+					hasher := checksum.CRC64NVME.New()
+					_, _ = hasher.Write(body)
+					return base64.StdEncoding.EncodeToString(hasher.Sum(nil))
+				},
+				rootDigest: func(one, two []byte) string {
+					hasher := checksum.CRC64NVME.New()
+					_, _ = hasher.Write(one)
+					_, _ = hasher.Write(two)
+					return base64.StdEncoding.EncodeToString(hasher.Sum(nil))
+				},
+			},
+		}
+		readFresh := func(t *testing.T, key string) ([]byte, string) {
+			t.Helper()
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, conditionalMatchRequest(t, "v4", http.MethodGet, "http://openstor.test/"+bucket+"/"+key, "", credentials, nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("fresh GET %s = %d: %s", key, response.Code, response.Body.String())
+			}
+			return append([]byte(nil), response.Body.Bytes()...), conditionalMatchResponseHeader(response.Header(), xhttp.ETag)
+		}
+		for _, tc := range cases {
+			t.Run(backend+"/"+tc.name, func(t *testing.T) {
+				key := "real-multipart-self-copy-rewrite-" + tc.name + "-" + backend
+				initiation, _ := client.create(key, tc.algorithm, tc.kind, time.Time{})
+				first, _ := client.putPart(key, initiation.UploadID, 1, tc.algorithm, tc.kind, partOne)
+				second, _ := client.putPart(key, initiation.UploadID, 2, tc.algorithm, tc.kind, partTwo)
+				complete := client.complete(key, initiation.UploadID, tc.algorithm, tc.kind, []types.PartInfo{first, second}, nil)
+				if complete.Code != http.StatusOK || strings.Contains(complete.Body.String(), "<Error>") {
+					t.Fatalf("CompleteMultipartUpload = %d: %s", complete.Code, complete.Body.String())
+				}
+				before := requireCopyObjectMetadata(t, obj, bucket, key)
+				beforeVisible, _ := readFresh(t, key)
+				if !bytes.Equal(beforeVisible, payload) {
+					t.Fatalf("source GET bytes = %d, want %d", len(beforeVisible), len(payload))
+				}
+				beforeBytes, beforeVisibleETag := readFresh(t, key)
+				if !bytes.Equal(beforeBytes, payload) || beforeVisibleETag == "" {
+					t.Fatalf("source GET validator = %q bytes=%d", beforeVisibleETag, len(beforeBytes))
+				}
+				beforeData, beforeParity := copyErasureParity(t, obj, bucket, key)
+				if beforeData != 0 && (beforeData != 12 || beforeParity != 4) {
+					t.Fatalf("source parity = %d/%d, want data=12 parity=4", beforeData, beforeParity)
+				}
+
+				response := copyTestRequest(t, router, credentials, "/"+bucket+"/"+key, map[string]string{
+					xhttp.AmzCopySource:        "/" + bucket + "/" + key,
+					xhttp.AmzMetadataDirective: "REPLACE",
+					xhttp.AmzStorageClass:      storageclass.RRS,
+					"X-Amz-Meta-After":         "rewritten",
+				})
+				if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<Error>") {
+					t.Fatalf("self-copy rewrite = %d: %s", response.Code, response.Body.String())
+				}
+				after := requireCopyObjectMetadata(t, obj, bucket, key)
+				if after.ETag != before.ETag {
+					t.Fatalf("validator changed: %q -> %q", before.ETag, after.ETag)
+				}
+				for _, metadataKey := range []string{checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, checksum.UploadIdentityMetadataKey} {
+					if after.UserDefined[metadataKey] != before.UserDefined[metadataKey] {
+						t.Fatalf("self-copy rewrite lost %s: %q -> %q", metadataKey, before.UserDefined[metadataKey], after.UserDefined[metadataKey])
+					}
+				}
+				if after.UserDefined[xhttp.AmzStorageClass] != storageclass.RRS || after.UserDefined["X-Amz-Meta-After"] != "rewritten" {
+					t.Fatalf("self-copy destination metadata = %#v", after.UserDefined)
+				}
+				if backend == FSTestStr {
+					if len(after.Parts) != 0 {
+						t.Fatalf("FS full rewrite physical parts = %d, want 0", len(after.Parts))
+					}
+				} else if len(after.Parts) != 1 {
+					t.Fatalf("XL full rewrite physical parts = %d, want 1", len(after.Parts))
+				}
+				if afterData, afterParity := copyErasureParity(t, obj, bucket, key); afterData != 0 && (afterData != 14 || afterParity != 2) {
+					t.Fatalf("rewritten parity = %d/%d, want data=14 parity=2", afterData, afterParity)
+				}
+
+				response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+					objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+					credentials, objectAttributesHeaders("Checksum,ObjectParts,ObjectSize")))
+				wire := decodeObjectAttributesWire(t, response)
+				wantFirst := tc.partDigest(partOne)
+				wantSecond := tc.partDigest(partTwo)
+				wantRoot := tc.rootDigest(partOne, partTwo)
+				if wire.Checksum == nil || wire.Checksum.ChecksumType != tc.wantType {
+					t.Fatalf("root checksum = %+v, want type %s", wire.Checksum, tc.wantType)
+				}
+				var gotRoot string
+				switch tc.algorithm {
+				case checksum.SHA256:
+					gotRoot = wire.Checksum.ChecksumSHA256
+				case checksum.CRC64NVME:
+					gotRoot = wire.Checksum.ChecksumCRC64NVME
+				}
+				if gotRoot != wantRoot {
+					t.Fatalf("root digest = %q, want independently computed %q", gotRoot, wantRoot)
+				}
+				summary := wire.ObjectParts
+				if summary == nil || summary.PartsCount != 2 || summary.MaxParts != 1000 || summary.PartNumberMarker != 0 ||
+					summary.NextPartNumberMarker != 0 || summary.IsTruncated || len(summary.Parts) != 2 {
+					t.Fatalf("ObjectParts = %+v", summary)
+				}
+				for index, want := range []struct {
+					number int
+					size   int64
+					digest string
+				}{
+					{number: 1, size: int64(len(partOne)), digest: wantFirst},
+					{number: 2, size: int64(len(partTwo)), digest: wantSecond},
+				} {
+					part := summary.Parts[index]
+					if part.PartNumber != want.number || part.Size != want.size {
+						t.Fatalf("part %d = number %d size %d, want number %d logical size %d", index, part.PartNumber, part.Size, want.number, want.size)
+					}
+					switch tc.algorithm {
+					case checksum.SHA256:
+						if part.ChecksumSHA256 != want.digest {
+							t.Fatalf("part %d SHA256 = %q, want %q", want.number, part.ChecksumSHA256, want.digest)
+						}
+					case checksum.CRC64NVME:
+						if part.ChecksumCRC64NVME != want.digest {
+							t.Fatalf("part %d CRC64NVME = %q, want %q", want.number, part.ChecksumCRC64NVME, want.digest)
+						}
+					}
+				}
+				wantSize := int64(len(payload))
+				if wire.ObjectSize == nil || *wire.ObjectSize != wantSize {
+					t.Fatalf("ObjectSize = %v, want %d", wire.ObjectSize, wantSize)
+				}
+
+				afterBytes, afterVisibleETag := readFresh(t, key)
+				if !bytes.Equal(afterBytes, payload) {
+					t.Fatalf("fresh GET bytes mismatch after rewrite: %d vs %d", len(afterBytes), len(payload))
+				}
+				if afterVisibleETag != beforeVisibleETag {
+					t.Fatalf("fresh GET validator changed: %q -> %q", beforeVisibleETag, afterVisibleETag)
+				}
+				conditional := httptest.NewRecorder()
+				router.ServeHTTP(conditional, conditionalMatchRequest(t, "v4", http.MethodGet, "http://openstor.test/"+bucket+"/"+key, "", credentials, http.Header{xhttp.IfMatch: {beforeVisibleETag}}))
+				if conditional.Code != http.StatusOK || !bytes.Equal(conditional.Body.Bytes(), payload) {
+					t.Fatalf("conditional fresh GET = %d: %s", conditional.Code, conditional.Body.String())
 				}
 			})
 		}

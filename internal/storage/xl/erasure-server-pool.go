@@ -945,6 +945,11 @@ func (z *ErasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 	}
 
 	copyMetadata := types.CloneMSS(srcInfo.UserDefined)
+	if cpSrcDstSame {
+		// A full self-copy rewrite compacts the physical parts while preserving
+		// the original logical multipart boundaries and their checksum state.
+		multipart.MarkPreservedLogicalPartState(copyMetadata)
+	}
 	if !cpSrcDstSame {
 		logicalSize := multipart.LogicalCopySize(srcInfo)
 		if err = multipart.SanitizeCrossCopyMetadata(copyMetadata, dstBucket, dstObject, logicalSize, dstOpts.DestinationObjectLockMetadata); err != nil {

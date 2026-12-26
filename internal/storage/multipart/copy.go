@@ -41,9 +41,37 @@ func PreserveSelfCopyMetadata(metadata, source map[string]string) error {
 }
 
 // PreserveSelfCopyStateMetadata preserves logical object state for a full
-// self-copy whose byte representation may be rewritten.
+// self-copy whose byte representation may be rewritten. Preserved logical
+// part boundaries are rebound to the compacted destination representation.
 func PreserveSelfCopyStateMetadata(metadata, source map[string]string) error {
-	return preserveSelfCopyMetadata(metadata, source, false)
+	if err := preserveSelfCopyMetadata(metadata, source, false); err != nil {
+		return err
+	}
+	MarkPreservedLogicalPartState(metadata)
+	return nil
+}
+
+// MarkPreservedLogicalPartState records that the stored part state describes
+// logical boundaries preserved by a full self-copy rewrite even when the
+// destination storage compacts the physical object to one part or none.
+func MarkPreservedLogicalPartState(metadata map[string]string) {
+	if metadata == nil {
+		return
+	}
+	clearPreservedLogicalPartState(metadata)
+	partKey, ok := findMetadataKey(metadata, checksum.PartStateMetadataKey)
+	if !ok || metadata[partKey] == "" {
+		return
+	}
+	metadata[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(metadata[partKey])
+}
+
+func clearPreservedLogicalPartState(metadata map[string]string) {
+	for key := range metadata {
+		if strings.EqualFold(key, checksum.LogicalPartStateMetadataKey) {
+			delete(metadata, key)
+		}
+	}
 }
 
 func preserveSelfCopyMetadata(metadata, source map[string]string, preserveRepresentation bool) error {
@@ -54,6 +82,7 @@ func preserveSelfCopyMetadata(metadata, source map[string]string, preserveRepres
 		checksum.ChecksumMetadataKey,
 		checksum.PartStateMetadataKey,
 		checksum.UploadIdentityMetadataKey,
+		checksum.LogicalPartStateMetadataKey,
 	}
 	checksumGroupHandled := false
 	for _, key := range checksumGroup {
@@ -120,6 +149,7 @@ func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject 
 	if metadata == nil {
 		return nil
 	}
+	clearPreservedLogicalPartState(metadata)
 	if key, ok := findMetadataKey(metadata, checksum.UploadIdentityMetadataKey); ok {
 		identity, err := checksum.DecodeUploadIdentity(metadata[key])
 		if err != nil || !identity.Completed || identity.Bucket != dstBucket || identity.Object != dstObject {
