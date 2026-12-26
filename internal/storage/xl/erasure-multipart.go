@@ -18,6 +18,7 @@ package xl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -376,6 +377,20 @@ func (er ErasureObjects) CopyObjectPart(ctx context.Context, _, _, dstBucket, ds
 	return partInfo, nil
 }
 
+func cloneMultipartFileInfos(files []types.FileInfo) []types.FileInfo {
+	cloned := make([]types.FileInfo, len(files))
+	for i, file := range files {
+		cloned[i] = file
+		cloned[i].Metadata = types.CloneMSS(file.Metadata)
+		cloned[i].Parts = append([]types.ObjectPartInfo(nil), file.Parts...)
+		cloned[i].Erasure.Checksums = append([]types.ChecksumInfo(nil), file.Erasure.Checksums...)
+		for j := range cloned[i].Erasure.Checksums {
+			cloned[i].Erasure.Checksums[j].Hash = append([]byte(nil), file.Erasure.Checksums[j].Hash...)
+		}
+	}
+	return cloned
+}
+
 // PutObjectPart - reads incoming stream and internally erasure codes
 // them. This call is similar to single put operation but it is part
 // of the multipart transaction.
@@ -532,6 +547,7 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	if err != nil {
 		return pi, err
 	}
+	originalPartsMetadata := cloneMultipartFileInfos(partsMetadata)
 	finalizedMetadata := types.CloneMSS(fi.Metadata)
 	if finalizedMetadata == nil {
 		finalizedMetadata = make(map[string]string)
@@ -543,6 +559,7 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	fi.ModTime = types.UTCNow()
 
 	md5hex := r.MD5CurrentHexString()
+	replacingPart := ObjectPartIndex(fi.Parts, partID) != -1
 	fi.AddObjectPart(partID, md5hex, n, data.ActualSize())
 	pi = types.PartInfo{
 		PartNumber: partID, ETag: md5hex, LastModified: fi.ModTime, Size: n, ActualSize: data.ActualSize(),
@@ -551,10 +568,26 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 		return pi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
 
-	// The verified metadata is ready before the temporary bytes become visible.
+	// Preserve the previous generation until the new bytes and metadata both
+	// meet write quorum. The upload write lock hides the intermediate renames.
 	partPath := types.PathJoin(uploadIDPath, fi.DataDir, partSuffix)
+	backupID := types.MustGetUUID()
+	backupPartPath := types.PathJoin(backupID, partSuffix)
+	if replacingPart {
+		onlineDisks, err = rename(ctx, er.rt, onlineDisks, types.OpenStorMetaMultipartBucket, partPath, types.OpenStorMetaTmpBucket, backupPartPath, false, writeQuorum, nil)
+		if err != nil {
+			return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, partPath)
+		}
+		defer er.deleteObject(context.Background(), types.OpenStorMetaTmpBucket, backupID, writeQuorum)
+	}
+
 	onlineDisks, err = rename(ctx, er.rt, onlineDisks, types.OpenStorMetaTmpBucket, tmpPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil)
 	if err != nil {
+		if replacingPart {
+			if _, restoreErr := rename(ctx, er.rt, onlineDisks, types.OpenStorMetaTmpBucket, backupPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil); restoreErr != nil {
+				err = errors.Join(err, fmt.Errorf("restore previous multipart part: %w", restoreErr))
+			}
+		}
 		return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, partPath)
 	}
 
@@ -575,6 +608,18 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 
 	// Writes update `meta` format for each disk.
 	if _, err = WriteUniqueFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, partsMetadata, writeQuorum); err != nil {
+		if replacingPart {
+			var restoreErr error
+			onlineDisks, restoreErr = rename(ctx, er.rt, onlineDisks, types.OpenStorMetaTmpBucket, backupPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil)
+			if restoreErr != nil {
+				err = errors.Join(err, fmt.Errorf("restore previous multipart part: %w", restoreErr))
+			}
+		} else {
+			er.removeObjectPart(bucket, object, uploadID, fi.DataDir, partID)
+		}
+		if _, restoreErr := WriteUniqueFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, originalPartsMetadata, writeQuorum); restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("restore previous multipart metadata: %w", restoreErr))
+		}
 		return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
