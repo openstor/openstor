@@ -4,7 +4,6 @@ package xl
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -180,7 +179,7 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 		}
 	}()
 
-	versionKey, found, err := er.findCompletedUploadVersion(ctx, bucket, object, uploadID)
+	versionKey, found, err := er.findCompletedUploadVersion(ctx, bucket, object, uploadID, opts.VersionID)
 	if err != nil {
 		return nil, true, err
 	}
@@ -318,10 +317,9 @@ func completedReadVersionKey(identity checksum.UploadIdentity) string {
 	return identity.VersionID
 }
 
-func (er ErasureObjects) findCompletedUploadVersion(ctx context.Context, bucket, object, uploadID string) (string, bool, error) {
+func (er ErasureObjects) findCompletedUploadVersion(ctx context.Context, bucket, object, uploadID, requestVersionID string) (string, bool, error) {
 	path := types.PathJoin(object, XLStorageFormatFile)
-	var candidate string
-	found := false
+	candidates := make(map[string]struct{})
 	for _, disk := range er.getDisks() {
 		if disk == nil {
 			continue
@@ -346,15 +344,45 @@ func (er ErasureObjects) findCompletedUploadVersion(ctx context.Context, bucket,
 			if !identity.Completed || identity.UploadID != uploadID || identity.Bucket != bucket || identity.Object != object {
 				continue
 			}
-			key := completedReadVersionKey(identity)
-			if found && key != candidate {
-				return "", false, fmt.Errorf("multiple object versions match multipart upload %s", uploadID)
+			if !completedVersionMatchesIdentity(identity, fi) {
+				continue
 			}
-			candidate = key
-			found = true
+			candidates[completedReadVersionKey(identity)] = struct{}{}
 		}
 	}
-	return candidate, found, nil
+	if len(candidates) == 0 {
+		return "", false, nil
+	}
+	if requestVersionID != "" {
+		requested := requestVersionID
+		if requested == types.NullVersionID || requested == "" {
+			requested = types.NullVersionID
+		}
+		if _, ok := candidates[requested]; ok {
+			return requested, true, nil
+		}
+		// Keep a resolved candidate so ValidateReadIdentity reports the
+		// authoritative upload/query version conflict.
+		for key := range candidates {
+			return key, true, nil
+		}
+	}
+	if len(candidates) == 1 {
+		for key := range candidates {
+			return key, true, nil
+		}
+	}
+	currentFI, _, _, currentErr := er.getObjectFileInfo(ctx, bucket, object, types.ObjectOptions{}, false)
+	if currentErr == nil {
+		currentKey := currentFI.VersionID
+		if currentKey == "" || currentKey == types.NullVersionID {
+			currentKey = types.NullVersionID
+		}
+		if _, ok := candidates[currentKey]; ok {
+			return currentKey, true, nil
+		}
+	}
+	return "", false, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 }
 
 // GetObjectPart resolves in-progress uploads on the pool that owns the upload
