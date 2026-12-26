@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
@@ -1879,6 +1880,8 @@ func (s3 *Handler) toAPIErrorCode(ctx context.Context, err error) (apiErr APIErr
 		apiErr = ErrObjectLockInvalidHeaders
 	case objectlock.ErrMalformedXML:
 		apiErr = ErrMalformedXML
+	case multipart.ErrLegacyChecksumUnverifiable:
+		apiErr = ErrInvalidRequest
 	}
 
 	// Compression errors

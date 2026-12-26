@@ -183,6 +183,10 @@ func PopulateListPartsInfo(info *types.ListPartsInfo, metadata map[string]string
 	return nil
 }
 
+// ErrLegacyChecksumUnverifiable rejects a pre-part-state upload carrying
+// whole-object checksum metadata that cannot be derived from its parts.
+var ErrLegacyChecksumUnverifiable = errors.New("legacy multipart upload has an unverifiable whole-object checksum")
+
 // Finalize validates all selected part digests and returns the metadata updates
 // that must be committed before the object rename. Legacy uploads with neither
 // identity nor part state return committed=false and retain legacy behavior.
@@ -194,7 +198,7 @@ func Finalize(metadata map[string]string, bucket, object, uploadID string, parts
 	encodedState := metadata[checksum.PartStateMetadataKey]
 	if !identityFound && encodedState == "" {
 		if metadata[checksum.ChecksumMetadataKey] != "" {
-			return nil, false, errors.New("legacy multipart upload has an unverifiable whole-object checksum")
+			return nil, false, ErrLegacyChecksumUnverifiable
 		}
 		return nil, false, nil
 	}
