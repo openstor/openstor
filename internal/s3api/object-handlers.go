@@ -839,6 +839,14 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
 		return
 	}
+	if cpSrcDstSame && srcInfo.TransitionStatus != "" && copyChecksumPlan.recompute &&
+		dstOpts.Versioned && !(dstOpts.VersionID != "" && srcOpts.VersionID == dstOpts.VersionID) {
+		// XL versioned self-copies of transitioned versions create an
+		// independent destination instead of a version-only reference. Keep the
+		// source stream for that full rewrite rather than pre-consuming it on a
+		// metadata-only path.
+		copyChecksumPlan.fullRewrite = true
+	}
 	var copyFinalizer *copyChecksumFinalizer
 	if copyChecksumPlan.recompute {
 		copyFinalizer, checksumCode = newCopyChecksumFinalizer(dstBucket, dstObject, copyChecksumPlan.algorithm, copyChecksumPlan.expectedDigest, actualSize, copyChecksumPlan.writePartState, copyChecksumPlan.recomputePartSizes)
