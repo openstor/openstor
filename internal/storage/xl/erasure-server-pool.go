@@ -936,7 +936,7 @@ func (z *ErasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 		// as a special case look for if the source object is not legacy
 		// from older format, for older format we will rewrite them as
 		// newer using PutObject() - this is an optimization to save space
-		if dstOpts.Versioned && srcOpts.VersionID != dstOpts.VersionID && srcInfo.TransitionStatus == "" {
+		if dstOpts.Versioned && srcInfo.TransitionStatus == "" {
 			// CopyObject optimization where we don't create an entire copy
 			// of the content, instead we add a reference.
 			srcInfo.VersionOnly = true
