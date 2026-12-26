@@ -324,9 +324,11 @@ func BindUploadIdentityVersion(metadata map[string]string, bucket, object, versi
 // may already have rewritten for the destination. Negative means metadata
 // describes an encrypted representation whose physical size differs.
 func LogicalCopySize(info types.ObjectInfo) int64 {
+	readerSize := int64(-1)
 	if info.PutObjReader != nil {
-		if size := info.PutObjReader.ActualSize(); size >= 0 {
-			return size
+		readerSize = info.PutObjReader.ActualSize()
+		if readerSize > 0 {
+			return readerSize
 		}
 	}
 	if raw := copyMetadataValueFold(info.UserDefined, types.ReservedMetadataPrefix+"actual-size"); raw != "" {
@@ -335,11 +337,19 @@ func LogicalCopySize(info types.ObjectInfo) int64 {
 		}
 		return -1
 	}
+	encrypted := false
 	for key := range info.UserDefined {
 		lower := strings.ToLower(key)
 		if strings.Contains(lower, "server-side-encryption") || strings.Contains(lower, "encrypted-multipart") {
-			return -1
+			encrypted = true
+			break
 		}
+	}
+	if encrypted {
+		if readerSize == 0 && info.Size == 0 {
+			return 0
+		}
+		return -1
 	}
 	return info.Size
 }
