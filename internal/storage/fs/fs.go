@@ -203,6 +203,11 @@ func (fs *FSObjects) NewNSLock(bucket string, objects ...string) storagelock.RWL
 	return fs.nsMutex.NewNSLock(nil, bucket, objects...)
 }
 
+// NewObjectNSLock returns the namespace lock for the selected object version.
+func (fs *FSObjects) NewObjectNSLock(_ context.Context, bucket, object string, _ types.ObjectOptions) (storagelock.RWLocker, error) {
+	return fs.NewNSLock(bucket, object), nil
+}
+
 // SetDriveCounts no-op
 func (fs *FSObjects) SetDriveCounts() []int {
 	return nil

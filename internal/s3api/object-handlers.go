@@ -3403,8 +3403,13 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// Keep authorization, the selected version read, and the metadata write in
-	// one per-version transaction. Lower layers must not reacquire this lock.
-	lock := objectAPI.NewNSLock(bucket, object)
+	// one per-version transaction on the owning pool/set. Lower layers must not
+	// reacquire this lock.
+	lock, err := objectAPI.NewObjectNSLock(ctx, bucket, object, opts)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
 	ctx, err = lock.GetLock(ctx, api.Config.OperationTimeout)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)

@@ -106,6 +106,7 @@ type BackendMetrics struct {
 type ObjectLayer interface {
 	// Locking operations on object.
 	NewNSLock(bucket string, objects ...string) lock.RWLocker
+	NewObjectNSLock(ctx context.Context, bucket, object string, opts ObjectOptions) (lock.RWLocker, error)
 
 	// Storage operations.
 	Shutdown(context.Context) error

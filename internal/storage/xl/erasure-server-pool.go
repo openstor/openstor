@@ -131,6 +131,21 @@ func (z *ErasureServerPools) NewNSLock(bucket string, objects ...string) storage
 	return z.ServerPools[0].NewNSLock(bucket, objects...)
 }
 
+// NewObjectNSLock returns the namespace lock for the pool and hashed set that
+// owns the selected object version. The lock key matches the encoded storage
+// object name used by normal read and write operations.
+func (z *ErasureServerPools) NewObjectNSLock(ctx context.Context, bucket, object string, opts types.ObjectOptions) (storagelock.RWLocker, error) {
+	object = types.EncodeDirObject(object)
+	if z.SinglePool() {
+		return z.ServerPools[0].NewNSLock(bucket, object), nil
+	}
+	idx, err := z.getPoolIdxExistingWithOpts(ctx, bucket, object, types.ObjectOptions{NoLock: true, VersionID: opts.VersionID})
+	if err != nil {
+		return nil, err
+	}
+	return z.ServerPools[idx].NewNSLock(bucket, object), nil
+}
+
 // GetDisksID will return disks by their ID.
 func (z *ErasureServerPools) GetDisksID(ids ...string) []types.StorageAPI {
 	idMap := make(map[string]struct{})

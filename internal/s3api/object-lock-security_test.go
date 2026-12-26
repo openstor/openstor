@@ -427,6 +427,14 @@ func (l *objectLockSecurityTrackingLayer) NewNSLock(bucket string, objects ...st
 	return &objectLockSecurityTrackingLocker{locker: l.ObjectLayer.NewNSLock(bucket, objects...), owner: l}
 }
 
+func (l *objectLockSecurityTrackingLayer) NewObjectNSLock(ctx context.Context, bucket, object string, opts types.ObjectOptions) (storagelock.RWLocker, error) {
+	locker, err := l.ObjectLayer.NewObjectNSLock(ctx, bucket, object, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &objectLockSecurityTrackingLocker{locker: locker, owner: l}, nil
+}
+
 func (l *objectLockSecurityTrackingLayer) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 	l.getNoLock.Store(opts.NoLock)
 	if l.active.Load() > 0 {
