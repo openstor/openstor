@@ -62,3 +62,18 @@ type DeleteObjectsRequest struct {
 	// List of objects to be deleted
 	Objects []types.ObjectToDelete `xml:"Object"`
 }
+
+// objectAttributesSelection is the validated x-amz-object-attributes bitmask.
+type objectAttributesSelection uint8
+
+const (
+	objectAttributeETag objectAttributesSelection = 1 << iota
+	objectAttributeChecksum
+	objectAttributeObjectParts
+	objectAttributeStorageClass
+	objectAttributeObjectSize
+)
+
+func (s objectAttributesSelection) has(attribute objectAttributesSelection) bool {
+	return s&attribute != 0
+}

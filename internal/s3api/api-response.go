@@ -173,6 +173,59 @@ type Part struct {
 	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
 }
 
+// GetObjectAttributesResponse is the GetObjectAttributes wire response.
+// Unrequested fields remain absent through omits.
+type GetObjectAttributesResponse struct {
+	XMLName xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ GetObjectAttributesResponse" json:"-"`
+
+	ETag         string                       `xml:"ETag,omitempty"`
+	Checksum     *GetObjectAttributesChecksum `xml:"Checksum,omitempty"`
+	ObjectParts  *GetObjectAttributesParts    `xml:"ObjectParts,omitempty"`
+	ObjectSize   *int64                       `xml:"ObjectSize,omitempty"`
+	StorageClass string                       `xml:"StorageClass,omitempty"`
+}
+
+// GetObjectAttributesChecksum is the stored additional checksum state.
+type GetObjectAttributesChecksum struct {
+	ChecksumCRC32     string `xml:"ChecksumCRC32,omitempty"`
+	ChecksumCRC32C    string `xml:"ChecksumCRC32C,omitempty"`
+	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
+	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
+	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
+	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
+	ChecksumType      string `xml:"ChecksumType,omitempty"`
+}
+
+// GetObjectAttributesParts carries completed multipart part attributes.
+type GetObjectAttributesParts struct {
+	PartsCount           int                       `xml:"PartsCount"`
+	PartNumberMarker     int                       `xml:"PartNumberMarker"`
+	NextPartNumberMarker int                       `xml:"NextPartNumberMarker"`
+	MaxParts             int                       `xml:"MaxParts"`
+	IsTruncated          bool                      `xml:"IsTruncated"`
+	Parts                []GetObjectAttributesPart `xml:"Part,omitempty"`
+}
+
+// GetObjectAttributesPart carries one part's number, logical size and checksum.
+type GetObjectAttributesPart struct {
+	PartNumber        int    `xml:"PartNumber"`
+	Size              int64  `xml:"Size"`
+	ChecksumCRC32     string `xml:"ChecksumCRC32,omitempty"`
+	ChecksumCRC32C    string `xml:"ChecksumCRC32C,omitempty"`
+	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
+	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
+	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
+	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
+}
+
 // ListPartsResponse - format for list parts response.
 type ListPartsResponse struct {
 	XMLName xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ ListPartsResult" json:"-"`

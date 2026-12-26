@@ -158,6 +158,7 @@ func (s3 *Handler) objectS3APIRules(api *Handler) []RouteRule {
 		s3.s3Route([]string{http.MethodDelete}, "deleteobjecttagging", true, api.DeleteObjectTaggingHandler, s3.qm("tagging", ""), nil),
 		s3.s3Route([]string{http.MethodGet}, "getobjectretention", false, api.GetObjectRetentionHandler, s3.qm("retention", ""), nil),
 		s3.s3Route([]string{http.MethodGet}, "getobjectlegalhold", false, api.GetObjectLegalHoldHandler, s3.qm("legal-hold", ""), nil),
+		s3.s3Route([]string{http.MethodGet}, "getobjectattributes", true, api.GetObjectAttributesHandler, s3.qm("attributes", ""), nil),
 		s3.s3RouteStream([]string{http.MethodGet}, "getobject", true, api.GetObjectHandler, nil, nil),
 		s3.s3Route([]string{http.MethodPut}, "copyobject", false, api.CopyObjectHandler, nil,
 			map[string]*regexp.Regexp{xhttp.AmzCopySource: fiberAmzCopySourceRegex}),

@@ -33,6 +33,12 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 )
 
+const (
+	amzObjectAttributes = "X-Amz-Object-Attributes"
+	amzMaxParts         = "X-Amz-Max-Parts"
+	amzPartNumberMarker = "X-Amz-Part-Number-Marker"
+)
+
 // Returns a hexadecimal representation of time at the
 // time response is sent to the client.
 func (s3 *Handler) mustGetRequestID(t time.Time) string {

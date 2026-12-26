@@ -1,0 +1,907 @@
+// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+
+package s3api
+
+import (
+	"bytes"
+	"context"
+	"crypto/md5"
+	"encoding/base64"
+	"encoding/xml"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	openstor "github.com/openstor/openstor-sdk/v8"
+	sdkcredentials "github.com/openstor/openstor-sdk/v8/pkg/credentials"
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
+	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor/pkg/s3/checksum"
+)
+
+const (
+	attributesHeaderName = "X-Amz-Object-Attributes"
+	maxPartsHeaderName   = "X-Amz-Max-Parts"
+	partMarkerHeaderName = "X-Amz-Part-Number-Marker"
+)
+
+type objectAttributesWire struct {
+	XMLName      xml.Name                      `xml:"GetObjectAttributesResponse"`
+	ETag         string                        `xml:"ETag"`
+	Checksum     *objectAttributesChecksumWire `xml:"Checksum"`
+	ObjectParts  *objectAttributesPartsWire    `xml:"ObjectParts"`
+	StorageClass string                        `xml:"StorageClass"`
+	ObjectSize   *int64                        `xml:"ObjectSize"`
+}
+
+type objectAttributesChecksumWire struct {
+	ChecksumCRC32     string `xml:"ChecksumCRC32"`
+	ChecksumCRC32C    string `xml:"ChecksumCRC32C"`
+	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME"`
+	ChecksumSHA1      string `xml:"ChecksumSHA1"`
+	ChecksumSHA256    string `xml:"ChecksumSHA256"`
+	ChecksumSHA512    string `xml:"ChecksumSHA512"`
+	ChecksumMD5       string `xml:"ChecksumMD5"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128"`
+	ChecksumType      string `xml:"ChecksumType"`
+}
+
+type objectAttributesPartsWire struct {
+	PartsCount           int                        `xml:"PartsCount"`
+	PartNumberMarker     int                        `xml:"PartNumberMarker"`
+	NextPartNumberMarker int                        `xml:"NextPartNumberMarker"`
+	MaxParts             int                        `xml:"MaxParts"`
+	IsTruncated          bool                       `xml:"IsTruncated"`
+	Parts                []objectAttributesPartWire `xml:"Part"`
+}
+
+type objectAttributesPartWire struct {
+	PartNumber        int    `xml:"PartNumber"`
+	Size              int64  `xml:"Size"`
+	ChecksumCRC32     string `xml:"ChecksumCRC32"`
+	ChecksumCRC32C    string `xml:"ChecksumCRC32C"`
+	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME"`
+	ChecksumSHA1      string `xml:"ChecksumSHA1"`
+	ChecksumSHA256    string `xml:"ChecksumSHA256"`
+	ChecksumSHA512    string `xml:"ChecksumSHA512"`
+	ChecksumMD5       string `xml:"ChecksumMD5"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128"`
+}
+
+func objectAttributesTarget(bucket, key string, query url.Values) string {
+	return makeTestTargetURL("", bucket, key, query)
+}
+
+func objectAttributesQuery(key string, versionID string) url.Values {
+	values := url.Values{}
+	values.Set("attributes", "")
+	if versionID != "" {
+		values.Set("versionId", versionID)
+	}
+	return values
+}
+
+func objectAttributesRequest(t *testing.T, target string, credentials auth.Credentials, headers http.Header) *http.Request {
+	t.Helper()
+	req, err := newTestRequest(http.MethodGet, target, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	if credentials.AccessKey != "" {
+		if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return req
+}
+
+func objectAttributesHeaders(attributes string) http.Header {
+	return http.Header{attributesHeaderName: {attributes}}
+}
+
+func serveObjectAttributes(t *testing.T, router http.Handler, req *http.Request) *httptest.ResponseRecorder {
+	t.Helper()
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, req)
+	return response
+}
+
+func objectAttributesHeaderValue(header http.Header, name string) string {
+	for key, values := range header {
+		if strings.EqualFold(key, name) {
+			return strings.Join(values, ",")
+		}
+	}
+	return ""
+}
+
+func decodeObjectAttributesWire(t *testing.T, response *httptest.ResponseRecorder) objectAttributesWire {
+	t.Helper()
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	if got := objectAttributesHeaderValue(response.Header(), xhttp.ETag); got != "" {
+		t.Fatalf("GetObjectAttributes emitted HTTP ETag %q", got)
+	}
+	var wire objectAttributesWire
+	if err := xml.Unmarshal(response.Body.Bytes(), &wire); err != nil {
+		t.Fatalf("decode attributes XML %q: %v", response.Body.String(), err)
+	}
+	if wire.XMLName.Local != "GetObjectAttributesResponse" {
+		t.Fatalf("attributes root = %q", wire.XMLName.Local)
+	}
+	return wire
+}
+
+func objectAttributesErrorCode(t *testing.T, response *httptest.ResponseRecorder) string {
+	t.Helper()
+	var apiError APIErrorResponse
+	if err := xml.Unmarshal(response.Body.Bytes(), &apiError); err != nil {
+		t.Fatalf("decode error response %q: %v", response.Body.String(), err)
+	}
+	return apiError.Code
+}
+
+func assertObjectAttributesDeniedHeaders(t *testing.T, response *httptest.ResponseRecorder) {
+	t.Helper()
+	for _, header := range []string{xhttp.LastModified, xhttp.ETag, xhttp.AmzVersionID, xhttp.AmzDeleteMarker} {
+		if value := objectAttributesHeaderValue(response.Header(), header); value != "" {
+			t.Fatalf("denied attributes response leaked %s=%q", header, value)
+		}
+	}
+}
+
+func putObjectAttributesFixture(t *testing.T, router http.Handler, bucket string, credentials auth.Credentials, key string, payload []byte) string {
+	t.Helper()
+	h := checksum.SHA256.New()
+	_, _ = h.Write(payload)
+	digest := base64.StdEncoding.EncodeToString(h.Sum(nil))
+	req := objectChecksumWriteRequest(t, getPutObjectURL("", bucket, key), payload, credentials, map[string]string{
+		"x-amz-sdk-checksum-algorithm": "SHA256",
+		"x-amz-checksum-sha256":        digest,
+	})
+	response := serveObjectAttributes(t, router, req)
+	if response.Code != http.StatusOK {
+		t.Fatalf("PutObject status = %d: %s", response.Code, response.Body.String())
+	}
+	return digest
+}
+
+func TestGetObjectAttributesWireAndSDK(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		payload := []byte("attributes-payload")
+		key := "attributes-wire"
+		digest := putObjectAttributesFixture(t, router, bucket, credentials, key, payload)
+		info, err := obj.GetObjectInfo(context.Background(), bucket, key, types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+			credentials, objectAttributesHeaders("ETag,Checksum,ObjectParts,StorageClass,ObjectSize")))
+		wire := decodeObjectAttributesWire(t, response)
+		if wire.ETag != info.ETag {
+			t.Fatalf("XML ETag = %q, want %q", wire.ETag, info.ETag)
+		}
+		if wire.Checksum == nil || wire.Checksum.ChecksumSHA256 != digest || wire.Checksum.ChecksumType != "FULL_OBJECT" {
+			t.Fatalf("Checksum = %+v, want SHA256 %q FULL_OBJECT", wire.Checksum, digest)
+		}
+		if wire.ObjectSize == nil || *wire.ObjectSize != int64(len(payload)) {
+			t.Fatalf("ObjectSize = %v, want %d", wire.ObjectSize, len(payload))
+		}
+		if wire.StorageClass != "STANDARD" {
+			t.Fatalf("StorageClass = %q, want STANDARD", wire.StorageClass)
+		}
+		if wire.ObjectParts == nil || wire.ObjectParts.PartsCount != len(info.Parts) {
+			t.Fatalf("ObjectParts = %+v, want PartsCount %d", wire.ObjectParts, len(info.Parts))
+		}
+		if got, want := objectAttributesHeaderValue(response.Header(), xhttp.LastModified), info.ModTime.UTC().Format(http.TimeFormat); got != want {
+			t.Fatalf("Last-Modified = %q, want %q", got, want)
+		}
+		if got := objectAttributesHeaderValue(response.Header(), xhttp.ETag); got != "" {
+			t.Fatalf("HTTP ETag = %q, must be absent", got)
+		}
+		if got := objectAttributesHeaderValue(response.Header(), xhttp.AmzVersionID); got != "" {
+			t.Fatalf("unversioned response returned VersionId %q", got)
+		}
+		if got := objectAttributesHeaderValue(response.Header(), xhttp.AmzDeleteMarker); got != "" {
+			t.Fatalf("non-delete-marker response returned delete marker header %q", got)
+		}
+		if got := objectAttributesHeaderValue(response.Header(), xhttp.ContentType); got != string(MimeXML) {
+			t.Fatalf("Content-Type = %q, want %q", got, MimeXML)
+		}
+		body := response.Body.String()
+		for _, leaked := range []string{"X-OpenStor-Internal", "x-openstor-internal", checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, checksum.UploadIdentityMetadataKey} {
+			if strings.Contains(body, leaked) {
+				t.Fatalf("attributes XML leaked internal state %q: %s", leaked, body)
+			}
+		}
+
+		for _, tc := range []struct {
+			name      string
+			selection string
+			present   []string
+			absent    []string
+		}{
+			{
+				name: "etag-only", selection: "ETag",
+				present: []string{"<ETag>"},
+				absent:  []string{"<Checksum>", "<ObjectParts>", "<StorageClass>", "<ObjectSize>"},
+			},
+			{
+				name: "size-only", selection: "ObjectSize",
+				present: []string{"<ObjectSize>18</ObjectSize>"},
+				absent:  []string{"<ETag>", "<Checksum>", "<ObjectParts>", "<StorageClass>"},
+			},
+			{
+				name: "checksum-only", selection: "Checksum",
+				present: []string{"<Checksum>"},
+				absent:  []string{"<ETag>", "<ObjectParts>", "<StorageClass>", "<ObjectSize>"},
+			},
+			{
+				name: "storage-class-only", selection: "StorageClass",
+				present: []string{"<StorageClass>STANDARD</StorageClass>"},
+				absent:  []string{"<ETag>", "<Checksum>", "<ObjectParts>", "<ObjectSize>"},
+			},
+		} {
+			t.Run(backend+"/"+tc.name, func(t *testing.T) {
+				response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+					objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+					credentials, objectAttributesHeaders(tc.selection)))
+				_ = decodeObjectAttributesWire(t, response)
+				body := response.Body.String()
+				for _, fragment := range tc.present {
+					if !strings.Contains(body, fragment) {
+						t.Fatalf("selection %q missing %q: %s", tc.selection, fragment, body)
+					}
+				}
+				for _, fragment := range tc.absent {
+					if strings.Contains(body, fragment) {
+						t.Fatalf("selection %q returned unrequested %q: %s", tc.selection, fragment, body)
+					}
+				}
+			})
+		}
+
+		t.Run(backend+"/sdk-decoder", func(t *testing.T) {
+			server := httptest.NewServer(router)
+			defer server.Close()
+			client, err := openstor.New(strings.TrimPrefix(server.URL, "http://"), &openstor.Options{
+				Creds:        sdkcredentials.NewStaticV4(credentials.AccessKey, credentials.SecretKey, ""),
+				Secure:       false,
+				Region:       "us-east-1",
+				BucketLookup: openstor.BucketLookupPath,
+				MaxRetries:   1,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := client.GetObjectAttributes(context.Background(), bucket, key, openstor.ObjectAttributesOptions{})
+			if err != nil {
+				t.Fatalf("SDK GetObjectAttributes failed: %v", err)
+			}
+			if got.ETag != info.ETag || got.ObjectSize != len(payload) || got.StorageClass != "STANDARD" {
+				t.Fatalf("SDK attributes = %+v", got)
+			}
+			if !got.LastModified.UTC().Equal(info.ModTime.UTC().Truncate(time.Second)) {
+				t.Fatalf("SDK LastModified = %s, want %s", got.LastModified, info.ModTime.UTC().Truncate(time.Second))
+			}
+			if got.Checksum.ChecksumSHA256 != digest || got.Checksum.ChecksumType != "FULL_OBJECT" {
+				t.Fatalf("SDK checksum = %+v", got.Checksum)
+			}
+		})
+	}, nil)
+}
+
+func TestGetObjectAttributesHeaderValidation(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(_ types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		key := "attributes-validation"
+		putObjectAttributesFixture(t, router, bucket, credentials, key, []byte("validation-payload-value"))
+		tests := []struct {
+			name    string
+			headers http.Header
+		}{
+			{name: "missing", headers: nil},
+			{name: "empty", headers: http.Header{attributesHeaderName: {""}}},
+			{name: "empty-token", headers: http.Header{attributesHeaderName: {"ETag,,ObjectSize"}}},
+			{name: "trailing-empty-token", headers: http.Header{attributesHeaderName: {"ETag,"}}},
+			{name: "unknown", headers: http.Header{attributesHeaderName: {"ETag,Bogus"}}},
+			{name: "wrong-case", headers: http.Header{attributesHeaderName: {"etag"}}},
+			{name: "duplicate-same-line", headers: http.Header{attributesHeaderName: {"ETag,ObjectSize,ETag"}}},
+			{name: "duplicate-lines", headers: http.Header{attributesHeaderName: {"ETag", "ObjectSize", "ETag"}}},
+			{name: "duplicate-empty-lines", headers: http.Header{attributesHeaderName: {"ETag", ""}}},
+		}
+		for _, tc := range tests {
+			t.Run(backend+"/"+tc.name, func(t *testing.T) {
+				response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+					objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+					credentials, tc.headers))
+				if response.Code != http.StatusBadRequest || objectAttributesErrorCode(t, response) != "InvalidArgument" {
+					t.Fatalf("status/code = %d/%s, want 400/InvalidArgument: %s",
+						response.Code, objectAttributesErrorCode(t, response), response.Body.String())
+				}
+				if got := objectAttributesHeaderValue(response.Header(), xhttp.ETag); got != "" {
+					t.Fatalf("validation failure emitted HTTP ETag %q", got)
+				}
+				if strings.Contains(response.Body.String(), "validation-payload-value") {
+					t.Fatalf("validation failure fell through to object content: %s", response.Body.String())
+				}
+			})
+		}
+
+		t.Run(backend+"/valid-list", func(t *testing.T) {
+			response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, objectAttributesHeaders("ETag,ObjectSize")))
+			wire := decodeObjectAttributesWire(t, response)
+			if wire.ETag == "" || wire.ObjectSize == nil || *wire.ObjectSize != int64(len("validation-payload-value")) {
+				t.Fatalf("valid selection decoded = %+v", wire)
+			}
+		})
+	}, nil)
+}
+
+func TestGetObjectAttributesNoAdditionalChecksum(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		ctx := context.Background()
+		key := "attributes-legacy"
+		payload := []byte("legacy-without-checksum")
+		if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		info, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if encoded := info.UserDefined[checksum.ChecksumMetadataKey]; encoded != "" {
+			t.Fatalf("legacy fixture unexpectedly has checksum metadata %q", encoded)
+		}
+		response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+			credentials, objectAttributesHeaders("ETag,Checksum,ObjectParts,ObjectSize")))
+		wire := decodeObjectAttributesWire(t, response)
+		if wire.ETag != info.ETag {
+			t.Fatalf("ETag = %q, want %q", wire.ETag, info.ETag)
+		}
+		if wire.Checksum != nil {
+			t.Fatalf("legacy object invented checksum metadata: %+v", wire.Checksum)
+		}
+		if wire.ObjectParts == nil || wire.ObjectParts.PartsCount != len(info.Parts) {
+			t.Fatalf("ObjectParts = %+v, want count %d", wire.ObjectParts, len(info.Parts))
+		}
+		if len(wire.ObjectParts.Parts) != 0 || strings.Contains(response.Body.String(), "<Part>") {
+			t.Fatalf("legacy object returned invented Part entries: %s", response.Body.String())
+		}
+	}, nil)
+}
+
+func TestGetObjectAttributesAuthorization(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		key := "attributes-auth"
+		payload := []byte("authorization-object")
+		putObjectAttributesFixture(t, router, bucket, credentials, key, payload)
+
+		tests := []struct {
+			name        string
+			allow, deny []string
+			want        int
+		}{
+			{name: "both-actions", allow: []string{"s3:GetObject", "s3:GetObjectAttributes"}, want: http.StatusOK},
+			{name: "missing-attributes", allow: []string{"s3:GetObject"}, want: http.StatusForbidden},
+			{name: "missing-read", allow: []string{"s3:GetObjectAttributes"}, want: http.StatusForbidden},
+			{name: "version-actions-not-current", allow: []string{"s3:GetObjectVersion", "s3:GetObjectVersionAttributes"}, want: http.StatusForbidden},
+			{name: "explicit-deny-attributes", allow: []string{"s3:GetObject", "s3:GetObjectAttributes"}, deny: []string{"s3:GetObjectAttributes"}, want: http.StatusForbidden},
+		}
+		for _, anonymous := range []bool{false, true} {
+			for index, tc := range tests {
+				t.Run(backend+"/anonymous-"+boolString(anonymous)+"/"+tc.name, func(t *testing.T) {
+					document := modernDeleteItemDocument(t, bucket, tc.allow, tc.deny, "", anonymous)
+					if anonymous {
+						if err := globalBucketMetadataSys.Update(bucket, bucketPolicyConfig, []byte(document)); err != nil {
+							t.Fatal(err)
+						}
+						response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+							objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+							auth.Credentials{}, objectAttributesHeaders("ETag,Checksum,ObjectSize")))
+						if response.Code != tc.want {
+							t.Fatalf("status = %d, want %d: %s", response.Code, tc.want, response.Body.String())
+						}
+						if tc.want == http.StatusOK {
+							_ = decodeObjectAttributesWire(t, response)
+						} else {
+							assertObjectAttributesDeniedHeaders(t, response)
+							if objectAttributesErrorCode(t, response) != "AccessDenied" {
+								t.Fatalf("error = %s", response.Body.String())
+							}
+						}
+						return
+					}
+					user := consoleReviewUser(t, obj, "attrs-auth-"+backend+"-"+boolString(anonymous)+"-"+tc.name, document)
+					response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+						objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+						user, objectAttributesHeaders("ETag,Checksum,ObjectSize")))
+					if response.Code != tc.want {
+						t.Fatalf("status = %d, want %d: %s", response.Code, tc.want, response.Body.String())
+					}
+					if tc.want == http.StatusOK {
+						_ = decodeObjectAttributesWire(t, response)
+					} else {
+						assertObjectAttributesDeniedHeaders(t, response)
+						if objectAttributesErrorCode(t, response) != "AccessDenied" {
+							t.Fatalf("error = %s", response.Body.String())
+						}
+					}
+				})
+				_ = index
+			}
+		}
+
+		for _, anonymous := range []bool{false, true} {
+			for _, tc := range []struct {
+				name       string
+				listBucket bool
+				want       int
+				code       string
+			}{
+				{name: "without-list", want: http.StatusForbidden, code: "AccessDenied"},
+				{name: "with-list", listBucket: true, want: http.StatusNotFound, code: "NoSuchKey"},
+			} {
+				t.Run(backend+"/missing/anonymous-"+boolString(anonymous)+"/"+tc.name, func(t *testing.T) {
+					actions := []string{"s3:GetObject", "s3:GetObjectAttributes"}
+					document := modernDeleteItemDocument(t, bucket, actions, nil, "", anonymous)
+					if tc.listBucket {
+						document = modernWithListBucket(document, bucket, anonymous)
+					}
+					var response *httptest.ResponseRecorder
+					if anonymous {
+						if err := globalBucketMetadataSys.Update(bucket, bucketPolicyConfig, []byte(document)); err != nil {
+							t.Fatal(err)
+						}
+						response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+							objectAttributesTarget(bucket, "missing-"+boolString(anonymous), objectAttributesQuery("missing", "")),
+							auth.Credentials{}, objectAttributesHeaders("ETag")))
+					} else {
+						user := consoleReviewUser(t, obj, "attrs-missing-"+backend+"-"+boolString(anonymous)+"-"+tc.name, document)
+						response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+							objectAttributesTarget(bucket, "missing-"+boolString(anonymous), objectAttributesQuery("missing", "")),
+							user, objectAttributesHeaders("ETag")))
+					}
+					if response.Code != tc.want || objectAttributesErrorCode(t, response) != tc.code {
+						t.Fatalf("status/code = %d/%s, want %d/%s: %s",
+							response.Code, objectAttributesErrorCode(t, response), tc.want, tc.code, response.Body.String())
+					}
+					assertObjectAttributesDeniedHeaders(t, response)
+				})
+			}
+		}
+
+		t.Run(backend+"/stored-tag-condition", func(t *testing.T) {
+			document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectAttributes"],"Resource":["arn:aws:s3:::` + bucket + `/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`
+			user := consoleReviewUser(t, obj, "attrs-stored-tags-"+backend, document)
+			for _, tag := range []string{"prod", "dev"} {
+				objectKey := "attributes-tag-" + tag
+				req := objectChecksumWriteRequest(t, getPutObjectURL("", bucket, objectKey), []byte("tagged"), credentials, map[string]string{
+					xhttp.AmzObjectTagging: "environment=" + tag,
+				})
+				if response := serveObjectAttributes(t, router, req); response.Code != http.StatusOK {
+					t.Fatalf("PutObject tag=%s status %d: %s", tag, response.Code, response.Body.String())
+				}
+			}
+			allowed := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, "attributes-tag-prod", objectAttributesQuery("attributes-tag-prod", "")),
+				user, objectAttributesHeaders("ETag,ObjectParts")))
+			_ = decodeObjectAttributesWire(t, allowed)
+			denied := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, "attributes-tag-dev", objectAttributesQuery("attributes-tag-dev", "")),
+				user, objectAttributesHeaders("ETag,ObjectParts")))
+			if denied.Code != http.StatusForbidden || objectAttributesErrorCode(t, denied) != "AccessDenied" {
+				t.Fatalf("stored-tag denial = %d/%s: %s", denied.Code, objectAttributesErrorCode(t, denied), denied.Body.String())
+			}
+			assertObjectAttributesDeniedHeaders(t, denied)
+		})
+	}, nil)
+}
+
+func boolString(value bool) string {
+	if value {
+		return "true"
+	}
+	return "false"
+}
+
+type objectAttributesStubLayer struct {
+	types.ObjectLayer
+	getObjectInfo func(context.Context, string, string, types.ObjectOptions) (types.ObjectInfo, error)
+}
+
+func (l *objectAttributesStubLayer) GetObjectInfo(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+	if l.getObjectInfo != nil {
+		return l.getObjectInfo(ctx, bucket, object, opts)
+	}
+	return l.ObjectLayer.GetObjectInfo(ctx, bucket, object, opts)
+}
+
+func useObjectAttributesLayer(t *testing.T, layer types.ObjectLayer) {
+	t.Helper()
+	saved := newObjectLayerFn()
+	setObjectLayer(layer)
+	t.Cleanup(func() { setObjectLayer(saved) })
+}
+
+func enableObjectAttributesVersioning(t *testing.T, bucket string) {
+	t.Helper()
+	configuration := []byte(`<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>`)
+	if err := globalBucketMetadataSys.Update(bucket, bucketVersioningConfig, configuration); err != nil {
+		metadata := bucketpkg.NewBucketMetadata(bucket)
+		metadata.VersioningConfigXML = configuration
+		testBucketMetadataMap(globalBucketMetadataSys)[bucket] = metadata
+	}
+}
+
+func TestGetObjectAttributesVersionAuthorizationAndHeaders(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		const currentVersion = "11111111-1111-4111-8111-111111111111"
+		const historicalVersion = "22222222-2222-4222-8222-222222222222"
+		modified := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+		enableObjectAttributesVersioning(t, bucket)
+		layer := &objectAttributesStubLayer{
+			ObjectLayer: obj,
+			getObjectInfo: func(_ context.Context, requestBucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+				if requestBucket != bucket || object != "versioned-attributes" {
+					return types.ObjectInfo{}, types.ObjectNotFound{Bucket: requestBucket, Object: object}
+				}
+				info := types.ObjectInfo{
+					Bucket: bucket, Name: object, ETag: "versioned-etag", Size: 9, ModTime: modified,
+					StorageClass: "STANDARD", VersionID: currentVersion, IsLatest: true,
+					UserDefined: map[string]string{}, Parts: []types.ObjectPartInfo{{Number: 1, Size: 9, ActualSize: 9}},
+				}
+				switch opts.VersionID {
+				case "":
+				case historicalVersion:
+					info.VersionID = historicalVersion
+					info.IsLatest = false
+				case types.NullVersionID:
+					info.VersionID = types.NullVersionID
+					info.IsLatest = false
+				default:
+					return types.ObjectInfo{}, types.VersionNotFound{Bucket: bucket, Object: object, VersionID: opts.VersionID}
+				}
+				return info, nil
+			},
+		}
+		useObjectAttributesLayer(t, layer)
+
+		const key = "versioned-attributes"
+		for _, anonymous := range []bool{false, true} {
+			tests := []struct {
+				name        string
+				versionID   string
+				allow, deny []string
+				want        int
+				wantVersion string
+			}{
+				{name: "current-both", allow: []string{"s3:GetObject", "s3:GetObjectAttributes"}, want: http.StatusOK, wantVersion: currentVersion},
+				{name: "current-version-actions", allow: []string{"s3:GetObjectVersion", "s3:GetObjectVersionAttributes"}, want: http.StatusForbidden},
+				{name: "uuid-both", versionID: historicalVersion, allow: []string{"s3:GetObjectVersion", "s3:GetObjectVersionAttributes"}, want: http.StatusOK, wantVersion: historicalVersion},
+				{name: "uuid-current-actions", versionID: historicalVersion, allow: []string{"s3:GetObject", "s3:GetObjectAttributes"}, want: http.StatusForbidden},
+				{name: "uuid-missing-attributes", versionID: historicalVersion, allow: []string{"s3:GetObjectVersion"}, want: http.StatusForbidden},
+				{name: "uuid-mixed-actions", versionID: historicalVersion, allow: []string{"s3:GetObjectVersion", "s3:GetObjectAttributes"}, want: http.StatusForbidden},
+				{name: "null-both", versionID: types.NullVersionID, allow: []string{"s3:GetObjectVersion", "s3:GetObjectVersionAttributes"}, want: http.StatusOK, wantVersion: types.NullVersionID},
+				{name: "null-missing-version-attributes", versionID: types.NullVersionID, allow: []string{"s3:GetObjectVersion", "s3:GetObjectAttributes"}, want: http.StatusForbidden},
+				{name: "null-current-actions", versionID: types.NullVersionID, allow: []string{"s3:GetObject", "s3:GetObjectAttributes"}, want: http.StatusForbidden},
+				{name: "uuid-explicit-version-attributes-deny", versionID: historicalVersion, allow: []string{"s3:GetObjectVersion", "s3:GetObjectVersionAttributes"}, deny: []string{"s3:GetObjectVersionAttributes"}, want: http.StatusForbidden},
+			}
+			for _, tc := range tests {
+				t.Run(backend+"/anonymous-"+boolString(anonymous)+"/"+tc.name, func(t *testing.T) {
+					document := modernDeleteItemDocument(t, bucket, tc.allow, tc.deny, "", anonymous)
+					query := objectAttributesQuery(key, tc.versionID)
+					var response *httptest.ResponseRecorder
+					if anonymous {
+						if err := globalBucketMetadataSys.Update(bucket, bucketPolicyConfig, []byte(document)); err != nil {
+							t.Fatal(err)
+						}
+						response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+							objectAttributesTarget(bucket, key, query), auth.Credentials{}, objectAttributesHeaders("ETag,ObjectSize")))
+					} else {
+						user := consoleReviewUser(t, obj, "attrs-version-"+backend+"-"+boolString(anonymous)+"-"+tc.name, document)
+						response = serveObjectAttributes(t, router, objectAttributesRequest(t,
+							objectAttributesTarget(bucket, key, query), user, objectAttributesHeaders("ETag,ObjectSize")))
+					}
+					if response.Code != tc.want {
+						t.Fatalf("status = %d, want %d: %s", response.Code, tc.want, response.Body.String())
+					}
+					if tc.want != http.StatusOK {
+						assertObjectAttributesDeniedHeaders(t, response)
+						if objectAttributesErrorCode(t, response) != "AccessDenied" {
+							t.Fatalf("error = %s", response.Body.String())
+						}
+						return
+					}
+					wire := decodeObjectAttributesWire(t, response)
+					if wire.ETag != "versioned-etag" || wire.ObjectSize == nil || *wire.ObjectSize != 9 {
+						t.Fatalf("attributes = %+v", wire)
+					}
+					if got := objectAttributesHeaderValue(response.Header(), xhttp.AmzVersionID); got != tc.wantVersion {
+						t.Fatalf("VersionId = %q, want %q", got, tc.wantVersion)
+					}
+					if got, want := objectAttributesHeaderValue(response.Header(), xhttp.LastModified), modified.Format(http.TimeFormat); got != want {
+						t.Fatalf("Last-Modified = %q, want %q", got, want)
+					}
+				})
+			}
+		}
+	}, nil)
+}
+
+func TestGetObjectAttributesDeleteMarkers(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		const markerVersion = "33333333-3333-4333-8333-333333333333"
+		modified := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+		enableObjectAttributesVersioning(t, bucket)
+		layer := &objectAttributesStubLayer{
+			ObjectLayer: obj,
+			getObjectInfo: func(_ context.Context, requestBucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+				if requestBucket != bucket || object != "delete-marker-attributes" {
+					return types.ObjectInfo{}, types.ObjectNotFound{Bucket: requestBucket, Object: object}
+				}
+				marker := types.ObjectInfo{
+					Bucket: bucket, Name: object, VersionID: markerVersion, DeleteMarker: true,
+					ModTime: modified, Size: 0, StorageClass: "STANDARD", UserDefined: map[string]string{},
+				}
+				if opts.VersionID == "" || opts.VersionID == markerVersion {
+					if opts.VersionID == "" {
+						return marker, types.ObjectNotFound{Bucket: bucket, Object: object}
+					}
+					return marker, types.MethodNotAllowed{Bucket: bucket, Object: object}
+				}
+				return types.ObjectInfo{}, types.ObjectNotFound{Bucket: bucket, Object: object}
+			},
+		}
+		useObjectAttributesLayer(t, layer)
+
+		key := "delete-marker-attributes"
+		current := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+			credentials, objectAttributesHeaders("ETag")))
+		if current.Code != http.StatusNotFound || objectAttributesErrorCode(t, current) != "NoSuchKey" {
+			t.Fatalf("current delete marker = %d/%s: %s", current.Code, objectAttributesErrorCode(t, current), current.Body.String())
+		}
+		if got := objectAttributesHeaderValue(current.Header(), xhttp.AmzDeleteMarker); got != "true" {
+			t.Fatalf("current delete marker header = %q, want true", got)
+		}
+		if got := objectAttributesHeaderValue(current.Header(), xhttp.AmzVersionID); got != markerVersion {
+			t.Fatalf("current delete marker VersionId = %q, want %q", got, markerVersion)
+		}
+		if got, want := objectAttributesHeaderValue(current.Header(), xhttp.LastModified), modified.Format(http.TimeFormat); got != want {
+			t.Fatalf("current delete marker Last-Modified = %q, want %q", got, want)
+		}
+		if got := objectAttributesHeaderValue(current.Header(), xhttp.ETag); got != "" {
+			t.Fatalf("delete marker emitted HTTP ETag %q", got)
+		}
+
+		explicit := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, markerVersion)),
+			credentials, objectAttributesHeaders("ETag")))
+		if explicit.Code != http.StatusMethodNotAllowed || objectAttributesErrorCode(t, explicit) != "MethodNotAllowed" {
+			t.Fatalf("explicit delete marker = %d/%s: %s", explicit.Code, objectAttributesErrorCode(t, explicit), explicit.Body.String())
+		}
+		if got := objectAttributesHeaderValue(explicit.Header(), xhttp.AmzDeleteMarker); got != "true" {
+			t.Fatalf("explicit delete marker header = %q, want true", got)
+		}
+		if got := objectAttributesHeaderValue(explicit.Header(), xhttp.AmzVersionID); got != markerVersion {
+			t.Fatalf("explicit delete marker VersionId = %q, want %q", got, markerVersion)
+		}
+		if got := objectAttributesHeaderValue(explicit.Header(), xhttp.ETag); got != "" {
+			t.Fatalf("explicit delete marker emitted HTTP ETag %q", got)
+		}
+
+		// A missing key without ListBucket permission still hides the object
+		// error and must not disclose delete-marker headers.
+		document := modernDeleteItemDocument(t, bucket, []string{"s3:GetObject", "s3:GetObjectAttributes"}, nil, "", false)
+		user := consoleReviewUser(t, obj, "attrs-dm-nolist-"+backend, document)
+		hidden := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+			user, objectAttributesHeaders("ETag")))
+		if hidden.Code != http.StatusForbidden || objectAttributesErrorCode(t, hidden) != "AccessDenied" {
+			t.Fatalf("delete marker without ListBucket = %d/%s: %s", hidden.Code, objectAttributesErrorCode(t, hidden), hidden.Body.String())
+		}
+		assertObjectAttributesDeniedHeaders(t, hidden)
+	}, nil)
+}
+
+func TestGetObjectAttributesRealVersionedDeleteMarker(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return
+		}
+		ctx := context.Background()
+		client := multipartVersionClient{t: t, router: router, credentials: credentials, bucket: bucket}
+		enableObjectAttributesVersioning(t, bucket)
+		key := "real-versioned-attributes"
+		initiation, _ := client.create(key, checksum.SHA256, checksum.COMPOSITE, time.Time{})
+		part, _ := client.putPart(key, initiation.UploadID, 1, checksum.SHA256, checksum.COMPOSITE, []byte("123456789"))
+		complete := client.complete(key, initiation.UploadID, checksum.SHA256, checksum.COMPOSITE, []types.PartInfo{part}, nil)
+		if complete.Code != http.StatusOK {
+			t.Fatalf("complete status = %d: %s", complete.Code, complete.Body.String())
+		}
+		info, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		objAttrs := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+			credentials, objectAttributesHeaders("ETag,ObjectSize")))
+		wire := decodeObjectAttributesWire(t, objAttrs)
+		gotVersion := objectAttributesHeaderValue(objAttrs.Header(), xhttp.AmzVersionID)
+		if wire.ETag != info.ETag || gotVersion != initiation.VersionID {
+			t.Fatalf("versioned attributes = %+v version %q, want %q", wire, gotVersion, initiation.VersionID)
+		}
+
+		marker, err := obj.DeleteObject(ctx, bucket, key, types.ObjectOptions{Versioned: true})
+		if err != nil || !marker.DeleteMarker || marker.VersionID == "" {
+			t.Fatalf("create delete marker = %+v, %v", marker, err)
+		}
+		current := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+			credentials, objectAttributesHeaders("ETag")))
+		if current.Code != http.StatusNotFound || objectAttributesErrorCode(t, current) != "NoSuchKey" {
+			t.Fatalf("current delete marker = %d/%s: %s", current.Code, objectAttributesErrorCode(t, current), current.Body.String())
+		}
+		if objectAttributesHeaderValue(current.Header(), xhttp.AmzDeleteMarker) != "true" ||
+			objectAttributesHeaderValue(current.Header(), xhttp.AmzVersionID) != marker.VersionID {
+			t.Fatalf("current delete marker headers = %v", current.Header())
+		}
+		explicitMarker := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, marker.VersionID)),
+			credentials, objectAttributesHeaders("ETag")))
+		if explicitMarker.Code != http.StatusMethodNotAllowed || objectAttributesErrorCode(t, explicitMarker) != "MethodNotAllowed" {
+			t.Fatalf("explicit delete marker = %d/%s: %s", explicitMarker.Code, objectAttributesErrorCode(t, explicitMarker), explicitMarker.Body.String())
+		}
+		if objectAttributesHeaderValue(explicitMarker.Header(), xhttp.AmzDeleteMarker) != "true" ||
+			objectAttributesHeaderValue(explicitMarker.Header(), xhttp.AmzVersionID) != marker.VersionID {
+			t.Fatalf("explicit delete marker headers = %v", explicitMarker.Header())
+		}
+		oldVersion := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, initiation.VersionID)),
+			credentials, objectAttributesHeaders("ETag,ObjectSize")))
+		oldWire := decodeObjectAttributesWire(t, oldVersion)
+		if oldWire.ETag != info.ETag || objectAttributesHeaderValue(oldVersion.Header(), xhttp.AmzVersionID) != initiation.VersionID {
+			t.Fatalf("historical version attributes = %+v, header %q", oldWire, objectAttributesHeaderValue(oldVersion.Header(), xhttp.AmzVersionID))
+		}
+	}, nil)
+}
+
+func TestGetObjectAttributesSSEC(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(_ types.ObjectLayer, backend, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		key := "attributes-ssec"
+		payload := []byte("ssec-attributes-payload")
+		customerKey := bytes.Repeat([]byte{0x5a}, 32)
+		keySum := md5.Sum(customerKey)
+		ssecHeaders := http.Header{
+			xhttp.AmzServerSideEncryptionCustomerAlgorithm: {xhttp.AmzEncryptionAES},
+			xhttp.AmzServerSideEncryptionCustomerKey:       {base64.StdEncoding.EncodeToString(customerKey)},
+			xhttp.AmzServerSideEncryptionCustomerKeyMD5:    {base64.StdEncoding.EncodeToString(keySum[:])},
+		}
+		putHeaders := make(map[string]string, len(ssecHeaders))
+		for name, values := range ssecHeaders {
+			putHeaders[name] = values[0]
+		}
+		put := objectChecksumWriteRequest(t, getPutObjectURL("", bucket, key), payload, credentials, putHeaders)
+		if response := serveObjectAttributes(t, router, put); response.Code != http.StatusOK {
+			t.Fatalf("SSE-C PutObject status = %d: %s", response.Code, response.Body.String())
+		}
+
+		headers := ssecHeaders.Clone()
+		headers.Set(attributesHeaderName, "ETag,Checksum,ObjectSize")
+		response := serveObjectAttributes(t, router, objectAttributesRequest(t,
+			objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+			credentials, headers))
+		wire := decodeObjectAttributesWire(t, response)
+		if wire.ETag == "" || len(wire.ETag) != 32 {
+			t.Fatalf("SSE-C decrypted ETag = %q, want 32 hex chars", wire.ETag)
+		}
+		if wire.ObjectSize == nil || *wire.ObjectSize != int64(len(payload)) {
+			t.Fatalf("SSE-C ObjectSize = %v, want %d", wire.ObjectSize, len(payload))
+		}
+		if wire.Checksum == nil || wire.Checksum.ChecksumCRC64NVME == "" || wire.Checksum.ChecksumType != "FULL_OBJECT" {
+			t.Fatalf("SSE-C checksum = %+v", wire.Checksum)
+		}
+		if worker := objectAttributesHeaderValue(response.Header(), xhttp.AmzServerSideEncryptionCustomerAlgorithm); worker != xhttp.AmzEncryptionAES {
+			t.Fatalf("SSE-C response algorithm = %q", worker)
+		}
+		if objectAttributesHeaderValue(response.Header(), xhttp.AmzServerSideEncryptionCustomerKeyMD5) != base64.StdEncoding.EncodeToString(keySum[:]) {
+			t.Fatalf("SSE-C response key MD5 = %q", objectAttributesHeaderValue(response.Header(), xhttp.AmzServerSideEncryptionCustomerKeyMD5))
+		}
+
+		t.Run(backend+"/missing-key", func(t *testing.T) {
+			missing := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, objectAttributesHeaders("ETag,ObjectSize")))
+			if missing.Code != http.StatusBadRequest || objectAttributesErrorCode(t, missing) != "InvalidRequest" {
+				t.Fatalf("missing SSE-C key = %d/%s: %s", missing.Code, objectAttributesErrorCode(t, missing), missing.Body.String())
+			}
+			assertObjectAttributesDeniedHeaders(t, missing)
+			if strings.Contains(missing.Body.String(), string(payload)) {
+				t.Fatal("missing SSE-C key fell through to object content")
+			}
+		})
+
+		t.Run(backend+"/wrong-key", func(t *testing.T) {
+			wrongKey := bytes.Repeat([]byte{0x6b}, 32)
+			wrongSum := md5.Sum(wrongKey)
+			headers := http.Header{
+				xhttp.AmzServerSideEncryptionCustomerAlgorithm: {xhttp.AmzEncryptionAES},
+				xhttp.AmzServerSideEncryptionCustomerKey:       {base64.StdEncoding.EncodeToString(wrongKey)},
+				xhttp.AmzServerSideEncryptionCustomerKeyMD5:    {base64.StdEncoding.EncodeToString(wrongSum[:])},
+				attributesHeaderName:                           {"ETag,ObjectSize"},
+			}
+			wrong := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, headers))
+			if wrong.Code != http.StatusForbidden || objectAttributesErrorCode(t, wrong) != "AccessDenied" {
+				t.Fatalf("wrong SSE-C key = %d/%s: %s", wrong.Code, objectAttributesErrorCode(t, wrong), wrong.Body.String())
+			}
+			assertObjectAttributesDeniedHeaders(t, wrong)
+		})
+
+		t.Run(backend+"/malformed-key", func(t *testing.T) {
+			headers := ssecHeaders.Clone()
+			headers.Set(attributesHeaderName, "ETag")
+			headers.Set(xhttp.AmzServerSideEncryptionCustomerKeyMD5, base64.StdEncoding.EncodeToString(make([]byte, 16)))
+			malformed := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, headers))
+			if malformed.Code != http.StatusBadRequest || objectAttributesErrorCode(t, malformed) != "InvalidArgument" {
+				t.Fatalf("malformed SSE-C key = %d/%s: %s", malformed.Code, objectAttributesErrorCode(t, malformed), malformed.Body.String())
+			}
+			assertObjectAttributesDeniedHeaders(t, malformed)
+		})
+
+		t.Run(backend+"/unsupported-kms", func(t *testing.T) {
+			headers := ssecHeaders.Clone()
+			headers.Del(xhttp.AmzServerSideEncryptionCustomerAlgorithm)
+			headers.Del(xhttp.AmzServerSideEncryptionCustomerKey)
+			headers.Del(xhttp.AmzServerSideEncryptionCustomerKeyMD5)
+			headers.Set(xhttp.AmzServerSideEncryption, "aws:kms")
+			headers.Set(attributesHeaderName, "ETag")
+			unsupported := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
+				credentials, headers))
+			if unsupported.Code != http.StatusNotImplemented || objectAttributesErrorCode(t, unsupported) != "NotImplemented" {
+				t.Fatalf("unsupported KMS = %d/%s: %s", unsupported.Code, objectAttributesErrorCode(t, unsupported), unsupported.Body.String())
+			}
+			assertObjectAttributesDeniedHeaders(t, unsupported)
+		})
+
+		t.Run(backend+"/ssec-on-plaintext", func(t *testing.T) {
+			plainKey := "attributes-plain"
+			if response := serveObjectAttributes(t, router, objectChecksumWriteRequest(t, getPutObjectURL("", bucket, plainKey), []byte("plain"), credentials, nil)); response.Code != http.StatusOK {
+				t.Fatalf("plain PutObject = %d: %s", response.Code, response.Body.String())
+			}
+			headers := ssecHeaders.Clone()
+			headers.Set(attributesHeaderName, "ETag")
+			plain := serveObjectAttributes(t, router, objectAttributesRequest(t,
+				objectAttributesTarget(bucket, plainKey, objectAttributesQuery(plainKey, "")),
+				credentials, headers))
+			if plain.Code != http.StatusBadRequest || objectAttributesErrorCode(t, plain) != "InvalidRequest" {
+				t.Fatalf("SSE-C on plaintext = %d/%s: %s", plain.Code, objectAttributesErrorCode(t, plain), plain.Body.String())
+			}
+			assertObjectAttributesDeniedHeaders(t, plain)
+		})
+	}, nil)
+}
