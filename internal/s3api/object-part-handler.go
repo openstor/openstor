@@ -27,6 +27,27 @@ func getPartChecksumEnabled(header http.Header) bool {
 	return len(values) == 1 && strings.EqualFold(values[0], "ENABLED")
 }
 
+func getPartHeaderObjectInfo(objInfo types.ObjectInfo) types.ObjectInfo {
+	raw := copyMetadataValue(objInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size")
+	if raw == "" {
+		return objInfo
+	}
+	logicalSize, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || logicalSize < 0 {
+		return objInfo
+	}
+	headerInfo := objInfo
+	headerInfo.Size = logicalSize
+	headerInfo.UserDefined = make(map[string]string)
+	for key, value := range objInfo.UserDefined {
+		if strings.HasPrefix(strings.ToLower(key), types.ReservedMetadataPrefixLower) {
+			continue
+		}
+		headerInfo.UserDefined[key] = value
+	}
+	return headerInfo
+}
+
 func getGetPartChecksumHeaders(objInfo types.ObjectInfo, partNumber int) (map[string]string, error) {
 	raw := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey)
 	if raw == "" {
@@ -213,7 +234,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err = s3.setObjectHeaders(w, objInfo, rs, opts); err != nil {
+	if err = s3.setObjectHeaders(w, getPartHeaderObjectInfo(objInfo), rs, opts); err != nil {
 		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}

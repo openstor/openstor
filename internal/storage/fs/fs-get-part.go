@@ -266,7 +266,7 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 				checksumPart = item
 				logicalOffset = offset
 				found = true
-				part = types.ObjectPartInfo{ETag: base.ETag, Number: item.Number, Size: item.Size, ActualSize: item.Size}
+				part = multipart.LogicalPartGeometry(base, item, base.ETag)
 				break
 			}
 			offset += item.Size
@@ -290,6 +290,7 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 	}
 
 	partInfo := multipart.PartObjectInfoForRead(base, identity, part, base.ModTime)
+	partInfo.Size = part.ActualSize
 	// Keep the full part checksum state on the object metadata for response headers.
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {
 		return nil, types.PreConditionFailed{}

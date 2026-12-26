@@ -251,7 +251,7 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 				checksumPart = item
 				logicalOffset = offset
 				partFound = true
-				selected = types.ObjectPartInfo{ETag: base.ETag, Number: item.Number, Size: item.Size, ActualSize: item.Size}
+				selected = multipart.LogicalPartGeometry(base, item, base.ETag)
 				break
 			}
 			offset += item.Size
@@ -275,6 +275,7 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 	}
 
 	partInfo := multipart.PartObjectInfoForRead(base, identity, selected, base.ModTime)
+	partInfo.Size = selected.ActualSize
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {
 		return nil, true, types.PreConditionFailed{}
 	}

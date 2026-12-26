@@ -127,6 +127,23 @@ func RemovePartChecksum(metadata map[string]string, partNumber int) error {
 	return nil
 }
 
+// LogicalPartGeometry describes one logical part preserved across a compacted
+// self-copy rewrite. Encrypted objects use the standalone encrypted size of the
+// logical part so size calculation never interprets logical plaintext as an
+// encrypted physical length.
+func LogicalPartGeometry(base types.ObjectInfo, item checksum.PartChecksum, etag string) types.ObjectPartInfo {
+	part := types.ObjectPartInfo{
+		ETag:       etag,
+		Number:     item.Number,
+		Size:       item.Size,
+		ActualSize: item.Size,
+	}
+	if _, encrypted := crypto.IsEncrypted(base.UserDefined); encrypted {
+		part.Size = crypto.EncryptedSize(types.ObjectInfo{Size: item.Size})
+	}
+	return part
+}
+
 // PartObjectInfoForRead builds the selected part's logical ObjectInfo and
 // retains encryption/compression and internal identity metadata for the HTTP
 // reader while exposing only the selected part's header identity.
@@ -137,6 +154,12 @@ func PartObjectInfoForRead(base types.ObjectInfo, identity checksum.UploadIdenti
 		info.UserDefined = make(map[string]string)
 	}
 	info.UserDefined[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(part.ActualSize, 10)
+	if _, encrypted := crypto.IsEncrypted(info.UserDefined); encrypted {
+		// The selected part is described as its own encrypted multipart part so
+		// decryption size validation uses the part geometry, never the whole
+		// compacted object representation.
+		info.UserDefined[crypto.MetaMultipart] = ""
+	}
 	info.Parts = []types.ObjectPartInfo{part}
 	info.ETag = part.ETag
 	info.VersionID = identity.VersionID
