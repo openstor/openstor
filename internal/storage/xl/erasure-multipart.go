@@ -573,19 +573,44 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	partPath := types.PathJoin(uploadIDPath, fi.DataDir, partSuffix)
 	backupID := types.MustGetUUID()
 	backupPartPath := types.PathJoin(backupID, partSuffix)
+	var replacementDisks []types.StorageAPI
+	cleanupBackup := false
 	if replacingPart {
 		onlineDisks, err = rename(ctx, er.rt, onlineDisks, types.OpenStorMetaMultipartBucket, partPath, types.OpenStorMetaTmpBucket, backupPartPath, false, writeQuorum, nil)
 		if err != nil {
 			return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, partPath)
 		}
-		defer er.deleteObject(context.Background(), types.OpenStorMetaTmpBucket, backupID, writeQuorum)
+		// Keep every disk holding the previous generation in the backup path;
+		// a failed data rename returns only its successful subset as online.
+		replacementDisks = append([]types.StorageAPI(nil), onlineDisks...)
+		defer func() {
+			if cleanupBackup {
+				_ = er.deleteObject(context.Background(), types.OpenStorMetaTmpBucket, backupID, writeQuorum)
+			}
+		}()
+	}
+
+	restorePreviousPart := func(restoreMetadata bool, metadataDisks []types.StorageAPI) error {
+		if restoreMetadata {
+			// Restore original metadata before consuming the backup bytes so a
+			// metadata restoration failure leaves the previous generation
+			// recoverable at backupPartPath.
+			if _, restoreErr := WriteUniqueFileInfo(ctx, metadataDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, originalPartsMetadata, writeQuorum); restoreErr != nil {
+				return fmt.Errorf("restore previous multipart metadata: %w", restoreErr)
+			}
+		}
+		if _, restoreErr := rename(ctx, er.rt, replacementDisks, types.OpenStorMetaTmpBucket, backupPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil); restoreErr != nil {
+			return fmt.Errorf("restore previous multipart part: %w", restoreErr)
+		}
+		cleanupBackup = true
+		return nil
 	}
 
 	onlineDisks, err = rename(ctx, er.rt, onlineDisks, types.OpenStorMetaTmpBucket, tmpPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil)
 	if err != nil {
 		if replacingPart {
-			if _, restoreErr := rename(ctx, er.rt, onlineDisks, types.OpenStorMetaTmpBucket, backupPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil); restoreErr != nil {
-				err = errors.Join(err, fmt.Errorf("restore previous multipart part: %w", restoreErr))
+			if restoreErr := restorePreviousPart(false, nil); restoreErr != nil {
+				err = errors.Join(err, restoreErr)
 			}
 		}
 		return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, partPath)
@@ -609,20 +634,19 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	// Writes update `meta` format for each disk.
 	if _, err = WriteUniqueFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, partsMetadata, writeQuorum); err != nil {
 		if replacingPart {
-			var restoreErr error
-			onlineDisks, restoreErr = rename(ctx, er.rt, onlineDisks, types.OpenStorMetaTmpBucket, backupPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil)
-			if restoreErr != nil {
-				err = errors.Join(err, fmt.Errorf("restore previous multipart part: %w", restoreErr))
+			if restoreErr := restorePreviousPart(true, onlineDisks); restoreErr != nil {
+				err = errors.Join(err, restoreErr)
 			}
 		} else {
 			er.removeObjectPart(bucket, object, uploadID, fi.DataDir, partID)
-		}
-		if _, restoreErr := WriteUniqueFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, originalPartsMetadata, writeQuorum); restoreErr != nil {
-			err = errors.Join(err, fmt.Errorf("restore previous multipart metadata: %w", restoreErr))
+			if _, restoreErr := WriteUniqueFileInfo(ctx, onlineDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, originalPartsMetadata, writeQuorum); restoreErr != nil {
+				err = errors.Join(err, fmt.Errorf("restore previous multipart metadata: %w", restoreErr))
+			}
 		}
 		return pi, types.ToObjectErr(err, types.OpenStorMetaMultipartBucket, uploadIDPath)
 	}
 
+	cleanupBackup = true
 	online = countOnlineDisks(onlineDisks)
 	return pi, nil
 }
