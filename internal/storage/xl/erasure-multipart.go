@@ -377,6 +377,35 @@ func (er ErasureObjects) CopyObjectPart(ctx context.Context, _, _, dstBucket, ds
 	return partInfo, nil
 }
 
+func multipartReplacementBackupID(uploadIDPath string) string {
+	return types.SHA256Hex([]byte("multipart-replacement:" + uploadIDPath))
+}
+
+// multipartReplacementBackupExists reports whether a previous part generation
+// is still staged in temporary storage. The upload lock prevents observing an
+// in-progress replacement, so any remaining backup quarantines the upload
+// until an operator restores a consistent generation or discards the upload.
+func (er ErasureObjects) multipartReplacementBackupExists(ctx context.Context, disks []types.StorageAPI, uploadIDPath string) (bool, error) {
+	backupID := multipartReplacementBackupID(uploadIDPath)
+	ignored := []error{types.ErrFileNotFound, types.ErrVolumeNotFound, types.ErrDiskNotFound}
+	for _, disk := range disks {
+		if disk == nil {
+			continue
+		}
+		entries, err := disk.ListDir(ctx, types.OpenStorMetaTmpBucket, backupID, -1)
+		if err != nil {
+			if types.IsErr(err, ignored...) {
+				continue
+			}
+			return false, err
+		}
+		if len(entries) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func cloneMultipartFileInfos(files []types.FileInfo) []types.FileInfo {
 	cloned := make([]types.FileInfo, len(files))
 	for i, file := range files {
@@ -547,6 +576,11 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	if err != nil {
 		return pi, err
 	}
+	if quarantined, checkErr := er.multipartReplacementBackupExists(ctx, storageDisks, uploadIDPath); checkErr != nil {
+		return pi, types.ToObjectErr(checkErr, bucket, object, uploadID)
+	} else if quarantined {
+		return pi, types.ToObjectErr(fmt.Errorf("multipart upload has an unresolved replacement backup: %w", types.ErrFileCorrupt), bucket, object, uploadID)
+	}
 	originalPartsMetadata := cloneMultipartFileInfos(partsMetadata)
 	finalizedMetadata := types.CloneMSS(fi.Metadata)
 	if finalizedMetadata == nil {
@@ -571,7 +605,7 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	// Preserve the previous generation until the new bytes and metadata both
 	// meet write quorum. The upload write lock hides the intermediate renames.
 	partPath := types.PathJoin(uploadIDPath, fi.DataDir, partSuffix)
-	backupID := types.MustGetUUID()
+	backupID := multipartReplacementBackupID(uploadIDPath)
 	backupPartPath := types.PathJoin(backupID, partSuffix)
 	var replacementDisks []types.StorageAPI
 	cleanupBackup := false
@@ -593,14 +627,26 @@ func (er ErasureObjects) PutObjectPart(ctx context.Context, bucket, object, uplo
 	restorePreviousPart := func(restoreMetadata bool, metadataDisks []types.StorageAPI) error {
 		if restoreMetadata {
 			// Restore original metadata before consuming the backup bytes so a
-			// metadata restoration failure leaves the previous generation
-			// recoverable at backupPartPath.
-			if _, restoreErr := WriteUniqueFileInfo(ctx, metadataDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, originalPartsMetadata, writeQuorum); restoreErr != nil {
+			// metadata restoration failure leaves the backup as the durable
+			// quarantine marker instead of exposing old metadata with new bytes.
+			restoredDisks, restoreErr := WriteUniqueFileInfo(ctx, metadataDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, originalPartsMetadata, writeQuorum)
+			if restoreErr != nil {
 				return fmt.Errorf("restore previous multipart metadata: %w", restoreErr)
 			}
+			for index, disk := range metadataDisks {
+				if disk != nil && (index >= len(restoredDisks) || restoredDisks[index] == nil) {
+					return fmt.Errorf("restore previous multipart metadata: incomplete disk restoration")
+				}
+			}
 		}
-		if _, restoreErr := rename(ctx, er.rt, replacementDisks, types.OpenStorMetaTmpBucket, backupPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil); restoreErr != nil {
+		restoredDisks, restoreErr := rename(ctx, er.rt, replacementDisks, types.OpenStorMetaTmpBucket, backupPartPath, types.OpenStorMetaMultipartBucket, partPath, false, writeQuorum, nil)
+		if restoreErr != nil {
 			return fmt.Errorf("restore previous multipart part: %w", restoreErr)
+		}
+		for index, disk := range replacementDisks {
+			if disk != nil && (index >= len(restoredDisks) || restoredDisks[index] == nil) {
+				return fmt.Errorf("restore previous multipart part: incomplete disk restoration")
+			}
 		}
 		cleanupBackup = true
 		return nil
@@ -852,6 +898,11 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	uploadIDPath := er.getUploadIDDir(bucket, object, uploadID)
 
 	storageDisks := er.getDisks()
+	if quarantined, checkErr := er.multipartReplacementBackupExists(ctx, storageDisks, uploadIDPath); checkErr != nil {
+		return oi, types.ToObjectErr(checkErr, bucket, object, uploadID)
+	} else if quarantined {
+		return oi, types.ToObjectErr(fmt.Errorf("multipart upload has an unresolved replacement backup: %w", types.ErrFileCorrupt), bucket, object, uploadID)
+	}
 
 	// Read metadata associated with the object from all disks.
 	partsMetadata, errs := ReadAllFileInfo(ctx, storageDisks, types.OpenStorMetaMultipartBucket, uploadIDPath, "", false)
