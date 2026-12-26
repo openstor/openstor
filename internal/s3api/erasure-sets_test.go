@@ -17,7 +17,9 @@
 package s3api
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,6 +29,36 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 )
+
+func TestErasureDeleteObjectsRequiresRuntime(t *testing.T) {
+	skipIfWindowsErasureExec(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	obj, fsDirs, err := prepareErasure(ctx, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = obj.Shutdown(context.Background())
+		removeRoots(fsDirs)
+	})
+	const bucketName = "nil-runtime-delete-lock"
+	if err := obj.MakeBucketWithLocation(ctx, bucketName, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	pools := obj.(*xl.ErasureServerPools)
+	if _, err := pools.ServerPools[0].PutObject(ctx, bucketName, "locked-needs-runtime",
+		mustGetPutObjReader(t, bytes.NewReader([]byte("abcd")), 4, "", ""), types.ObjectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	sets := pools.ServerPools[0]
+	manual := &xl.ErasureSets{Sets: []*xl.ErasureObjects{sets.Sets[0]}, DistributionAlgo: "CRCMOD"}
+	_, errs := manual.DeleteObjects(ctx, bucketName, []types.ObjectToDelete{{ObjectName: "locked-needs-runtime"}}, types.ObjectOptions{})
+	if len(errs) != 1 || !errors.Is(errs[0], types.ErrServerNotInitialized) {
+		t.Fatalf("nil-runtime delete errors = %v, want explicit ErrServerNotInitialized", errs)
+	}
+	ifMatchBackendContents(t, obj, bucketName, "locked-needs-runtime", "abcd")
+}
 
 var testUUID = uuid.MustParse("f5c58c61-7175-4018-ab5e-a94fe9c2de4e")
 

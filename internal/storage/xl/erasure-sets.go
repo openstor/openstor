@@ -939,7 +939,14 @@ func (s *ErasureSets) DeleteObject(ctx context.Context, bucket string, object st
 // objects are group by set first, and then bulk delete is invoked
 // for each set, the error response of each delete will be returned
 func (s *ErasureSets) DeleteObjects(ctx context.Context, bucket string, objects []types.ObjectToDelete, opts types.ObjectOptions) ([]types.DeletedObject, []error) {
-	if !opts.NoLock && len(objects) != 0 && s.rt != nil {
+	if !opts.NoLock && len(objects) != 0 {
+		if s.rt == nil {
+			errs := make([]error, len(objects))
+			for i := range errs {
+				errs[i] = types.ErrServerNotInitialized
+			}
+			return make([]types.DeletedObject, len(objects)), errs
+		}
 		uniqueNames := make(map[string]struct{}, len(objects))
 		names := make([]string, 0, len(objects))
 		for _, object := range objects {

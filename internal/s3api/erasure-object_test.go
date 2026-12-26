@@ -133,24 +133,20 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 	skipIfWindowsErasureExec(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var objs []*xl.ErasureObjects
-	for i := 0; i < 32; i++ {
-		obj, fsDirs, err := prepareErasure(ctx, 16)
-		if err != nil {
-			t.Fatal("Unable to initialize 'Erasure' object layer.", err)
-		}
-		t.Cleanup(func() {
-			if err := obj.Shutdown(context.Background()); err != nil {
-				t.Errorf("Unable to shut down 'Erasure' object layer: %v", err)
-			}
-			removeRoots(fsDirs)
-		})
-		z := obj.(*xl.ErasureServerPools)
-		set := z.ServerPools[0].Sets[0]
-		objs = append(objs, set)
+	obj, fsDirs, err := prepareErasure(ctx, 32*16)
+	if err != nil {
+		t.Fatal("Unable to initialize 'Erasure' object layer.", err)
 	}
-
-	es := &xl.ErasureSets{Sets: objs, DistributionAlgo: "CRCMOD"}
+	t.Cleanup(func() {
+		if err := obj.Shutdown(context.Background()); err != nil {
+			t.Errorf("Unable to shut down 'Erasure' object layer: %v", err)
+		}
+		removeRoots(fsDirs)
+	})
+	es := obj.(*xl.ErasureServerPools).ServerPools[0]
+	if len(es.Sets) != 32 {
+		t.Fatalf("fixture set count = %d, want 32", len(es.Sets))
+	}
 
 	type testCaseType struct {
 		bucket string
@@ -165,7 +161,7 @@ func TestErasureDeleteObjectsErasureSet(t *testing.T) {
 		{bucketName, "obj_4"},
 	}
 
-	err := es.MakeBucketWithLocation(ctx, bucketName, types.BucketOptions{})
+	err = es.MakeBucketWithLocation(ctx, bucketName, types.BucketOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
