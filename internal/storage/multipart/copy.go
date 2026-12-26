@@ -125,8 +125,10 @@ func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject 
 		}
 	}
 	for _, lockKey := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, xhttp.AmzObjectLockLegalHold} {
-		if key, ok := findMetadataKey(metadata, lockKey); ok {
-			delete(metadata, key)
+		for key := range metadata {
+			if strings.EqualFold(key, lockKey) {
+				delete(metadata, key)
+			}
 		}
 	}
 	if key, ok := findMetadataKey(metadata, types.EventHoldMetadataKey); ok {
