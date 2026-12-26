@@ -340,6 +340,19 @@ func readFSMultipartMetadata(path string) (fsMetaV1, error) {
 	return metadata, nil
 }
 
+func upsertMultipartPartInfo(parts []types.ObjectPartInfo, next types.ObjectPartInfo) []types.ObjectPartInfo {
+	for i := range parts {
+		if parts[i].Number == next.Number {
+			parts[i] = next
+			sort.Slice(parts, func(a, b int) bool { return parts[a].Number < parts[b].Number })
+			return parts
+		}
+	}
+	parts = append(parts, next)
+	sort.Slice(parts, func(a, b int) bool { return parts[a].Number < parts[b].Number })
+	return parts
+}
+
 // CopyObjectPart - similar to PutObjectPart but reads data from an existing
 // object. Internally incoming data is written to '.openstor.sys/tmp' location
 // and safely renamed to '.openstor.sys/multipart' for reach parts.
@@ -473,6 +486,20 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 		}
 		metadataChanged = fsMeta.Meta[checksum.PartStateMetadataKey] != before
 	}
+
+	etag := r.MD5CurrentHexString()
+
+	if etag == "" {
+		etag = genETag()
+	}
+	actualSize := data.ActualSize()
+	fsMeta.Parts = upsertMultipartPartInfo(fsMeta.Parts, types.ObjectPartInfo{
+		ETag:       etag,
+		Number:     partID,
+		Size:       bytesWritten,
+		ActualSize: actualSize,
+	})
+	metadataChanged = true
 	if metadataChanged {
 		metadataBytes, marshalErr := json.Marshal(fsMeta)
 		if marshalErr != nil {
@@ -482,12 +509,6 @@ func (fs *FSObjects) PutObjectPart(ctx context.Context, bucket, object, uploadID
 			return pi, types.ToObjectErr(err, bucket, object, uploadID)
 		}
 		metadataFinalized = true
-	}
-
-	etag := r.MD5CurrentHexString()
-
-	if etag == "" {
-		etag = genETag()
 	}
 
 	partPath := types.PathJoin(uploadIDDir, fs.encodePartFile(partID, etag, data.ActualSize()))
@@ -988,6 +1009,19 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	fsMeta.Meta["etag"] = s3MD5
 	// Save consolidated actual size.
 	fsMeta.Meta[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
+
+	// Persist the completed identity in the upload directory before publishing
+	// the object. A crash before the directory purge then leaves a durable
+	// completion marker rather than an upload that GetPart could mistake for
+	// still in progress.
+	completedUploadBytes, err := json.Marshal(fsMeta)
+	if err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	if err = writeFSMetadataAtomic(types.PathJoin(uploadIDDir, fs.metaJSONFile), completedUploadBytes); err != nil {
+		return oi, types.ToObjectErr(err, bucket, object, uploadID)
+	}
+
 	if _, err = fsMeta.WriteTo(metaFile); err != nil {
 		fs.logIf(ctx, err)
 		return oi, types.ToObjectErr(err, bucket, object)

@@ -5,16 +5,24 @@ package fs
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openstor/openstor/internal/crypto"
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
+
+func newShortTimeout() *storagelock.DynamicTimeout {
+	return storagelock.NewDynamicTimeout(20*time.Millisecond, 10*time.Millisecond)
+}
 
 func openGetPartFS(t *testing.T) (*FSObjects, string) {
 	t.Helper()
@@ -61,6 +69,81 @@ func readGetPart(t *testing.T, gr *types.GetObjectReader) ([]byte, types.ObjectI
 		t.Fatal(err)
 	}
 	return body, gr.ObjInfo
+}
+
+func assertGetPartGenerationFS(t *testing.T, info types.ObjectInfo, partNumber int, payload []byte) {
+	t.Helper()
+	state, ok, err := multipartDecodePartStateForTest(info.UserDefined)
+	if err != nil || !ok {
+		t.Fatalf("decode part state: %v found=%v metadata=%v", err, ok, info.UserDefined)
+	}
+	var selected []byte
+	for _, part := range state.Parts {
+		if part.Number == partNumber {
+			selected = part.Digest
+			if part.Size != int64(len(payload)) {
+				t.Fatalf("part %d checksum size = %d, want %d", partNumber, part.Size, len(payload))
+			}
+		}
+	}
+	if selected == nil {
+		t.Fatalf("part %d missing from checksum state %+v", partNumber, state)
+	}
+	h := checksum.CRC64NVME.New()
+	_, _ = h.Write(payload)
+	if got, want := base64.StdEncoding.EncodeToString(selected), base64.StdEncoding.EncodeToString(h.Sum(nil)); got != want {
+		t.Fatalf("part %d selected checksum = %q, want %q for payload %q", partNumber, got, want, payload)
+	}
+}
+
+func multipartDecodePartStateForTest(metadata map[string]string) (checksum.PartState, bool, error) {
+	for key, value := range metadata {
+		if strings.EqualFold(key, checksum.PartStateMetadataKey) {
+			state, err := checksum.DecodePartState(value)
+			return state, true, err
+		}
+	}
+	return checksum.PartState{}, false, nil
+}
+
+func copyFSDir(t *testing.T, src, dst string) {
+	t.Helper()
+	if err := os.MkdirAll(dst, 0755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		srcPath := types.PathJoin(src, entry.Name())
+		dstPath := types.PathJoin(dst, entry.Name())
+		if entry.IsDir() {
+			copyFSDir(t, srcPath, dstPath)
+			continue
+		}
+		in, err := os.Open(srcPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := os.Create(dstPath)
+		if err != nil {
+			in.Close()
+			t.Fatal(err)
+		}
+		if _, err = io.Copy(out, in); err != nil {
+			in.Close()
+			out.Close()
+			t.Fatal(err)
+		}
+		if err = out.Close(); err != nil {
+			in.Close()
+			t.Fatal(err)
+		}
+		if err = in.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestGetPartInProgressFS(t *testing.T) {
@@ -269,6 +352,65 @@ func TestGetPartRejectsNonConsecutiveCompletedFS(t *testing.T) {
 	}
 }
 
+func TestGetPartInProgressGenerationAuthoritativeFS(t *testing.T) {
+	obj, _ := openGetPartFS(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-generation", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, _, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+	oldPayload := []byte("old-generation-data")
+	newPayload := []byte("new-generation-data")
+	if len(oldPayload) != len(newPayload) {
+		t.Fatal("test payload lengths must match")
+	}
+	oldPart := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, oldPayload)
+	newPart := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, newPayload)
+	uploadDir := obj.getUploadIDDir(bucket, object, initiation.UploadID)
+	oldPath := types.PathJoin(uploadDir, obj.encodePartFile(1, oldPart.ETag, int64(len(oldPayload))))
+	newPath := types.PathJoin(uploadDir, obj.encodePartFile(1, newPart.ETag, int64(len(newPayload))))
+	if _, err := os.Stat(oldPath); err != nil {
+		t.Fatalf("old part generation missing: %v", err)
+	}
+	if _, err := os.Stat(newPath); err != nil {
+		t.Fatalf("new part generation missing: %v", err)
+	}
+
+	// Out-of-order mtimes: the retained old generation must not win.
+	future := time.Now().Add(24 * time.Hour)
+	if err := os.Chtimes(oldPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, info := readGetPart(t, gr)
+	if !bytes.Equal(body, newPayload) || info.ETag != newPart.ETag || info.ETag == oldPart.ETag {
+		t.Fatalf("out-of-order mtime read mixed generations: body=%q etag=%q want etag=%q", body, info.ETag, newPart.ETag)
+	}
+	assertGetPartGenerationFS(t, info, 1, newPayload)
+
+	// Tied mtimes: selection must still be driven by persisted part metadata.
+	tied := time.Now().Add(48 * time.Hour).Round(0)
+	if err := os.Chtimes(oldPath, tied, tied); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(newPath, tied, tied); err != nil {
+		t.Fatal(err)
+	}
+	gr, err = obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, info = readGetPart(t, gr)
+	if !bytes.Equal(body, newPayload) || info.ETag != newPart.ETag {
+		t.Fatalf("tied mtime read mixed generations: body=%q etag=%q want etag=%q", body, info.ETag, newPart.ETag)
+	}
+	assertGetPartGenerationFS(t, info, 1, newPayload)
+}
+
 func TestGetPartPartReplacementIsolationFS(t *testing.T) {
 	obj, _ := openGetPartFS(t)
 	ctx := context.Background()
@@ -291,6 +433,10 @@ func TestGetPartPartReplacementIsolationFS(t *testing.T) {
 	if !bytes.Equal(prefix, oldPayload[:64]) {
 		t.Fatalf("prefix = %q", prefix)
 	}
+	if gr.ObjInfo.ETag != oldPart.ETag {
+		t.Fatalf("active reader etag = %q, want %q", gr.ObjInfo.ETag, oldPart.ETag)
+	}
+	assertGetPartGenerationFS(t, gr.ObjInfo, 1, oldPayload)
 
 	newPayload := bytes.Repeat([]byte("new-generation!"), 64)
 	type putResult struct {
@@ -298,15 +444,20 @@ func TestGetPartPartReplacementIsolationFS(t *testing.T) {
 		err  error
 	}
 	done := make(chan putResult, 1)
+	writerStarted := make(chan struct{})
 	go func() {
+		close(writerStarted)
 		part, err := obj.PutObjectPart(ctx, bucket, object, initiation.UploadID, 1,
 			multipartIdentityReader(t, 1, checksum.CRC64NVME, newPayload, nil, int64(len(newPayload))), types.ObjectOptions{})
 		done <- putResult{part, err}
 	}()
-	select {
-	case result := <-done:
-		t.Fatalf("replacement completed while reader active: %+v", result)
-	case <-time.After(50 * time.Millisecond):
+	<-writerStarted
+	// The active reader holds the part read lock, so a competing writer lock
+	// must time out instead of overwriting the generation being streamed.
+	probeLock := obj.newMultipartPartLock(bucket, object, initiation.UploadID, 1)
+	if _, err := probeLock.GetLock(ctx, newShortTimeout()); err == nil {
+		probeLock.Unlock()
+		t.Fatal("part write lock succeeded while active reader held part lock")
 	}
 	rest, err := io.ReadAll(gr)
 	if err != nil {
@@ -315,6 +466,7 @@ func TestGetPartPartReplacementIsolationFS(t *testing.T) {
 	if !bytes.Equal(append(prefix, rest...), oldPayload) || gr.ObjInfo.ETag != oldPart.ETag {
 		t.Fatalf("active read mixed generations: len=%d etag=%q want %q", len(prefix)+len(rest), gr.ObjInfo.ETag, oldPart.ETag)
 	}
+	assertGetPartGenerationFS(t, gr.ObjInfo, 1, oldPayload)
 	if err := gr.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -331,8 +483,102 @@ func TestGetPartPartReplacementIsolationFS(t *testing.T) {
 		if !bytes.Equal(body, newPayload) || info.ETag != result.part.ETag || info.ETag == oldPart.ETag {
 			t.Fatalf("new generation body len=%d info=%+v want etag=%q", len(body), info, result.part.ETag)
 		}
+		assertGetPartGenerationFS(t, info, 1, newPayload)
 	case <-time.After(5 * time.Second):
 		t.Fatal("replacement did not finish after reader close")
+	}
+}
+
+func TestGetPartCompletedResidualUploadDirectoryFS(t *testing.T) {
+	obj, root := openGetPartFS(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-residual", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+	part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, []byte("completed-data"))
+	uploadDir := obj.getUploadIDDir(bucket, object, initiation.UploadID)
+	residualDir := t.TempDir()
+	copyFSDir(t, uploadDir, residualDir)
+	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+		[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a crash after object commit but before upload-directory purge:
+	// the residual upload metadata and retained part file still exist.
+	copyFSDir(t, residualDir, uploadDir)
+	partFile := types.PathJoin(uploadDir, obj.encodePartFile(1, part.ETag, int64(len("completed-data"))))
+	if err := os.WriteFile(partFile, []byte("stale-residual-"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := obj.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	layer, err := New(ctx, root, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj = layer.(*FSObjects)
+	defer obj.Shutdown(ctx)
+
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatalf("residual upload directory broke completed GetPart: %v", err)
+	}
+	body, info := readGetPart(t, gr)
+	if string(body) != "completed-data" || info.ETag != part.ETag {
+		t.Fatalf("residual completed read body=%q etag=%q want etag=%q", body, info.ETag, part.ETag)
+	}
+	encoded := multipart.MetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey)
+	identity, err := checksum.DecodeUploadIdentity(encoded)
+	if err != nil || !identity.Completed {
+		t.Fatalf("residual completed identity = %+v, %v; want COMPLETED", identity, err)
+	}
+	assertGetPartGenerationFS(t, info, 1, []byte("completed-data"))
+}
+
+func TestGetPartPersistedCompletedMarkerResidualDirectoryFS(t *testing.T) {
+	obj, _ := openGetPartFS(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-marker", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, uploadOpts, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+	part := putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, []byte("marker-data"))
+	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
+		[]types.CompletePart{multipartIdentityCompletePart(part, checksum.CRC64NVME)}, uploadOpts); err != nil {
+		t.Fatal(err)
+	}
+	completed, err := obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadDir := obj.getUploadIDDir(bucket, object, initiation.UploadID)
+	if err := os.MkdirAll(uploadDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	completedMeta := newFSMetaV1()
+	completedMeta.Meta = types.CloneMSS(completed.UserDefined)
+	completedMeta.Meta["etag"] = completed.ETag
+	completedMeta.Parts = completed.Parts
+	raw, err := json.Marshal(completedMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFSMetadataAtomic(types.PathJoin(uploadDir, obj.metaJSONFile), raw); err != nil {
+		t.Fatal(err)
+	}
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err != nil {
+		t.Fatalf("persisted completed marker residual directory: %v", err)
+	}
+	body, info := readGetPart(t, gr)
+	if string(body) != "marker-data" || info.ETag != part.ETag {
+		t.Fatalf("marker read body=%q etag=%q", body, info.ETag)
 	}
 }
 
@@ -475,12 +721,36 @@ func TestGetPartCompletedInvalidRangeReleasesLocksFS(t *testing.T) {
 	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 100, End: 200}, readOpts); err == nil {
 		t.Fatal("completed invalid range succeeded")
 	}
-	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
-	if err != nil {
-		t.Fatalf("locks leaked after invalid range: %v", err)
+	writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if _, err := obj.PutObject(writeCtx, bucket, object, mustGetPutObjReader(t, strings.NewReader("write-after-invalid-range"), int64(len("write-after-invalid-range")), "", ""), types.ObjectOptions{}); err != nil {
+		t.Fatalf("write blocked after invalid range: %v", err)
 	}
-	body, _ := readGetPart(t, gr)
-	if string(body) != "range-data" {
-		t.Fatalf("body after invalid range = %q", body)
+	gr, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, nil, readOpts)
+	if err == nil {
+		gr.Close()
+		t.Fatal("completed GetPart succeeded after overwrite")
+	}
+	if _, ok := err.(types.InvalidUploadID); !ok {
+		t.Fatalf("overwritten completed error = %T %v, want InvalidUploadID", err, err)
+	}
+}
+
+func TestGetPartInProgressInvalidRangeReleasesLocksFS(t *testing.T) {
+	obj, _ := openGetPartFS(t)
+	ctx := context.Background()
+	const bucket, object = "getpart-invalid-range-progress", "key"
+	if err := obj.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	initiation, _, readOpts := initGetPartFSUpload(t, obj, bucket, object, "")
+	putGetPartFSPart(t, obj, bucket, object, initiation.UploadID, 1, []byte("range-data"))
+	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 100, End: 200}, readOpts); err == nil {
+		t.Fatal("in-progress invalid range succeeded")
+	}
+	abortCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := obj.AbortMultipartUpload(abortCtx, bucket, object, initiation.UploadID, types.ObjectOptions{}); err != nil {
+		t.Fatalf("abort blocked after in-progress invalid range: %v", err)
 	}
 }

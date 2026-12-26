@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
-	"sort"
 	"sync"
 
 	"github.com/openstor/openstor/internal/logger"
@@ -72,6 +70,30 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 	if fsMeta.Meta == nil {
 		fsMeta.Meta = make(map[string]string)
 	}
+	rawIdentity, identityFound, err := multipart.Identity(fsMeta.Meta, bucket, object, uploadID)
+	if err != nil {
+		return nil, true, err
+	}
+	if !identityFound {
+		return nil, true, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	if rawIdentity.Completed {
+		// A persisted completion marker in residual upload metadata means the
+		// upload is no longer in progress; resolve the completed object.
+		uploadLock.RUnlock()
+		uploadLocked = false
+		return nil, false, nil
+	}
+	// A completion crash can leave pre-completion upload metadata beside the
+	// committed object. Detect the persisted completed identity on the object
+	// before treating the residual directory as an active upload.
+	if current, currentErr := fs.getObjectInfo(ctx, bucket, object); currentErr == nil {
+		if completedIdentity, found, decodeErr := multipart.Identity(current.UserDefined, bucket, object, uploadID); decodeErr == nil && found && completedIdentity.Completed {
+			uploadLock.RUnlock()
+			uploadLocked = false
+			return nil, false, nil
+		}
+	}
 	identity, err := multipart.ValidateReadIdentity(fsMeta.Meta, bucket, object, uploadID, opts.VersionID, false)
 	if err != nil {
 		return nil, true, err
@@ -108,21 +130,27 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 	uploadLock.RUnlock()
 	uploadLocked = false
 
-	name, partFileInfo, actualSize, etag, err := fs.findMultipartPartFile(ctx, uploadIDDir, partNumber)
-	if err != nil {
-		return nil, true, err
+	part, found := selectPersistedMultipartPart(fsMeta.Parts, partNumber)
+	if !found {
+		return nil, true, types.NoSuchPart{PartNumber: partNumber}
+	}
+	if part.ETag == "" || part.ActualSize < 0 {
+		return nil, true, types.InvalidPart{PartNumber: partNumber, ExpETag: part.ETag}
 	}
 	if hasState {
-		if checksumPart, ok := multipart.SelectPartChecksum(state, partNumber); ok && checksumPart.Size != actualSize {
-			return nil, true, types.InvalidPart{PartNumber: partNumber, ExpETag: etag}
+		if checksumPart, ok := multipart.SelectPartChecksum(state, partNumber); ok && checksumPart.Size != part.ActualSize {
+			return nil, true, types.InvalidPart{PartNumber: partNumber, ExpETag: part.ETag}
 		}
 	}
-	part := types.ObjectPartInfo{
-		ETag:       etag,
-		Number:     partNumber,
-		Size:       partFileInfo.Size(),
-		ActualSize: actualSize,
+	name := fs.encodePartFile(partNumber, part.ETag, part.ActualSize)
+	partFileInfo, err := fs.fsStatFile(ctx, types.PathJoin(uploadIDDir, name))
+	if err != nil {
+		if err == types.ErrFileNotFound || err == types.ErrFileAccessDenied {
+			return nil, true, types.NoSuchPart{PartNumber: partNumber}
+		}
+		return nil, true, types.ToObjectErr(err, bucket, object)
 	}
+	part.Size = partFileInfo.Size()
 	partInfo := multipart.PartObjectInfoForRead(base, identity, part, partFileInfo.ModTime())
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {
 		return nil, true, types.PreConditionFailed{}
@@ -156,43 +184,13 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 	return reader, true, nil
 }
 
-func (fs *FSObjects) findMultipartPartFile(ctx context.Context, uploadIDDir string, partNumber int) (string, os.FileInfo, int64, string, error) {
-	entries, err := types.ReadDir(uploadIDDir)
-	if err != nil {
-		return "", nil, 0, "", types.ToObjectErr(err, types.OpenStorMetaMultipartBucket)
-	}
-	type candidate struct {
-		name       string
-		info       os.FileInfo
-		etag       string
-		actualSize int64
-	}
-	var candidates []candidate
-	for _, entry := range entries {
-		if entry == fs.metaJSONFile {
-			continue
+func selectPersistedMultipartPart(parts []types.ObjectPartInfo, partNumber int) (types.ObjectPartInfo, bool) {
+	for _, part := range parts {
+		if part.Number == partNumber {
+			return part, true
 		}
-		number, etag, actualSize, decodeErr := fs.decodePartFile(entry)
-		if decodeErr != nil || number != partNumber {
-			continue
-		}
-		info, statErr := fs.fsStatFile(ctx, types.PathJoin(uploadIDDir, entry))
-		if statErr != nil {
-			continue
-		}
-		candidates = append(candidates, candidate{name: entry, info: info, etag: etag, actualSize: actualSize})
 	}
-	if len(candidates) == 0 {
-		return "", nil, 0, "", types.NoSuchPart{PartNumber: partNumber}
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].info.ModTime().Equal(candidates[j].info.ModTime()) {
-			return candidates[i].name > candidates[j].name
-		}
-		return candidates[i].info.ModTime().After(candidates[j].info.ModTime())
-	})
-	best := candidates[0]
-	return best.name, best.info, best.actualSize, best.etag, nil
+	return types.ObjectPartInfo{}, false
 }
 
 func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object, uploadID string, partNumber int, rs *types.HTTPRangeSpec, opts types.ObjectOptions) (*types.GetObjectReader, error) {
