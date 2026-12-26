@@ -15,6 +15,8 @@ import (
 	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
+	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/s3/checksum"
@@ -208,6 +210,36 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 	if resolvedIdentity.Completed {
 		status = "COMPLETED"
 	}
+
+	if resolvedIdentity.Completed {
+		if lc, err := s3.Bucket.Lifecycle.Get(bucket); err == nil {
+			var action lifecycle.Action
+			if s3.EvalActionFromLifecycle != nil {
+				action = s3.EvalActionFromLifecycle(ctx, *lc, objInfo, false)
+			} else {
+				action = lc.ComputeAction(lifecycle.ObjectOpts{
+					Name:             objInfo.Name,
+					UserTags:         objInfo.UserTags,
+					VersionID:        objInfo.VersionID,
+					ModTime:          objInfo.ModTime,
+					IsLatest:         objInfo.IsLatest,
+					DeleteMarker:     objInfo.DeleteMarker,
+					SuccessorModTime: objInfo.SuccessorModTime,
+				})
+			}
+			if action == lifecycle.DeleteAction || action == lifecycle.DeleteVersionAction {
+				s3.Bucket.Expiry.QueueExpiryTask(objInfo, action == lifecycle.DeleteVersionAction)
+				s3.writeErrorResponseHeadersOnly(w, s3.errorCodes().ToAPIErr(ErrNoSuchKey))
+				return
+			}
+		}
+	}
+
+	// Filter Object Lock metadata unless separate retention/legal-hold
+	// permissions authorize exposing it, matching GetObject.
+	getRetPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, bucket, object)
+	legalHoldPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
+	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
 
 	if objectAPI.IsEncryptionSupported() {
 		if kind, encrypted := crypto.IsEncrypted(objInfo.UserDefined); encrypted {
