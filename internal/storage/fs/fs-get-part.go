@@ -163,6 +163,19 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 	if fs.cfg.Runtime == nil {
 		return nil, true, types.NotImplemented{}
 	}
+	if part.ActualSize == 0 {
+		if rs != nil {
+			return nil, true, types.ErrInvalidRange
+		}
+		reader := &types.GetObjectReader{
+			ObjInfo:    partInfo,
+			PReader:    bytes.NewReader(nil),
+			CleanUpFns: []func(){partUnlock},
+			Opts:       opts,
+		}
+		owned = true
+		return reader, true, nil
+	}
 
 	readerFn, off, length, err := fs.cfg.Runtime.NewGetObjectReader(rs, partInfo, opts, partUnlock)
 	if err != nil {

@@ -147,6 +147,19 @@ func (er ErasureObjects) getObjectPartInProgress(ctx context.Context, bucket, ob
 	if er.rt.NewGetObjectReader == nil {
 		return nil, true, types.NotImplemented{}
 	}
+	if selected.ActualSize == 0 {
+		if rs != nil {
+			return nil, true, types.ErrInvalidRange
+		}
+		reader := &types.GetObjectReader{
+			ObjInfo:    partInfo,
+			PReader:    bytes.NewReader(nil),
+			CleanUpFns: []func(){unlockPart},
+			Opts:       opts,
+		}
+		partOwned = true
+		return reader, true, nil
+	}
 
 	readerFn, off, length, err := er.rt.NewGetObjectReader(rs, partInfo, opts, unlockPart)
 	if err != nil {

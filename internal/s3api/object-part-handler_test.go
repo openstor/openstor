@@ -218,10 +218,15 @@ func TestGetPartWireZeroLengthCompletedPart(t *testing.T) {
 		if got := getPartWireHeader(response.Header(), xhttp.ETag); got != `"`+part.ETag+`"` {
 			t.Fatalf("%s in-progress zero part ETag = %q, want %q", backend, got, part.ETag)
 		}
-		rangeReq := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, 1, nil), credentials, http.Header{xhttp.Range: {"bytes=0-0"}})
-		rangeResponse := serveGetPartWireRequest(t, router, rangeReq)
-		if rangeResponse.Code != http.StatusRequestedRangeNotSatisfiable {
-			t.Fatalf("%s in-progress zero part range = %d: %s", backend, rangeResponse.Code, rangeResponse.Body.String())
+		for _, rangeHeader := range []string{"bytes=0-0", "bytes=-5"} {
+			rangeReq := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, 1, nil), credentials, http.Header{xhttp.Range: {rangeHeader}})
+			rangeResponse := serveGetPartWireRequest(t, router, rangeReq)
+			if rangeResponse.Code != http.StatusRequestedRangeNotSatisfiable || getPartWireErrorCode(t, rangeResponse) != "InvalidRange" {
+				t.Fatalf("%s in-progress zero part range %q = %d %s", backend, rangeHeader, rangeResponse.Code, rangeResponse.Body.String())
+			}
+			if getPartWireHeader(rangeResponse.Header(), xhttp.ContentRange) != "" {
+				t.Fatalf("%s in-progress zero part range %q leaked Content-Range %q", backend, rangeHeader, getPartWireHeader(rangeResponse.Header(), xhttp.ContentRange))
+			}
 		}
 
 		if response := client.complete(key, initiation.UploadID, checksum.CRC64NVME, checksum.FULL_OBJECT, []types.PartInfo{part}, nil); response.Code != http.StatusOK || responseContainsError(response) {
@@ -244,10 +249,15 @@ func TestGetPartWireZeroLengthCompletedPart(t *testing.T) {
 		if got := getPartWireHeader(response.Header(), checksum.CRC64NVME.Header()); got != part.Checksum {
 			t.Fatalf("%s completed zero part checksum = %q, want %q", backend, got, part.Checksum)
 		}
-		rangeReq = getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, 1, nil), credentials, http.Header{xhttp.Range: {"bytes=0-0"}})
-		rangeResponse = serveGetPartWireRequest(t, router, rangeReq)
-		if rangeResponse.Code != http.StatusRequestedRangeNotSatisfiable {
-			t.Fatalf("%s completed zero part range = %d: %s", backend, rangeResponse.Code, rangeResponse.Body.String())
+		for _, rangeHeader := range []string{"bytes=0-0", "bytes=-5"} {
+			rangeReq := getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, key, initiation.UploadID, 1, nil), credentials, http.Header{xhttp.Range: {rangeHeader}})
+			rangeResponse := serveGetPartWireRequest(t, router, rangeReq)
+			if rangeResponse.Code != http.StatusRequestedRangeNotSatisfiable || getPartWireErrorCode(t, rangeResponse) != "InvalidRange" {
+				t.Fatalf("%s completed zero part range %q = %d %s", backend, rangeHeader, rangeResponse.Code, rangeResponse.Body.String())
+			}
+			if getPartWireHeader(rangeResponse.Header(), xhttp.ContentRange) != "" {
+				t.Fatalf("%s completed zero part range %q leaked Content-Range %q", backend, rangeHeader, getPartWireHeader(rangeResponse.Header(), xhttp.ContentRange))
+			}
 		}
 	}, nil)
 }

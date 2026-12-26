@@ -136,8 +136,13 @@ func TestGetPartZeroLengthPartXL(t *testing.T) {
 		t.Fatalf("in-progress zero-length body=%q info=%+v etag=%q", body, info, part.ETag)
 	}
 	assertGetPartGenerationXL(t, info, 1, nil)
-	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 0, End: 0}, readOpts); err == nil {
-		t.Fatal("in-progress zero-length range succeeded")
+	for _, rs := range []*types.HTTPRangeSpec{
+		{Start: 0, End: 0},
+		{IsSuffixLength: true, Start: -5},
+	} {
+		if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, rs, readOpts); err != types.ErrInvalidRange {
+			t.Fatalf("in-progress zero-length range %+v error = %T %v, want InvalidRange", rs, err, err)
+		}
 	}
 
 	if _, err := obj.CompleteMultipartUpload(ctx, bucket, object, initiation.UploadID,
@@ -153,8 +158,13 @@ func TestGetPartZeroLengthPartXL(t *testing.T) {
 		t.Fatalf("completed zero-length body=%q info=%+v etag=%q", body, info, part.ETag)
 	}
 	assertGetPartGenerationXL(t, info, 1, nil)
-	if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, &types.HTTPRangeSpec{Start: 0, End: 0}, readOpts); err == nil {
-		t.Fatal("completed zero-length range succeeded")
+	for _, rs := range []*types.HTTPRangeSpec{
+		{Start: 0, End: 0},
+		{IsSuffixLength: true, Start: -5},
+	} {
+		if _, err := obj.GetObjectPart(ctx, bucket, object, initiation.UploadID, 1, rs, readOpts); err != types.ErrInvalidRange {
+			t.Fatalf("completed zero-length range %+v error = %T %v, want InvalidRange", rs, err, err)
+		}
 	}
 }
 
