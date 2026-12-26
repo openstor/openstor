@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/auth"
@@ -106,14 +105,9 @@ func TestListChecksumObjectsV1V2V2MAndVersions(t *testing.T) {
 		}
 		compositeRaw := checksumReadDigest(checksum.SHA256, payload)
 		compositeDigest := compositeRaw + "-2"
-		compositeEncoded, err := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
-			Algorithm: checksum.SHA256, Type: checksum.COMPOSITE, Digest: compositeDigest,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		compositeMetadata := checksumFixCompositeMetadata(t, bucket, "composite", payload)
 		if _, err := obj.PutObject(ctx, bucket, "composite", mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{
-			UserDefined: map[string]string{checksum.ChecksumMetadataKey: compositeEncoded},
+			UserDefined: compositeMetadata,
 		}); err != nil {
 			t.Fatalf("%s composite PutObject: %v", backend, err)
 		}
@@ -301,33 +295,16 @@ func TestListChecksumInternalStateFiltering(t *testing.T) {
 		ctx := context.Background()
 		payload := []byte("list-internal-filtering-payload")
 		digest := checksumReadDigest(checksum.CRC64NVME, payload)
-		encoded, err := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
-			Algorithm: checksum.CRC64NVME, Type: checksum.FULL_OBJECT, Digest: digest,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		identity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
-			UploadID: "listing-upload-secret", Bucket: bucket, Object: "internal-list",
-			Initiated: time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC), Completed: true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		metadata := checksumFixValidPreservedMetadata(t, "listing-upload-secret", bucket, "internal-list", payload)
+		metadata[types.EventHoldMetadataKey] = "listing-event-hold-secret"
+		metadata[types.ReservedMetadataPrefix+"secret"] = "listing-reserved-secret"
+		metadata["X-Amz-Meta-X-OpenStor-Internal-Wrapped-Secret"] = "listing-wrapped-secret"
+		metadata["x-minio-internal-secret"] = "listing-legacy-secret"
 		secrets := []string{
-			"listing-upload-secret", "listing-event-hold-secret", "listing-part-state-secret",
-			"listing-marker-secret", "listing-reserved-secret", "listing-wrapped-secret",
-			"listing-legacy-secret", digest,
-		}
-		metadata := map[string]string{
-			checksum.ChecksumMetadataKey:                    encoded,
-			checksum.PartStateMetadataKey:                   "listing-part-state-secret",
-			checksum.UploadIdentityMetadataKey:              identity,
-			checksum.LogicalPartStateMetadataKey:            "listing-marker-secret",
-			types.EventHoldMetadataKey:                      "listing-event-hold-secret",
-			types.ReservedMetadataPrefix + "secret":         "listing-reserved-secret",
-			"X-Amz-Meta-X-OpenStor-Internal-Wrapped-Secret": "listing-wrapped-secret",
-			"x-minio-internal-secret":                       "listing-legacy-secret",
+			"listing-upload-secret", "listing-event-hold-secret",
+			metadata[checksum.PartStateMetadataKey], metadata[checksum.UploadIdentityMetadataKey],
+			metadata[checksum.LogicalPartStateMetadataKey], "listing-reserved-secret",
+			"listing-wrapped-secret", "listing-legacy-secret", digest,
 		}
 		if _, err := obj.PutObject(ctx, bucket, "internal-list", mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{UserDefined: metadata}); err != nil {
 			t.Fatalf("%s seeded PutObject: %v", backend, err)

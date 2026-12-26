@@ -288,6 +288,18 @@ func TestChecksumReadMultipartCompositePartRangesAndFullObject(t *testing.T) {
 		}
 		assertChecksumReadHeaders(t, head.Header(), checksum.SHA256, composite, "COMPOSITE")
 
+		wholeRange := "bytes=0-" + strconv.Itoa(len(total)-1)
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			whole := serveChecksumRead(t, router, checksumReadRequest(t, method, target, credentials, http.Header{
+				"x-amz-checksum-mode": {"ENABLED"},
+				xhttp.Range:           {wholeRange},
+			}))
+			if whole.Code != http.StatusPartialContent {
+				t.Fatalf("%s composite whole range %s = %d", backend, method, whole.Code)
+			}
+			assertChecksumReadHeaders(t, whole.Header(), checksum.SHA256, composite, "COMPOSITE")
+		}
+
 		noMode := serveChecksumRead(t, router, checksumReadRequest(t, http.MethodGet, target, credentials, nil))
 		if noMode.Code != http.StatusOK {
 			t.Fatalf("%s composite no-mode GET = %d", backend, noMode.Code)
@@ -412,35 +424,64 @@ func TestChecksumReadCompactedSelfCopyLogicalParts(t *testing.T) {
 		fullDigest := checksumReadDigest(checksum.CRC64NVME, total)
 		target := checksumReadTarget(bucket, key, nil)
 
-		full := serveChecksumRead(t, router, checksumReadRequest(t, http.MethodGet, target, credentials, checksumReadModeHeader("ENABLED")))
-		if full.Code != http.StatusOK || !bytes.Equal(full.Body.Bytes(), total) {
-			t.Fatalf("%s compacted full GET = %d len=%d", backend, full.Code, full.Body.Len())
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			full := serveChecksumRead(t, router, checksumReadRequest(t, method, target, credentials, checksumReadModeHeader("ENABLED")))
+			if full.Code != http.StatusOK {
+				t.Fatalf("%s compacted full %s = %d len=%d", backend, method, full.Code, full.Body.Len())
+			}
+			if method == http.MethodGet && !bytes.Equal(full.Body.Bytes(), total) {
+				t.Fatalf("%s compacted full GET body mismatch", backend)
+			}
+			assertChecksumReadHeaders(t, full.Header(), checksum.CRC64NVME, fullDigest, "FULL_OBJECT")
+			whole := serveChecksumRead(t, router, checksumReadRequest(t, method, target, credentials, http.Header{
+				"x-amz-checksum-mode": {"ENABLED"},
+				xhttp.Range:           {"bytes=0-" + strconv.Itoa(len(total)-1)},
+			}))
+			if whole.Code != http.StatusPartialContent {
+				t.Fatalf("%s compacted whole range %s = %d", backend, method, whole.Code)
+			}
+			assertChecksumReadHeaders(t, whole.Header(), checksum.CRC64NVME, fullDigest, "FULL_OBJECT")
 		}
-		assertChecksumReadHeaders(t, full.Header(), checksum.CRC64NVME, fullDigest, "FULL_OBJECT")
 
+		_ = partOneDigest
+		_ = partTwoDigest
 		for _, tc := range []struct {
 			name, rangeHeader string
 			body              []byte
-			digest            string
 		}{
-			{"part1", "bytes=0-" + strconv.Itoa(len(partOne)-1), partOne, partOneDigest},
-			{"part2", "bytes=" + strconv.Itoa(len(partOne)) + "-" + strconv.Itoa(len(total)-1), partTwo, partTwoDigest},
+			{"part1", "bytes=0-" + strconv.Itoa(len(partOne)-1), partOne},
+			{"part2", "bytes=" + strconv.Itoa(len(partOne)) + "-" + strconv.Itoa(len(total)-1), partTwo},
 		} {
-			response := serveChecksumRead(t, router, checksumReadRequest(t, http.MethodGet, target, credentials, http.Header{
-				"x-amz-checksum-mode": {"ENABLED"},
-				xhttp.Range:           {tc.rangeHeader},
-			}))
-			if response.Code != http.StatusPartialContent || !bytes.Equal(response.Body.Bytes(), tc.body) {
-				t.Fatalf("%s compacted %s range = %d len=%d want=%d", backend, tc.name, response.Code, response.Body.Len(), len(tc.body))
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				response := serveChecksumRead(t, router, checksumReadRequest(t, method, target, credentials, http.Header{
+					"x-amz-checksum-mode": {"ENABLED"},
+					xhttp.Range:           {tc.rangeHeader},
+				}))
+				if response.Code != http.StatusPartialContent {
+					t.Fatalf("%s compacted %s range %s = %d len=%d want=%d", backend, tc.name, method, response.Code, response.Body.Len(), len(tc.body))
+				}
+				if method == http.MethodGet && !bytes.Equal(response.Body.Bytes(), tc.body) {
+					t.Fatalf("%s compacted %s range body mismatch", backend, tc.name)
+				}
+				assertNoChecksumReadHeaders(t, response.Header())
 			}
-			assertChecksumReadHeaders(t, response.Header(), checksum.CRC64NVME, tc.digest, "FULL_OBJECT")
 		}
-		partQuery := url.Values{"partNumber": {"2"}}
-		partResponse := serveChecksumRead(t, router, checksumReadRequest(t, http.MethodGet, checksumReadTarget(bucket, key, partQuery), credentials, checksumReadModeHeader("ENABLED")))
-		if partResponse.Code != http.StatusPartialContent || !bytes.Equal(partResponse.Body.Bytes(), partTwo) {
-			t.Fatalf("%s compacted logical part 2 GET = %d %q", backend, partResponse.Code, partResponse.Body.Bytes())
+		for _, tc := range []struct {
+			number int
+			body   []byte
+		}{{1, partOne}, {2, partTwo}} {
+			partQuery := url.Values{"partNumber": {strconv.Itoa(tc.number)}}
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				partResponse := serveChecksumRead(t, router, checksumReadRequest(t, method, checksumReadTarget(bucket, key, partQuery), credentials, checksumReadModeHeader("ENABLED")))
+				if partResponse.Code != http.StatusPartialContent {
+					t.Fatalf("%s compacted logical part %d %s = %d", backend, tc.number, method, partResponse.Code)
+				}
+				if method == http.MethodGet && !bytes.Equal(partResponse.Body.Bytes(), tc.body) {
+					t.Fatalf("%s compacted logical part %d GET body mismatch", backend, tc.number)
+				}
+				assertNoChecksumReadHeaders(t, partResponse.Header())
+			}
 		}
-		assertChecksumReadHeaders(t, partResponse.Header(), checksum.CRC64NVME, partTwoDigest, "FULL_OBJECT")
 	}, nil)
 }
 
@@ -510,33 +551,17 @@ func TestChecksumReadInternalMetadataFiltering(t *testing.T) {
 		ctx := context.Background()
 		payload := []byte("internal-metadata-filtering-payload")
 		digest := checksumReadDigest(checksum.CRC64NVME, payload)
-		finalMetadata := checksum.ChecksumMetadata{Algorithm: checksum.CRC64NVME, Type: checksum.FULL_OBJECT, Digest: digest}
-		encoded, err := checksum.EncodeChecksumMetadata(finalMetadata)
-		if err != nil {
-			t.Fatal(err)
-		}
-		identity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
-			UploadID: "upload-internal-secret", Bucket: bucket, Object: "filtered-read",
-			Initiated: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Completed: true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		metadata := checksumFixValidPreservedMetadata(t, "upload-internal-secret", bucket, "filtered-read", payload)
+		metadata[types.EventHoldMetadataKey] = "event-hold-secret-value"
+		metadata[types.ReservedMetadataPrefix+"secret"] = "reserved-secret-value"
+		metadata["X-Amz-Meta-X-OpenStor-Internal-Wrapped-Secret"] = "wrapped-secret-value"
+		metadata["x-minio-internal-secret"] = "legacy-minio-secret-value"
+		metadata["X-Amz-Meta-ChecksumReadLegitimateUserMetadata"] = "visible-value"
 		secrets := []string{
-			"upload-internal-secret", "event-hold-secret-value", "part-state-secret-value",
-			"logical-marker-secret-value", "reserved-secret-value", "wrapped-secret-value",
-			"legacy-minio-secret-value",
-		}
-		metadata := map[string]string{
-			checksum.ChecksumMetadataKey:                    encoded,
-			checksum.PartStateMetadataKey:                   "part-state-secret-value",
-			checksum.UploadIdentityMetadataKey:              identity,
-			checksum.LogicalPartStateMetadataKey:            "logical-marker-secret-value",
-			types.EventHoldMetadataKey:                      "event-hold-secret-value",
-			types.ReservedMetadataPrefix + "secret":         "reserved-secret-value",
-			"X-Amz-Meta-X-OpenStor-Internal-Wrapped-Secret": "wrapped-secret-value",
-			"x-minio-internal-secret":                       "legacy-minio-secret-value",
-			"X-Amz-Meta-ChecksumReadLegitimateUserMetadata": "visible-value",
+			"upload-internal-secret", "event-hold-secret-value",
+			metadata[checksum.PartStateMetadataKey], metadata[checksum.UploadIdentityMetadataKey],
+			metadata[checksum.LogicalPartStateMetadataKey], "reserved-secret-value",
+			"wrapped-secret-value", "legacy-minio-secret-value",
 		}
 		if _, err := obj.PutObject(ctx, bucket, "filtered-read", mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{UserDefined: metadata}); err != nil {
 			t.Fatalf("%s seeded PutObject: %v", backend, err)
@@ -552,7 +577,7 @@ func TestChecksumReadInternalMetadataFiltering(t *testing.T) {
 				if response.Code != http.StatusOK {
 					t.Fatalf("%s filtered %s mode=%v = %d: %s", backend, method, mode, response.Code, response.Body.String())
 				}
-				assertNoChecksumReadInternalLeak(t, response.Header(), secrets[:len(secrets)-1]...)
+				assertNoChecksumReadInternalLeak(t, response.Header(), secrets...)
 				if mode {
 					assertChecksumReadHeaders(t, response.Header(), checksum.CRC64NVME, digest, "FULL_OBJECT")
 				} else {

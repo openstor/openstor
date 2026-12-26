@@ -506,6 +506,17 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if objectAPI.IsEncryptionSupported() {
+		if kind, _ := crypto.IsEncrypted(objInfo.UserDefined); kind == crypto.SSEC {
+			// Validate the SSE-C key before checksum-state validation so an
+			// invalid key fails closed without revealing stored checksum state.
+			if _, err = crypto.SSEC.UnsealObjectKey(r.Header, objInfo.UserDefined, bucket, object); err != nil {
+				api.writeErrorResponseHeadersOnly(w, api.toAPIError(ctx, err))
+				return
+			}
+		}
+	}
+
 	var checksumHeaders map[string]string
 	if checksumMode {
 		checksumHeaders, err = readObjectChecksumHeaders(objInfo, rs, opts.PartNumber)
@@ -521,11 +532,6 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 		case crypto.S3:
 			w.Header().Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
 		case crypto.SSEC:
-			// Validate the SSE-C Key set in the header.
-			if _, err = crypto.SSEC.UnsealObjectKey(r.Header, objInfo.UserDefined, bucket, object); err != nil {
-				api.writeErrorResponseHeadersOnly(w, api.toAPIError(ctx, err))
-				return
-			}
 			w.Header().Set(xhttp.AmzServerSideEncryptionCustomerAlgorithm, r.Header.Get(xhttp.AmzServerSideEncryptionCustomerAlgorithm))
 			w.Header().Set(xhttp.AmzServerSideEncryptionCustomerKeyMD5, r.Header.Get(xhttp.AmzServerSideEncryptionCustomerKeyMD5))
 		}

@@ -32,7 +32,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/handlers"
-	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 const (
@@ -550,12 +549,8 @@ func (s3 *Handler) generateListBucketsResponse(buckets []types.BucketInfo, prefi
 }
 
 func setListObjectChecksum(content *Object, object types.ObjectInfo) error {
-	encoded := copyMetadataValue(object.UserDefined, checksum.ChecksumMetadataKey)
-	if encoded == "" {
-		return nil
-	}
-	metadata, err := checksum.DecodeChecksumMetadata(encoded)
-	if err != nil {
+	metadata, ok, err := validateListingObjectChecksum(object)
+	if err != nil || !ok {
 		return err
 	}
 	content.ChecksumAlgorithm = metadata.Algorithm.String()

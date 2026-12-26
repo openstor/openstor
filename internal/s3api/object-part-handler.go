@@ -60,18 +60,19 @@ func getPartHeaderObjectInfo(objInfo types.ObjectInfo) types.ObjectInfo {
 	return headerInfo
 }
 
-func getGetPartChecksumHeaders(objInfo types.ObjectInfo, partNumber int) (map[string]string, error) {
-	raw := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey)
-	if raw == "" {
-		return nil, nil
-	}
-	state, err := checksum.DecodePartState(raw)
-	if err != nil {
+func getGetPartChecksumHeaders(objInfo types.ObjectInfo, partNumber int, completed bool) (map[string]string, error) {
+	state, hasState, err := validateGetPartChecksumState(objInfo, completed)
+	if err != nil || !hasState {
 		return nil, err
 	}
 	part, ok := multipart.SelectPartChecksum(state, partNumber)
 	if !ok {
 		return nil, nil
+	}
+	if raw := copyMetadataValue(objInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size"); raw != "" {
+		if actualSize, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil && part.Size != actualSize {
+			return nil, errObjectAttributesChecksumMismatch
+		}
 	}
 	return map[string]string{
 		state.Algorithm.Header(): base64.StdEncoding.EncodeToString(part.Digest),
@@ -285,7 +286,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 
 	var checksumHeaders map[string]string
 	if checksumMode {
-		if checksumHeaders, err = getGetPartChecksumHeaders(objInfo, partNumber); err != nil {
+		if checksumHeaders, err = getGetPartChecksumHeaders(objInfo, partNumber, resolvedIdentity.Completed); err != nil {
 			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return
 		}
