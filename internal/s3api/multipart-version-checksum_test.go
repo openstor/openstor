@@ -24,10 +24,11 @@ import (
 )
 
 type multipartVersionClient struct {
-	t           *testing.T
-	router      http.Handler
-	credentials auth.Credentials
-	bucket      string
+	t            *testing.T
+	router       http.Handler
+	credentials  auth.Credentials
+	bucket       string
+	extraHeaders map[string]string
 }
 
 func (c multipartVersionClient) serve(req *http.Request) *httptest.ResponseRecorder {
@@ -61,7 +62,10 @@ func (c multipartVersionClient) versioning(status string) {
 
 func (c multipartVersionClient) create(key string, algorithm checksum.Algorithm, kind checksum.ChecksumType, initiated time.Time) (types.MultipartInitiation, *httptest.ResponseRecorder) {
 	c.t.Helper()
-	headers := map[string]string{}
+	headers := make(map[string]string, len(c.extraHeaders)+2)
+	for name, value := range c.extraHeaders {
+		headers[name] = value
+	}
 	if algorithm != checksum.AlgorithmNone {
 		headers[amzChecksumAlgorithm] = algorithm.String()
 		headers[amzChecksumType] = kind.String()
@@ -91,9 +95,14 @@ func (c multipartVersionClient) putPart(key, uploadID string, number int, algori
 	h := algorithm.New()
 	_, _ = h.Write(payload)
 	digest := base64.StdEncoding.EncodeToString(h.Sum(nil))
-	req := objectChecksumWriteRequest(c.t, getPutObjectPartURL("", c.bucket, key, uploadID, strconv.Itoa(number)), payload, c.credentials, map[string]string{
-		amzChecksumAlgorithm: algorithm.String(), amzChecksumType: kind.String(), algorithm.Header(): digest,
-	})
+	headers := make(map[string]string, len(c.extraHeaders)+3)
+	for name, value := range c.extraHeaders {
+		headers[name] = value
+	}
+	headers[amzChecksumAlgorithm] = algorithm.String()
+	headers[amzChecksumType] = kind.String()
+	headers[algorithm.Header()] = digest
+	req := objectChecksumWriteRequest(c.t, getPutObjectPartURL("", c.bucket, key, uploadID, strconv.Itoa(number)), payload, c.credentials, headers)
 	response := c.serve(req)
 	if response.Code != http.StatusOK {
 		c.t.Fatalf("UploadPart status = %d: %s", response.Code, response.Body.String())
