@@ -43,6 +43,7 @@ import (
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -839,12 +840,12 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
 		return
 	}
-	if cpSrcDstSame && srcInfo.TransitionStatus != "" && copyChecksumPlan.recompute &&
-		dstOpts.Versioned && !(dstOpts.VersionID != "" && srcOpts.VersionID == dstOpts.VersionID) {
-		// XL versioned self-copies of transitioned versions create an
-		// independent destination instead of a version-only reference. Keep the
-		// source stream for that full rewrite rather than pre-consuming it on a
-		// metadata-only path.
+	selfCopyRouteRewrite := cpSrcDstSame &&
+		multipart.ResolveSelfCopyStorageRoute(srcOpts.VersionID, dstOpts.VersionID, dstOpts.Versioned, srcInfo.TransitionStatus) == multipart.SelfCopyStorageRewrite
+	if selfCopyRouteRewrite {
+		// The storage layer falls through to PutObject on this route. Treat the
+		// request as a full rewrite and keep the source stream unconsumed so
+		// storage remains the only reader owner.
 		copyChecksumPlan.fullRewrite = true
 	}
 	var copyFinalizer *copyChecksumFinalizer
@@ -1146,8 +1147,16 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// metadataOnly is true indicating that we are not overwriting the object.
 	// if encryption is enabled we do not need explicit "REPLACE" metadata to
 	// be enabled as well - this is to allow for key-rotation.
+	sameCopyRequiresDirective := srcInfo.MetadataOnly
+	if !sameCopyRequiresDirective && cpSrcDstSame && !copyChecksumPlan.recompute &&
+		selfCopyRouteRewrite && dstSc == "" && !objectEncryption {
+		// Preserve the InvalidCopyDest rule for plaintext preserve-state
+		// self-copies that only became rewrites because storage cannot update
+		// the source in place.
+		sameCopyRequiresDirective = true
+	}
 	if !api.isDirectiveReplace(r.Header.Get(xhttp.AmzMetadataDirective)) && !api.isDirectiveReplace(r.Header.Get(xhttp.AmzTagDirective)) &&
-		srcInfo.MetadataOnly && srcOpts.VersionID == "" && !objectEncryption {
+		sameCopyRequiresDirective && srcOpts.VersionID == "" && !objectEncryption {
 		// If x-amz-metadata-directive is not set to REPLACE then we need
 		// to error out if source and destination are same.
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidCopyDest), r.URL)

@@ -923,22 +923,10 @@ func (z *ErasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 	}
 
 	if cpSrcDstSame && srcInfo.MetadataOnly {
-		// Version ID is set for the destination and source == destination version ID.
-		if dstOpts.VersionID != "" && srcOpts.VersionID == dstOpts.VersionID {
+		switch multipart.ResolveSelfCopyStorageRoute(srcOpts.VersionID, dstOpts.VersionID, dstOpts.Versioned, srcInfo.TransitionStatus) {
+		case multipart.SelfCopyStorageInPlaceMetadata:
 			return z.ServerPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
-		}
-		// Destination is not versioned and source version ID is empty
-		// perform an in-place update.
-		if !dstOpts.Versioned && srcOpts.VersionID == "" {
-			return z.ServerPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
-		}
-		// Destination is versioned, source is not destination version,
-		// as a special case look for if the source object is not legacy
-		// from older format, for older format we will rewrite them as
-		// newer using PutObject() - this is an optimization to save space
-		if dstOpts.Versioned && srcInfo.TransitionStatus == "" {
-			// CopyObject optimization where we don't create an entire copy
-			// of the content, instead we add a reference.
+		case multipart.SelfCopyStorageVersionReference:
 			srcInfo.VersionOnly = true
 			return z.ServerPools[poolIdx].CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
 		}

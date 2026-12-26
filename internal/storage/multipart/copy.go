@@ -13,6 +13,39 @@ import (
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
+// SelfCopyStorageRoute identifies how a same-key copy commits its result.
+type SelfCopyStorageRoute uint8
+
+const (
+	// SelfCopyStorageRewrite commits through PutObject and owns the source
+	// reader stream.
+	SelfCopyStorageRewrite SelfCopyStorageRoute = iota
+	// SelfCopyStorageInPlaceMetadata updates the selected existing version's
+	// metadata without consuming the source reader stream.
+	SelfCopyStorageInPlaceMetadata
+	// SelfCopyStorageVersionReference creates a new version referencing the
+	// existing data without consuming the source reader stream.
+	SelfCopyStorageVersionReference
+)
+
+// ResolveSelfCopyStorageRoute returns the metadata-only route used by XL
+// storage for a same-key copy. Every other combination falls through to a
+// full PutObject rewrite. The request handler uses the same decision before
+// pre-consuming a checksum recompute stream so exactly one consumer owns the
+// source reader.
+func ResolveSelfCopyStorageRoute(srcVersionID, dstVersionID string, dstVersioned bool, srcTransitionStatus string) SelfCopyStorageRoute {
+	if dstVersionID != "" && srcVersionID == dstVersionID {
+		return SelfCopyStorageInPlaceMetadata
+	}
+	if !dstVersioned && srcVersionID == "" {
+		return SelfCopyStorageInPlaceMetadata
+	}
+	if dstVersioned && srcTransitionStatus == "" {
+		return SelfCopyStorageVersionReference
+	}
+	return SelfCopyStorageRewrite
+}
+
 func findMetadataKey(metadata map[string]string, name string) (string, bool) {
 	if _, ok := metadata[name]; ok {
 		return name, true

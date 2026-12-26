@@ -1069,21 +1069,10 @@ func (s *ErasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstB
 	cpSrcDstSame := types.IsStringEqual(types.PathJoin(srcBucket, srcObject), types.PathJoin(dstBucket, dstObject))
 	// Check if this request is only metadata update.
 	if cpSrcDstSame && srcInfo.MetadataOnly {
-		// Version ID is set for the destination and source == destination version ID.
-		// perform an in-place update.
-		if dstOpts.VersionID != "" && srcOpts.VersionID == dstOpts.VersionID {
+		switch multipart.ResolveSelfCopyStorageRoute(srcOpts.VersionID, dstOpts.VersionID, dstOpts.Versioned, srcInfo.TransitionStatus) {
+		case multipart.SelfCopyStorageInPlaceMetadata:
 			return srcSet.CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
-		}
-		// Destination is not versioned and source version ID is empty
-		// perform an in-place update.
-		if !dstOpts.Versioned && srcOpts.VersionID == "" {
-			return srcSet.CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
-		}
-		// CopyObject optimization where we don't create an entire copy
-		// of the content, instead we add a reference, we disallow legacy
-		// objects to be self referenced in this manner so make sure
-		// that we actually create a new dataDir for legacy objects.
-		if dstOpts.Versioned && srcInfo.TransitionStatus == "" {
+		case multipart.SelfCopyStorageVersionReference:
 			srcInfo.VersionOnly = true
 			return srcSet.CopyObject(ctx, srcBucket, srcObject, dstBucket, dstObject, srcInfo, srcOpts, dstOpts)
 		}
