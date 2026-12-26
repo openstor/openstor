@@ -162,6 +162,20 @@ func (fs *FSObjects) removeCompletedUploadRecord(ctx context.Context, bucket, ob
 	return err
 }
 
+// rejectCompletedUploadRecord rejects uploads positively recorded in the
+// durable completion ledger before any upload state mutation, even if a
+// restored upload directory metadata snapshot still reports the upload active.
+func (fs *FSObjects) rejectCompletedUploadRecord(bucket, object, uploadID string) error {
+	_, found, err := fs.readCompletedUploadRecord(bucket, object, uploadID)
+	if err != nil {
+		return types.ToObjectErr(err, bucket, object, uploadID)
+	}
+	if found {
+		return types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
+	}
+	return nil
+}
+
 func (fs *FSObjects) readCompletedUploadRecord(bucket, object, uploadID string) (checksum.UploadIdentity, bool, error) {
 	raw, err := os.ReadFile(fs.completedUploadRecordPath(bucket, object, uploadID))
 	if err != nil {
