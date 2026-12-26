@@ -633,3 +633,33 @@ func TestFilterObjectLockMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterObjectLockMetadataStandaloneEventHoldVariants(t *testing.T) {
+	metadata := map[string]string{
+		"X-OpenStor-Internal-s3-event-hold-v1":       `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5}}`,
+		"x-openstor-internal-s3-event-hold-v1":       `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5}}`,
+		"X-Amz-Object-Lock-Event-Hold":               "ON",
+		"x-amz-object-lock-event-hold-duration-days": "5",
+		"X-AMZ-OBJECT-LOCK-MODE":                     "GOVERNANCE",
+		"X-Amz-Object-Lock-Retain-Until-Date":        "2035-01-02T00:00:00Z",
+		"x-aMz-ObJeCt-lOcK-lEgAl-HoLd":               "ON",
+		"x-amz-meta-keep":                            "preserved",
+	}
+	kept := FilterObjectLockMetadata(metadata, false, false)
+	for key := range kept {
+		lower := strings.ToLower(key)
+		if strings.Contains(lower, "event-hold") || strings.HasPrefix(lower, "x-openstor-internal-") {
+			t.Fatalf("standalone filter retained internal/event-hold variant %q: %#v", key, kept)
+		}
+	}
+	if kept["x-amz-meta-keep"] != "preserved" || kept["X-AMZ-OBJECT-LOCK-MODE"] != "GOVERNANCE" ||
+		kept["X-Amz-Object-Lock-Retain-Until-Date"] != "2035-01-02T00:00:00Z" {
+		t.Fatalf("standalone filter removed authorized retained metadata: %#v", kept)
+	}
+	filtered := FilterObjectLockMetadata(metadata, true, true)
+	for key := range filtered {
+		if key != "x-amz-meta-keep" {
+			t.Fatalf("blanket filter retained object-lock variant %q: %#v", key, filtered)
+		}
+	}
+}

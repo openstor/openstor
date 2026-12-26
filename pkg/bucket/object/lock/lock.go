@@ -549,6 +549,8 @@ func ParseObjectLegalHold(reader io.Reader) (hold *ObjectLegalHold, err error) {
 }
 
 // FilterObjectLockMetadata filters object lock metadata if s3:GetObjectRetention permission is denied or if isCopy flag set.
+// Internal and persisted dynamic event-hold state is always removed because it
+// is never emitted directly; authorized S3 reads compute effective output first.
 func FilterObjectLockMetadata(metadata map[string]string, filterRetention, filterLegalHold bool) map[string]string {
 	// Copy on write
 	dst := metadata
@@ -568,6 +570,14 @@ func FilterObjectLockMetadata(metadata map[string]string, filterRetention, filte
 			delete(dst, existing)
 		}
 	}
+	for _, key := range []string{
+		EventHoldMetadataKey,
+		AmzObjectLockEventHold,
+		AmzObjectLockEventHoldDurationDays,
+		AmzObjectLockEventHoldDurationYears,
+	} {
+		delKey(key)
+	}
 	legalHold := GetObjectLegalHoldMeta(metadata)
 	if !legalHold.Status.Valid() || filterLegalHold {
 		delKey(AmzObjectLockLegalHold)
@@ -577,11 +587,6 @@ func FilterObjectLockMetadata(metadata map[string]string, filterRetention, filte
 	if !ret.Mode.Valid() || filterRetention {
 		delKey(AmzObjectLockMode)
 		delKey(AmzObjectLockRetainUntilDate)
-		delKey(EventHoldMetadataKey)
-		delKey(AmzObjectLockEventHold)
-		delKey(AmzObjectLockEventHoldDurationDays)
-		delKey(AmzObjectLockEventHoldDurationYears)
-		return dst
 	}
 	return dst
 }

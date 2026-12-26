@@ -1069,3 +1069,138 @@ func TestEventHoldSelfCopyPreservesAuthoritativeState(t *testing.T) {
 		}
 	}, nil)
 }
+
+func TestEventHoldReadHeadersSurviveMissingOrInvalidStaticMode(t *testing.T) {
+	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, _ string, router http.Handler, credentials auth.Credentials, t *testing.T) {
+		if backend == FSTestStr {
+			return
+		}
+		bucket := "event-hold-read-static-edge"
+		setupEventHoldBucket(t, obj, backend, bucket, eventHoldEnabledConfig)
+		ctx := context.Background()
+		plainRead := objectLockSecurityUser(t, obj, "event-read-edge-plain", bucket, "s3:GetObject")
+		retentionRead := objectLockSecurityUser(t, obj, "event-read-edge-retention", bucket, "s3:GetObject", "s3:GetObjectRetention")
+
+		for _, tc := range []struct {
+			name       string
+			key        string
+			mutateMeta map[string]string
+		}{
+			{name: "missing-static-mode", key: "missing-static", mutateMeta: map[string]string{
+				strings.ToLower(xhttp.AmzObjectLockMode):            "",
+				strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): "",
+			}},
+			{name: "invalid-static-mode", key: "invalid-static", mutateMeta: map[string]string{
+				strings.ToLower(xhttp.AmzObjectLockMode): "NOT_A_MODE",
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				put := serveEventHoldRequest(t, router, http.MethodPut, "http://openstor.test/"+bucket+"/"+tc.key, "dynamic payload", credentials, http.Header{
+					"X-Amz-Object-Lock-Mode":                     {"GOVERNANCE"},
+					"X-Amz-Object-Lock-Event-Hold":               {"ON"},
+					"X-Amz-Object-Lock-Event-Hold-Duration-Days": {"5"},
+				})
+				if put.Code != http.StatusOK {
+					t.Fatalf("put = %d: %s", put.Code, put.Body.String())
+				}
+				info, err := obj.GetObjectInfo(ctx, bucket, tc.key, types.ObjectOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				beforeState, ok, _ := eventHoldMetadata(info)
+				if !ok || beforeState.HighWater.IsZero() {
+					t.Fatalf("fixture missing event state: %#v", info.UserDefined)
+				}
+				if _, err = obj.PutObjectMetadata(ctx, bucket, tc.key, types.ObjectOptions{
+					VersionID:   info.VersionID,
+					UserDefined: tc.mutateMeta,
+				}); err != nil {
+					t.Fatalf("mutate static lock metadata: %v", err)
+				}
+
+				for _, method := range []string{http.MethodGet, http.MethodHead} {
+					allowed := eventHoldGetObject(t, router, method, bucket, tc.key, retentionRead)
+					if allowed.Code != http.StatusOK {
+						t.Fatalf("%s authorized = %d: %s", method, allowed.Code, allowed.Body.String())
+					}
+					if got := getPartWireHeader(allowed.Header(), "X-Amz-Object-Lock-Event-Hold"); got != "ON" {
+						t.Fatalf("%s event-hold = %q, want ON", method, got)
+					}
+					if got := getPartWireHeader(allowed.Header(), "X-Amz-Object-Lock-Event-Hold-Duration-Days"); got != "5" {
+						t.Fatalf("%s event duration = %q, want 5", method, got)
+					}
+					if got := getPartWireHeader(allowed.Header(), "X-Amz-Object-Lock-Mode"); got != "GOVERNANCE" {
+						t.Fatalf("%s mode = %q, want GOVERNANCE", method, got)
+					}
+					if got := getPartWireHeader(allowed.Header(), "X-Amz-Object-Lock-Retain-Until-Date"); got == "" {
+						t.Fatalf("%s missing computed retain-until header", method)
+					}
+					for name := range allowed.Header() {
+						if strings.Contains(strings.ToLower(name), "x-openstor-internal") {
+							t.Fatalf("%s leaked internal metadata header %q", method, name)
+						}
+					}
+					denied := eventHoldGetObject(t, router, method, bucket, tc.key, plainRead)
+					if denied.Code != http.StatusOK {
+						t.Fatalf("%s plain = %d: %s", method, denied.Code, denied.Body.String())
+					}
+					for _, name := range []string{
+						"X-Amz-Object-Lock-Mode",
+						"X-Amz-Object-Lock-Retain-Until-Date",
+						"X-Amz-Object-Lock-Event-Hold",
+						"X-Amz-Object-Lock-Event-Hold-Duration-Days",
+					} {
+						if got := getPartWireHeader(denied.Header(), name); got != "" {
+							t.Fatalf("%s plain leaked %s=%q", method, name, got)
+						}
+					}
+				}
+			})
+		}
+
+		// GetPart computes the same dynamic headers from authoritative event state
+		// even when static mode metadata is missing, and hides them without permission.
+		state, err := objectlock.NewEventHoldState(objectlock.RetGovernance, objectlock.EventHoldDuration{Days: func() *uint64 { v := uint64(5); return &v }()}, time.Time{}, time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := state.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		getPartMeta := map[string]string{strings.ToLower(eventHoldMetadataKey): encoded}
+		uploadID, payload, part := initGetPartWireUpload(t, obj, bucket, "dynamic-part", types.ObjectOptions{UserDefined: getPartMeta})
+		completeGetPartWireUpload(t, obj, bucket, "dynamic-part", uploadID, part, types.ObjectOptions{UserDefined: getPartMeta})
+
+		response := serveGetPartWireRequest(t, router, getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, "dynamic-part", uploadID, 1, nil), retentionRead, nil))
+		if response.Code != http.StatusOK || response.Body.String() != payload {
+			t.Fatalf("retention GetPart = %d %q: %s", response.Code, response.Body.String(), response.Body.String())
+		}
+		if got := getPartWireHeader(response.Header(), "X-Amz-Object-Lock-Event-Hold"); got != "ON" {
+			t.Fatalf("retention GetPart event-hold = %q, want ON", got)
+		}
+		if got := getPartWireHeader(response.Header(), "X-Amz-Object-Lock-Event-Hold-Duration-Days"); got != "5" {
+			t.Fatalf("retention GetPart duration = %q, want 5", got)
+		}
+		if got := getPartWireHeader(response.Header(), "X-Amz-Object-Lock-Mode"); got != "GOVERNANCE" {
+			t.Fatalf("retention GetPart mode = %q, want GOVERNANCE", got)
+		}
+		if got := getPartWireHeader(response.Header(), "X-Amz-Object-Lock-Retain-Until-Date"); got == "" {
+			t.Fatal("retention GetPart missing computed retain-until header")
+		}
+		plainResponse := serveGetPartWireRequest(t, router, getPartWireRequest(t, "v4", http.MethodGet, getPartTarget(bucket, "dynamic-part", uploadID, 1, nil), plainRead, nil))
+		if plainResponse.Code != http.StatusOK || plainResponse.Body.String() != payload {
+			t.Fatalf("plain GetPart = %d %q", plainResponse.Code, plainResponse.Body.String())
+		}
+		for _, name := range []string{
+			"X-Amz-Object-Lock-Mode",
+			"X-Amz-Object-Lock-Retain-Until-Date",
+			"X-Amz-Object-Lock-Event-Hold",
+			"X-Amz-Object-Lock-Event-Hold-Duration-Days",
+		} {
+			if got := getPartWireHeader(plainResponse.Header(), name); got != "" {
+				t.Fatalf("plain GetPart leaked %s=%q", name, got)
+			}
+		}
+	}, nil)
+}

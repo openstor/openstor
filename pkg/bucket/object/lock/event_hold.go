@@ -163,9 +163,14 @@ func (s EventHoldState) Validate() error {
 		if err := s.Duration.Validate(); err != nil {
 			return err
 		}
-	} else if !s.Duration.empty() {
-		if err := s.Duration.Validate(); err != nil {
-			return err
+	} else {
+		if s.HighWater.IsZero() || s.ReleasedAt.IsZero() {
+			return ErrInvalidEventHold
+		}
+		if !s.Duration.empty() {
+			if err := s.Duration.Validate(); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

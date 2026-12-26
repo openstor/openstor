@@ -74,6 +74,24 @@ func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
 			},
 			want: true,
 		},
+		{
+			name: "malformed-off-zero-high-water-fails-closed",
+			metadata: map[string]string{
+				"x-amz-object-lock-mode":              "GOVERNANCE",
+				"x-amz-object-lock-retain-until-date": past,
+				types.EventHoldMetadataKey:            `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + past + `","HighWater":"0001-01-01T00:00:00Z","ReleasedAt":"` + past + `"}`,
+			},
+			want: true,
+		},
+		{
+			name: "malformed-off-zero-released-at-fails-closed",
+			metadata: map[string]string{
+				"x-amz-object-lock-mode":              "GOVERNANCE",
+				"x-amz-object-lock-retain-until-date": past,
+				types.EventHoldMetadataKey:            `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + past + `","HighWater":"` + past + `","ReleasedAt":"0001-01-01T00:00:00Z"}`,
+			},
+			want: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			info := types.ObjectInfo{UserDefined: tc.metadata}

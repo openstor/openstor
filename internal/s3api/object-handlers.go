@@ -272,13 +272,10 @@ func (api *Handler) GetObjectHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// filter object lock metadata if permission does not permit
+	// Compute and filter object lock metadata according to permissions.
 	getRetPerms := api.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, bucket, object)
 	legalHoldPerms := api.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
-
-	// filter object lock metadata if permission does not permit
-	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
-	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone)
+	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone, legalHoldPerms == ErrNone)
 
 	var checksumHeaders map[string]string
 	if checksumMode {
@@ -466,13 +463,10 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// filter object lock metadata if permission does not permit
+	// Compute and filter object lock metadata according to permissions.
 	getRetPerms := api.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, bucket, object)
 	legalHoldPerms := api.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
-
-	// filter object lock metadata if permission does not permit
-	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
-	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone)
+	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone, legalHoldPerms == ErrNone)
 
 	if objectAPI.IsEncryptionSupported() {
 		if _, err = api.DecryptObjectInfo(&objInfo, r); err != nil {

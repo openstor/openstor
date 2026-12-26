@@ -425,3 +425,30 @@ func transitionMetadata(existing map[string]string, transition RetentionTransiti
 	}
 	return out
 }
+
+func TestEventHoldMalformedOffStateFailsClosed(t *testing.T) {
+	for _, raw := range []string{
+		`{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"2030-01-02T00:00:00Z","HighWater":"0001-01-01T00:00:00Z","ReleasedAt":"2030-01-02T00:00:00Z"}`,
+		`{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"2030-01-02T00:00:00Z","HighWater":"2030-01-02T00:00:00Z","ReleasedAt":"0001-01-01T00:00:00Z"}`,
+		`{"Mode":"GOVERNANCE","State":"OFF","Duration":{},"ExplicitMin":"0001-01-01T00:00:00Z","HighWater":"0001-01-01T00:00:00Z","ReleasedAt":"0001-01-01T00:00:00Z"}`,
+	} {
+		if _, err := DecodeEventHoldState(raw); err == nil {
+			t.Fatalf("malformed OFF state decoded without error: %s", raw)
+		}
+		meta := map[string]string{
+			"x-amz-object-lock-mode":              string(RetGovernance),
+			"x-amz-object-lock-retain-until-date": "2030-01-02T00:00:00Z",
+			EventHoldMetadataKey:                  raw,
+		}
+		if _, _, err := EvaluateRetention(meta, time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
+			t.Fatalf("malformed OFF state evaluated without error: %s", raw)
+		}
+	}
+	released := `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"2030-01-02T00:00:00Z","HighWater":"2030-01-02T00:00:00Z","ReleasedAt":"2030-01-01T00:00:00Z"}`
+	if _, err := DecodeEventHoldState(released); err != nil {
+		t.Fatalf("valid released OFF state rejected: %v", err)
+	}
+	if _, err := DecodeEventHoldState(`{"Mode":"GOVERNANCE","State":"OFF","Duration":{},"ExplicitMin":"2030-01-02T00:00:00Z","HighWater":"2030-01-02T00:00:00Z","ReleasedAt":"2030-01-01T00:00:00Z"}`); err != nil {
+		t.Fatalf("valid empty-duration explicit OFF state rejected: %v", err)
+	}
+}

@@ -16,7 +16,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/s3/checksum"
@@ -259,12 +258,10 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Filter Object Lock metadata unless separate retention/legal-hold
-	// permissions authorize exposing it, matching GetObject.
+	// Compute and filter object lock metadata according to permissions.
 	getRetPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, bucket, object)
 	legalHoldPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
-	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
-	s3.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone)
+	s3.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone, legalHoldPerms == ErrNone)
 
 	headers := newGetPartHeaderCapture()
 	if objectAPI.IsEncryptionSupported() {

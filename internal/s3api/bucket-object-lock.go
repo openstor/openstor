@@ -345,48 +345,29 @@ func (s3 *Handler) enforceRetentionBypassForPut(ctx context.Context, r *http.Req
 // metadata from the authoritative effective state only after retention
 // authorization. It never exposes stale static dates or internal high-water
 // state and never mutates the stored metadata map.
-func (s3 *Handler) applyObjectLockReadHeaders(objInfo *types.ObjectInfo, retentionAuthorized bool) {
+func (s3 *Handler) applyObjectLockReadHeaders(objInfo *types.ObjectInfo, retentionAuthorized, legalHoldAuthorized bool) {
+	original := objInfo.UserDefined
+	filteredRetention := objectlock.FilterObjectLockMetadata(original, true, !legalHoldAuthorized)
 	if !retentionAuthorized {
-		objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, true, false)
+		objInfo.UserDefined = filteredRetention
 		return
 	}
 	now, err := objectlock.UTCNowNTP()
 	if err != nil {
-		objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, true, false)
+		objInfo.UserDefined = filteredRetention
 		return
 	}
-	effective, hasRetention, evalErr := objectlock.EvaluateRetention(objInfo.UserDefined, now)
-	if evalErr != nil {
-		objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, true, false)
+	effective, hasRetention, evalErr := objectlock.EvaluateRetention(original, now)
+	if evalErr != nil || !hasRetention || !effective.Mode.Valid() {
+		objInfo.UserDefined = filteredRetention
 		return
 	}
-	metadata := make(map[string]string, len(objInfo.UserDefined)+6)
-	for key, value := range objInfo.UserDefined {
-		metadata[key] = value
-	}
-	for existing := range metadata {
-		if strings.EqualFold(existing, types.EventHoldMetadataKey) {
-			delete(metadata, existing)
-		}
-	}
-	if !hasRetention || !effective.Mode.Valid() || effective.EventHold == "" {
+	if effective.EventHold == "" {
 		// Static fixed retention keeps its persisted timestamp representation.
-		objInfo.UserDefined = metadata
+		objInfo.UserDefined = objectlock.FilterObjectLockMetadata(original, false, !legalHoldAuthorized)
 		return
 	}
-	for _, managed := range []string{
-		xhttp.AmzObjectLockMode,
-		xhttp.AmzObjectLockRetainUntilDate,
-		objectlock.AmzObjectLockEventHold,
-		objectlock.AmzObjectLockEventHoldDurationDays,
-		objectlock.AmzObjectLockEventHoldDurationYears,
-	} {
-		for existing := range metadata {
-			if strings.EqualFold(existing, managed) {
-				delete(metadata, existing)
-			}
-		}
-	}
+	metadata := objectlock.FilterObjectLockMetadata(original, true, !legalHoldAuthorized)
 	metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(effective.Mode)
 	if !effective.RetainUntilDate.IsZero() {
 		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = effective.RetainUntilDate.UTC().Format(iso8601TimeFormat)
