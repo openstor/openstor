@@ -1,0 +1,247 @@
+// Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
+
+package s3api
+
+import (
+	"context"
+	"encoding/xml"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/s3/checksum"
+)
+
+type scriptedGetPartStep struct {
+	data []byte
+	err  error
+}
+
+type scriptedGetPartReader struct {
+	steps []scriptedGetPartStep
+	done  bool
+}
+
+func (r *scriptedGetPartReader) Read(p []byte) (int, error) {
+	if r.done || len(r.steps) == 0 {
+		return 0, io.EOF
+	}
+	step := &r.steps[0]
+	if len(step.data) > 0 {
+		n := copy(p, step.data)
+		step.data = step.data[n:]
+		if len(step.data) > 0 {
+			return n, nil
+		}
+		err := step.err
+		r.steps = r.steps[1:]
+		if len(r.steps) == 0 {
+			r.done = true
+		}
+		if err == nil && len(r.steps) == 0 {
+			return n, io.EOF
+		}
+		return n, err
+	}
+	err := step.err
+	r.steps = r.steps[1:]
+	if len(r.steps) == 0 {
+		r.done = true
+	}
+	if err == nil && len(r.steps) == 0 {
+		return 0, io.EOF
+	}
+	return 0, err
+}
+
+type faultGetPartObjectLayer struct {
+	types.ObjectLayer
+	steps   []scriptedGetPartStep
+	payload int64
+}
+
+func (l *faultGetPartObjectLayer) GetObjectPart(_ context.Context, bucket, object, uploadID string, _ int, _ *types.HTTPRangeSpec, opts types.ObjectOptions) (*types.GetObjectReader, error) {
+	partState, err := checksum.EncodePartState(checksum.PartState{
+		Algorithm: checksum.CRC64NVME,
+		Type:      checksum.FULL_OBJECT,
+		Parts: []checksum.PartChecksum{{
+			Number: 1,
+			Size:   l.payload,
+			Digest: make([]byte, checksum.CRC64NVME.RawSize()),
+		}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	identity, err := checksum.EncodeUploadIdentity(checksum.UploadIdentity{
+		UploadID: uploadID, Bucket: bucket, Object: object,
+		VersionID: "00000000-0000-0000-0000-000000000099",
+		Initiated: time.Now().UTC(), Completed: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	oi := types.ObjectInfo{
+		Bucket:    bucket,
+		Name:      object,
+		ETag:      "part-etag",
+		VersionID: "00000000-0000-0000-0000-000000000099",
+		ModTime:   time.Now().UTC(),
+		Size:      l.payload,
+		UserDefined: map[string]string{
+			checksum.UploadIdentityMetadataKey:           identity,
+			checksum.PartStateMetadataKey:                partState,
+			types.ReservedMetadataPrefix + "actual-size": strings.TrimSpace(strings.ReplaceAll(time.Duration(l.payload).String(), "ns", "")),
+		},
+	}
+	if opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(oi) {
+		return nil, types.PreConditionFailed{}
+	}
+	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(oi) {
+		return nil, types.PreConditionFailed{}
+	}
+	steps := make([]scriptedGetPartStep, len(l.steps))
+	for i := range l.steps {
+		steps[i] = scriptedGetPartStep{data: append([]byte(nil), l.steps[i].data...), err: l.steps[i].err}
+	}
+	return &types.GetObjectReader{
+		ObjInfo:    oi,
+		PReader:    &scriptedGetPartReader{steps: steps},
+		CleanUpFns: []func(){func() {}},
+		Opts:       opts,
+	}, nil
+}
+
+func (l *faultGetPartObjectLayer) IsEncryptionSupported() bool  { return false }
+func (l *faultGetPartObjectLayer) IsCompressionSupported() bool { return false }
+func (l *faultGetPartObjectLayer) IsTaggingSupported() bool     { return false }
+
+func itoa64(value int64) string {
+	if value == 0 {
+		return "0"
+	}
+	negative := value < 0
+	if negative {
+		value = -value
+	}
+	var buf [20]byte
+	i := len(buf)
+	for value > 0 {
+		i--
+		buf[i] = byte('0' + value%10)
+		value /= 10
+	}
+	if negative {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}
+
+func serveFaultGetPart(t *testing.T, steps []scriptedGetPartStep, payload int64, rangeHeader string, checksumMode bool) *httptest.ResponseRecorder {
+	t.Helper()
+	layer := &faultGetPartObjectLayer{steps: steps, payload: payload}
+	app, _ := newModernRouteApp(t, layer)
+	cred := serverState.activeCred
+	req, err := newTestRequest(http.MethodGet, "http://openstor.test/bucket/key?part=&partNumber=1&uploadId=upload-1", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rangeHeader != "" {
+		req.Header.Set("Range", rangeHeader)
+	}
+	if checksumMode {
+		req.Header.Set("x-amz-checksum-mode", "ENABLED")
+	}
+	if err = signRequestV4(req, cred.AccessKey, cred.SecretKey); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	fiberHTTPTestHandler(app).ServeHTTP(rec, req)
+	return rec
+}
+
+func assertGetPartErrorNoSuccessHeaders(t *testing.T, response *httptest.ResponseRecorder) {
+	t.Helper()
+	var apiErr APIErrorResponse
+	if err := xml.Unmarshal(response.Body.Bytes(), &apiErr); err != nil || apiErr.Code == "" {
+		t.Fatalf("expected error XML, got %d %q: %v", response.Code, response.Body.String(), err)
+	}
+	for _, header := range []string{"ETag", "x-amz-version-id", "x-amz-multipart-upload-status", "Content-Range", checksum.CRC64NVME.Header(), "x-amz-checksum-type", "x-amz-checksum-algorithm"} {
+		if got := getPartWireHeader(response.Header(), header); got != "" {
+			t.Fatalf("error response leaked success header %s=%q", header, got)
+		}
+	}
+	if response.Code == http.StatusPartialContent {
+		t.Fatalf("pre-body range error committed 206: %s", response.Body.String())
+	}
+}
+
+func TestGetPartPreBodyReaderErrorsFullAndRange(t *testing.T) {
+	t.Run("full", func(t *testing.T) {
+		response := serveFaultGetPart(t, []scriptedGetPartStep{{err: errors.New("corrupt first read")}}, 100, "", true)
+		if response.Code == http.StatusOK {
+			t.Fatalf("full pre-body error status = %d: %s", response.Code, response.Body.String())
+		}
+		assertGetPartErrorNoSuccessHeaders(t, response)
+	})
+	t.Run("range", func(t *testing.T) {
+		response := serveFaultGetPart(t, []scriptedGetPartStep{{err: errors.New("corrupt first read")}}, 100, "bytes=10-19", true)
+		if response.Code == http.StatusOK || response.Code == http.StatusPartialContent {
+			t.Fatalf("range pre-body error status = %d: %s", response.Code, response.Body.String())
+		}
+		assertGetPartErrorNoSuccessHeaders(t, response)
+	})
+}
+
+func TestGetPartLaterStreamErrorsKeepCommittedStatus(t *testing.T) {
+	streamErr := errors.New("later disk read failure")
+	for _, tc := range []struct {
+		name        string
+		rangeHeader string
+		wantStatus  int
+		first       string
+	}{
+		{name: "full", wantStatus: http.StatusOK, first: "first-chunk"},
+		{name: "range", rangeHeader: "bytes=0-9", wantStatus: http.StatusPartialContent, first: "first"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := serveFaultGetPart(t, []scriptedGetPartStep{
+				{data: []byte(tc.first)},
+				{err: streamErr},
+			}, 100, tc.rangeHeader, true)
+			if response.Code != tc.wantStatus {
+				t.Fatalf("later stream error status = %d, want %d: %s", response.Code, tc.wantStatus, response.Body.String())
+			}
+			if response.Body.String() != tc.first {
+				t.Fatalf("later stream body = %q, want %q", response.Body.String(), tc.first)
+			}
+			if strings.Contains(response.Body.String(), "<Error>") {
+				t.Fatalf("later stream error appended XML: %q", response.Body.String())
+			}
+			if got := getPartWireHeader(response.Header(), "x-amz-multipart-upload-status"); got != "COMPLETED" {
+				t.Fatalf("later stream upload status = %q", got)
+			}
+			if tc.rangeHeader != "" {
+				if got := getPartWireHeader(response.Header(), "Content-Range"); got == "" {
+					t.Fatal("later range stream lost Content-Range")
+				}
+			}
+		})
+	}
+}
+
+func TestGetPartPreBodyZeroLengthSuccess(t *testing.T) {
+	response := serveFaultGetPart(t, []scriptedGetPartStep{{err: io.EOF}}, 0, "", true)
+	if response.Code != http.StatusOK || response.Body.Len() != 0 {
+		t.Fatalf("zero-length pre-body status = %d body=%q", response.Code, response.Body.String())
+	}
+	if got := getPartWireHeader(response.Header(), "Content-Length"); got != "0" {
+		t.Fatalf("zero-length Content-Length = %q", got)
+	}
+}

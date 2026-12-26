@@ -24,6 +24,18 @@ import (
 
 const amzMultipartUploadStatus = "x-amz-multipart-upload-status"
 
+type getPartHeaderCapture struct {
+	header http.Header
+}
+
+func newGetPartHeaderCapture() *getPartHeaderCapture {
+	return &getPartHeaderCapture{header: make(http.Header)}
+}
+
+func (c *getPartHeaderCapture) Header() http.Header       { return c.header }
+func (c *getPartHeaderCapture) Write([]byte) (int, error) { return 0, nil }
+func (c *getPartHeaderCapture) WriteHeader(int)           {}
+
 func getPartChecksumEnabled(header http.Header) bool {
 	values := checksumHeaderValues(header, "x-amz-checksum-mode")
 	return len(values) == 1 && strings.EqualFold(values[0], "ENABLED")
@@ -241,6 +253,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 	legalHoldPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
 	objInfo.UserDefined = objectlock.FilterObjectLockMetadata(objInfo.UserDefined, getRetPerms != ErrNone, legalHoldPerms != ErrNone)
 
+	headers := newGetPartHeaderCapture()
 	if objectAPI.IsEncryptionSupported() {
 		if kind, encrypted := crypto.IsEncrypted(objInfo.UserDefined); encrypted {
 			switch kind {
@@ -254,7 +267,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				objInfo.ETag = crypto.TryDecryptETag(key, objInfo.ETag, false)
-				w.Header().Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
+				headers.Header().Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
 			}
 		}
 	}
@@ -266,40 +279,72 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err = s3.setObjectHeaders(w, getPartHeaderObjectInfo(objInfo), rs, opts); err != nil {
+	if err = s3.setObjectHeaders(headers, getPartHeaderObjectInfo(objInfo), rs, opts); err != nil {
 		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
 	for name, value := range checksumHeaders {
-		w.Header().Set(name, value)
+		headers.Header().Set(name, value)
 	}
 	if objInfo.StorageClass != "" {
-		w.Header().Set(xhttp.AmzStorageClass, objInfo.StorageClass)
+		headers.Header().Set(xhttp.AmzStorageClass, objInfo.StorageClass)
 	} else {
-		w.Header().Set(xhttp.AmzStorageClass, globalOpenStorDefaultStorageClass)
+		headers.Header().Set(xhttp.AmzStorageClass, globalOpenStorDefaultStorageClass)
 	}
-	w.Header().Set(amzMultipartUploadStatus, status)
-	s3.setHeadGetRespHeaders(w, r.URL.Query())
+	headers.Header().Set(amzMultipartUploadStatus, status)
+	s3.setHeadGetRespHeaders(headers, r.URL.Query())
+
+	// Preflight the initial chunk before committing success headers or status.
+	// A corrupt first read then still produces a clean error XML response, and
+	// ranged reads do not commit 206 before the reader has produced data.
+	initialBuffer := make([]byte, 32*1024)
+	var (
+		pending []byte
+		readErr error
+	)
+	for {
+		n, nextErr := gr.Read(initialBuffer)
+		if n > 0 {
+			pending = initialBuffer[:n]
+			readErr = nextErr
+			break
+		}
+		if nextErr != nil {
+			if nextErr == io.EOF {
+				readErr = io.EOF
+				break
+			}
+			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, nextErr), r.URL)
+			return
+		}
+	}
+	for name, values := range headers.Header() {
+		w.Header()[name] = append([]string(nil), values...)
+	}
+	responseStatus := http.StatusOK
+	if rs != nil {
+		responseStatus = http.StatusPartialContent
+	}
+	w.WriteHeader(responseStatus)
 
 	httpWriter := ioutil.WriteOnClose(w)
-	statusWritten := false
-	if rs != nil {
-		w.WriteHeader(http.StatusPartialContent)
-		statusWritten = true
-	}
-	if _, err = io.Copy(httpWriter, gr); err != nil {
-		if !httpWriter.HasWritten() && !statusWritten {
-			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
+	if len(pending) > 0 {
+		if _, err = httpWriter.Write(pending); err != nil {
+			s3.Logger.LogIf(ctx, err)
 			return
 		}
-		s3.Logger.LogIf(ctx, err)
+	}
+	if readErr != nil && readErr != io.EOF {
+		s3.Logger.LogIf(ctx, readErr)
 		return
 	}
-	if err = httpWriter.Close(); err != nil {
-		if !httpWriter.HasWritten() && !statusWritten {
-			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
+	if readErr != io.EOF {
+		if _, err = io.Copy(httpWriter, gr); err != nil {
+			s3.Logger.LogIf(ctx, err)
 			return
 		}
+	}
+	if err = httpWriter.Close(); err != nil {
 		s3.Logger.LogIf(ctx, err)
 		return
 	}
