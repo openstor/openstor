@@ -7,11 +7,11 @@ Status: final verification record for the approved S3 API modernization design a
 Specification: `docs/specs/2026-12-25-openstor-s3-api-modernization-design.md`
 Plan: `docs/plans/2026-12-25-openstor-s3-api-modernization.md`
 
-## 1. Exact final commits
+## 1. Exact product-code commits and verification history
 
-| Repository | Final HEAD | Disposition |
+| Repository | Final product-code commit | Disposition |
 | --- | --- | --- |
-| `openstor/openstor` (worktree `s3-api-modernization`) | `1c898b6f429001be8fb1e6ca7cc60263eda171a7` | Modified with implementation and tests; clean tracked worktree |
+| `openstor/openstor` (worktree `s3-api-modernization`) | `1c898b6f429001be8fb1e6ca7cc60263eda171a7` | Modified with implementation and tests; clean tracked product-code worktree |
 | `openstor/openstor-sdk` (worktree `s3-api-modernization`) | `85061b937f7f08281a7e9473b0f54136264ae651` | Modified with implementation and tests; clean worktree |
 | `openstor/openstor-cli` | `c6327ca9273bd988b2d680f3cc67b0fd9ca41ffd` | Modified with CLI/Console implementation and tests; clean worktree |
 | `openstor/openstor-kits` | `f70cb31a2c36be2c911dcc4b679bf485f2b0a48a` | Unchanged with executed gate evidence; clean worktree |
@@ -19,14 +19,16 @@ Plan: `docs/plans/2026-12-25-openstor-s3-api-modernization.md`
 | `openstor/website` | `8f3e5e877dcfb4f0fa6ef7b392dff8c537583c84` | Modified with documentation and documentation tests/checks; clean worktree |
 | `openstor/charts` | `7cbeac5f5e4dffc819ecb27df93fb57c4c65d99b` | Unchanged with Helm gate evidence; clean worktree |
 
+For `openstor/openstor`, `1c898b6f429001be8fb1e6ca7cc60263eda171a7` is the final product-code commit, **not** the repository HEAD of this verification record. The verification evidence was committed at `404fdbf24d0a3ff2deac634db01d41eb9e493e56` (`test: record S3 modernization verification evidence`), and the documentation correction commit containing this version of the document is the current server repository HEAD. Those two later commits change only the verification document; server product code remains identical to `1c898b6`.
+
 All Go commands used `GOWORK=off`. No `replace` directive and no `go.work` exists in any reviewed Go repository. Product worktrees are clean except ignored evidence directories and pre-existing ignored E2E artifacts.
 
 ### Commits used for E2E and acceptance execution
 
-These are intentionally separate from the final HEAD table above:
+These are intentionally separate from the final product-code commit table above:
 
-- Server `643c283fffc1b6d56cafcbc7bbee08b825192f1e` was the clean server binary revision used for the Task 20 final local-client matrix, two-cluster replication, and available Console acceptance profiles. Those runs were **not rerun at final HEAD `1c898b6`**; the later server commits `7de3eed` through `1c898b6` are server-side review fixes validated by focused tests and the final server gate matrix below.
-- Server `5b90eb2282ea97ffac70853ba03df839a5617cd2` was the clean server revision used for the historical Task 19 four-node distributed E2E/Mint run and the generated 10,000-part boundary evidence. Those runs were **not rerun at final HEAD `1c898b6`**.
+- Server `643c283fffc1b6d56cafcbc7bbee08b825192f1e` was the clean server binary revision used for the Task 20 final local-client matrix, two-cluster replication, and available Console acceptance profiles. Those runs were **not rerun at final product-code commit `1c898b6`**; the later server commits `7de3eed` through `1c898b6` are server-side review fixes validated by focused tests and the final server gate matrix below.
+- Server `5b90eb2282ea97ffac70853ba03df839a5617cd2` was the clean server revision used for the historical Task 19 four-node distributed E2E/Mint run and the generated 10,000-part boundary evidence. Those runs were **not rerun at final product-code commit `1c898b6`**.
 
 ### Pinned real AWS client versions
 
@@ -38,7 +40,7 @@ These are intentionally separate from the final HEAD table above:
 
 All three clients ran with current default checksum calculation/validation behavior (`WHEN_SUPPORTED`) enabled, not disabled.
 
-## 2. Executed server gates at final HEAD `1c898b6`
+## 2. Executed server gates at final product-code commit `1c898b6`
 
 Evidence root: `.superpowers/sdd/2026-12-25-openstor-s3-api-modernization/task-20-evidence/final-fix-server/` and the SDD gate report.
 
@@ -47,14 +49,14 @@ Evidence root: `.superpowers/sdd/2026-12-25-openstor-s3-api-modernization/task-2
 | `gofmt -l .` | **PASS** | `final-quick-gates.log` is non-empty because it records gate markers and `gofmt_exit=0`; the gofmt file list is clean |
 | `git diff --check` | **PASS** | `final-quick-gates.log`: `diff_check_exit=0` |
 | `GOWORK=off go build ./...` | **PASS** | `final-quick-gates.log`: `build_exit=0` |
-| `GOWORK=off go vet ./...` | **FAIL (pre-existing only)** | `final-quick-gates.log`/`final-vet.log`: four `pkg/argon2/blamka_amd64.s` amd64 assembly diagnostics (`invalid offset a+24(FP)` and `frame pointer is clobbered`). Reproduced identically at baseline `aba7308`; `pkg/argon2` diff from baseline is empty (`final-argon2-baseline-diff.log`). Not a modernization regression, and not reported as passing. |
-| `GOWORK=off go test -short ./... -count=1` | **PASS** | `final-short-all.log`, `short_exit=0`; `internal/s3api 196.650s` |
-| Exact 11-package unfiltered race matrix (`pkg/s3/checksum`, `pkg/hash`, `pkg/bucket/object/lock`, `pkg/bucket/policy`, `pkg/iam/policy`, `internal/s3api`, `internal/storage/types`, `internal/storage/fs`, `internal/storage/xl`, `internal/storage/xlmeta`, `internal/bucket`) | **PASS** | `final-race-matrix.log`, `race_exit=0`; all 11 packages passed (`internal/s3api 530.756s`, XL `28.524s`, FS `15.167s`) |
-| `python3 buildscripts/check_package_boundaries.py --mode target --cli-root /home/duanhongyi/Sources/openstor/openstor-cli` | **PASS** | `final-boundary-target.log`: 88 project packages, 0 boundary violations, 186 mutable vars / 0 unexpected, 0 public-contract errors, 0 CLI errors |
-| Default boundary command | **FAIL only for pre-existing baseline mismatch and CLI checkout path** | `final-boundary-default.log` (with explicit CLI root): boundary graph 0 violations, but 372 mutable vars / 184 unexpected and 1 service locator matching the pre-existing baseline ledger/scan mismatch. The exact default command without `--cli-root` additionally reports the missing sibling CLI checkout path in this worktree (`cli-gate: CLI checkout not found`). No new boundary or mutable-state violations remain. |
+| `GOWORK=off go vet ./...` | **FAIL (pre-existing only)** | `final-quick-gates.log` recorded at `1c898b6` reports `vet_exit=1` on four `pkg/argon2/blamka_amd64.s` amd64 assembly diagnostics (`invalid offset a+24(FP)` and `frame pointer is clobbered`); the current post-`404fdbf` rerun `final-vet-current.log`/`final-vet-current.exit` confirms `vet_exit=1` with the same four diagnostics. Reproduced identically at baseline `aba7308`; the earlier `final-argon2-baseline-diff.log` records an empty `pkg/argon2` diff from baseline. The pre-`1c898b6` `final-vet.log`/`final-vet-exit.log` were produced at `f62002e` and are not cited as final product-code evidence. Not a modernization regression, and not reported as passing. |
+| `GOWORK=off go test -short ./... -count=1` | **PASS** | `final-short-all.log`: all packages passed (`internal/s3api 196.650s`); the log contains no exit-code marker |
+| Exact 11-package unfiltered race matrix (`pkg/s3/checksum`, `pkg/hash`, `pkg/bucket/object/lock`, `pkg/bucket/policy`, `pkg/iam/policy`, `internal/s3api`, `internal/storage/types`, `internal/storage/fs`, `internal/storage/xl`, `internal/storage/xlmeta`, `internal/bucket`) | **PASS** | `final-race-matrix.log`: all 11 packages passed (`internal/s3api 530.756s`, XL `28.524s`, FS `15.167s`); the log contains no exit-code marker |
+| `python3 buildscripts/check_package_boundaries.py --mode target --cli-root /home/duanhongyi/Sources/openstor/openstor-cli` | **PASS** | `final-boundary-target.log` (target-boundary evidence at final product-code commit `1c898b6`): 88 project packages, 0 boundary violations, 186 mutable vars / 0 unexpected, 0 public-contract errors, 0 CLI errors; `boundary check passed in mode target` |
+| Default boundary command | **FAIL only for pre-existing baseline mismatch and CLI checkout path** | Current post-`404fdbf` exact default-command evidence `final-boundary-default-current.log`/`final-boundary-default-current.exit`: `boundary_exit=1`; boundary graph 88 project packages, 0 violations (0 baseline-allowed, 0 unexpected); 372 mutable vars / 1 service locator / 184 pre-existing unexpected mutable state; 0 public-contract errors; and exact `cli-gate: CLI checkout not found or missing go.mod: /home/duanhongyi/Sources/openstor/openstor/.worktrees/openstor-cli` (CLI contract gate: 1 errors). No new boundary or mutable-state violations remain. The earlier `final-boundary-default.log` was an explicit-`--cli-root` run from the pre-`1c898b6` `f62002e` pass and is not cited as final product-code evidence. |
 | `python3 buildscripts/test_dependency_versions.py` | **PASS** | `final-dependency-versions.log`: 14/14 tests OK |
 
-Additional focused verification at `1c898b6` passed: legal-hold/retention synchronous replication, direct-set copy precondition, FS preconditions, storage/bucket suites, and prior focused correctness/architecture review checks (`focused-s3api-object-lock-sync.log`, `focused-xl-direct-set.log`, `focused-fs-precondition.log`, `storage-bucket-suites.log`, and review logs).
+Additional focused verification at product-code commit `1c898b6` passed: legal-hold/retention synchronous replication, direct-set copy precondition, FS preconditions, storage/bucket suites, and prior focused correctness/architecture review checks (`focused-s3api-object-lock-sync.log`, `focused-xl-direct-set.log`, `focused-fs-precondition.log`, `storage-bucket-suites.log`, and review logs).
 
 ## 3. Executed consumer, documentation, and release-adjacent gates
 
@@ -77,11 +79,13 @@ Additional focused verification at `1c898b6` passed: legal-hold/retention synchr
 
 ### SDK final tests versus CLI's unchanged dependency pin
 
-The SDK worktree final HEAD `85061b9` includes post-`1635597` fixes for deferred Task 1–3 minors and formatting, and the SDK gates above ran against `85061b9`. The server/Mint/CLI dependency pin remains the approved earlier SDK revision `v8.0.2-0.20261227005821-16355978ebdf` (`1635597`). Therefore CLI full/race and Console acceptance tests ran against CLI's actual unchanged pin `1635597` (and server pin `d435b922`), not against SDK `85061b9`. This distinction is intentional: no repository silently claims to consume `85061b9`.
+The SDK worktree final product-code commit `85061b9` includes post-`1635597` fixes for deferred Task 1–3 minors and formatting, and the SDK gates above ran against `85061b9`. The server/Mint/CLI dependency pin remains the approved earlier SDK revision `v8.0.2-0.20261227005821-16355978ebdf` (`1635597`). Therefore CLI full/race and Console acceptance tests ran against CLI's actual unchanged pin `1635597` (and server pin `d435b922`), not against SDK `85061b9`. This distinction is intentional: no repository silently claims to consume `85061b9`.
 
 ### Dependency, license, provenance, and release-adjacent checks
 
-Evidence: `task-20-evidence/dependency-license-provenance-gate.log` plus the final re-review logs.
+Evidence: `task-20-evidence/dependency-license-provenance-gate.log` plus the final re-review logs (`final-re-review-evidence.log`, `final-re-review-evidence-round2.log`).
+
+`dependency-license-provenance-gate.log` was executed at server `643c283`, migrator `f2e7f7d`, and website `1e1b58f` (and the SDK/CLI/kits/charts revisions recorded in that log), not at the final product-code commits. Final product-code licensing, import, and AGPL-boundary verification rests on the final re-review logs at server `1c898b6`, migrator `2dae044`, and website `8f3e5e8` (specifically `final-re-review-evidence-round2.log`; `final-re-review-evidence.log` is an earlier pre-final-migrator review), not on that older gate log.
 
 - Production/root `go.mod` files for server, SDK, CLI, kits, and migrator contain no direct `soulteary` or `minio` requirements and no `replace` directives; no `go.work` exists.
 - Server, CLI, SDK, and kits do not import `github.com/openstor/migrator`. The production migrator root module imports only approved public Apache-2.0 OpenStor packages (`pkg/osxl`, `pkg/migration`, `pkg/s3/checksum`, `pkg/bucket/object/lock`) plus Apache-2.0 kits; MinIO dependency/source-build references are confined to the nested test-only driver module `test/e2e/driver/go.mod` and `Dockerfile.test` provenance fixtures.
@@ -113,15 +117,15 @@ Evidence: `task-20-evidence/replication-run.log`, `task-20-evidence/replication/
 Evidence: `task-19-evidence-fix-round-1/run-e2e.log`, `run-e2e-artifacts/`, `ten-thousand-parts.log` (all ignored SDD evidence).
 
 - Four-node distributed topology: 4 nodes × 1 GiB loop-mounted ext4 drives, TLS, Webhook target; route driver, rolling restart, post-restart verification, Mint harnesses (`aws-sdk-go`, `healthcheck`, `security`, `versioning`), and distributed Go v2 501 assertions passed. `summary.txt` records `server_commit=5b90eb22...`.
-- Generated 10,000-part API boundary: both `TestMultipartTenThousandPartsBoundaryFS` and `TestMultipartTenThousandPartsBoundaryXL` passed using generated test-binary-only PartState and empty/compacted physical part data, asserting exact 10,000-part listing/state/completion boundaries and exact 50 TB/5 TiB/5 GiB/10,000 limits. This is generated metadata/boundary evidence, **not** a physical 10,000 × 5 MiB upload.
-- These historical runs were not rerun at final HEAD `1c898b6`.
+- Generated 10,000-part API boundary: both `TestMultipartTenThousandPartsBoundaryFS` and `TestMultipartTenThousandPartsBoundaryXL` passed using generated test-binary-only PartState and empty/compacted physical part data, asserting the 10,000-part listing/state/completion boundaries (10,000 part IDs and list limit), the exact 50 TB logical ceiling (`50_000_000_000_000` bytes), and 5 MiB fixture part sizes. Separate existing unit/arithmetic checks cover the 5 TiB single-PUT and 5 GiB part/UploadPartCopy limits; the named boundary tests do not assert those limits. This is generated metadata/boundary evidence, **not** a physical 10,000 × 5 MiB upload.
+- These historical runs were not rerun at final product-code commit `1c898b6`.
 - **No physical 50 TB object, physical 5 TiB single PUT/direct CopyObject, physical 5 GiB part/UploadPartCopy, or physical 10,000 × 5 MiB upload was executed.** No such physical-capacity claim is made.
 
 ## 5. Cross-repository dispositions
 
-| Repository | Final HEAD | Disposition and evidence |
+| Repository | Final product-code commit | Disposition and evidence |
 | --- | --- | --- |
-| server | `1c898b6` | **Modified with tests/evidence.** S3 API modernization implementation, storage/replication/object-lock/checksum fixes, review fixes through `1c898b6`, and final gates as above. |
+| server | `1c898b6` | **Modified with tests/evidence.** S3 API modernization implementation, storage/replication/object-lock/checksum fixes, review fixes through `1c898b6`, and final gates as above. Verification evidence was recorded in `404fdbf`; the documentation correction commit containing this document is the current repository HEAD and changes no product code. |
 | SDK | `85061b9` | **Modified with tests.** SDK wire contracts, checksum/limits/pagination, GetPart, event hold, multipart VersionId, conditional delete, and Task 1–3 minor fixes; final SDK gates run at `85061b9`. Server/Mint/CLI remain pinned to approved SDK `1635597`. |
 | CLI/Console | `c6327ca` | **Modified with tests.** CLI event-hold/limits/errors, Console completion checksum/create-only/error mapping and limits; full Go normal/race, Console JS 88/88, Python unit suites, and available acceptance profiles executed. No unsupported Object Lock/replication/ILM Console page was added. |
 | kits | `f70cb31` | **Unchanged with evidence.** No modern S3 change required; native/race/noasm/noasm-race/cgo/purego gates executed and passed. |
@@ -147,10 +151,15 @@ All three independent review streams now approve with only non-blocking Minor no
 
 ## 7. Remaining non-blocking Minor dispositions
 
-### Residual Minors from Tasks 13–19
+### Residual Minors and follow-up notes from Tasks 10–19
 
 | Task | Minor | Disposition |
 | --- | --- | --- |
+| Task 10 | Aborting a quarantined upload leaves its temporary replacement backup orphaned. | Deferred fail-closed cleanup edge; the quarantined upload cannot complete and recoverable backup data is retained rather than silently deleted. Not fixed; recorded in the Task 10 final-review observations in `progress.md`. |
+| Task 10 | Quorum-only backup cleanup can conservatively quarantine later operations when restoration succeeds on quorum but not every participating disk. | Deferred conservative quarantine behavior; prevents unsafe completion or deletion when restoration is incomplete. Not fixed; recorded in the Task 10 final-review observations in `progress.md`. |
+| Task 11 | Test-only/nonproduction direct-call edges: nil metadata plus destination lock map (an inconsistent direct-call shape), multi-pool nil-runtime wrappers, and duplicate `ErasureSets` pointers (test helper only). | Deferred/nonproduction only; not reachable through supported production S3 paths. Not fixed; recorded in the Task 11 final-review notes in `progress.md`. |
+| Task 11 | Multi-pool HTTP suite lacks an explicit mixed `ObjectLocked` + authorization-denial scenario. | Deferred test-coverage gap; deterministic two-pool storage tests cover denial abort and per-item `ObjectLocked` behavior separately, but the mixed multi-pool HTTP test was not added or executed. Not fixed; recorded in the Task 11 final-review notes in `progress.md`. |
+| Task 12 | Active-active replication proxying for `GetObjectAttributes` was deliberately outside Task 12; the handler reads local `GetObjectInfo` only and adds no replication proxy path. | Not implemented and not verified; follow-up decision recorded in `task-12-report.md`, also listed under "Explicitly not verified". Not fixed. |
 | Task 13 | Corrupt residual upload metadata can return a conversion/generic error before the completed-ledger `InvalidUploadID` ruling; `PutObjectPart` may stream temp data before rejection. | Deferred fail-closed edge; no upload-state mutation or completed-byte exposure; requires corrupted residual metadata alongside a completed ledger record. Documented in `task-13-re-review-round-4.log` and gate report. |
 | Task 13 | Unlocked `ListMultipartUploads` can transiently fail with file-not-found if concurrent completion/cleanup removes an entry. | Deferred concurrency fail-closed edge; no completed/superseded bytes exposed; adding locking or targeted skip has lock-order/performance implications outside verification scope. Documented in `task-13-re-review-round-4.log`. |
 | Task 14 | Listing checksum validation recomputes multipart CRC combinations per listed object (metadata-only CPU cost). | Deferred low-risk performance Minor; no correctness/security defect and caching would add state/complexity. The other Task 14 orphan-completed-GetPart `PartState` Minor was fixed in `45c4303` with fixture follow-up `643c283` and verified. |
@@ -177,9 +186,11 @@ The following are **not verified** and are not claimed as passing anywhere in th
 - **Published proxy resolution:** public Go module proxy resolution of unpublished pins `d435b922` and `1635597` was not done and is not possible until publication; external consumer builds resolving those pins from public proxies remain unverified.
 - **OIDC/Keycloak/release-pair browser suites:** browser acceptance requiring OIDC/Keycloak or published release-pair artifacts was not executed; only the available non-OIDC HTTP/TLS/native/relationship Console profiles listed above ran.
 - **Non-Linux platforms:** native Windows/macOS/other non-Linux platform runs were not executed, and server builds remain 64-bit-only targets; SDK `linux/386` focused contract tests were executed, not 32-bit server support.
-- **Four-node rerun at final HEAD:** four-node 4×1 GiB E2E/Mint evidence remains historical at `5b90eb2` and was not rerun at `1c898b6`; likewise Task 20 local matrix/replication and Console acceptance ran at `643c283`, not `1c898b6`.
+- **Four-node rerun at final product-code commit:** four-node 4×1 GiB E2E/Mint evidence remains historical at `5b90eb2` and was not rerun at `1c898b6`; likewise Task 20 local matrix/replication and Console acceptance ran at `643c283`, not `1c898b6`.
 - **Combined all-flags Console acceptance as one process:** the combined all-flags invocation on a shared fixture bucket has a known ordering collision; only individual profiles passed independently.
-- **Full default boundary/vet gates as PASS:** they are not passing. `go vet ./...` fails only on pre-existing `pkg/argon2` assembly diagnostics reproduced at baseline; the default boundary command retains the pre-existing baseline mutable-state ledger mismatch and missing default sibling CLI checkout path, while target mode with explicit `--cli-root` passes with zero boundary violations and zero unexpected mutable state.
+- **Active-active replication proxying for `GetObjectAttributes`:** deliberately outside Task 12 and not implemented or verified; the handler reads local `GetObjectInfo` only and provides no replication proxy path for peer-local objects.
+- **Mixed `ObjectLocked` + authorization-denial multi-pool HTTP scenario:** deterministic storage-layer tests cover denial abort and per-item `ObjectLocked` behavior separately, but the explicit mixed multi-pool HTTP regression test was not added or executed.
+- **Full default boundary/vet gates as PASS:** they are not passing. Current post-`404fdbf` evidence `final-vet-current.log`/`final-vet-current.exit` records `vet_exit=1` on only four pre-existing `pkg/argon2` assembly diagnostics reproduced at baseline; current default-boundary evidence `final-boundary-default-current.log`/`final-boundary-default-current.exit` records `boundary_exit=1` with 0 boundary graph violations, 184 pre-existing unexpected mutable state (372 mutable vars / 1 service locator), and the exact missing default sibling CLI path `cli-gate: CLI checkout not found or missing go.mod: /home/duanhongyi/Sources/openstor/openstor/.worktrees/openstor-cli`. Target mode with explicit `--cli-root` passes in `final-boundary-target.log` with zero boundary violations and zero unexpected mutable state.
 - **SBOM/release artifact generation and legal sign-off:** no SBOM, release artifact build, signing, publication, or legal/provenance sign-off was executed; pre-existing CREDITS inventory drift beyond xxh3 remains.
 
 ## 9. Evidence and SDD ledger paths
@@ -189,8 +200,8 @@ SDD ledger root (ignored, not committed): `.superpowers/sdd/2026-12-25-openstor-
 Key evidence paths:
 
 - Ledger and reports: `progress.md`, `task-20-gate-report.md`, `task-20-report.md`, `task-20-gates.log`, `task-19-report.md`, `task-17-report.md`, `task-18-report.md`, `task-13-report.md` through `task-16-report.md`.
-- Final server gates/fix evidence: `task-20-evidence/final-fix-server/` (including `final-quick-gates.log`, `final-short-all.log`, `final-race-matrix.log`, `final-vet.log`, `final-vet-exit.log`, `final-boundary-target.log`, `final-boundary-default.log`, `final-dependency-versions.log`, `final-argon2-baseline-diff.log`, `focused-s3api-object-lock-sync.log`, `focused-xl-direct-set.log`, `focused-fs-precondition.log`, `storage-bucket-suites.log`, `objectlock-toctou-red.log`/`green*.log`, `replication-snapshot-red.log`/`green*.log`, `sync-replication-red.log`/`green.log`, `copy-precondition-red.log`/`green.log`, `fileinfo-red.log`/`green-focused.log`, `architecture-red.log`/`green*.log`, `mutable-red.log`/`green*.log`).
-- Consumer gates: `task-20-evidence/sdk-final-gates.log`, `sdk-386-focused.log`, `cli-console-gates.log`, `cli-py-unit-tests.log`, `kits-gates.log`, `docfix-migrator-checks.log`, `docfix-migrator-race.log`, `docfix-website-checks.log`, `docfix-website-i18n.log`, `charts-gates.log`, `dependency-license-provenance-gate.log`.
+- Final server gates/fix evidence: `task-20-evidence/final-fix-server/` (including `final-quick-gates.log`, `final-short-all.log`, `final-race-matrix.log`, `final-vet-current.log`, `final-vet-current.exit`, `final-boundary-target.log`, `final-boundary-default-current.log`, `final-boundary-default-current.exit`, `final-dependency-versions.log`, `final-argon2-baseline-diff.log`, `focused-s3api-object-lock-sync.log`, `focused-xl-direct-set.log`, `focused-fs-precondition.log`, `storage-bucket-suites.log`, `objectlock-toctou-red.log`/`green*.log`, `replication-snapshot-red.log`/`green*.log`, `sync-replication-red.log`/`green.log`, `copy-precondition-red.log`/`green.log`, `fileinfo-red.log`/`green-focused.log`, `architecture-red.log`/`green*.log`, `mutable-red.log`/`green*.log`; the earlier pre-`1c898b6` `final-vet.log`, `final-vet-exit.log`, and `final-boundary-default.log` remain as historical logs and are not cited as final product-code evidence).
+- Consumer gates: `task-20-evidence/sdk-final-gates.log`, `sdk-386-focused.log`, `cli-console-gates.log`, `cli-py-unit-tests.log`, `kits-gates.log`, `docfix-migrator-checks.log`, `docfix-migrator-race.log`, `docfix-website-checks.log`, `docfix-website-i18n.log`, `charts-gates.log`; `dependency-license-provenance-gate.log` was executed at server `643c283`, migrator `f2e7f7d`, website `1e1b58f`, while final product-code licensing/import verification rests on `final-re-review-evidence-round2.log` at server `1c898b6`, migrator `2dae044`, website `8f3e5e8`.
 - Console acceptance: `task-20-evidence/cli-acceptance/` (`identity.txt`, per-profile `.log`/`.json`) and `cli-acceptance-run.log`.
 - E2E at server `643c283`: `task-20-evidence/local-matrix-run.log`, `task-20-evidence/local-matrix/matrix-summary.json`, `task-20-evidence/local-matrix/results/`, `task-20-evidence/replication-run.log`, `task-20-evidence/replication/replication-summary.json`, `task-20-evidence/replication/results/`, `task-20-evidence/local-matrix/*.version`, `task-20-evidence/replication/openstor.buildinfo`.
 - Historical Task 19 E2E at server `5b90eb2`: `task-19-evidence-fix-round-1/run-e2e.log`, `run-e2e-artifacts/`, `ten-thousand-parts.log`, `local-matrix/`, `replication/`.
