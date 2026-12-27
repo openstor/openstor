@@ -24,11 +24,15 @@ import (
 type logicalSizeObjectLayer struct {
 	types.ObjectLayer
 	logicalSize int64
+	closeCount  *int
 }
 
 func (o *logicalSizeObjectLayer) GetObjectNInfo(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, lockType types.LockType, opts types.ObjectOptions) (*types.GetObjectReader, error) {
 	gr, err := o.ObjectLayer.GetObjectNInfo(ctx, bucket, object, rs, h, lockType, opts)
 	if gr != nil {
+		if o.closeCount != nil {
+			gr.CleanUpFns = append(gr.CleanUpFns, func() { *o.closeCount++ })
+		}
 		gr.ObjInfo.UserDefined = types.CloneMSS(gr.ObjInfo.UserDefined)
 		gr.ObjInfo.UserDefined[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 		gr.ObjInfo.UserDefined[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(o.logicalSize, 10)
@@ -74,7 +78,8 @@ func TestObjectSizeDirectCopyUsesLogicalActualSize(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	resetSizeTestBucketSystem(obj)
-	wrapped := &logicalSizeObjectLayer{ObjectLayer: obj, logicalSize: globalMaxObjectSize + 1}
+	closeCount := 0
+	wrapped := &logicalSizeObjectLayer{ObjectLayer: obj, logicalSize: globalMaxObjectSize + 1, closeCount: &closeCount}
 	app, _ := newModernRouteApp(t, wrapped)
 	makeSizeTestBucket(t, obj, "bucket")
 	putSizeTestObject(t, obj, "bucket", "source", []byte("x"))
@@ -89,6 +94,9 @@ func TestObjectSizeDirectCopyUsesLogicalActualSize(t *testing.T) {
 	resp := modernRouteServe(app, req)
 	defer resp.Body.Close()
 	assertModernRouteError(t, resp, http.StatusBadRequest, "EntityTooLarge")
+	if closeCount != 1 {
+		t.Fatalf("copy source reader cleanup count = %d, want 1", closeCount)
+	}
 }
 
 func TestObjectSizePartCopyQuotaUsesCopiedLength(t *testing.T) {

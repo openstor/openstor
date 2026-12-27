@@ -306,6 +306,13 @@ func (api *Handler) openCopyObjectSource(ctx context.Context, w http.ResponseWri
 		return false
 	}
 	state.sourceReader = gr
+	success := false
+	defer func() {
+		if !success {
+			_ = gr.Close()
+			state.sourceReader = nil
+		}
+	}()
 	srcInfo := gr.ObjInfo
 	if state.replicationState.Present {
 		if state.replicationState.SourceVersionID != "" && srcInfo.VersionID != state.replicationState.SourceVersionID {
@@ -352,6 +359,7 @@ func (api *Handler) openCopyObjectSource(ctx context.Context, w http.ResponseWri
 	if state.dstSc != "" {
 		srcInfo.MetadataOnly = false
 	}
+	success = true
 	state.sourceInfo = srcInfo
 	return true
 }
