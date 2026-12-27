@@ -117,26 +117,48 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 	}
 	now = now.UTC()
 	incoming := state.EventHold
+	existingFloor := time.Time{}
+	existingMode := objectlock.RetMode("")
+	if existingPresent {
+		existingFloor = maxTimeValue(existingState.ExplicitMin, existingState.HighWater)
+		existingMode = existingState.Mode
+	}
+	if fixed := objectlock.GetObjectRetentionMeta(objInfo.UserDefined); fixed.Mode.Valid() && !fixed.RetainUntilDate.IsZero() {
+		fixedUntil := fixed.RetainUntilDate.Time.UTC()
+		existingFloor = maxTimeValue(existingFloor, fixedUntil)
+		if replicationRetentionModeRank(fixed.Mode) > replicationRetentionModeRank(existingMode) {
+			existingMode = fixed.Mode
+		}
+	}
 	var desired objectlock.EventHoldState
 	switch incoming.State {
 	case objectlock.EventHoldOff:
 		if !existingPresent || existingState.State != objectlock.EventHoldOn {
 			if !existingPresent || existingState.State != objectlock.EventHoldOff ||
-				existingState.Mode != incoming.Mode || !eventHoldDurationsEqual(existingState.Duration, incoming.Duration) {
+				!eventHoldDurationsEqual(existingState.Duration, incoming.Duration) {
 				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 				return
 			}
-			existingFloor := maxTimeValue(existingState.ExplicitMin, existingState.HighWater)
+			mode, modeOK := resolveReplicationRetentionMode(existingMode, incoming.Mode)
+			if !modeOK {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrObjectLocked), r.URL)
+				return
+			}
+			existingStateFloor := maxTimeValue(existingFloor, existingState.ExplicitMin, existingState.HighWater)
+			explicitMin := existingState.ExplicitMin
+			highWater := existingState.HighWater
 			incomingFloor := incoming.ExplicitMin.UTC()
-			if incomingFloor.IsZero() || !incomingFloor.After(existingFloor) {
+			if !incomingFloor.IsZero() && incomingFloor.After(existingStateFloor) {
+				explicitMin = maxTimeValue(existingState.ExplicitMin, incomingFloor)
+				highWater = maxTimeValue(existingState.HighWater, explicitMin)
+			}
+			if mode == existingState.Mode && explicitMin.Equal(existingState.ExplicitMin) && highWater.Equal(existingState.HighWater) {
 				api.writeSuccessNoContent(w)
 				return
 			}
-			explicitMin := maxTimeValue(existingState.ExplicitMin, incomingFloor)
-			final := maxTimeValue(existingState.HighWater, explicitMin)
 			desired = objectlock.EventHoldState{
-				Mode: existingState.Mode, State: objectlock.EventHoldOff, Duration: existingState.Duration.Copy(),
-				ExplicitMin: explicitMin, HighWater: final, ReleasedAt: existingState.ReleasedAt,
+				Mode: mode, State: objectlock.EventHoldOff, Duration: existingState.Duration.Copy(),
+				ExplicitMin: explicitMin, HighWater: highWater, ReleasedAt: existingState.ReleasedAt,
 			}
 			break
 		}
@@ -145,10 +167,15 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 			return
 		}
-		explicitMin := maxTimeValue(existingState.ExplicitMin, incoming.ExplicitMin)
-		final := maxTimeValue(explicitMin, existingState.HighWater, now.Add(time.Duration(days)*24*time.Hour))
+		desiredMode, modeOK := resolveReplicationRetentionMode(existingMode, incoming.Mode)
+		if !modeOK {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrObjectLocked), r.URL)
+			return
+		}
+		explicitMin := maxTimeValue(existingFloor, existingState.ExplicitMin, incoming.ExplicitMin)
+		final := maxTimeValue(explicitMin, existingState.HighWater, existingFloor, now.Add(time.Duration(days)*24*time.Hour))
 		desired = objectlock.EventHoldState{
-			Mode: existingState.Mode, State: objectlock.EventHoldOff, Duration: existingState.Duration.Copy(),
+			Mode: desiredMode, State: objectlock.EventHoldOff, Duration: existingState.Duration.Copy(),
 			ExplicitMin: explicitMin, HighWater: final, ReleasedAt: now,
 		}
 	case objectlock.EventHoldOn:
@@ -156,18 +183,23 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 			return
 		}
-		if _, err := incoming.Duration.TotalDays(); err != nil {
+		days, daysErr := incoming.Duration.TotalDays()
+		if daysErr != nil {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 			return
 		}
-		explicitMin := incoming.ExplicitMin.UTC()
+		desiredMode, modeOK := resolveReplicationRetentionMode(existingMode, incoming.Mode)
+		if !modeOK {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrObjectLocked), r.URL)
+			return
+		}
+		explicitMin := maxTimeValue(incoming.ExplicitMin.UTC(), existingFloor)
 		if existingPresent {
 			explicitMin = maxTimeValue(explicitMin, existingState.ExplicitMin, existingState.HighWater)
 		}
-		days, _ := incoming.Duration.TotalDays()
 		highWater := maxTimeValue(now.Add(time.Duration(days)*24*time.Hour), explicitMin)
 		desired = objectlock.EventHoldState{
-			Mode: incoming.Mode, State: objectlock.EventHoldOn, Duration: incoming.Duration.Copy(),
+			Mode: desiredMode, State: objectlock.EventHoldOn, Duration: incoming.Duration.Copy(),
 			ExplicitMin: explicitMin, HighWater: highWater,
 		}
 	default:
@@ -208,6 +240,33 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 		return
 	}
 	api.writeSuccessNoContent(w)
+}
+
+func replicationRetentionModeRank(mode objectlock.RetMode) int {
+	switch mode {
+	case objectlock.RetGovernance:
+		return 1
+	case objectlock.RetCompliance:
+		return 2
+	default:
+		return 0
+	}
+}
+
+// resolveReplicationRetentionMode enforces destination mode-strength floors:
+// existing COMPLIANCE cannot be downgraded, while authorized strengthening to
+// COMPLIANCE (or establishing a mode on an unlocked object) remains allowed.
+func resolveReplicationRetentionMode(existing, incoming objectlock.RetMode) (objectlock.RetMode, bool) {
+	if !incoming.Valid() {
+		return "", false
+	}
+	if existing == objectlock.RetCompliance && incoming != objectlock.RetCompliance {
+		return "", false
+	}
+	if replicationRetentionModeRank(existing) > replicationRetentionModeRank(incoming) {
+		return existing, true
+	}
+	return incoming, true
 }
 
 func eventHoldDurationsEqual(left, right objectlock.EventHoldDuration) bool {

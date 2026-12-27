@@ -227,7 +227,11 @@ func newReplicationObjectChecksumStream(r *http.Request, reader io.Reader, state
 	}
 	if !state.HasChecksum {
 		// Authenticated replication with a legacy/no-checksum source must not
-		// invent destination-only checksum state.
+		// invent destination-only checksum state, and ambiguous checksum claims
+		// fail closed before any mutation.
+		if code := validateLegacyReplicationChecksumHeaders(r); code != ErrNone {
+			return nil, nil, code
+		}
 		return &objectChecksumStream{request: r, legacySource: true}, reader, ErrNone
 	}
 	if state.ChecksumType != checksum.FULL_OBJECT {
@@ -259,14 +263,8 @@ func newReplicationObjectChecksumStream(r *http.Request, reader io.Reader, state
 func newReplicationMultipartChecksumState(r *http.Request, state replicationSourceState) (checksum.PartState, bool, APIErrorCode) {
 	if !state.Present || !state.HasChecksum {
 		if state.Present {
-			if digests, code := checksumDigestHeaders(r.Header); code != ErrNone || len(digests) != 0 {
-				return checksum.PartState{}, false, ErrInvalidRequest
-			}
-			if algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header); code != ErrNone || selected && algorithm != checksum.CRC64NVME {
-				return checksum.PartState{}, false, ErrInvalidRequest
-			}
-			if values := checksumHeaderValues(r.Header, amzChecksumType); len(values) != 0 {
-				return checksum.PartState{}, false, ErrInvalidRequest
+			if code := validateLegacyReplicationChecksumHeaders(r); code != ErrNone {
+				return checksum.PartState{}, false, code
 			}
 			return checksum.PartState{}, false, ErrNone
 		}
@@ -289,6 +287,26 @@ func newReplicationMultipartChecksumState(r *http.Request, state replicationSour
 		return checksum.PartState{}, false, ErrInvalidRequest
 	}
 	return stateValue, true, ErrNone
+}
+
+// validateLegacyReplicationChecksumHeaders makes legacy authenticated
+// replication explicit: no checksum state is persisted, digest/type/trailer
+// claims and non-default selections are rejected before mutation, while the
+// default CRC64NVME selection remains accepted as non-conflicting.
+func validateLegacyReplicationChecksumHeaders(r *http.Request) APIErrorCode {
+	if digests, code := checksumDigestHeaders(r.Header); code != ErrNone || len(digests) != 0 {
+		return ErrInvalidRequest
+	}
+	if algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header); code != ErrNone || selected && algorithm != checksum.CRC64NVME {
+		return ErrInvalidRequest
+	}
+	if len(checksumHeaderValues(r.Header, amzChecksumType)) != 0 {
+		return ErrInvalidRequest
+	}
+	if len(checksumHeaderValues(r.Header, awsTrailerHeader)) != 0 {
+		return ErrInvalidRequest
+	}
+	return ErrNone
 }
 
 func newObjectChecksumStream(r *http.Request, reader io.Reader) (*objectChecksumStream, io.Reader, APIErrorCode) {

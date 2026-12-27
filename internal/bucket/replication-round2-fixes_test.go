@@ -133,6 +133,8 @@ func TestReplicationModernMetadataDestinationMismatchFailsVerification(t *testin
 		{name: "tags", corrupt: func(f *replicationFakeTarget) { f.corruptStatTagging = true }},
 		{name: "user-metadata", corrupt: func(f *replicationFakeTarget) { f.corruptStatUserMetadata = true }},
 		{name: "cache-control", corrupt: func(f *replicationFakeTarget) { f.corruptStatCacheControl = true }},
+		{name: "content-encoding", corrupt: func(f *replicationFakeTarget) { f.corruptStatContentEncoding = true }},
+		{name: "expires", corrupt: func(f *replicationFakeTarget) { f.corruptStatExpires = true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := newReplicationFakeTarget()

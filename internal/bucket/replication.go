@@ -307,6 +307,10 @@ func getCopyObjMetadata(oi types.ObjectInfo, dest replication.Destination) map[s
 		meta[xhttp.ContentEncoding] = oi.ContentEncoding
 	}
 
+	if !oi.Expires.IsZero() {
+		meta[xhttp.Expires] = oi.Expires.UTC().Format(http.TimeFormat)
+	}
+
 	if oi.ContentType != "" {
 		meta[xhttp.ContentType] = oi.ContentType
 	}
@@ -385,6 +389,7 @@ func putReplicationOpts(_ context.Context, dest replication.Destination, objInfo
 		UserMetadata:    meta,
 		ContentType:     objInfo.ContentType,
 		ContentEncoding: objInfo.ContentEncoding,
+		Expires:         objInfo.Expires,
 		StorageClass:    sc,
 		Internal:        replicationInternalOptions(plan, objInfo),
 	}
@@ -435,22 +440,54 @@ const (
 	replicateAll      replicationAction = "all"
 )
 
+func comparableExpires(value time.Time) time.Time {
+	if value.IsZero() {
+		return time.Time{}
+	}
+	return value.UTC().Truncate(time.Second)
+}
+
+func sourceContentEncoding(oi types.ObjectInfo) string {
+	if encoding := strings.TrimSpace(oi.ContentEncoding); encoding != "" {
+		return encoding
+	}
+	for key, value := range oi.UserDefined {
+		if strings.EqualFold(key, xhttp.ContentEncoding) {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func destinationContentEncoding(oi openstorgo.ObjectInfo) string {
+	if encoding := strings.TrimSpace(oi.ContentEncoding); encoding != "" {
+		return encoding
+	}
+	for key, values := range oi.Metadata {
+		if !strings.EqualFold(key, xhttp.ContentEncoding) {
+			continue
+		}
+		parts := make([]string, 0, len(values))
+		for _, value := range values {
+			if value = strings.TrimSpace(value); value != "" {
+				parts = append(parts, value)
+			}
+		}
+		return strings.Join(parts, ",")
+	}
+	return ""
+}
+
 // returns replicationAction by comparing metadata between source and target
 func metadataComparableDiffers(oi1 types.ObjectInfo, oi2 openstor.ObjectInfo, eventHoldPresent bool) bool {
 	if oi1.ContentType != oi2.ContentType {
 		return true
 	}
-	if oi1.ContentEncoding != "" {
-		enc, ok := oi2.Metadata[xhttp.ContentEncoding]
-		if !ok {
-			enc, ok = oi2.Metadata[strings.ToLower(xhttp.ContentEncoding)]
-			if !ok {
-				return true
-			}
-		}
-		if strings.Join(enc, ",") != oi1.ContentEncoding {
-			return true
-		}
+	if sourceContentEncoding(oi1) != destinationContentEncoding(oi2) {
+		return true
+	}
+	if !comparableExpires(oi1.Expires).Equal(comparableExpires(oi2.Expires)) {
+		return true
 	}
 	t, _ := tags.ParseObjectTags(oi1.UserTags)
 	sourceTags := t.ToMap()
@@ -461,7 +498,6 @@ func metadataComparableDiffers(oi1 types.ObjectInfo, oi2 openstor.ObjectInfo, ev
 		}
 	}
 	compareKeys := []string{
-		"Expires",
 		"Cache-Control",
 		"Content-Language",
 		"Content-Disposition",

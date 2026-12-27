@@ -220,18 +220,20 @@ type replicationFakeTarget struct {
 	block    chan struct{}
 	started  chan struct{}
 
-	corruptPartDigest       int
-	corruptFinalDigest      bool
-	corruptStatETag         bool
-	corruptStatChecksum     bool
-	corruptStatMtime        bool
-	corruptStatIdentity     bool
-	corruptStatContentType  bool
-	corruptStatTagging      bool
-	corruptStatUserMetadata bool
-	corruptStatCacheControl bool
-	failAbort               int
-	abortAttempts           int
+	corruptPartDigest          int
+	corruptFinalDigest         bool
+	corruptStatETag            bool
+	corruptStatChecksum        bool
+	corruptStatMtime           bool
+	corruptStatIdentity        bool
+	corruptStatContentType     bool
+	corruptStatTagging         bool
+	corruptStatUserMetadata    bool
+	corruptStatCacheControl    bool
+	corruptStatContentEncoding bool
+	corruptStatExpires         bool
+	failAbort                  int
+	abortAttempts              int
 }
 
 func newReplicationFakeTarget() *replicationFakeTarget {
@@ -455,6 +457,8 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 		corruptTagging := f.corruptStatTagging
 		corruptUserMetadata := f.corruptStatUserMetadata
 		corruptCacheControl := f.corruptStatCacheControl
+		corruptContentEncoding := f.corruptStatContentEncoding
+		corruptExpires := f.corruptStatExpires
 		f.mu.Unlock()
 		if headers == nil {
 			writeFakeError(w, http.StatusNotFound, "NoSuchKey")
@@ -488,6 +492,12 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 		}
 		if corruptCacheControl {
 			headers.Set("Cache-Control", "no-store-corrupt")
+		}
+		if corruptContentEncoding {
+			headers.Set("Content-Encoding", "br-corrupt")
+		}
+		if corruptExpires {
+			headers.Set("Expires", time.Now().UTC().Add(96*time.Hour).Format(http.TimeFormat))
 		}
 		for k, values := range headers {
 			for _, v := range values {
@@ -757,8 +767,19 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 			}
 		}
 		headers := r.Header.Clone()
-		if strings.EqualFold(strings.TrimSpace(headers.Get("Content-Encoding")), "aws-chunked") {
-			headers.Del("Content-Encoding")
+		if encoding := headers.Get("Content-Encoding"); encoding != "" {
+			parts := strings.Split(encoding, ",")
+			kept := make([]string, 0, len(parts))
+			for _, part := range parts {
+				if part = strings.TrimSpace(part); part != "" && !strings.EqualFold(part, "aws-chunked") {
+					kept = append(kept, part)
+				}
+			}
+			if len(kept) == 0 {
+				headers.Del("Content-Encoding")
+			} else {
+				headers.Set("Content-Encoding", strings.Join(kept, ","))
+			}
 		}
 		etag := strings.Trim(headers.Get(testSourceSourceETag()), `"`)
 		if etag == "" {
