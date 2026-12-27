@@ -306,20 +306,8 @@ func (s3 *Handler) objectLockWritePrecondition(r *http.Request, bucket string, o
 			Versioned: callOpts.Versioned, VersionSuspended: callOpts.VersionSuspended,
 		}
 		oi, gerr := get(ctx, bucket, object, lookupOpts)
-		if versionID == "" {
-			if gerr != nil {
-				if types.IsErrObjectNotFound(gerr) || types.IsErrVersionNotFound(gerr) {
-					return nil
-				}
-				if _, marker := gerr.(types.MethodNotAllowed); marker {
-					return nil
-				}
-				return gerr
-			}
-			if oi.DeleteMarker {
-				return nil
-			}
-		} else if gerr != nil {
+		if gerr != nil {
+			gerr = types.ToObjectErr(gerr, bucket, object)
 			if types.IsErrObjectNotFound(gerr) || types.IsErrVersionNotFound(gerr) {
 				return nil
 			}
@@ -327,6 +315,9 @@ func (s3 *Handler) objectLockWritePrecondition(r *http.Request, bucket string, o
 				return nil
 			}
 			return gerr
+		}
+		if versionID == "" && oi.DeleteMarker {
+			return nil
 		}
 		code := s3.enforceRetentionBypassForDelete(ctx, r, bucket, types.ObjectToDelete{
 			ObjectName: object,
@@ -356,6 +347,9 @@ func (s3 *Handler) objectLockDeletePrecondition(r *http.Request, bucket string) 
 			Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended,
 		}
 		oi, gerr := get(ctx, bucket, object, lookupOpts)
+		if gerr != nil {
+			gerr = types.ToObjectErr(gerr, bucket, object)
+		}
 		enforce := opts.VersionID != ""
 		if !enforce && opts.VersionID == "" && !opts.Versioned && !oi.DeleteMarker {
 			enforce = true
