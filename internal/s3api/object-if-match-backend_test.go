@@ -8,22 +8,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
-	"github.com/openstor/openstor/pkg/hash"
 )
 
 func ifMatchBackendReader(t testing.TB, body string) *types.PutObjReader {
 	t.Helper()
-	r, err := hash.NewReader(bytes.NewBufferString(body), int64(len(body)), "", "", int64(len(body)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return types.NewPutObjReader(r)
+	return mustGetPutObjReader(t, strings.NewReader(body), int64(len(body)), "", "")
 }
 
 func ifMatchBackendContents(t testing.TB, obj types.ObjectLayer, bucket, key, want string) types.ObjectInfo {

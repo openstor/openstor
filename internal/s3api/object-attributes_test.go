@@ -95,21 +95,7 @@ func objectAttributesQuery(key string, versionID string) url.Values {
 
 func objectAttributesRequest(t *testing.T, target string, credentials auth.Credentials, headers http.Header) *http.Request {
 	t.Helper()
-	req, err := newTestRequest(http.MethodGet, target, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, values := range headers {
-		for _, value := range values {
-			req.Header.Add(name, value)
-		}
-	}
-	if credentials.AccessKey != "" {
-		if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return req
+	return checksumReadRequest(t, http.MethodGet, target, credentials, headers)
 }
 
 func objectAttributesHeaders(attributes string) http.Header {

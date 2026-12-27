@@ -186,6 +186,25 @@ func calculateSignedChunkLength(chunkDataSize int64) int64 {
 		2 // CRLF
 }
 
+func checksumReadRequest(t *testing.T, method, target string, credentials auth.Credentials, headers http.Header) *http.Request {
+	t.Helper()
+	req, err := newTestRequest(method, target, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	if credentials.AccessKey != "" {
+		if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return req
+}
+
 func mustGetPutObjReader(t TestErrHandler, data io.Reader, size int64, md5hex, sha256hex string) *types.PutObjReader {
 	hr, err := hash.NewReader(data, size, md5hex, sha256hex, size)
 	if err != nil {

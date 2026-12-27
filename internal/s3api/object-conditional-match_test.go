@@ -11,7 +11,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -279,15 +278,7 @@ func conditionalMatchRequest(t *testing.T, signature, method, target, data strin
 
 func conditionalMatchStored(t *testing.T, obj types.ObjectLayer, bucket, key, want string) {
 	t.Helper()
-	r, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := io.ReadAll(r)
-	r.Close()
-	if err != nil || string(data) != want {
-		t.Fatalf("stored %q want %q, error=%v", data, want, err)
-	}
+	_ = ifMatchBackendContents(t, obj, bucket, key, want)
 }
 
 func TestConditionalMatchHTTPStorage(t *testing.T) {
