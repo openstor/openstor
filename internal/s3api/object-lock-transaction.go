@@ -24,7 +24,6 @@ func (api *Handler) lockObjectMetadataTransaction(ctx context.Context, objectAPI
 		}
 		lockedCtx, lockErr := lock.GetLock(ctx, api.Config.OperationTimeout)
 		if lockErr != nil {
-			lock.Unlock()
 			return ctx, nil, lockErr
 		}
 		revalidateErr := lock.Revalidate(lockedCtx)
