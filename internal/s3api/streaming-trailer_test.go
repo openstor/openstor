@@ -859,3 +859,35 @@ func assertStreamingTrailerCommittedPayload(t *testing.T, obj types.ObjectLayer,
 		t.Fatalf("committed content = %q, want decoded payload %q", decoded, payload)
 	}
 }
+
+func TestStreamingTrailerLargeChunkStreamsWithoutOneMiBLimit(t *testing.T) {
+	payload := bytes.Repeat([]byte("0123456789abcdef"), (1<<20)/16+1)
+	for _, marker := range []string{trailerTestUnsignedMarker, trailerTestSignedMarker} {
+		t.Run(marker, func(t *testing.T) {
+			req, api := newStreamingTrailerRequest(t, marker, payload, streamingTrailerFixtureOptions{
+				trailerValue: trailerTestCRC32C(payload),
+			})
+			decoded, err := readStreamingTrailerRequest(req, api, true)
+			if err != nil {
+				t.Fatalf("read large chunked trailer: %v", err)
+			}
+			if !bytes.Equal(decoded, payload) {
+				t.Fatalf("decoded payload mismatch: got %d bytes, want %d", len(decoded), len(payload))
+			}
+		})
+	}
+}
+
+func TestStreamingTrailerStreamsLargeUnsignedChunks(t *testing.T) {
+	payload := bytes.Repeat([]byte("large-unsigned-chunk-"), (2<<20)/len("large-unsigned-chunk-")+1)
+	req, api := newStreamingTrailerRequest(t, trailerTestUnsignedMarker, payload, streamingTrailerFixtureOptions{
+		trailerValue: trailerTestCRC32C(payload),
+	})
+	decoded, err := readStreamingTrailerRequest(req, api, true)
+	if err != nil {
+		t.Fatalf("read 2MiB unsigned chunk: %v", err)
+	}
+	if !bytes.Equal(decoded, payload) {
+		t.Fatalf("decoded 2MiB payload mismatch")
+	}
+}

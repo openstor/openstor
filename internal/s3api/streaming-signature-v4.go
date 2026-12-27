@@ -238,7 +238,6 @@ func (s3 *Handler) newSignV4ChunkedReader(req *http.Request) (io.ReadCloser, API
 		signedChunks:  payload != unsignedPayloadTrailer,
 		signedTrailer: payload == streamingContentSHA256Trailer,
 		decodedLength: decodedLength,
-		buffer:        make([]byte, 0, 64*1024),
 	}
 	if payload == streamingContentSHA256 {
 		if len(req.Header.Values(awsTrailerHeader)) != 0 {
@@ -316,9 +315,10 @@ type s3ChunkedReader struct {
 	trailerHasher    hash.Hash
 	trailers         http.Header
 
-	buffer []byte
-	offset int
-	err    error
+	chunkRemaining int64
+	chunkHasher    hash.Hash
+	chunkSignature []byte
+	err            error
 }
 
 func (cr *s3ChunkedReader) Close() (err error) {
@@ -334,71 +334,100 @@ func (cr *s3ChunkedReader) Read(buf []byte) (int, error) {
 	if len(buf) == 0 {
 		return 0, nil
 	}
-	if cr.offset < len(cr.buffer) {
-		n := copy(buf, cr.buffer[cr.offset:])
-		cr.offset += n
-		return n, nil
-	}
-
-	size, signature, err := cr.readChunkHeader()
-	if err == nil && int64(size) > cr.decodedLength-cr.decodedRead {
-		err = types.ErrDataTooLarge
-	}
-	if err == nil {
-		if cap(cr.buffer) < size {
-			cr.buffer = make([]byte, size)
-		} else {
-			cr.buffer = cr.buffer[:size]
+	for {
+		if cr.err != nil {
+			return 0, cr.err
 		}
-		cr.offset = 0
-		_, err = io.ReadFull(cr.reader, cr.buffer)
+		if cr.chunkRemaining == 0 {
+			size, signature, err := cr.readChunkHeader()
+			if err == nil && int64(size) > cr.decodedLength-cr.decodedRead {
+				err = types.ErrDataTooLarge
+			}
+			if err != nil {
+				cr.err = err
+				return 0, err
+			}
+			if size == 0 {
+				if cr.signedChunks {
+					newSignature := cr.s3h.getChunkSignature(cr.cred, cr.seedSignature, cr.region, cr.seedDate, hex.EncodeToString(sha256.New().Sum(nil)))
+					if !cr.s3h.compareSignatureV4(string(signature), newSignature) {
+						cr.err = types.ErrSignatureMismatch
+						return 0, cr.err
+					}
+					cr.seedSignature = newSignature
+				}
+				if cr.decodedRead != cr.decodedLength {
+					cr.err = types.IncompleteBody{}
+					return 0, cr.err
+				}
+				if cr.trailerHeader != "" {
+					if err := cr.readAndVerifyTrailer(); err != nil {
+						cr.err = err
+						return 0, err
+					}
+				} else {
+					if err := cr.readRequiredCRLF(); err != nil {
+						cr.err = err
+						return 0, err
+					}
+					if err := cr.ensureEOF(); err != nil {
+						cr.err = err
+						return 0, err
+					}
+				}
+				cr.err = io.EOF
+				return 0, io.EOF
+			}
+			cr.chunkRemaining = int64(size)
+			cr.chunkSignature = nil
+			cr.chunkHasher = nil
+			if cr.signedChunks {
+				cr.chunkSignature = append([]byte(nil), signature...)
+				cr.chunkHasher = sha256.New()
+			}
+			continue
+		}
+		want := int64(len(buf))
+		if want > cr.chunkRemaining {
+			want = cr.chunkRemaining
+		}
+		n, err := cr.reader.Read(buf[:want])
+		if n > 0 {
+			if cr.chunkHasher != nil {
+				_, _ = cr.chunkHasher.Write(buf[:n])
+			}
+			if cr.trailerHasher != nil {
+				_, _ = cr.trailerHasher.Write(buf[:n])
+			}
+			cr.chunkRemaining -= int64(n)
+			cr.decodedRead += int64(n)
+			if cr.chunkRemaining == 0 {
+				if crerr := cr.readRequiredCRLF(); crerr != nil {
+					cr.err = crerr
+					return 0, crerr
+				}
+				if cr.signedChunks {
+					newSignature := cr.s3h.getChunkSignature(cr.cred, cr.seedSignature, cr.region, cr.seedDate, hex.EncodeToString(cr.chunkHasher.Sum(nil)))
+					if !cr.s3h.compareSignatureV4(string(cr.chunkSignature), newSignature) {
+						cr.err = types.ErrSignatureMismatch
+						return 0, cr.err
+					}
+					cr.seedSignature = newSignature
+				}
+				cr.chunkSignature = nil
+				cr.chunkHasher = nil
+			}
+			return n, nil
+		}
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
-	}
-	if err == nil && size > 0 {
-		err = cr.readRequiredCRLF()
-	}
-	if err == nil && cr.signedChunks {
-		hashedChunk := sha256.Sum256(cr.buffer)
-		newSignature := cr.s3h.getChunkSignature(cr.cred, cr.seedSignature, cr.region, cr.seedDate, hex.EncodeToString(hashedChunk[:]))
-		if !cr.s3h.compareSignatureV4(string(signature), newSignature) {
-			err = types.ErrSignatureMismatch
-		} else {
-			cr.seedSignature = newSignature
+		if err == nil {
+			err = io.ErrUnexpectedEOF
 		}
-	}
-	if err != nil {
 		cr.err = err
 		return 0, err
 	}
-
-	if size == 0 {
-		switch {
-		case cr.decodedRead != cr.decodedLength:
-			err = types.IncompleteBody{}
-		case cr.trailerHeader != "":
-			err = cr.readAndVerifyTrailer()
-		default:
-			err = cr.readRequiredCRLF()
-			if err == nil {
-				err = cr.ensureEOF()
-			}
-		}
-		if err != nil {
-			cr.err = err
-			return 0, err
-		}
-		cr.err = io.EOF
-		return 0, io.EOF
-	}
-
-	if cr.trailerHasher != nil {
-		_, _ = cr.trailerHasher.Write(cr.buffer)
-	}
-	cr.decodedRead += int64(size)
-	cr.offset = copy(buf, cr.buffer)
-	return cr.offset, nil
 }
 
 func (cr *s3ChunkedReader) readChunkHeader() (int, []byte, error) {
@@ -436,7 +465,7 @@ func (cr *s3ChunkedReader) readChunkHeader() (int, []byte, error) {
 		return 0, nil, errMalformedEncoding
 	}
 	size, err := cr.s3h.parseHexUint(line)
-	if err != nil || size > 1<<20 {
+	if err != nil || size > uint64(^uint64(0)>>1) {
 		return 0, nil, errMalformedEncoding
 	}
 	return int(size), signature, nil
