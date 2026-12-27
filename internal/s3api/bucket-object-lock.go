@@ -137,7 +137,7 @@ func selfCopyPreservesRetention(metadata map[string]string) bool {
 		return true
 	}
 	retention := objectlock.GetObjectRetentionMeta(metadata)
-	return retention.Mode.Valid() && !retention.RetainUntilDate.IsZero()
+	return retention.Mode.Valid()
 }
 
 func (s3 *Handler) resolvePutObjectLock(ctx context.Context, rq *http.Request, bucket, object string, getObjectInfoFn types.GetObjectInfoFn, retentionPermErr, holdPermErr APIErrorCode, selfCopyPreservesSource bool) (putObjectLockResult, APIErrorCode) {

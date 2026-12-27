@@ -478,6 +478,9 @@ func (s3 *Handler) applySelfCopyLockMetadata(ctx context.Context, r *http.Reques
 	if evalErr != nil {
 		return evalErr
 	}
+	if static := objectlock.GetObjectRetentionMeta(source); static.Mode.Valid() && static.RetainUntilDate.IsZero() {
+		return objectlock.ErrObjectLocked
+	}
 	if sourceHas && sourceEffective.Mode.Valid() {
 		if eventKey, value := copyMetadataEntry(source, types.EventHoldMetadataKey); eventKey != "" {
 			normalized, normalizeErr := types.NormalizeCopiedEventHoldMetadata(value)

@@ -151,6 +151,33 @@ func TestEventHoldSelfCopyDefaultInheritance(t *testing.T) {
 			}
 		})
 
+		t.Run("malformed-fixed-retention-fails-closed", func(t *testing.T) {
+			bucket := "selfcopy-malformed-fixed-" + suffix
+			setupEventHoldBucket(t, obj, backend, bucket, eventHoldSelfCopyDefaultConfig)
+			key := "source"
+			info, err := obj.PutObject(context.Background(), bucket, key,
+				ifMatchBackendReader(t, "malformed fixed payload"),
+				types.ObjectOptions{Versioned: true, UserDefined: map[string]string{
+					"x-amz-object-lock-mode": string(objectlock.RetGovernance),
+				}})
+			if err != nil {
+				t.Fatalf("seed malformed fixed state: %v", err)
+			}
+			beforeDate := info.UserDefined["x-amz-object-lock-retain-until-date"]
+			if beforeDate != "" {
+				t.Fatalf("malformed fixed seed unexpectedly has date: %#v", info.UserDefined)
+			}
+			resp := selfCopy(bucket, key, nil)
+			if resp.Code != http.StatusBadRequest || !strings.Contains(resp.Body.String(), "InvalidRequest") {
+				t.Fatalf("malformed fixed self-copy = %d: %s", resp.Code, resp.Body.String())
+			}
+			afterInfo := getInfo(bucket, key)
+			if afterInfo.UserDefined["x-amz-object-lock-mode"] != string(objectlock.RetGovernance) ||
+				afterInfo.UserDefined["x-amz-object-lock-retain-until-date"] != beforeDate {
+				t.Fatalf("malformed fixed self-copy mutated source lock metadata: %#v", afterInfo.UserDefined)
+			}
+		})
+
 		t.Run("existing-source-fixed-state-preserved", func(t *testing.T) {
 			bucket := "selfcopy-existing-fixed-" + suffix
 			setupEventHoldBucket(t, obj, backend, bucket, eventHoldSelfCopyDefaultConfig)
