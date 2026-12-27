@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 func TestNewRequestID(t *testing.T) {
@@ -37,6 +38,27 @@ func TestNewRequestID(t *testing.T) {
 		// Ensure that it is alphanumeric, in this case, between 0-9 and A-Z.
 		if !(('0' <= e && e <= '9') || ('A' <= e && e <= 'Z')) {
 			t.Fail()
+		}
+	}
+}
+
+func TestValidateChecksumStateLogicalSize(t *testing.T) {
+	state := checksum.PartState{Parts: []checksum.PartChecksum{{Number: 1, Size: 4}, {Number: 2, Size: 6}}}
+	if err := validateChecksumStateLogicalSize(state, 10); err != nil {
+		t.Fatalf("valid size failed: %v", err)
+	}
+	for _, tc := range []struct {
+		name  string
+		state checksum.PartState
+		size  int64
+	}{
+		{name: "negative logical size", state: state, size: -1},
+		{name: "negative part size", state: checksum.PartState{Parts: []checksum.PartChecksum{{Number: 1, Size: -1}}}, size: 0},
+		{name: "overflow", state: checksum.PartState{Parts: []checksum.PartChecksum{{Number: 1, Size: 6}, {Number: 2, Size: 5}}}, size: 10},
+		{name: "total mismatch", state: checksum.PartState{Parts: []checksum.PartChecksum{{Number: 1, Size: 4}}}, size: 5},
+	} {
+		if err := validateChecksumStateLogicalSize(tc.state, tc.size); err == nil {
+			t.Fatalf("%s accepted", tc.name)
 		}
 	}
 }

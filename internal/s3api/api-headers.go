@@ -199,15 +199,21 @@ func validateChecksumStateDigestAndSequence(metadata checksum.ChecksumMetadata, 
 	return nil
 }
 
-func checksumStateTotalSize(state checksum.PartState) (int64, error) {
+func validateChecksumStateLogicalSize(state checksum.PartState, logicalSize int64) error {
+	if logicalSize < 0 {
+		return errObjectAttributesChecksumMismatch
+	}
 	var total int64
 	for _, part := range state.Parts {
-		if part.Size < 0 || part.Size > int64(^uint64(0)>>1)-total {
-			return 0, errObjectAttributesChecksumMismatch
+		if part.Size < 0 || part.Size > logicalSize-total {
+			return errObjectAttributesChecksumMismatch
 		}
 		total += part.Size
 	}
-	return total, nil
+	if total != logicalSize {
+		return errObjectAttributesChecksumMismatch
+	}
+	return nil
 }
 
 // validateListingObjectChecksum validates authoritative stored checksum metadata
@@ -239,18 +245,16 @@ func validateListingObjectChecksum(objInfo types.ObjectInfo) (checksum.ChecksumM
 		if err := validateChecksumStateDigestAndSequence(metadata, state); err != nil {
 			return checksum.ChecksumMetadata{}, false, err
 		}
-		total, err := checksumStateTotalSize(state)
-		if err != nil || total != objInfo.Size {
-			return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
+		if err := validateChecksumStateLogicalSize(state, objInfo.Size); err != nil {
+			return checksum.ChecksumMetadata{}, false, err
 		}
 	case checksum.FULL_OBJECT:
 		if hasState {
 			if err := validateChecksumStateDigestAndSequence(metadata, state); err != nil {
 				return checksum.ChecksumMetadata{}, false, err
 			}
-			total, err := checksumStateTotalSize(state)
-			if err != nil || total != objInfo.Size {
-				return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
+			if err := validateChecksumStateLogicalSize(state, objInfo.Size); err != nil {
+				return checksum.ChecksumMetadata{}, false, err
 			}
 		} else if marker != "" || (metadata.Algorithm.SupportsFullObject() &&
 			copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "") {

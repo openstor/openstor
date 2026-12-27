@@ -3,6 +3,7 @@
 package s3api
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -99,92 +100,13 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 		return
 	}
-
-	bucket := s3.urlVar(r, "bucket")
-	object, err := s3.unescapePath(s3.urlVar(r, "object"))
-	if err != nil {
-		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
+	req, ok := s3.parseGetPartRequest(ctx, w, r)
+	if !ok {
 		return
 	}
-	query := r.URL.Query()
-	if _, present := query["part"]; !present {
-		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-		return
-	}
-	partValue, parseErr := strconv.ParseInt(query.Get(xhttp.PartNumber), 10, 64)
-	uploadID := query.Get(xhttp.UploadID)
-	if parseErr != nil || partValue < 1 || partValue > types.MaxPartID || uploadID == "" {
-		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-		return
-	}
-	partNumber := int(partValue)
-
-	var rs *types.HTTPRangeSpec
-	if rangeHeader := r.Header.Get(xhttp.Range); rangeHeader != "" {
-		rs, err = types.ParseRequestRangeSpec(rangeHeader)
-		if err == types.ErrInvalidRange {
-			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRange), r.URL)
-			return
-		}
-		if err != nil {
-			s3.Logger.LogIf(ctx, err, logger.Application)
-			rs = nil
-		}
-	}
-
-	opts, err := s3.getOpts(ctx, r, bucket, object)
-	if err != nil {
-		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
-		return
-	}
-	opts.PartNumber = 0
-
-	// Validate signature/session before storage resolution. Object-action
-	// denial is finalized once the upload identity selects its version.
-	if s3Error := s3.checkRequestAuthType(ctx, s3.withObjectTags(r, ""), policy.GetObjectAction, bucket, object); s3Error != ErrNone && s3Error != ErrAccessDenied {
-		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
-		return
-	}
-	checksumMode, checksumModeValid := parseChecksumMode(r.Header)
-	if !checksumModeValid {
-		s3.writeErrorResponse(ctx, w, invalidChecksumModeError(), r.URL)
-		return
-	}
-
-	var resolvedIdentity checksum.UploadIdentity
-	identityResolved := false
-	authorizationChecked := false
-	opts.AuthorizeReadFn = func(oi types.ObjectInfo) bool {
-		authorizationChecked = true
-		encoded := copyMetadataValue(oi.UserDefined, checksum.UploadIdentityMetadataKey)
-		identity, decodeErr := checksum.DecodeUploadIdentity(encoded)
-		if decodeErr != nil {
-			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrAccessDenied), r.URL)
-			return true
-		}
-		resolvedIdentity = identity
-		identityResolved = true
-		versionedUpload := identity.VersionID != ""
-		if s3Error := s3.checkGetPartAuthType(ctx, r, bucket, object, identity.VersionID, versionedUpload, !identity.Completed, oi.UserTags, nil); s3Error != ErrNone {
-			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
-			return true
-		}
-		return false
-	}
-	opts.CheckPrecondFn = func(oi types.ObjectInfo) bool {
-		if !authorizationChecked && opts.AuthorizeReadFn != nil && opts.AuthorizeReadFn(oi) {
-			return true
-		}
-		if objectAPI.IsEncryptionSupported() {
-			if _, err := s3.DecryptObjectInfo(&oi, r); err != nil {
-				s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
-				return true
-			}
-		}
-		return s3.checkPreconditions(ctx, w, r, oi, opts)
-	}
-
-	gr, err := objectAPI.GetObjectPart(ctx, bucket, object, uploadID, partNumber, rs, opts)
+	state := &getPartState{}
+	s3.installGetPartCallbacks(ctx, w, r, objectAPI, &req, state)
+	gr, err := objectAPI.GetObjectPart(ctx, req.bucket, req.object, req.uploadID, req.partNumber, req.rangeSpec, req.opts)
 	if err != nil {
 		if gr != nil {
 			_ = gr.Close()
@@ -192,7 +114,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 		if types.IsErrPreconditionFailed(err) {
 			return
 		}
-		if authorizationChecked {
+		if state.authorizationChecked {
 			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return
 		}
@@ -201,7 +123,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return
 		}
-		if authCode := s3.checkUnknownGetPartAuthType(ctx, r, bucket, object); authCode != ErrNone {
+		if authCode := s3.checkUnknownGetPartAuthType(ctx, r, req.bucket, req.object); authCode != ErrNone {
 			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(authCode), r.URL)
 			return
 		}
@@ -209,89 +131,174 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer gr.Close()
-	readDone := make(chan struct{})
-	defer close(readDone)
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = gr.Close()
-		case <-readDone:
-		}
-	}()
+	headers, ok := s3.buildGetPartResponseHeaders(ctx, w, r, objectAPI, req, state, gr.ObjInfo)
+	if !ok {
+		return
+	}
+	s3.streamGetPart(ctx, w, r, gr, headers, req.rangeSpec)
+}
 
-	objInfo := gr.ObjInfo
-	if !identityResolved {
+type getPartRequest struct {
+	bucket       string
+	object       string
+	uploadID     string
+	partNumber   int
+	rangeSpec    *types.HTTPRangeSpec
+	opts         types.ObjectOptions
+	checksumMode bool
+}
+
+type getPartState struct {
+	identity             checksum.UploadIdentity
+	identityResolved     bool
+	authorizationChecked bool
+}
+
+func (s3 *Handler) parseGetPartRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) (getPartRequest, bool) {
+	bucket := s3.urlVar(r, "bucket")
+	object, err := s3.unescapePath(s3.urlVar(r, "object"))
+	if err != nil {
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
+		return getPartRequest{}, false
+	}
+	query := r.URL.Query()
+	if _, present := query["part"]; !present {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+		return getPartRequest{}, false
+	}
+	partValue, parseErr := strconv.ParseInt(query.Get(xhttp.PartNumber), 10, 64)
+	uploadID := query.Get(xhttp.UploadID)
+	if parseErr != nil || partValue < 1 || partValue > types.MaxPartID || uploadID == "" {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+		return getPartRequest{}, false
+	}
+	var rs *types.HTTPRangeSpec
+	if rangeHeader := r.Header.Get(xhttp.Range); rangeHeader != "" {
+		rs, err = types.ParseRequestRangeSpec(rangeHeader)
+		if err == types.ErrInvalidRange {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRange), r.URL)
+			return getPartRequest{}, false
+		}
+		if err != nil {
+			s3.Logger.LogIf(ctx, err, logger.Application)
+			rs = nil
+		}
+	}
+	opts, err := s3.getOpts(ctx, r, bucket, object)
+	if err != nil {
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
+		return getPartRequest{}, false
+	}
+	opts.PartNumber = 0
+	if s3Error := s3.checkRequestAuthType(ctx, s3.withObjectTags(r, ""), policy.GetObjectAction, bucket, object); s3Error != ErrNone && s3Error != ErrAccessDenied {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
+		return getPartRequest{}, false
+	}
+	checksumMode, checksumModeValid := parseChecksumMode(r.Header)
+	if !checksumModeValid {
+		s3.writeErrorResponse(ctx, w, invalidChecksumModeError(), r.URL)
+		return getPartRequest{}, false
+	}
+	return getPartRequest{bucket: bucket, object: object, uploadID: uploadID, partNumber: int(partValue), rangeSpec: rs, opts: opts, checksumMode: checksumMode}, true
+}
+
+func (s3 *Handler) installGetPartCallbacks(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, req *getPartRequest, state *getPartState) {
+	req.opts.AuthorizeReadFn = func(oi types.ObjectInfo) bool {
+		state.authorizationChecked = true
+		encoded := copyMetadataValue(oi.UserDefined, checksum.UploadIdentityMetadataKey)
+		identity, decodeErr := checksum.DecodeUploadIdentity(encoded)
+		if decodeErr != nil {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrAccessDenied), r.URL)
+			return true
+		}
+		state.identity = identity
+		state.identityResolved = true
+		versionedUpload := identity.VersionID != ""
+		if s3Error := s3.checkGetPartAuthType(ctx, r, req.bucket, req.object, identity.VersionID, versionedUpload, !identity.Completed, oi.UserTags, nil); s3Error != ErrNone {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
+			return true
+		}
+		return false
+	}
+	req.opts.CheckPrecondFn = func(oi types.ObjectInfo) bool {
+		if !state.authorizationChecked && req.opts.AuthorizeReadFn != nil && req.opts.AuthorizeReadFn(oi) {
+			return true
+		}
+		if objectAPI.IsEncryptionSupported() {
+			if _, err := s3.DecryptObjectInfo(&oi, r); err != nil {
+				s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
+				return true
+			}
+		}
+		return s3.checkPreconditions(ctx, w, r, oi, req.opts)
+	}
+}
+
+func (s3 *Handler) buildGetPartResponseHeaders(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, req getPartRequest, state *getPartState, objInfo types.ObjectInfo) (http.Header, bool) {
+	if !state.identityResolved {
 		encoded := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
 		identity, decodeErr := checksum.DecodeUploadIdentity(encoded)
 		if decodeErr != nil {
 			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInternalError), r.URL)
-			return
+			return nil, false
 		}
-		resolvedIdentity = identity
+		state.identity = identity
 	}
 	status := "IN_PROGRESS"
-	if resolvedIdentity.Completed {
+	if state.identity.Completed {
 		status = "COMPLETED"
 	}
-
-	if resolvedIdentity.Completed {
-		if lc, err := s3.Bucket.Lifecycle.Get(bucket); err == nil {
+	if state.identity.Completed {
+		if lc, err := s3.Bucket.Lifecycle.Get(req.bucket); err == nil {
 			var action lifecycle.Action
 			if s3.EvalActionFromLifecycle != nil {
 				action = s3.EvalActionFromLifecycle(ctx, *lc, objInfo, false)
 			} else {
 				action = lc.ComputeAction(lifecycle.ObjectOpts{
-					Name:             objInfo.Name,
-					UserTags:         objInfo.UserTags,
-					VersionID:        objInfo.VersionID,
-					ModTime:          objInfo.ModTime,
-					IsLatest:         objInfo.IsLatest,
-					DeleteMarker:     objInfo.DeleteMarker,
+					Name: objInfo.Name, UserTags: objInfo.UserTags, VersionID: objInfo.VersionID,
+					ModTime: objInfo.ModTime, IsLatest: objInfo.IsLatest, DeleteMarker: objInfo.DeleteMarker,
 					SuccessorModTime: objInfo.SuccessorModTime,
 				})
 			}
 			if action == lifecycle.DeleteAction || action == lifecycle.DeleteVersionAction {
 				s3.Bucket.Expiry.QueueExpiryTask(objInfo, action == lifecycle.DeleteVersionAction)
 				s3.writeErrorResponseHeadersOnly(w, s3.errorCodes().ToAPIErr(ErrNoSuchKey))
-				return
+				return nil, false
 			}
 		}
 	}
-
-	// Compute and filter object lock metadata according to permissions.
-	getRetPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, bucket, object)
-	legalHoldPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
+	getRetPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, req.bucket, req.object)
+	legalHoldPerms := s3.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, req.bucket, req.object)
 	s3.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone, legalHoldPerms == ErrNone)
-
 	headers := newGetPartHeaderCapture()
 	if objectAPI.IsEncryptionSupported() {
 		if kind, encrypted := crypto.IsEncrypted(objInfo.UserDefined); encrypted {
 			switch kind {
 			case crypto.SSEC:
 				s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-				return
+				return nil, false
 			case crypto.S3:
-				key, decryptErr := s3.decryptObjectInfo(nil, bucket, object, objInfo.UserDefined)
+				key, decryptErr := s3.decryptObjectInfo(nil, req.bucket, req.object, objInfo.UserDefined)
 				if decryptErr != nil {
 					s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, decryptErr), r.URL)
-					return
+					return nil, false
 				}
 				objInfo.ETag = crypto.TryDecryptETag(key, objInfo.ETag, false)
 				headers.Header().Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
 			}
 		}
 	}
-
 	var checksumHeaders map[string]string
-	if checksumMode {
-		if checksumHeaders, err = getGetPartChecksumHeaders(objInfo, partNumber, resolvedIdentity.Completed); err != nil {
+	if req.checksumMode {
+		var err error
+		if checksumHeaders, err = getGetPartChecksumHeaders(objInfo, req.partNumber, state.identity.Completed); err != nil {
 			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
-			return
+			return nil, false
 		}
 	}
-	if err = s3.setObjectHeaders(headers, getPartHeaderObjectInfo(objInfo), rs, opts); err != nil {
+	if err := s3.setObjectHeaders(headers, getPartHeaderObjectInfo(objInfo), req.rangeSpec, req.opts); err != nil {
 		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
-		return
+		return nil, false
 	}
 	for name, value := range checksumHeaders {
 		headers.Header().Set(name, value)
@@ -303,10 +310,19 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	headers.Header().Set(amzMultipartUploadStatus, status)
 	s3.setHeadGetRespHeaders(headers, r.URL.Query())
+	return headers.Header(), true
+}
 
-	// Preflight the initial chunk before committing success headers or status.
-	// A corrupt first read then still produces a clean error XML response, and
-	// ranged reads do not commit 206 before the reader has produced data.
+func (s3 *Handler) streamGetPart(ctx context.Context, w http.ResponseWriter, r *http.Request, gr *types.GetObjectReader, headers http.Header, rs *types.HTTPRangeSpec) {
+	readDone := make(chan struct{})
+	defer close(readDone)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = gr.Close()
+		case <-readDone:
+		}
+	}()
 	initialBuffer := make([]byte, 32*1024)
 	var (
 		pending    []byte
@@ -343,7 +359,7 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for name, values := range headers.Header() {
+	for name, values := range headers {
 		w.Header()[name] = append([]string(nil), values...)
 	}
 	responseStatus := http.StatusOK
@@ -351,10 +367,9 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 		responseStatus = http.StatusPartialContent
 	}
 	w.WriteHeader(responseStatus)
-
 	httpWriter := ioutil.WriteOnClose(w)
 	if len(pending) > 0 {
-		if _, err = httpWriter.Write(pending); err != nil {
+		if _, err := httpWriter.Write(pending); err != nil {
 			s3.Logger.LogIf(ctx, err)
 			return
 		}
@@ -364,12 +379,12 @@ func (s3 *Handler) GetPartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if readErr != io.EOF {
-		if _, err = io.Copy(httpWriter, gr); err != nil {
+		if _, err := io.Copy(httpWriter, gr); err != nil {
 			s3.Logger.LogIf(ctx, err)
 			return
 		}
 	}
-	if err = httpWriter.Close(); err != nil {
+	if err := httpWriter.Close(); err != nil {
 		s3.Logger.LogIf(ctx, err)
 		return
 	}

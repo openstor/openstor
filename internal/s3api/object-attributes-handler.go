@@ -408,38 +408,18 @@ func validateObjectAttributesPartStateParts(objInfo types.ObjectInfo, stateParts
 }
 
 func validateObjectAttributesPreservedPartState(logicalSize int64, metadata checksum.ChecksumMetadata, state checksum.PartState) ([]types.ObjectPartInfo, error) {
-	if logicalSize < 0 || len(state.Parts) == 0 {
+	if len(state.Parts) == 0 {
 		return nil, errObjectAttributesChecksumMismatch
 	}
-	if state.Algorithm != metadata.Algorithm || state.Type != metadata.Type {
-		return nil, errObjectAttributesChecksumMismatch
+	if err := validateChecksumStateDigestAndSequence(metadata, state); err != nil {
+		return nil, err
+	}
+	if err := validateChecksumStateLogicalSize(state, logicalSize); err != nil {
+		return nil, err
 	}
 	parts := make([]types.ObjectPartInfo, len(state.Parts))
-	var total int64
 	for index, part := range state.Parts {
-		if part.Number != index+1 || part.Size < 0 || part.Size > logicalSize-total {
-			return nil, errObjectAttributesChecksumMismatch
-		}
-		total += part.Size
 		parts[index] = types.ObjectPartInfo{Number: part.Number, Size: part.Size, ActualSize: part.Size}
-	}
-	if total != logicalSize {
-		return nil, errObjectAttributesChecksumMismatch
-	}
-	var (
-		computed string
-		err      error
-	)
-	switch metadata.Type {
-	case checksum.COMPOSITE:
-		computed, err = state.Algorithm.Composite(state.Parts)
-	case checksum.FULL_OBJECT:
-		computed, err = state.Algorithm.FullObject(state.Parts)
-	default:
-		return nil, errObjectAttributesChecksumMismatch
-	}
-	if err != nil || computed != metadata.Digest {
-		return nil, errObjectAttributesChecksumMismatch
 	}
 	return parts, nil
 }
