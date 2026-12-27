@@ -122,6 +122,7 @@ Console and Console UI must use the same capability model as the server:
 ## 8. Dependencies, licensing, and history
 
 - Direct OpenStor requirements, replacements, imports, CI `uses:`, builds, and release downloads must not point to the soulteary or minio organizations.
+- Go dependency checksums (`go.sum`) must be regenerated or verified against the public module proxy with a fresh empty `GOMODCACHE` before committing; never derive or hand-edit checksums from a warm local cache, workspace checkout, or another repository. Module proxies omit symlinks and other non-module files, so local cache archives can disagree with proxy output.
 - Allowed third-party packages and their transitive dependencies remain unchanged. A transitive soulteary/minio module does not by itself violate this rule.
 - Preserve Git history, branches, tags, LICENSE, NOTICE, CREDITS, copyright headers, authors, and provenance.
 - Historical soulteary/minio names are attribution, not runtime dependencies.

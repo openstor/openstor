@@ -94,7 +94,7 @@ github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261225191628-7043a44c1237 h1:kmZD
 github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261225191628-7043a44c1237/go.mod h1:UGVkeXqVvkKtuYSYE9uUXAfXCsmTuyN9LHgV/nsJcw8=
 github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261226231546-6b660419d02c h1:4tVMvN0MRUVoqdZ8/9crGy8yimF+9m+LazQaIQ9zN5Q=
 github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261226231546-6b660419d02c/go.mod h1:UGVkeXqVvkKtuYSYE9uUXAfXCsmTuyN9LHgV/nsJcw8=
-github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261227005821-16355978ebdf h1:6UvU48RUPITQpdiaorlnWlv3gpJkjwCCfNMK5sK5ifo=
+github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261227005821-16355978ebdf h1:ulVtGjurEzhSgMJYGvk9o7Re332P6UQEOGtwf6OLF6w=
 github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261227005821-16355978ebdf/go.mod h1:UGVkeXqVvkKtuYSYE9uUXAfXCsmTuyN9LHgV/nsJcw8=
 github.com/pandatix/go-abnf v0.6.0 h1:Gg27skT9vWVrBpVdUjIt23tGAG8hBAn0K5fQGGGzs6g=
 github.com/pandatix/go-abnf v0.6.0/go.mod h1:AE0KD3/VNoCjGzc1gqetRKshbI4SYErXQ/8kPenR5mc=
