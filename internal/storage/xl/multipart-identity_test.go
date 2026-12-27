@@ -86,16 +86,22 @@ func openMultipartIdentityXLWith(t *testing.T, roots []string, wrapStorage func(
 		}) error {
 			return nil
 		},
-		CheckDelObjArgs: func(context.Context, string, string) error { return nil },
+		CheckDelObjArgs:             func(context.Context, string, string) error { return nil },
+		CheckConditionalCopyOptions: func(types.ObjectOptions) error { return nil },
 		CheckDeletePreconditions: func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error {
 			return nil
 		},
 		CleanupTransitionBeforeDelete: func(context.Context, types.ObjectInfo, types.ObjectOptions) error { return nil },
 		CheckWritePreconditions: func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 			if opts.RequireNewObject {
-				return types.RequireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (types.ObjectInfo, error) {
+				if err := types.RequireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (types.ObjectInfo, error) {
 					return get(ctx, bucket, object, types.ObjectOptions{NoLock: true})
-				})
+				}); err != nil {
+					return err
+				}
+			}
+			if opts.MutationPrecondition != nil {
+				return opts.MutationPrecondition(ctx, bucket, object, opts, get)
 			}
 			return nil
 		},

@@ -293,9 +293,6 @@ func (s3 *Handler) objectLockWritePrecondition(r *http.Request, bucket string, o
 	if opts.VersionID == "" && !protectCurrent {
 		return nil
 	}
-	if opts.VersionID == "" && opts.Versioned {
-		return nil
-	}
 	return func(ctx context.Context, bucket, object string, callOpts types.ObjectOptions, get types.GetObjectInfoFn) error {
 		versionID := callOpts.VersionID
 		if versionID == "" {

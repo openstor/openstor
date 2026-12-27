@@ -1128,6 +1128,7 @@ func (s *ErasureSets) CopyObject(ctx context.Context, srcBucket, srcObject, dstB
 		VersionSuspended:       dstOpts.VersionSuspended,
 		RequireNewObject:       dstOpts.RequireNewObject,
 		IfMatch:                dstOpts.IfMatch,
+		MutationPrecondition:   dstOpts.MutationPrecondition,
 		VersionID:              dstOpts.VersionID,
 		MTime:                  dstOpts.MTime,
 		NoLock:                 dstOpts.NoLock,
