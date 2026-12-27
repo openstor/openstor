@@ -70,7 +70,7 @@ type faultGetPartObjectLayer struct {
 }
 
 func (l *faultGetPartObjectLayer) GetObjectPart(_ context.Context, bucket, object, uploadID string, _ int, _ *types.HTTPRangeSpec, opts types.ObjectOptions) (*types.GetObjectReader, error) {
-	partState, err := checksum.EncodePartState(checksum.PartState{
+	state := checksum.PartState{
 		Algorithm: checksum.CRC64NVME,
 		Type:      checksum.FULL_OBJECT,
 		Parts: []checksum.PartChecksum{{
@@ -78,7 +78,16 @@ func (l *faultGetPartObjectLayer) GetObjectPart(_ context.Context, bucket, objec
 			Size:   l.payload,
 			Digest: make([]byte, checksum.CRC64NVME.RawSize()),
 		}},
-	})
+	}
+	partState, err := checksum.EncodePartState(state)
+	if err != nil {
+		return nil, err
+	}
+	finalChecksum, _, err := state.Finalize([]int{1})
+	if err != nil {
+		return nil, err
+	}
+	encodedChecksum, err := checksum.EncodeChecksumMetadata(finalChecksum)
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +108,7 @@ func (l *faultGetPartObjectLayer) GetObjectPart(_ context.Context, bucket, objec
 		Size:      l.payload,
 		UserDefined: map[string]string{
 			checksum.UploadIdentityMetadataKey:           identity,
+			checksum.ChecksumMetadataKey:                 encodedChecksum,
 			checksum.PartStateMetadataKey:                partState,
 			types.ReservedMetadataPrefix + "actual-size": strings.TrimSpace(strings.ReplaceAll(time.Duration(l.payload).String(), "ns", "")),
 		},
