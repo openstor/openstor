@@ -8,7 +8,6 @@ import (
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,15 +24,6 @@ type lifecycleHeaderObjectLayer struct {
 	reads                int
 	bucket, key, version string
 	bounded              bool
-}
-
-func lifecycleResponseHeader(h http.Header, name string) string {
-	for key, values := range h {
-		if strings.EqualFold(key, name) {
-			return strings.Join(values, ",")
-		}
-	}
-	return ""
 }
 
 func (o *lifecycleHeaderObjectLayer) GetObjectInfo(ctx context.Context, bucket, key string, opts types.ObjectOptions) (types.ObjectInfo, error) {
@@ -76,10 +66,10 @@ func TestPutObjectExpiryHeadersRefreshExactVersionHistory(t *testing.T) {
 			id, base, days = "old-version-rule", fresh.SuccessorModTime, 7
 		}
 		want := fmt.Sprintf(`expiry-date="%s", rule-id="%s"`, lifecycle.ExpectedExpiryTime(base, days).Format(http.TimeFormat), id)
-		if got := lifecycleResponseHeader(recorder.Header(), xhttp.AmzExpiration); got != want {
+		if got := testResponseHeaderValues(recorder.Header(), xhttp.AmzExpiration); got != want {
 			t.Fatalf("committed version history selected wrong expiry: latest=%v got=%s want=%s", latest, got, want)
 		}
-		if obj.reads != 1 || obj.bucket != written.Bucket || obj.key != written.Name || obj.version != written.VersionID || !obj.bounded || lifecycleResponseHeader(recorder.Header(), xhttp.ETag) != `"committed-etag"` {
+		if obj.reads != 1 || obj.bucket != written.Bucket || obj.key != written.Name || obj.version != written.VersionID || !obj.bounded || testResponseHeaderValues(recorder.Header(), xhttp.ETag) != `"committed-etag"` {
 			t.Fatalf("response did not use bounded exact-version lookup or changed its written ETag: %+v", obj)
 		}
 	}
@@ -98,7 +88,7 @@ func TestPutObjectExpiryHeadersRefreshExactVersionHistory(t *testing.T) {
 			setObjectLayer(obj)
 			recorder := httptest.NewRecorder()
 			setPutObjHeaders(recorder, written, false)
-			if lifecycleResponseHeader(recorder.Header(), xhttp.AmzExpiration) != "" || lifecycleResponseHeader(recorder.Header(), xhttp.ETag) != `"committed-etag"` || obj.reads != 1 {
+			if testResponseHeaderValues(recorder.Header(), xhttp.AmzExpiration) != "" || testResponseHeaderValues(recorder.Header(), xhttp.ETag) != `"committed-etag"` || obj.reads != 1 {
 				t.Fatal("failed/changed exact version generated an unreliable expiry header or changed committed response")
 			}
 		})

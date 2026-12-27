@@ -205,6 +205,15 @@ func checksumReadRequest(t *testing.T, method, target string, credentials auth.C
 	return req
 }
 
+func testResponseHeaderValues(header http.Header, name string) string {
+	for key, values := range header {
+		if strings.EqualFold(key, name) {
+			return strings.Join(values, ",")
+		}
+	}
+	return ""
+}
+
 func mustGetPutObjReader(t TestErrHandler, data io.Reader, size int64, md5hex, sha256hex string) *types.PutObjReader {
 	hr, err := hash.NewReader(data, size, md5hex, sha256hex, size)
 	if err != nil {
@@ -2308,3 +2317,27 @@ func uploadTestObject(t *testing.T, apiRouter http.Handler, creds auth.Credentia
 
 // volume is the fixed test volume name shared by storage tests.
 const volume = "testvolume"
+
+func TestTestResponseHeaderValues(t *testing.T) {
+	header := http.Header{
+		"ETag":     {`"abc"`},
+		"X-Multi":  {"one", "two"},
+		"X-Empty":  {},
+		"X-String": {""},
+	}
+	if got := testResponseHeaderValues(header, "etag"); got != `"abc"` {
+		t.Fatalf("noncanonical lookup = %q", got)
+	}
+	if got := testResponseHeaderValues(header, "X-Multi"); got != "one,two" {
+		t.Fatalf("multi lookup = %q", got)
+	}
+	if got := testResponseHeaderValues(header, "X-Empty"); got != "" {
+		t.Fatalf("empty slice lookup = %q", got)
+	}
+	if got := testResponseHeaderValues(header, "X-String"); got != "" {
+		t.Fatalf("empty string lookup = %q", got)
+	}
+	if got := testResponseHeaderValues(header, "Missing"); got != "" {
+		t.Fatalf("missing lookup = %q", got)
+	}
+}
