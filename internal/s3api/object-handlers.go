@@ -683,6 +683,12 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(stateCode), r.URL)
 		return
 	}
+	if replicationState.HasEventHold {
+		// Event-hold changes use the dedicated authenticated replication
+		// retention update, never ordinary CopyObject inheritance.
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+		return
+	}
 
 	// Read escaped copy source path to check for parameters.
 	cpSrcPath, vid := api.getCopySource(r)
@@ -1179,6 +1185,10 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if rs := r.Header.Get(xhttp.AmzBucketReplicationStatus); rs != "" {
 		srcInfo.UserDefined[xhttp.AmzBucketReplicationStatus] = rs
 	}
+	if authErr := api.enforceReplicationMetadataIAM(ctx, r, dstBucket, dstObject, srcInfo.UserDefined); authErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+		return
+	}
 	if ok, _ := api.mustReplicate(ctx, r, dstBucket, dstObject, srcInfo.UserDefined, srcInfo.ReplicationStatus.String()); ok {
 		srcInfo.UserDefined[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	}
@@ -1196,6 +1206,24 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// Ensure that metadata does not contain sensitive information
 	crypto.RemoveSensitiveEntries(srcInfo.UserDefined)
 	applyCopyChecksumMetadata(srcInfo.UserDefined, sourceMetadata, copyChecksumPlan)
+	replicationCopy := hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest) &&
+		strings.EqualFold(strings.TrimSpace(r.Header.Get(xhttp.AmzBucketReplicationStatus)), replication.Replica.String())
+	if replicationCopy {
+		// Replication metadata repair mirrors the authenticated source state;
+		// destination-only internal state absent from the source is cleared,
+		// including storage self-copy preservation.
+		if !replicationState.HasChecksum {
+			deleteMetadataFold(srcInfo.UserDefined, checksum.ChecksumMetadataKey)
+			deleteMetadataFold(srcInfo.UserDefined, checksum.PartStateMetadataKey)
+			deleteMetadataFold(srcInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+			dstOpts.DeleteMetadataKeys = append(dstOpts.DeleteMetadataKeys,
+				checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, checksum.LogicalPartStateMetadataKey)
+		}
+		if !replicationState.HasUploadIdentity {
+			deleteMetadataFold(srcInfo.UserDefined, checksum.UploadIdentityMetadataKey)
+			dstOpts.DeleteMetadataKeys = append(dstOpts.DeleteMetadataKeys, checksum.UploadIdentityMetadataKey)
+		}
+	}
 	if replicationState.Present {
 		if code := api.applyReplicationSourceStateMetadata(ctx, dstBucket, dstObject, srcInfo.UserDefined, replicationState, dstOpts.VersionID); code != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
@@ -1380,6 +1408,10 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 	metadata, err := api.extractMetadata(ctx, r)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		return
+	}
+	if authErr := api.enforceReplicationMetadataIAM(ctx, r, bucket, object, metadata); authErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
 		return
 	}
 
@@ -1977,6 +2009,10 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	if authErr := api.enforceReplicationMetadataIAM(ctx, r, bucket, object, metadata); authErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+		return
+	}
 
 	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
 	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
@@ -2003,17 +2039,19 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 	}
 
-	checksumState, checksumCode := newReplicationMultipartChecksumState(r, replicationState)
+	checksumState, includeChecksumState, checksumCode := newReplicationMultipartChecksumState(r, replicationState)
 	if checksumCode != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
 		return
 	}
-	encodedChecksumState, err := checksum.EncodePartState(checksumState)
-	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-		return
+	if includeChecksumState {
+		encodedChecksumState, err := checksum.EncodePartState(checksumState)
+		if err != nil {
+			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			return
+		}
+		metadata[checksum.PartStateMetadataKey] = encodedChecksumState
 	}
-	metadata[checksum.PartStateMetadataKey] = encodedChecksumState
 	opts, err := api.putOpts(ctx, r, bucket, object, metadata)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
@@ -2041,8 +2079,10 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	if initiation.VersionID != "" {
 		w.Header().Set(xhttp.AmzVersionID, initiation.VersionID)
 	}
-	w.Header().Set(amzChecksumAlgorithm, checksumState.Algorithm.String())
-	w.Header().Set(amzChecksumType, checksumState.Type.String())
+	if includeChecksumState {
+		w.Header().Set(amzChecksumAlgorithm, checksumState.Algorithm.String())
+		w.Header().Set(amzChecksumType, checksumState.Type.String())
+	}
 
 	response := api.generateInitiateMultipartUploadResponse(bucket, object, initiation.UploadID)
 	encodedSuccessResponse := api.encodeResponse(response)

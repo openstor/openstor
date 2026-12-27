@@ -45,7 +45,9 @@ func retEnableBucket(t *testing.T, obj types.ObjectLayer, backend, bucket string
 			t.Fatal(err)
 		}
 		meta := bucketpkg.NewBucketMetadata(bucket)
-		meta.ObjectLockConfigXML = []byte(eventHoldEnabledConfig)
+		// A distinct XML representation keeps FS unversioned while enabling
+		// object-lock metadata for full-command destination-time tests.
+		meta.ObjectLockConfigXML = []byte(eventHoldEnabledConfig + "\n")
 		if err := meta.Save(ctx, obj); err != nil {
 			t.Fatal(err)
 		}

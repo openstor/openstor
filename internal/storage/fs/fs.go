@@ -720,6 +720,13 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 		if err = multipart.PreserveSelfCopyMetadata(fsMeta.Meta, currentCopySource.UserDefined); err != nil {
 			return oi, err
 		}
+		for _, deleteKey := range dstOpts.DeleteMetadataKeys {
+			for key := range fsMeta.Meta {
+				if strings.EqualFold(key, deleteKey) {
+					delete(fsMeta.Meta, key)
+				}
+			}
+		}
 		// Keep the stored validator, not the reader's possibly decrypted ETag.
 		fsMeta.Meta["etag"] = currentCopySource.ETag
 		// Metadata replacement does not rewrite the source bytes. Keep the

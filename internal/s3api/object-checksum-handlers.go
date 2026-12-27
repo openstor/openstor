@@ -213,6 +213,7 @@ type objectChecksumStream struct {
 	digest          string
 	multipart       bool
 	legacyMultipart bool
+	legacySource    bool
 	partNumber      int
 	logicalSize     int64
 }
@@ -225,7 +226,9 @@ func newReplicationObjectChecksumStream(r *http.Request, reader io.Reader, state
 		return newObjectChecksumStream(r, reader)
 	}
 	if !state.HasChecksum {
-		return newObjectChecksumStream(r, reader)
+		// Authenticated replication with a legacy/no-checksum source must not
+		// invent destination-only checksum state.
+		return &objectChecksumStream{request: r, legacySource: true}, reader, ErrNone
 	}
 	if state.ChecksumType != checksum.FULL_OBJECT {
 		return nil, nil, ErrInvalidRequest
@@ -251,26 +254,41 @@ func newReplicationObjectChecksumStream(r *http.Request, reader io.Reader, state
 
 // newReplicationMultipartChecksumState chooses the authenticated source
 // algorithm/type when present, while rejecting conflicting explicit headers.
-func newReplicationMultipartChecksumState(r *http.Request, state replicationSourceState) (checksum.PartState, APIErrorCode) {
+// Legacy authenticated replication sources without checksum state use the
+// legacy multipart path instead of inventing destination checksum state.
+func newReplicationMultipartChecksumState(r *http.Request, state replicationSourceState) (checksum.PartState, bool, APIErrorCode) {
 	if !state.Present || !state.HasChecksum {
-		return parseMultipartUploadChecksum(r)
+		if state.Present {
+			if digests, code := checksumDigestHeaders(r.Header); code != ErrNone || len(digests) != 0 {
+				return checksum.PartState{}, false, ErrInvalidRequest
+			}
+			if algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header); code != ErrNone || selected && algorithm != checksum.CRC64NVME {
+				return checksum.PartState{}, false, ErrInvalidRequest
+			}
+			if values := checksumHeaderValues(r.Header, amzChecksumType); len(values) != 0 {
+				return checksum.PartState{}, false, ErrInvalidRequest
+			}
+			return checksum.PartState{}, false, ErrNone
+		}
+		parsed, code := parseMultipartUploadChecksum(r)
+		return parsed, code == ErrNone, code
 	}
 	if digests, code := checksumDigestHeaders(r.Header); code != ErrNone || len(digests) != 0 {
-		return checksum.PartState{}, ErrInvalidRequest
+		return checksum.PartState{}, false, ErrInvalidRequest
 	}
 	if algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header); code != ErrNone || selected && algorithm != state.ChecksumAlgorithm {
-		return checksum.PartState{}, ErrInvalidRequest
+		return checksum.PartState{}, false, ErrInvalidRequest
 	}
 	if types := checksumHeaderValues(r.Header, amzChecksumType); len(types) > 0 {
 		if len(types) != 1 || !strings.EqualFold(types[0], state.ChecksumType.String()) {
-			return checksum.PartState{}, ErrInvalidRequest
+			return checksum.PartState{}, false, ErrInvalidRequest
 		}
 	}
 	stateValue := checksum.PartState{Algorithm: state.ChecksumAlgorithm, Type: state.ChecksumType}
 	if _, err := checksum.EncodePartState(stateValue); err != nil {
-		return checksum.PartState{}, ErrInvalidRequest
+		return checksum.PartState{}, false, ErrInvalidRequest
 	}
-	return stateValue, ErrNone
+	return stateValue, true, ErrNone
 }
 
 func newObjectChecksumStream(r *http.Request, reader io.Reader) (*objectChecksumStream, io.Reader, APIErrorCode) {
@@ -337,6 +355,9 @@ func parseMultipartUploadChecksum(r *http.Request) (checksum.PartState, APIError
 }
 
 func (s *objectChecksumStream) finalizeMetadata(metadata map[string]string) error {
+	if s == nil || s.legacySource {
+		return nil
+	}
 	computed := base64.StdEncoding.EncodeToString(s.hasher.Sum(nil))
 	expected := s.selection.digest
 	if s.selection.trailer {

@@ -264,18 +264,7 @@ func newBucketSys() (*bucketpkg.Sys, error) {
 			if !ok {
 				return nil
 			}
-			poolIdx, err := z.GetPoolIdx(ctx, b, object, objInfo.Size)
-			if err != nil {
-				return err
-			}
-			fi := types.FileInfo{VersionID: objInfo.VersionID, Metadata: make(map[string]string, 2)}
-			if status, ok := objInfo.UserDefined[xhttp.AmzBucketReplicationStatus]; ok {
-				fi.Metadata[xhttp.AmzBucketReplicationStatus] = status
-			}
-			if objInfo.UserTags != "" {
-				fi.Metadata[xhttp.AmzObjectTagging] = objInfo.UserTags
-			}
-			return z.UpdateObjectMetaInPoolSet(ctx, poolIdx, b, object, fi)
+			return z.UpdateObjectReplicationMetadata(ctx, b, object, objInfo)
 		},
 		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (madmin.DataUsageInfo, error) {
 			return cmdXLRuntime().LoadDataUsageFromBackend(ctx, api)

@@ -121,13 +121,24 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 	switch incoming.State {
 	case objectlock.EventHoldOff:
 		if !existingPresent || existingState.State != objectlock.EventHoldOn {
-			if existingPresent && existingState.State == objectlock.EventHoldOff &&
-				existingState.Mode == incoming.Mode && eventHoldDurationsEqual(existingState.Duration, incoming.Duration) {
+			if !existingPresent || existingState.State != objectlock.EventHoldOff ||
+				existingState.Mode != incoming.Mode || !eventHoldDurationsEqual(existingState.Duration, incoming.Duration) {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+			existingFloor := maxTimeValue(existingState.ExplicitMin, existingState.HighWater)
+			incomingFloor := incoming.ExplicitMin.UTC()
+			if incomingFloor.IsZero() || !incomingFloor.After(existingFloor) {
 				api.writeSuccessNoContent(w)
 				return
 			}
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-			return
+			explicitMin := maxTimeValue(existingState.ExplicitMin, incomingFloor)
+			final := maxTimeValue(existingState.HighWater, explicitMin)
+			desired = objectlock.EventHoldState{
+				Mode: existingState.Mode, State: objectlock.EventHoldOff, Duration: existingState.Duration.Copy(),
+				ExplicitMin: explicitMin, HighWater: final, ReleasedAt: existingState.ReleasedAt,
+			}
+			break
 		}
 		days, daysErr := existingState.Duration.TotalDays()
 		if daysErr != nil {

@@ -32,6 +32,7 @@ import (
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
+	xhttp "github.com/openstor/openstor/internal/xhttp"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
@@ -2068,6 +2069,25 @@ func (z *ErasureServerPools) HealErasureSet(ctx context.Context, poolIdx, setIdx
 // UpdateObjectMetaInPoolSet updates object metadata in a selected pool/set.
 func (z *ErasureServerPools) UpdateObjectMetaInPoolSet(ctx context.Context, poolIdx int, bucket, object string, fi types.FileInfo) error {
 	return z.ServerPools[poolIdx].GetHashedSet(object).updateObjectMeta(ctx, bucket, object, fi)
+}
+
+// UpdateObjectReplicationMetadata updates replication status/tags in the pool
+// that owns the existing object version. The caller holds the owning pool lock,
+// so the lookup and metadata write intentionally use NoLock semantics.
+func (z *ErasureServerPools) UpdateObjectReplicationMetadata(ctx context.Context, bucket, object string, objInfo types.ObjectInfo) error {
+	object = types.EncodeDirObject(object)
+	idx, err := z.getPoolIdxExistingWithOpts(ctx, bucket, object, types.ObjectOptions{NoLock: true, VersionID: objInfo.VersionID})
+	if err != nil {
+		return err
+	}
+	fi := types.FileInfo{VersionID: objInfo.VersionID, Metadata: make(map[string]string, 2)}
+	if status, ok := objInfo.UserDefined[xhttp.AmzBucketReplicationStatus]; ok {
+		fi.Metadata[xhttp.AmzBucketReplicationStatus] = status
+	}
+	if objInfo.UserTags != "" {
+		fi.Metadata[xhttp.AmzObjectTagging] = objInfo.UserTags
+	}
+	return z.UpdateObjectMetaInPoolSet(ctx, idx, bucket, object, fi)
 }
 
 // LockersForPath returns dsync lockers for a path in the first pool.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor/internal/crypto"
@@ -243,9 +244,23 @@ func destinationChecksumMatches(source checksum.ChecksumMetadata, dest openstorg
 	return digest != "" && digest == source.Digest
 }
 
+func parseObjectLockResponseTime(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, errors.New("missing retain-until date")
+	}
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.000Z", time.RFC3339} {
+		if parsed, err := time.Parse(layout, raw); err == nil {
+			return parsed.UTC(), nil
+		}
+	}
+	return time.Time{}, errors.New("invalid retain-until date")
+}
+
 // destinationEventHoldMatches compares the explicit event-hold state fields
 // that can affect retention semantics. Destination release dates and source
-// stamp differences are intentionally not compared for equality.
+// stamp differences are intentionally not compared for equality, but a source
+// explicit minimum floor must not be skipped or shortened.
 func destinationEventHoldMatches(source *objectlock.EventHoldState, dest openstorgo.ObjectInfo) bool {
 	headers := dest.Headers
 	if source == nil {
@@ -274,6 +289,13 @@ func destinationEventHoldMatches(source *objectlock.EventHoldState, dest opensto
 		}
 	} else if days != "" || years != "" {
 		return false
+	}
+	if !source.ExplicitMin.IsZero() {
+		retainRaw := strings.TrimSpace(headers.Get(xhttp.AmzObjectLockRetainUntilDate))
+		destEffective, err := parseObjectLockResponseTime(retainRaw)
+		if err != nil || destEffective.Before(source.ExplicitMin.UTC()) {
+			return false
+		}
 	}
 	return true
 }
@@ -355,6 +377,41 @@ func destinationPartStatePresent(dest openstorgo.ObjectInfo) bool {
 	return false
 }
 
+func destinationChecksumStatePresent(dest openstorgo.ObjectInfo) bool {
+	if strings.TrimSpace(dest.ChecksumAlgorithm) != "" {
+		return true
+	}
+	if raw, ok := destinationRawMetadataValue(dest, checksum.ChecksumMetadataKey); ok && strings.TrimSpace(raw) != "" {
+		return true
+	}
+	if _, ok := destinationRawMetadataValue(dest, xhttp.OpenStorReplicationPartStateFingerprint); ok {
+		return destinationPartStatePresent(dest)
+	}
+	return false
+}
+
+func destinationIdentityPresent(dest openstorgo.ObjectInfo) bool {
+	if value, ok := destinationRawMetadataValue(dest, xhttp.OpenStorReplicationUploadIdentityFingerprint); ok {
+		if strings.TrimSpace(value) == "" || value == checksum.ReplicationFingerprintNone {
+			// An explicit "none" fingerprint is authoritative when the peer
+			// exposes replication metadata responses.
+			for _, candidate := range []string{checksum.UploadIdentityMetadataKey, xhttp.OpenStorSourceUploadIdentity} {
+				if raw, ok := destinationRawMetadataValue(dest, candidate); ok && strings.TrimSpace(raw) != "" {
+					return true
+				}
+			}
+			return false
+		}
+		return true
+	}
+	for _, candidate := range []string{checksum.UploadIdentityMetadataKey, xhttp.OpenStorSourceUploadIdentity} {
+		if raw, ok := destinationRawMetadataValue(dest, candidate); ok && strings.TrimSpace(raw) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func destinationIdentityMatches(expected *checksum.UploadIdentity, dest openstorgo.ObjectInfo) bool {
 	if expected == nil {
 		return true
@@ -397,13 +454,19 @@ func canMetadataRebuildPartState(plan *replicationPlan) bool {
 }
 
 func replicationStateMetadataDiffers(plan *replicationPlan, dest openstorgo.ObjectInfo) bool {
+	if plan.checksumMetadata == nil && destinationChecksumStatePresent(dest) {
+		return true
+	}
 	if plan.partState != nil && !destinationPartStateMatches(plan.partState, dest) {
 		return true
 	}
-	if plan.partState == nil && plan.checksumMetadata != nil && destinationPartStatePresent(dest) {
+	if plan.partState == nil && destinationPartStatePresent(dest) {
 		return true
 	}
 	if plan.uploadIdentity != nil && !destinationIdentityMatches(plan.uploadIdentity, dest) {
+		return true
+	}
+	if plan.uploadIdentity == nil && destinationIdentityPresent(dest) {
 		return true
 	}
 	return false
@@ -444,7 +507,7 @@ func uploadInfoChecksumMatches(info openstorgo.UploadInfo, source checksum.Check
 	return info.ChecksumMode == "" || strings.EqualFold(info.ChecksumMode, source.Type.String())
 }
 
-func verifyReplicatedDestination(ctx context.Context, tgt *TargetClient, dest replication.Destination, object string, sourceInfo types.ObjectInfo, plan *replicationPlan) error {
+func verifyReplicatedDestination(ctx context.Context, tgt *TargetClient, dest replication.Destination, object string, sourceInfo types.ObjectInfo, plan *replicationPlan, metadataOnly bool) error {
 	if tgt == nil || tgt.Client == nil {
 		return errors.New("replication target client is unavailable")
 	}
@@ -471,8 +534,14 @@ func verifyReplicatedDestination(ctx context.Context, tgt *TargetClient, dest re
 	if _, encrypted := crypto.IsEncrypted(sourceInfo.UserDefined); !encrypted && plan.actualSize >= 0 && destInfo.Size != plan.actualSize {
 		return fmt.Errorf("destination size %d does not match source logical size %d", destInfo.Size, plan.actualSize)
 	}
+	if metadataComparableDiffers(sourceInfo, destInfo, plan.eventHold != nil) {
+		return errors.New("destination metadata does not match source")
+	}
 	if plan.checksumMetadata != nil && !destinationChecksumMatches(*plan.checksumMetadata, destInfo) {
 		return errors.New("destination final checksum metadata does not match source")
+	}
+	if metadataOnly && plan.checksumMetadata == nil && destinationChecksumStatePresent(destInfo) {
+		return errors.New("destination retains checksum state absent from source")
 	}
 	if plan.eventHold != nil && !destinationEventHoldMatches(plan.eventHold, destInfo) {
 		return errors.New("destination event hold metadata does not match source")
@@ -480,8 +549,14 @@ func verifyReplicatedDestination(ctx context.Context, tgt *TargetClient, dest re
 	if plan.partState != nil && !destinationPartStateMatches(plan.partState, destInfo) {
 		return errors.New("destination part state does not match source")
 	}
+	if metadataOnly && plan.partState == nil && destinationPartStatePresent(destInfo) {
+		return errors.New("destination retains part state absent from source")
+	}
 	if plan.uploadIdentity != nil && !destinationIdentityMatches(plan.uploadIdentity, destInfo) {
 		return errors.New("destination upload identity does not match source")
+	}
+	if metadataOnly && plan.uploadIdentity == nil && destinationIdentityPresent(destInfo) {
+		return errors.New("destination retains upload identity absent from source")
 	}
 	return nil
 }

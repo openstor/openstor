@@ -176,15 +176,55 @@ func (s3 *Handler) enforceSourceHeaderIAM(ctx context.Context, r *http.Request, 
 	return nil
 }
 
+func containsReplicaReplicationStatus(value string) bool {
+	for _, part := range strings.Split(value, ",") {
+		if strings.EqualFold(strings.TrimSpace(part), "REPLICA") {
+			return true
+		}
+	}
+	return false
+}
+
+func replicationStatusFromMetadata(metadata map[string]string) string {
+	for key, value := range metadata {
+		if strings.EqualFold(key, xhttp.AmzBucketReplicationStatus) {
+			return value
+		}
+	}
+	return ""
+}
+
+func (s3 *Handler) enforceReplicationStatusIAM(ctx context.Context, r *http.Request, bucket, object, status string) error {
+	if !containsReplicaReplicationStatus(status) {
+		return nil
+	}
+	if s3Err := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.ReplicateObjectAction); s3Err != ErrNone {
+		return errAccessDeniedReplicationHeader
+	}
+	return nil
+}
+
+func (s3 *Handler) enforceReplicationMetadataIAM(ctx context.Context, r *http.Request, bucket, object string, metadata map[string]string) error {
+	return s3.enforceReplicationStatusIAM(ctx, r, bucket, object, replicationStatusFromMetadata(metadata))
+}
+
 // enforceReplicationMutationIAM enforces the same replication-status and
 // X-OpenStor-Source-* authorization on every object mutation entry point.
 func (s3 *Handler) enforceReplicationMutationIAM(ctx context.Context, r *http.Request, bucket, object string) error {
 	if err := s3.enforceSourceHeaderIAM(ctx, r, bucket, object); err != nil {
 		return err
 	}
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get(xhttp.AmzBucketReplicationStatus)), "REPLICA") {
-		if s3Err := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.ReplicateObjectAction); s3Err != ErrNone {
-			return errAccessDeniedReplicationHeader
+	if err := s3.enforceReplicationStatusIAM(ctx, r, bucket, object, r.Header.Get(xhttp.AmzBucketReplicationStatus)); err != nil {
+		return err
+	}
+	for key, values := range r.URL.Query() {
+		if !strings.EqualFold(key, xhttp.AmzBucketReplicationStatus) {
+			continue
+		}
+		for _, value := range values {
+			if err := s3.enforceReplicationStatusIAM(ctx, r, bucket, object, value); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -232,11 +272,13 @@ func (state replicationSourceState) SourceMTimeZero() bool { return state.Source
 
 func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSourceState, APIErrorCode) {
 	var state replicationSourceState
-	if !hasAnyHeaderFold(r.Header, openstorReplicationStateHeaderKeys) {
+	hasStateHeader := hasAnyHeaderFold(r.Header, openstorReplicationStateHeaderKeys)
+	hasReplicationRequest := hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest)
+	if !hasStateHeader && !hasReplicationRequest {
 		return state, ErrNone
 	}
 	// Caller must have authenticated the replication request first.
-	if !hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest) {
+	if !hasReplicationRequest {
 		return state, ErrAccessDeniedReplicationHeader
 	}
 	state.Present = true

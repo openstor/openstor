@@ -385,9 +385,6 @@ func TestReplicationIdentityVersionBindingRejectsCrossVersion(t *testing.T) {
 
 func TestReplicationEventHoldDestinationTimeAndONFloors(t *testing.T) {
 	ExecObjectLayerAPITest(t, func(obj types.ObjectLayer, backend, _ string, router http.Handler, _ auth.Credentials, t *testing.T) {
-		if backend == FSTestStr {
-			return
-		}
 		bucket := "replication-event-destination-time-" + strings.ToLower(backend)
 		retEnableBucket(t, obj, backend, bucket)
 		replica := retReplicationUser(t, obj, "event-time-"+bucket, bucket, "s3:PutObject", "s3:ReplicateObject", "s3:GetObject", "s3:PutObjectRetention")
@@ -397,6 +394,9 @@ func TestReplicationEventHoldDestinationTimeAndONFloors(t *testing.T) {
 			t.Helper()
 			versionCounter++
 			versionID := fmt.Sprintf("77777777-7777-7777-7777-%012d", versionCounter)
+			if backend == FSTestStr {
+				versionID = ""
+			}
 			encoded := retEncodedEventState(t, state)
 			headers := rfixReplicaHeaders("", versionID, key+"-etag", now.Format(time.RFC3339Nano), encoded)
 			resp := retServe(t, router, retRequest(t, http.MethodPut, "http://openstor.test/"+bucket+"/"+key, "event payload", replica, headers))
@@ -484,7 +484,7 @@ func TestReplicationEventHoldDestinationTimeAndONFloors(t *testing.T) {
 			t.Fatalf("ON retention update used stale incoming high-water: %s", updatedState.HighWater)
 		}
 
-		plainInfo, err := obj.PutObject(context.Background(), bucket, "retention-on-plain", ifMatchBackendReader(t, "plain event payload"), types.ObjectOptions{Versioned: true, UserDefined: map[string]string{"x-amz-meta-keep": "yes"}})
+		plainInfo, err := obj.PutObject(context.Background(), bucket, "retention-on-plain", ifMatchBackendReader(t, "plain event payload"), types.ObjectOptions{Versioned: backend != FSTestStr, UserDefined: map[string]string{"x-amz-meta-keep": "yes"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -689,7 +689,7 @@ func TestReplicationMultipartSuspendedNullIdentityFSAndXL(t *testing.T) {
 		}
 		globalBucketMetadataSys.Set(bucket, meta)
 		replica := retReplicationUser(t, obj, "suspended-multipart-"+bucket, bucket, "s3:PutObject", "s3:ReplicateObject", "s3:GetObject")
-		now := time.Date(2026, 12, 27, 3, 4, 5, 0, time.UTC)
+		now := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 		identity, identityJSON := rfixIdentityJSON(t, "source-bucket", "source-key", types.NullVersionID, now, nil)
 		headers := rfixReplicaHeaders(identityJSON, types.NullVersionID, "suspended-source-etag", now.Format(time.RFC3339Nano), "")
 		headers.Set(retSourceChecksumAlgo, "SHA256")

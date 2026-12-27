@@ -992,6 +992,22 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	if containsReplicaReplicationStatus(r.Header.Get(xhttp.AmzBucketReplicationStatus)) ||
+		containsReplicaReplicationStatus(replicationStatusFromMetadata(metadata)) {
+		if !api.IAM.IsAllowed(iampolicy.Args{
+			AccountName:     cred.AccessKey,
+			Groups:          cred.Groups,
+			Action:          iampolicy.ReplicateObjectAction,
+			ConditionValues: api.getConditionValues(r, "", cred.AccessKey, claims),
+			BucketName:      bucket,
+			ObjectName:      object,
+			IsOwner:         owner,
+			Claims:          claims,
+		}) {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrAccessDenied), r.URL)
+			return
+		}
+	}
 
 	retentionPermErr, holdPermErr := ErrNone, ErrNone
 	now, nowErr := objectlock.UTCNowNTP()

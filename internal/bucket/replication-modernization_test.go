@@ -176,6 +176,16 @@ func (o *replicationSourceObjectLayer) NewNSLock(bucket string, objects ...strin
 	return o.lock
 }
 
+type replicationTestObjectNSLock struct {
+	*replicationTestLock
+}
+
+func (replicationTestObjectNSLock) Revalidate(context.Context) error { return nil }
+
+func (o *replicationSourceObjectLayer) NewObjectNSLock(context.Context, string, string, types.ObjectOptions) (types.ObjectNSLock, error) {
+	return &replicationTestObjectNSLock{replicationTestLock: o.lock}, nil
+}
+
 type replicationCapturedRequest struct {
 	Method string
 	Path   string
@@ -210,14 +220,18 @@ type replicationFakeTarget struct {
 	block    chan struct{}
 	started  chan struct{}
 
-	corruptPartDigest   int
-	corruptFinalDigest  bool
-	corruptStatETag     bool
-	corruptStatChecksum bool
-	corruptStatMtime    bool
-	corruptStatIdentity bool
-	failAbort           int
-	abortAttempts       int
+	corruptPartDigest       int
+	corruptFinalDigest      bool
+	corruptStatETag         bool
+	corruptStatChecksum     bool
+	corruptStatMtime        bool
+	corruptStatIdentity     bool
+	corruptStatContentType  bool
+	corruptStatTagging      bool
+	corruptStatUserMetadata bool
+	corruptStatCacheControl bool
+	failAbort               int
+	abortAttempts           int
 }
 
 func newReplicationFakeTarget() *replicationFakeTarget {
@@ -437,6 +451,10 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 		corruptChecksum := f.corruptStatChecksum
 		corruptMtime := f.corruptStatMtime
 		corruptIdentity := f.corruptStatIdentity
+		corruptContentType := f.corruptStatContentType
+		corruptTagging := f.corruptStatTagging
+		corruptUserMetadata := f.corruptStatUserMetadata
+		corruptCacheControl := f.corruptStatCacheControl
 		f.mu.Unlock()
 		if headers == nil {
 			writeFakeError(w, http.StatusNotFound, "NoSuchKey")
@@ -458,6 +476,18 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 		}
 		if corruptIdentity {
 			headers.Set(xhttp.OpenStorReplicationUploadIdentityFingerprint, "corrupt-identity")
+		}
+		if corruptContentType {
+			headers.Set("Content-Type", "application/x-corrupt")
+		}
+		if corruptTagging {
+			headers.Set("X-Amz-Tagging", "corrupt=true")
+		}
+		if corruptUserMetadata {
+			headers.Set("X-Amz-Meta-Key", "corrupt")
+		}
+		if corruptCacheControl {
+			headers.Set("Cache-Control", "no-store-corrupt")
 		}
 		for k, values := range headers {
 			for _, v := range values {
@@ -503,9 +533,28 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 		if stored != nil {
 			headers = stored.Clone()
 		}
+		// A metadata-only CopyObject replaces user/content metadata. Rebuild
+		// those fields from the request, and clear source-replication state that
+		// the authenticated source state does not carry.
+		oldChecksum := make(http.Header)
+		for key, values := range headers {
+			if strings.HasPrefix(strings.ToLower(key), "x-amz-checksum-") {
+				oldChecksum[key] = append([]string(nil), values...)
+			}
+		}
+		fakeClearMetadataHeaders(headers)
+		fakeClearDestinationStateHeaders(headers)
+		if r.Header.Get(testSourceChecksumAlgo) != "" {
+			for key, values := range oldChecksum {
+				headers[key] = append([]string(nil), values...)
+			}
+		}
 		for k, values := range r.Header {
 			lower := strings.ToLower(k)
-			if strings.HasPrefix(lower, "x-amz-meta-") || lower == "x-amz-tagging" || (strings.HasPrefix(lower, "x-amz-object-lock-")) {
+			if strings.HasPrefix(lower, "x-amz-meta-") || lower == "x-amz-tagging" ||
+				lower == "content-type" || lower == "cache-control" || lower == "content-language" ||
+				lower == "content-disposition" || lower == "content-encoding" || lower == "expires" ||
+				lower == "x-amz-storage-class" || strings.HasPrefix(lower, "x-amz-object-lock-") {
 				headers[k] = append([]string(nil), values...)
 			}
 		}
@@ -518,15 +567,9 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 		if savedLastModified != "" {
 			headers.Set("Last-Modified", savedLastModified)
 		}
-		if contentType := r.Header.Get("Content-Type"); contentType != "" {
-			headers.Set("Content-Type", contentType)
-		}
-		if rawIdentity := r.Header.Get(testSourceUploadIdentity); rawIdentity != "" {
-			headers.Set(testSourceUploadIdentity, rawIdentity)
-			headers.Set(xhttp.OpenStorReplicationUploadIdentityFingerprint, fakeIdentityFingerprint(rawIdentity))
-		}
+		// The destination final checksum is preserved only when the source
+		// carries checksum state; otherwise stale checksum state is cleared.
 		if r.Header.Get(testSourceChecksumAlgo) != "" {
-			// Reconstruct canonical metadata-only part state from the stored final checksum.
 			if encoded := headers.Get("X-Amz-Checksum-Algorithm"); encoded != "" {
 				if algorithm, err := checksum.ParseAlgorithm(encoded); err == nil && algorithm.SupportsFullObject() {
 					checksumType := headers.Get("X-Amz-Checksum-Type")
@@ -542,6 +585,12 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 					}
 				}
 			}
+		}
+		if rawIdentity := r.Header.Get(testSourceUploadIdentity); rawIdentity != "" {
+			headers.Set(testSourceUploadIdentity, rawIdentity)
+			headers.Set(xhttp.OpenStorReplicationUploadIdentityFingerprint, fakeIdentityFingerprint(rawIdentity))
+		} else {
+			headers.Set(xhttp.OpenStorReplicationUploadIdentityFingerprint, checksum.ReplicationFingerprintNone)
 		}
 		f.stored[key] = headers
 		f.mu.Unlock()
@@ -698,6 +747,15 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 	}
 	if r.Method == http.MethodPut {
 		algorithm, checksumType := fakeUploadAlgorithm(r)
+		hasChecksum := strings.TrimSpace(r.Header.Get(testSourceChecksumAlgo)) != "" ||
+			strings.TrimSpace(r.Header.Get("X-Amz-Checksum-Algorithm")) != "" ||
+			strings.TrimSpace(r.Header.Get("X-Amz-Sdk-Checksum-Algorithm")) != ""
+		for name := range r.Header {
+			lower := strings.ToLower(name)
+			if strings.HasPrefix(lower, "x-amz-checksum-") && lower != "x-amz-checksum-algorithm" && lower != "x-amz-checksum-type" {
+				hasChecksum = true
+			}
+		}
 		headers := r.Header.Clone()
 		if strings.EqualFold(strings.TrimSpace(headers.Get("Content-Encoding")), "aws-chunked") {
 			headers.Del("Content-Encoding")
@@ -707,9 +765,12 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 			sum := md5.Sum(body)
 			etag = hex.EncodeToString(sum[:])
 		}
-		digest := base64.StdEncoding.EncodeToString(fakeChecksumBody(algorithm, body))
-		if f.corruptFinalDigest {
-			digest = fakeCorruptChecksumDigest(digest)
+		var digest string
+		if hasChecksum {
+			digest = base64.StdEncoding.EncodeToString(fakeChecksumBody(algorithm, body))
+			if f.corruptFinalDigest {
+				digest = fakeCorruptChecksumDigest(digest)
+			}
 		}
 		headers.Set("ETag", `"`+etag+`"`)
 		headers.Set("X-Amz-Replication-Status", testReplicationStatusValue)
@@ -718,7 +779,9 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 			headers.Set("X-Amz-Version-Id", versionID)
 		}
 		applyFakeReplicationMetadata(headers, r, int64(len(body)), int64(len(body)))
-		fakeSetChecksumHeaders(headers, algorithm, checksumType, digest)
+		if hasChecksum {
+			fakeSetChecksumHeaders(headers, algorithm, checksumType, digest)
+		}
 		headers.Set(xhttp.OpenStorReplicationPartStateFingerprint, checksum.ReplicationFingerprintNone)
 		if rawIdentity := r.Header.Get(testSourceUploadIdentity); rawIdentity != "" {
 			headers.Set(testSourceUploadIdentity, rawIdentity)
@@ -748,9 +811,11 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 		if versionID != "" {
 			w.Header().Set("X-Amz-Version-Id", versionID)
 		}
-		w.Header().Set("X-Amz-Checksum-Algorithm", algorithm.String())
-		w.Header().Set("X-Amz-Checksum-Type", checksumType.String())
-		w.Header().Set(algorithm.Header(), digest)
+		if hasChecksum {
+			w.Header().Set("X-Amz-Checksum-Algorithm", algorithm.String())
+			w.Header().Set("X-Amz-Checksum-Type", checksumType.String())
+			w.Header().Set(algorithm.Header(), digest)
+		}
 		writeFakeXML(w, http.StatusOK, "")
 		return
 	}
@@ -785,6 +850,36 @@ func writeFakeError(w http.ResponseWriter, status int, code string) {
 	w.WriteHeader(status)
 	if code != "" {
 		_, _ = io.WriteString(w, `<Error><Code>`+code+`</Code><Message>`+code+`</Message></Error>`)
+	}
+}
+
+func fakeClearMetadataHeaders(headers http.Header) {
+	for key := range headers {
+		lower := strings.ToLower(key)
+		if strings.HasPrefix(lower, "x-amz-meta-") || strings.HasPrefix(lower, "x-minio-meta-") {
+			delete(headers, key)
+			continue
+		}
+		switch lower {
+		case "content-type", "cache-control", "content-language", "content-disposition",
+			"content-encoding", "expires", "x-amz-tagging", "x-amz-tag-directive",
+			"x-amz-storage-class", "x-amz-metadata-directive":
+			delete(headers, key)
+		}
+	}
+}
+
+func fakeClearDestinationStateHeaders(headers http.Header) {
+	for key := range headers {
+		lower := strings.ToLower(key)
+		if strings.HasPrefix(lower, "x-amz-checksum-") ||
+			lower == checksum.ChecksumMetadataKey || lower == checksum.PartStateMetadataKey ||
+			lower == checksum.LogicalPartStateMetadataKey || lower == checksum.UploadIdentityMetadataKey ||
+			lower == strings.ToLower(xhttp.OpenStorReplicationPartStateFingerprint) ||
+			lower == strings.ToLower(xhttp.OpenStorReplicationUploadIdentityFingerprint) ||
+			lower == strings.ToLower(testSourceUploadIdentity) {
+			delete(headers, key)
+		}
 	}
 }
 

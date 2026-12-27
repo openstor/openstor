@@ -156,6 +156,13 @@ func (er ErasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 	if err = multipart.PreserveSelfCopyMetadata(metadata, currentCopySource.UserDefined); err != nil {
 		return oi, err
 	}
+	for _, deleteKey := range dstOpts.DeleteMetadataKeys {
+		for key := range metadata {
+			if strings.EqualFold(key, deleteKey) {
+				delete(metadata, key)
+			}
+		}
+	}
 	if err = multipart.BindUploadIdentityVersion(metadata, dstBucket, dstObject, versionID, dstOpts.VersionSuspended && !dstOpts.Versioned); err != nil {
 		return oi, err
 	}

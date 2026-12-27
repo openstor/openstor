@@ -67,18 +67,7 @@ func (rt *App) newBucketSys() (*bucketpkg.Sys, error) {
 		UpdateReplicationMetadata: func(ctx context.Context, api types.ObjectLayer, b, object string, objInfo types.ObjectInfo, isObjectReplication bool) error {
 			switch z := api.(type) {
 			case *xl.ErasureServerPools:
-				poolIdx, err := z.GetPoolIdx(ctx, b, object, objInfo.Size)
-				if err != nil {
-					return err
-				}
-				fi := types.FileInfo{VersionID: objInfo.VersionID, Metadata: make(map[string]string, 2)}
-				if status, ok := objInfo.UserDefined[xhttp.AmzBucketReplicationStatus]; ok {
-					fi.Metadata[xhttp.AmzBucketReplicationStatus] = status
-				}
-				if objInfo.UserTags != "" {
-					fi.Metadata[xhttp.AmzObjectTagging] = objInfo.UserTags
-				}
-				return z.UpdateObjectMetaInPoolSet(ctx, poolIdx, b, object, fi)
+				return z.UpdateObjectReplicationMetadata(ctx, b, object, objInfo)
 			case *fs.FSObjects:
 				metadata := map[string]string{}
 				if status, ok := objInfo.UserDefined[xhttp.AmzBucketReplicationStatus]; ok {
