@@ -112,7 +112,7 @@ func TestGetObjectAttributesRealSuspendedExplicitSourceSelfCopyChecksumRecompute
 				base64.StdEncoding.EncodeToString(state.Parts[0].Digest) != wantDigest {
 				t.Fatalf("destination recomputed state = %+v", state)
 			}
-			if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+			if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 				t.Fatalf("destination single-part recompute wrote marker %q", marker)
 			}
 			afterIdentity := selfCopyDecodeIdentity(t, after.UserDefined)
@@ -191,8 +191,8 @@ func TestGetObjectAttributesRealSuspendedExplicitSourceSelfCopyChecksumRecompute
 				state.Parts[1].Number != 2 || state.Parts[1].Size != int64(len(partTwo)) || base64.StdEncoding.EncodeToString(state.Parts[1].Digest) != wantSecond {
 				t.Fatalf("destination recomputed state = %+v", state)
 			}
-			if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker == "" ||
-				marker != checksum.LogicalPartStateMarker(copyMetadataValue(after.UserDefined, checksum.PartStateMetadataKey)) {
+			if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker == "" ||
+				marker != checksum.LogicalPartStateMarker(types.MetadataValueFold(after.UserDefined, checksum.PartStateMetadataKey)) {
 				t.Fatalf("destination logical marker = %q, want binding to recomputed state", marker)
 			}
 			afterIdentity := selfCopyDecodeIdentity(t, after.UserDefined)

@@ -76,9 +76,9 @@ func runSelfCopyRoutingCase(t *testing.T, obj types.ObjectLayer, router http.Han
 	}
 	source := requireCopyObjectMetadata(t, obj, bucket, key)
 	sourceIdentity := selfCopyDecodeIdentity(t, source.UserDefined)
-	sourceChecksum := copyMetadataValue(source.UserDefined, checksum.ChecksumMetadataKey)
-	sourceState := copyMetadataValue(source.UserDefined, checksum.PartStateMetadataKey)
-	sourceMarker := copyMetadataValue(source.UserDefined, checksum.LogicalPartStateMetadataKey)
+	sourceChecksum := types.MetadataValueFold(source.UserDefined, checksum.ChecksumMetadataKey)
+	sourceState := types.MetadataValueFold(source.UserDefined, checksum.PartStateMetadataKey)
+	sourceMarker := types.MetadataValueFold(source.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if sourceChecksum == "" {
 		t.Fatalf("matrix source %s missing checksum state: %#v", tc.name, source.UserDefined)
 	}
@@ -156,13 +156,13 @@ func runSelfCopyRoutingCase(t *testing.T, obj types.ObjectLayer, router http.Han
 
 	switch tc.operation {
 	case selfCopyRoutingPreserve:
-		if got := copyMetadataValue(after.UserDefined, checksum.ChecksumMetadataKey); got != sourceChecksum {
+		if got := types.MetadataValueFold(after.UserDefined, checksum.ChecksumMetadataKey); got != sourceChecksum {
 			t.Fatalf("routing preserve %s changed checksum state: %q -> %q", tc.name, sourceChecksum, got)
 		}
-		if got := copyMetadataValue(after.UserDefined, checksum.PartStateMetadataKey); got != sourceState {
+		if got := types.MetadataValueFold(after.UserDefined, checksum.PartStateMetadataKey); got != sourceState {
 			t.Fatalf("routing preserve %s changed part state: %q -> %q", tc.name, sourceState, got)
 		}
-		if got := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); got != sourceMarker {
+		if got := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); got != sourceMarker {
 			t.Fatalf("routing preserve %s changed marker: %q -> %q", tc.name, sourceMarker, got)
 		}
 	case selfCopyRoutingRecomputeFull:
@@ -172,7 +172,7 @@ func runSelfCopyRoutingCase(t *testing.T, obj types.ObjectLayer, router http.Han
 			base64.StdEncoding.EncodeToString(state.Parts[0].Digest) != wantDigest {
 			t.Fatalf("routing full recompute %s state = %+v", tc.name, state)
 		}
-		if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+		if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 			t.Fatalf("routing full recompute %s wrote single-part marker %q", tc.name, marker)
 		}
 		wantParts := []selfCopyExpectedPart(nil)
@@ -183,14 +183,14 @@ func runSelfCopyRoutingCase(t *testing.T, obj types.ObjectLayer, router http.Han
 	case selfCopyRoutingRecomputeNonFull:
 		digest := sha256.Sum256(payload)
 		wantDigest := base64.StdEncoding.EncodeToString(digest[:])
-		final, err := checksum.DecodeChecksumMetadata(copyMetadataValue(after.UserDefined, checksum.ChecksumMetadataKey))
+		final, err := checksum.DecodeChecksumMetadata(types.MetadataValueFold(after.UserDefined, checksum.ChecksumMetadataKey))
 		if err != nil || final.Algorithm != checksum.SHA256 || final.Type != checksum.FULL_OBJECT || final.Digest != wantDigest {
 			t.Fatalf("routing non-full recompute %s checksum = %+v / %v, want SHA256 FULL_OBJECT %q", tc.name, final, err, wantDigest)
 		}
-		if state := copyMetadataValue(after.UserDefined, checksum.PartStateMetadataKey); state != "" {
+		if state := types.MetadataValueFold(after.UserDefined, checksum.PartStateMetadataKey); state != "" {
 			t.Fatalf("routing non-full recompute %s retained part state %q", tc.name, state)
 		}
-		if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+		if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 			t.Fatalf("routing non-full recompute %s retained marker %q", tc.name, marker)
 		}
 		if len(after.Parts) > 1 {
@@ -228,10 +228,10 @@ func runSelfCopyRoutingCase(t *testing.T, obj types.ObjectLayer, router http.Han
 	if oldVersionRetained {
 		old := selfCopyRoutingVersionInfo(t, obj, bucket, key, source.VersionID)
 		if old.ETag != source.ETag ||
-			copyMetadataValue(old.UserDefined, checksum.ChecksumMetadataKey) != sourceChecksum ||
-			copyMetadataValue(old.UserDefined, checksum.PartStateMetadataKey) != sourceState ||
-			copyMetadataValue(old.UserDefined, checksum.LogicalPartStateMetadataKey) != sourceMarker ||
-			copyMetadataValue(old.UserDefined, checksum.UploadIdentityMetadataKey) != copyMetadataValue(source.UserDefined, checksum.UploadIdentityMetadataKey) {
+			types.MetadataValueFold(old.UserDefined, checksum.ChecksumMetadataKey) != sourceChecksum ||
+			types.MetadataValueFold(old.UserDefined, checksum.PartStateMetadataKey) != sourceState ||
+			types.MetadataValueFold(old.UserDefined, checksum.LogicalPartStateMetadataKey) != sourceMarker ||
+			types.MetadataValueFold(old.UserDefined, checksum.UploadIdentityMetadataKey) != types.MetadataValueFold(source.UserDefined, checksum.UploadIdentityMetadataKey) {
 			t.Fatalf("routing self-copy %s changed retained source version %q: %+v", tc.name, source.VersionID, old)
 		}
 		if tc.transitioned {

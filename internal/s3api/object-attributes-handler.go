@@ -399,7 +399,7 @@ func objectAttributesChecksumState(objInfo types.ObjectInfo, rawPartState string
 	if err != nil {
 		return nil, nil, err
 	}
-	if marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+	if marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 		if err := validateLogicalPartStateBinding(objInfo, rawPartState, state, hasState); err != nil {
 			return nil, nil, err
 		}
@@ -466,7 +466,7 @@ func objectAttributesChecksumState(objInfo types.ObjectInfo, rawPartState string
 		// multipart destination (or a converted single-part copy), so missing
 		// part state fails closed even when the backend persists no boundaries.
 		if metadata.Algorithm.SupportsFullObject() &&
-			copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
+			types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
 			return nil, nil, errObjectAttributesChecksumMismatch
 		}
 		if len(objInfo.Parts) == 1 {
@@ -489,7 +489,7 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 	partDigests := map[int]string{}
 	logicalParts := objInfo.Parts
 	if selection.has(objectAttributeChecksum) || selection.has(objectAttributeObjectParts) {
-		if encoded := copyMetadataValue(objInfo.UserDefined, checksum.ChecksumMetadataKey); encoded != "" {
+		if encoded := types.MetadataValueFold(objInfo.UserDefined, checksum.ChecksumMetadataKey); encoded != "" {
 			decoded, err := checksum.DecodeChecksumMetadata(encoded)
 			if err != nil {
 				return response, &objectAttributesInternalError{err: err}
@@ -497,7 +497,7 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 			checksumMeta = decoded
 			hasAdditionalChecksum = true
 		}
-		if encoded := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey); encoded != "" {
+		if encoded := types.MetadataValueFold(objInfo.UserDefined, checksum.PartStateMetadataKey); encoded != "" {
 			decoded, err := checksum.DecodePartState(encoded)
 			if err != nil {
 				return response, &objectAttributesInternalError{err: err}
@@ -506,7 +506,7 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 			hasPartState = true
 			rawPartState = encoded
 		}
-		markerPresent := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey) != ""
+		markerPresent := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey) != ""
 		if (hasPartState || markerPresent) && !hasAdditionalChecksum {
 			return response, &objectAttributesInternalError{err: errObjectAttributesChecksumMismatch}
 		}

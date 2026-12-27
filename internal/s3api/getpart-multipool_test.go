@@ -70,7 +70,7 @@ func TestGetPartMultiPoolSelectsExistingUploadAndCompletedVersion(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := copyMetadataValue(gr.ObjInfo.UserDefined, checksum.PartStateMetadataKey); got == "" {
+		if got := types.MetadataValueFold(gr.ObjInfo.UserDefined, checksum.PartStateMetadataKey); got == "" {
 			gr.Close()
 			t.Fatal("completed part lost part checksum state")
 		}

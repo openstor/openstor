@@ -118,7 +118,7 @@ func invalidChecksumModeError() APIError {
 }
 
 func readObjectChecksumMetadata(objInfo types.ObjectInfo) (checksum.ChecksumMetadata, bool, error) {
-	encoded := copyMetadataValue(objInfo.UserDefined, checksum.ChecksumMetadataKey)
+	encoded := types.MetadataValueFold(objInfo.UserDefined, checksum.ChecksumMetadataKey)
 	if encoded == "" {
 		return checksum.ChecksumMetadata{}, false, nil
 	}
@@ -130,7 +130,7 @@ func readObjectChecksumMetadata(objInfo types.ObjectInfo) (checksum.ChecksumMeta
 }
 
 func decodeObjectPartState(objInfo types.ObjectInfo) (raw string, state checksum.PartState, has bool, err error) {
-	raw = copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey)
+	raw = types.MetadataValueFold(objInfo.UserDefined, checksum.PartStateMetadataKey)
 	if raw == "" {
 		return "", checksum.PartState{}, false, nil
 	}
@@ -142,7 +142,7 @@ func decodeObjectPartState(objInfo types.ObjectInfo) (raw string, state checksum
 }
 
 func validateLogicalPartStateBinding(objInfo types.ObjectInfo, rawPartState string, state checksum.PartState, hasState bool) error {
-	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if marker == "" {
 		return nil
 	}
@@ -150,7 +150,7 @@ func validateLogicalPartStateBinding(objInfo types.ObjectInfo, rawPartState stri
 		return errObjectAttributesChecksumMismatch
 	}
 	if len(state.Parts) > 1 {
-		encodedIdentity := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
+		encodedIdentity := types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
 		if encodedIdentity == "" {
 			return errObjectAttributesChecksumMismatch
 		}
@@ -227,7 +227,7 @@ func validateListingObjectChecksum(objInfo types.ObjectInfo) (checksum.ChecksumM
 	if err != nil {
 		return checksum.ChecksumMetadata{}, false, err
 	}
-	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if !hasMetadata {
 		if hasState || marker != "" {
 			return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
@@ -257,7 +257,7 @@ func validateListingObjectChecksum(objInfo types.ObjectInfo) (checksum.ChecksumM
 				return checksum.ChecksumMetadata{}, false, err
 			}
 		} else if marker != "" || (metadata.Algorithm.SupportsFullObject() &&
-			copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "") {
+			types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "") {
 			return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
 		}
 	default:
@@ -275,7 +275,7 @@ func validateGetPartChecksumState(objInfo types.ObjectInfo, completed bool) (sta
 	if err != nil {
 		return checksum.PartState{}, false, err
 	}
-	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if !hasMetadata {
 		if marker != "" || (completed && hasState) {
 			return checksum.PartState{}, false, errObjectAttributesChecksumMismatch
@@ -299,7 +299,7 @@ func validateGetPartChecksumState(objInfo types.ObjectInfo, completed bool) (sta
 				return checksum.PartState{}, false, err
 			}
 		} else if metadata.Algorithm.SupportsFullObject() &&
-			copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
+			types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
 			return checksum.PartState{}, false, errObjectAttributesChecksumMismatch
 		}
 	default:
@@ -379,7 +379,7 @@ func readObjectChecksumHeaders(objInfo types.ObjectInfo, rs *types.HTTPRangeSpec
 	if err != nil {
 		return nil, err
 	}
-	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if !hasMetadata {
 		if hasState || marker != "" {
 			return nil, errObjectAttributesChecksumMismatch

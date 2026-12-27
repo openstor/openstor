@@ -162,10 +162,7 @@ func RemovePartChecksum(metadata map[string]string, partNumber int) error {
 
 // MetadataValue returns a metadata value case-insensitively.
 func MetadataValue(metadata map[string]string, name string) string {
-	if key, ok := findMetadataKey(metadata, name); ok {
-		return metadata[key]
-	}
-	return ""
+	return types.MetadataValueFold(metadata, name)
 }
 
 // AbsolutePartRange maps a range within a logical part to the matching range

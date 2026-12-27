@@ -33,7 +33,7 @@ func TestReplicationMutationReplicationStatusMetadataIAM(t *testing.T) {
 			t.Fatalf("standard metadata PUT = %d: %s", resp.Code, resp.Body.String())
 		}
 		standard := retStoredObject(t, obj, bucket, "standard", "")
-		if copyMetadataValue(standard.UserDefined, "x-amz-meta-query") != "yes" || copyMetadataValue(standard.UserDefined, "x-amz-meta-header") != "ok" {
+		if types.MetadataValueFold(standard.UserDefined, "x-amz-meta-query") != "yes" || types.MetadataValueFold(standard.UserDefined, "x-amz-meta-header") != "ok" {
 			t.Fatalf("standard query/header metadata lost: %#v", standard.UserDefined)
 		}
 		if standard.UserDefined[xhttp.AmzBucketReplicationStatus] == "REPLICA" {
@@ -53,7 +53,7 @@ func TestReplicationMutationReplicationStatusMetadataIAM(t *testing.T) {
 			t.Fatalf("PutObject query REPLICA authorized = %d: %s", resp.Code, resp.Body.String())
 		}
 		authorized := retStoredObject(t, obj, bucket, "query-authorized", "")
-		if authorized.UserDefined[xhttp.AmzBucketReplicationStatus] != "REPLICA" || copyMetadataValue(authorized.UserDefined, "x-amz-meta-query") != "yes" {
+		if authorized.UserDefined[xhttp.AmzBucketReplicationStatus] != "REPLICA" || types.MetadataValueFold(authorized.UserDefined, "x-amz-meta-query") != "yes" {
 			t.Fatalf("authorized query REPLICA metadata = %#v", authorized.UserDefined)
 		}
 
@@ -113,7 +113,7 @@ func TestReplicationMutationReplicationStatusMetadataIAM(t *testing.T) {
 			t.Fatalf("CopyObject query REPLICA authorized = %d: %s", resp.Code, resp.Body.String())
 		}
 		copied := retStoredObject(t, obj, bucket, "copy-authorized", "")
-		if copyMetadataValue(copied.UserDefined, "x-amz-meta-copied") != "yes" {
+		if types.MetadataValueFold(copied.UserDefined, "x-amz-meta-copied") != "yes" {
 			t.Fatalf("authorized query REPLICA CopyObject metadata = %#v", copied.UserDefined)
 		}
 
@@ -131,7 +131,7 @@ func TestReplicationMutationReplicationStatusMetadataIAM(t *testing.T) {
 			t.Fatalf("standard PostPolicy metadata = %d: %s", standardPost.Code, standardPost.Body.String())
 		}
 		standardPostInfo := retStoredObject(t, obj, bucket, "post-standard/upload.txt", "")
-		if copyMetadataValue(standardPostInfo.UserDefined, "x-amz-meta-uuid") != "1234" || standardPostInfo.UserDefined[xhttp.AmzBucketReplicationStatus] == "REPLICA" {
+		if types.MetadataValueFold(standardPostInfo.UserDefined, "x-amz-meta-uuid") != "1234" || standardPostInfo.UserDefined[xhttp.AmzBucketReplicationStatus] == "REPLICA" {
 			t.Fatalf("standard PostPolicy metadata lost: %#v", standardPostInfo.UserDefined)
 		}
 		resp = retServe(t, router, postPolicyChecksumRequestWithCredentials(t, bucket, "post-authorized", []byte("post payload"), fields, replica))
@@ -139,7 +139,7 @@ func TestReplicationMutationReplicationStatusMetadataIAM(t *testing.T) {
 			t.Fatalf("authorized PostPolicy form REPLICA = %d: %s", resp.Code, resp.Body.String())
 		}
 		postInfo := retStoredObject(t, obj, bucket, "post-authorized/upload.txt", "")
-		if postInfo.UserDefined[xhttp.AmzBucketReplicationStatus] != "REPLICA" || copyMetadataValue(postInfo.UserDefined, "x-amz-meta-uuid") != "1234" {
+		if postInfo.UserDefined[xhttp.AmzBucketReplicationStatus] != "REPLICA" || types.MetadataValueFold(postInfo.UserDefined, "x-amz-meta-uuid") != "1234" {
 			t.Fatalf("authorized PostPolicy form REPLICA metadata = %#v", postInfo.UserDefined)
 		}
 		_ = json.Valid
@@ -327,11 +327,11 @@ func TestReplicationCopyObjectRepairClearsDestinationOnlyState(t *testing.T) {
 		}
 		stored := retStoredObject(t, obj, bucket, "legacy-clear", "")
 		for _, key := range []string{checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, checksum.LogicalPartStateMetadataKey, checksum.UploadIdentityMetadataKey} {
-			if copyMetadataValue(stored.UserDefined, key) != "" {
+			if types.MetadataValueFold(stored.UserDefined, key) != "" {
 				t.Fatalf("destination-only state %s survived legacy source repair: %#v", key, stored.UserDefined)
 			}
 		}
-		if copyMetadataValue(stored.UserDefined, "x-amz-meta-repaired") != "yes" {
+		if types.MetadataValueFold(stored.UserDefined, "x-amz-meta-repaired") != "yes" {
 			t.Fatalf("repair lost replacement metadata: %#v", stored.UserDefined)
 		}
 	}, nil)

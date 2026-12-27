@@ -172,8 +172,8 @@ func TestCopySelfChecksumRecomputeRequiresCompletedIdentityForLogicalMarker(t *t
 						t.Fatalf("failed recompute changed validator: %q -> %q", before.ETag, after.ETag)
 					}
 					if after.UserDefined[checksum.ChecksumMetadataKey] != before.UserDefined[checksum.ChecksumMetadataKey] ||
-						copyMetadataValue(after.UserDefined, checksum.PartStateMetadataKey) != "" ||
-						copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey) != "" ||
+						types.MetadataValueFold(after.UserDefined, checksum.PartStateMetadataKey) != "" ||
+						types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey) != "" ||
 						after.UserDefined["X-Amz-Meta-Marker"] != "" {
 						t.Fatalf("failed recompute committed state: before=%v after=%v", before.UserDefined, after.UserDefined)
 					}

@@ -252,7 +252,7 @@ func TestReplicationLegacySinglePutChecksumHeaders(t *testing.T) {
 				t.Fatalf("legacy no-state PUT invented checksum metadata: ok=%v err=%v metadata=%v", ok, err, info.UserDefined)
 			}
 			for _, key := range []string{checksum.ChecksumMetadataKey, checksum.PartStateMetadataKey, checksum.LogicalPartStateMetadataKey, checksum.UploadIdentityMetadataKey} {
-				if copyMetadataValue(info.UserDefined, key) != "" {
+				if types.MetadataValueFold(info.UserDefined, key) != "" {
 					t.Fatalf("legacy no-state PUT invented %s: %v", key, info.UserDefined)
 				}
 			}

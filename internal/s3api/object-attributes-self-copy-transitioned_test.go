@@ -59,7 +59,7 @@ func selfCopyAssertTransitionCleared(t *testing.T, info types.ObjectInfo) {
 		types.TransitionDeleteIntentKey,
 		types.ReservedMetadataPrefixLower + "transition-status",
 	} {
-		if value := copyMetadataValue(info.UserDefined, key); value != "" {
+		if value := types.MetadataValueFold(info.UserDefined, key); value != "" {
 			t.Fatalf("destination inherited transition metadata %q = %q", key, value)
 		}
 	}
@@ -104,9 +104,9 @@ func TestGetObjectAttributesRealSelfCopyChecksumRecomputeTransitioned(t *testing
 				t.Fatalf("ordinary transition fixture = %+v", source)
 			}
 			before := selfCopyMarkTransitionPending(t, obj, bucket, key, source.VersionID)
-			if copyMetadataValue(before.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
+			if types.MetadataValueFold(before.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
 				t.Fatalf("ordinary transition fixture unexpectedly has upload identity: %q",
-					copyMetadataValue(before.UserDefined, checksum.UploadIdentityMetadataKey))
+					types.MetadataValueFold(before.UserDefined, checksum.UploadIdentityMetadataKey))
 			}
 			beforeBytes, beforeVisibleETag, beforeReadVersion := selfCopyReadCurrent(t, router, bucket, key, credentials)
 			if !bytes.Equal(beforeBytes, payload) || beforeVisibleETag == "" || beforeReadVersion != before.VersionID {
@@ -146,10 +146,10 @@ func TestGetObjectAttributesRealSelfCopyChecksumRecomputeTransitioned(t *testing
 				base64.StdEncoding.EncodeToString(state.Parts[0].Digest) != wantDigest {
 				t.Fatalf("transitioned ordinary recomputed state = %+v", state)
 			}
-			if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+			if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 				t.Fatalf("transitioned ordinary single-part recompute wrote logical marker %q", marker)
 			}
-			if identity := copyMetadataValue(after.UserDefined, checksum.UploadIdentityMetadataKey); identity != "" {
+			if identity := types.MetadataValueFold(after.UserDefined, checksum.UploadIdentityMetadataKey); identity != "" {
 				t.Fatalf("transitioned ordinary recompute invented upload identity %q", identity)
 			}
 			if len(after.Parts) != 1 {
@@ -217,7 +217,7 @@ func TestGetObjectAttributesRealSelfCopyChecksumRecomputeTransitioned(t *testing
 				base64.StdEncoding.EncodeToString(state.Parts[0].Digest) != wantDigest {
 				t.Fatalf("transitioned identity recomputed state = %+v", state)
 			}
-			if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+			if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 				t.Fatalf("transitioned identity single-part recompute wrote logical marker %q", marker)
 			}
 			freshBytes, freshVisibleETag, freshVersion := selfCopyReadCurrent(t, router, bucket, key, credentials)
@@ -299,7 +299,7 @@ func TestGetObjectAttributesRealSelfCopyChecksumRecomputeTransitioned(t *testing
 			if combined, err := state.Algorithm.FullObject(state.Parts); err != nil || combined != wantRoot {
 				t.Fatalf("transitioned multipart FullObject(parts) = %q / %v, want %q", combined, err, wantRoot)
 			}
-			if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker == "" ||
+			if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker == "" ||
 				marker != checksum.LogicalPartStateMarker(after.UserDefined[checksum.PartStateMetadataKey]) {
 				t.Fatalf("transitioned multipart logical marker = %q, want binding to recomputed state", marker)
 			}
@@ -356,7 +356,7 @@ func TestGetObjectAttributesRealSelfCopyChecksumRecomputeTransitioned(t *testing
 			if len(state.Parts) != 1 || state.Parts[0].Size != int64(len(payload)) || len(after.Parts) != 1 {
 				t.Fatalf("non-transitioned control state=%+v physical parts=%d", state, len(after.Parts))
 			}
-			if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+			if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 				t.Fatalf("non-transitioned control single-part recompute wrote marker %q", marker)
 			}
 			freshBytes, freshVisibleETag, freshVersion := selfCopyReadCurrent(t, router, bucket, key, credentials)
@@ -402,7 +402,7 @@ func TestGetObjectAttributesRealSelfCopyChecksumRecomputeTransitioned(t *testing
 			if len(state.Parts) != 1 || state.Parts[0].Size != int64(len(payload)) || len(after.Parts) != 1 {
 				t.Fatalf("suspended control state=%+v physical parts=%d", state, len(after.Parts))
 			}
-			if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+			if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 				t.Fatalf("suspended control single-part recompute wrote marker %q", marker)
 			}
 			freshBytes, freshVisibleETag, freshVersion := selfCopyReadCurrent(t, router, bucket, key, credentials)

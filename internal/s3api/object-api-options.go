@@ -600,7 +600,7 @@ func validateReplicationStateVersion(state replicationSourceState, destinationVe
 
 func (s3 *Handler) setReplicationMetadataHeaders(header http.Header, objInfo types.ObjectInfo) APIErrorCode {
 	partFingerprint := checksum.ReplicationFingerprintNone
-	if raw := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey); raw != "" {
+	if raw := types.MetadataValueFold(objInfo.UserDefined, checksum.PartStateMetadataKey); raw != "" {
 		state, err := checksum.DecodePartState(raw)
 		if err != nil {
 			return ErrInvalidRequest
@@ -611,7 +611,7 @@ func (s3 *Handler) setReplicationMetadataHeaders(header http.Header, objInfo typ
 		}
 	}
 	identityFingerprint := checksum.ReplicationFingerprintNone
-	if raw := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey); raw != "" {
+	if raw := types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey); raw != "" {
 		identity, err := checksum.DecodeUploadIdentity(raw)
 		if err != nil {
 			return ErrInvalidRequest

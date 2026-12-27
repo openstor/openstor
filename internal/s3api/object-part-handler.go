@@ -40,7 +40,7 @@ func (c *getPartHeaderCapture) Write([]byte) (int, error) { return 0, nil }
 func (c *getPartHeaderCapture) WriteHeader(int)           {}
 
 func getPartHeaderObjectInfo(objInfo types.ObjectInfo) types.ObjectInfo {
-	raw := copyMetadataValue(objInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size")
+	raw := types.MetadataValueFold(objInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size")
 	if raw == "" {
 		return objInfo
 	}
@@ -69,7 +69,7 @@ func getGetPartChecksumHeaders(objInfo types.ObjectInfo, partNumber int, complet
 	if !ok {
 		return nil, nil
 	}
-	if raw := copyMetadataValue(objInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size"); raw != "" {
+	if raw := types.MetadataValueFold(objInfo.UserDefined, types.ReservedMetadataPrefix+"actual-size"); raw != "" {
 		if actualSize, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil && part.Size != actualSize {
 			return nil, errObjectAttributesChecksumMismatch
 		}
@@ -205,7 +205,7 @@ func (s3 *Handler) parseGetPartRequest(ctx context.Context, w http.ResponseWrite
 func (s3 *Handler) installGetPartCallbacks(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, req *getPartRequest, state *getPartState) {
 	req.opts.AuthorizeReadFn = func(oi types.ObjectInfo) bool {
 		state.authorizationChecked = true
-		encoded := copyMetadataValue(oi.UserDefined, checksum.UploadIdentityMetadataKey)
+		encoded := types.MetadataValueFold(oi.UserDefined, checksum.UploadIdentityMetadataKey)
 		identity, decodeErr := checksum.DecodeUploadIdentity(encoded)
 		if decodeErr != nil {
 			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrAccessDenied), r.URL)
@@ -236,7 +236,7 @@ func (s3 *Handler) installGetPartCallbacks(ctx context.Context, w http.ResponseW
 
 func (s3 *Handler) buildGetPartResponseHeaders(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, req getPartRequest, state *getPartState, objInfo types.ObjectInfo) (http.Header, bool) {
 	if !state.identityResolved {
-		encoded := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
+		encoded := types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
 		identity, decodeErr := checksum.DecodeUploadIdentity(encoded)
 		if decodeErr != nil {
 			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInternalError), r.URL)

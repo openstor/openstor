@@ -100,7 +100,7 @@ func planCopyChecksum(r *http.Request, sourceMetadata map[string]string, logical
 	}
 	var sourceChecksum checksum.ChecksumMetadata
 	var hasSourceChecksum bool
-	if encoded := copyMetadataValue(sourceMetadata, checksum.ChecksumMetadataKey); encoded != "" {
+	if encoded := types.MetadataValueFold(sourceMetadata, checksum.ChecksumMetadataKey); encoded != "" {
 		decoded, err := checksum.DecodeChecksumMetadata(encoded)
 		if err != nil {
 			return nil, ErrInternalError
@@ -110,7 +110,7 @@ func planCopyChecksum(r *http.Request, sourceMetadata map[string]string, logical
 	}
 	var sourceState checksum.PartState
 	var hasSourceState bool
-	if encoded := copyMetadataValue(sourceMetadata, checksum.PartStateMetadataKey); encoded != "" {
+	if encoded := types.MetadataValueFold(sourceMetadata, checksum.PartStateMetadataKey); encoded != "" {
 		decoded, err := checksum.DecodePartState(encoded)
 		if err != nil {
 			return nil, ErrInternalError
@@ -167,21 +167,6 @@ func planFromExistingChecksum(plan *copyChecksumPlan, sourceChecksum checksum.Ch
 		plan.hasFixedPartState = true
 	}
 	return true
-}
-
-func copyMetadataValue(metadata map[string]string, key string) string {
-	if metadata == nil {
-		return ""
-	}
-	if value, ok := metadata[key]; ok {
-		return value
-	}
-	for existing, value := range metadata {
-		if strings.EqualFold(existing, key) {
-			return value
-		}
-	}
-	return ""
 }
 
 type copyChecksumFinalizer struct {
@@ -486,7 +471,7 @@ func (s3 *Handler) addCrossCopyUploadIdentity(dstBucket, dstObject string, dstOp
 }
 
 func setCopyChecksumResponseHeaders(w http.ResponseWriter, metadata map[string]string) {
-	encoded := copyMetadataValue(metadata, checksum.ChecksumMetadataKey)
+	encoded := types.MetadataValueFold(metadata, checksum.ChecksumMetadataKey)
 	if encoded == "" {
 		return
 	}

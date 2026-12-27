@@ -225,7 +225,7 @@ func TestReplicationRetentionSourceStateAuthorizationAndSpoofing(t *testing.T) {
 			if checksumMeta.Digest != base64.StdEncoding.EncodeToString(wantDigest[:]) {
 				t.Fatalf("stored checksum digest = %q", checksumMeta.Digest)
 			}
-			storedIdentityJSON := copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey)
+			storedIdentityJSON := types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey)
 			storedIdentity, err := checksum.DecodeUploadIdentity(storedIdentityJSON)
 			if err != nil {
 				t.Fatalf("decode stored identity %q: %v", storedIdentityJSON, err)
@@ -323,7 +323,7 @@ func TestReplicationRetentionSourceStateAuthorizationAndSpoofing(t *testing.T) {
 			if !present || state.State != objectlock.EventHoldOn {
 				t.Fatalf("completion lost event hold state: %+v present=%v", state, present)
 			}
-			storedIdentityJSON := copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey)
+			storedIdentityJSON := types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey)
 			storedIdentity, err := checksum.DecodeUploadIdentity(storedIdentityJSON)
 			if err != nil {
 				t.Fatalf("decode completion identity %q: %v", storedIdentityJSON, err)
@@ -552,7 +552,7 @@ func TestReplicationRetentionMultipartCompletionPreservesMTimeVersionAndETag(t *
 		if !present || state.State != objectlock.EventHoldOn || state.Mode != objectlock.RetGovernance {
 			t.Fatalf("completion lost replicated event hold state: %+v present=%v", state, present)
 		}
-		decodedIdentity, err := checksum.DecodeUploadIdentity(copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey))
+		decodedIdentity, err := checksum.DecodeUploadIdentity(types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey))
 		if err != nil {
 			t.Fatalf("completion upload identity decode: %v", err)
 		}

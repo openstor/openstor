@@ -495,10 +495,10 @@ func TestGetObjectAttributesRealSelfCopyChecksumRecomputeVersioning(t *testing.T
 			if err != nil || final.Algorithm != checksum.SHA256 || final.Type != checksum.FULL_OBJECT || final.Digest != wantDigest {
 				t.Fatalf("versioned non-full-object checksum = %+v / %v, want SHA256 FULL_OBJECT %q", final, err, wantDigest)
 			}
-			if state := copyMetadataValue(after.UserDefined, checksum.PartStateMetadataKey); state != "" {
+			if state := types.MetadataValueFold(after.UserDefined, checksum.PartStateMetadataKey); state != "" {
 				t.Fatalf("versioned non-full-object retained part state: %q", state)
 			}
-			if marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+			if marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 				t.Fatalf("versioned non-full-object retained logical marker: %q", marker)
 			}
 			if len(after.Parts) != 1 {

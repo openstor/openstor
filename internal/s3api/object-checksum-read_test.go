@@ -416,7 +416,7 @@ func TestChecksumReadCompactedSelfCopyLogicalParts(t *testing.T) {
 			t.Fatalf("%s selected-algorithm self-copy = %d: %s", backend, copyResponse.Code, copyResponse.Body.String())
 		}
 		after := requireCopyObjectMetadata(t, obj, bucket, key)
-		if copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey) == "" {
+		if types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey) == "" {
 			t.Fatalf("%s self-copy did not persist logical part marker: %#v", backend, after.UserDefined)
 		}
 
