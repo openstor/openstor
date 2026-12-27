@@ -16,7 +16,8 @@ func TestMetadataValueFold(t *testing.T) {
 	if got := MetadataValueFold(metadata, "x-amz-meta-target"); got != "exact" {
 		t.Fatalf("exact priority = %q", got)
 	}
-	if got := MetadataValueFold(metadata, "X-Amz-Meta-Target"); got != "exact" {
+	folded := map[string]string{"X-AMZ-META-TARGET": "upper"}
+	if got := MetadataValueFold(folded, "x-amz-meta-target"); got != "upper" {
 		t.Fatalf("fold lookup = %q", got)
 	}
 	if got := MetadataValueFold(metadata, "missing"); got != "" {
