@@ -26,6 +26,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test E2E image build contract
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -m unittest discover -s buildscripts -p test_e2e_workflow.py -v
+
       - name: Preflight loop-device support
         run: |
           set -euo pipefail
@@ -47,6 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           docker build \
+            --build-arg "OPENSTOR_BUILD_COMMIT=${GITHUB_SHA}" \
             --file Dockerfile.e2e \
             --tag openstor-e2e:${GITHUB_SHA} \
             .
