@@ -401,50 +401,12 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 	if !hasState {
 		return nil, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
-	if err := multipart.ValidateConsecutiveCompletedParts(state, bucket, object, uploadID); err != nil {
+	part, checksumPart, logicalOffset, err := multipart.ResolveCompletedPart(state, base.UserDefined, base.Parts, bucket, object, uploadID, partNumber, func(item checksum.PartChecksum) types.ObjectPartInfo {
+		return fs.cfg.Runtime.LogicalPartGeometry(base, item, base.ETag)
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	var part types.ObjectPartInfo
-	var checksumPart checksum.PartChecksum
-	var logicalOffset int64
-	var found bool
-	rawState := multipart.MetadataValue(base.UserDefined, checksum.PartStateMetadataKey)
-	marker := multipart.MetadataValue(base.UserDefined, checksum.LogicalPartStateMetadataKey)
-	logicalMarker := marker != ""
-	if logicalMarker {
-		if marker != checksum.LogicalPartStateMarker(rawState) {
-			return nil, types.InvalidPart{PartNumber: partNumber}
-		}
-		offset := int64(0)
-		for _, item := range state.Parts {
-			if item.Number == partNumber {
-				checksumPart = item
-				logicalOffset = offset
-				found = true
-				part = fs.cfg.Runtime.LogicalPartGeometry(base, item, base.ETag)
-				break
-			}
-			offset += item.Size
-		}
-	} else {
-		if err := multipart.ValidatePhysicalPartState(state, base.Parts, bucket, object); err != nil {
-			return nil, err
-		}
-		var ok bool
-		checksumPart, ok = multipart.SelectPartChecksum(state, partNumber)
-		if !ok {
-			return nil, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
-		}
-		logicalOffset, part, found = multipart.PartOffset(base.Parts, partNumber)
-		if !found {
-			return nil, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
-		}
-	}
-	if !found {
-		return nil, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
-	}
-
 	if fs.cfg.Runtime == nil {
 		return nil, types.NotImplemented{}
 	}

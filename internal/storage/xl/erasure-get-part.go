@@ -316,51 +316,15 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 	if !hasState {
 		return nil, true, types.InvalidUploadID{Bucket: bucket, Object: object, UploadID: uploadID}
 	}
-	if err := multipart.ValidateConsecutiveCompletedParts(state, bucket, object, uploadID); err != nil {
+	selected, checksumPart, logicalOffset, err := multipart.ResolveCompletedPart(state, fi.Metadata, base.Parts, bucket, object, uploadID, partNumber, func(item checksum.PartChecksum) types.ObjectPartInfo {
+		return crypto.LogicalPartGeometry(base, item, base.ETag)
+	})
+	if err != nil {
 		return nil, true, err
-	}
-
-	var (
-		selected      types.ObjectPartInfo
-		checksumPart  checksum.PartChecksum
-		logicalOffset int64
-		partFound     bool
-	)
-	rawState := multipart.MetadataValue(fi.Metadata, checksum.PartStateMetadataKey)
-	marker := multipart.MetadataValue(fi.Metadata, checksum.LogicalPartStateMetadataKey)
-	if marker != "" {
-		if marker != checksum.LogicalPartStateMarker(rawState) {
-			return nil, true, types.InvalidPart{PartNumber: partNumber}
-		}
-		offset := int64(0)
-		for _, item := range state.Parts {
-			if item.Number == partNumber {
-				checksumPart = item
-				logicalOffset = offset
-				partFound = true
-				selected = crypto.LogicalPartGeometry(base, item, base.ETag)
-				break
-			}
-			offset += item.Size
-		}
-	} else {
-		if err := multipart.ValidatePhysicalPartState(state, base.Parts, bucket, object); err != nil {
-			return nil, true, err
-		}
-		var ok bool
-		checksumPart, ok = multipart.SelectPartChecksum(state, partNumber)
-		if !ok {
-			return nil, true, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
-		}
-		logicalOffset, selected, partFound = multipart.PartOffset(base.Parts, partNumber)
-	}
-	if !partFound {
-		return nil, true, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
 	}
 	if selected.ActualSize != checksumPart.Size {
 		return nil, true, types.InvalidPart{PartNumber: partNumber}
 	}
-
 	partInfo := crypto.PartObjectInfoForRead(base, identity, selected, base.ModTime)
 	partInfo.Size = selected.ActualSize
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {

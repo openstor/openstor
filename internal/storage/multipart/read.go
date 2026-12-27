@@ -26,6 +26,47 @@ func ValidateReadIdentity(metadata map[string]string, bucket, object, uploadID, 
 	return identity, nil
 }
 
+type LogicalPartGeometryFunc func(checksum.PartChecksum) types.ObjectPartInfo
+
+// ResolveCompletedPart selects one logical part from completed multipart state,
+// using the supplied geometry callback for a preserved logical marker. Callers
+// retain their engine-specific final-size checks and reader/precondition order.
+func ResolveCompletedPart(state checksum.PartState, metadata map[string]string, physicalParts []types.ObjectPartInfo, bucket, object, uploadID string, partNumber int, logicalGeometry LogicalPartGeometryFunc) (types.ObjectPartInfo, checksum.PartChecksum, int64, error) {
+	if err := ValidateConsecutiveCompletedParts(state, bucket, object, uploadID); err != nil {
+		return types.ObjectPartInfo{}, checksum.PartChecksum{}, 0, err
+	}
+	rawState := MetadataValue(metadata, checksum.PartStateMetadataKey)
+	marker := MetadataValue(metadata, checksum.LogicalPartStateMetadataKey)
+	if marker != "" {
+		if marker != checksum.LogicalPartStateMarker(rawState) {
+			return types.ObjectPartInfo{}, checksum.PartChecksum{}, 0, types.InvalidPart{PartNumber: partNumber}
+		}
+		if logicalGeometry == nil {
+			return types.ObjectPartInfo{}, checksum.PartChecksum{}, 0, types.InvalidArgument{Bucket: bucket, Object: object, Err: errors.New("logical part geometry is required")}
+		}
+		var offset int64
+		for _, item := range state.Parts {
+			if item.Number == partNumber {
+				return logicalGeometry(item), item, offset, nil
+			}
+			offset += item.Size
+		}
+		return types.ObjectPartInfo{}, checksum.PartChecksum{}, 0, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
+	}
+	if err := ValidatePhysicalPartState(state, physicalParts, bucket, object); err != nil {
+		return types.ObjectPartInfo{}, checksum.PartChecksum{}, 0, err
+	}
+	checksumPart, ok := SelectPartChecksum(state, partNumber)
+	if !ok {
+		return types.ObjectPartInfo{}, checksum.PartChecksum{}, 0, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
+	}
+	offset, selected, found := PartOffset(physicalParts, partNumber)
+	if !found {
+		return types.ObjectPartInfo{}, checksum.PartChecksum{}, 0, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
+	}
+	return selected, checksumPart, offset, nil
+}
+
 // DecodePartStateForRead decodes the persisted multipart checksum state when present.
 func DecodePartStateForRead(metadata map[string]string) (checksum.PartState, bool, error) {
 	encoded := metadata[checksum.PartStateMetadataKey]
