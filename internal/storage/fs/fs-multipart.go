@@ -1058,12 +1058,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		objectMeta.Meta[key] = value
 	}
 	ledgerIdentity := objectMeta.Meta[checksum.UploadIdentityMetadataKey]
-	multipart.MergeCompletionMetadata(objectMeta.Meta, opts.UserDefined)
-	if override := opts.UserDefined["etag"]; override != "" {
-		objectMeta.Meta["etag"] = override
-	} else if objectMeta.Meta["etag"] == "" {
-		objectMeta.Meta["etag"] = s3MD5
-	}
+	objectMeta.Meta = multipart.ApplyCompletionMetadata(objectMeta.Meta, opts.UserDefined, objectActualSize, s3MD5)
 	if !opts.MTime.IsZero() {
 		updateIdentityTime := func(encoded string) string {
 			if encoded == "" {
@@ -1083,7 +1078,6 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		objectMeta.Meta[checksum.UploadIdentityMetadataKey] = updateIdentityTime(objectMeta.Meta[checksum.UploadIdentityMetadataKey])
 		ledgerIdentity = updateIdentityTime(ledgerIdentity)
 	}
-	objectMeta.Meta[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 	objectMeta.Parts = objectParts
 	completedUploadMeta := cloneFSMetaV1(objectMeta)
 	if ledgerIdentity != "" {

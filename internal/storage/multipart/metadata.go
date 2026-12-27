@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -300,6 +301,23 @@ func MergeCompletionMetadata(metadata, updates map[string]string) {
 		}
 		metadata[key] = value
 	}
+}
+
+// ApplyCompletionMetadata overlays validated completion metadata, selects the
+// authoritative ETag and records the logical actual size. All validation and
+// publication ordering remain with the caller.
+func ApplyCompletionMetadata(metadata, updates map[string]string, actualSize int64, calculatedETag string) map[string]string {
+	if metadata == nil {
+		metadata = make(map[string]string)
+	}
+	MergeCompletionMetadata(metadata, updates)
+	if override := updates["etag"]; override != "" {
+		metadata["etag"] = override
+	} else if metadata["etag"] == "" {
+		metadata["etag"] = calculatedETag
+	}
+	metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(actualSize, 10)
+	return metadata
 }
 
 func completionMetadataKeyAllowed(key string) bool {
