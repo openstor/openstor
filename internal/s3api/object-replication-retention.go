@@ -80,7 +80,7 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMethodNotAllowed), r.URL)
 		return
 	}
-	if state.HasUploadIdentity && (state.UploadIdentity.VersionID != objInfo.VersionID || state.UploadIdentity.NullVersion != (objInfo.VersionID == types.NullVersionID)) {
+	if state.HasUploadIdentity && !uploadIdentityMatchesVersion(state.UploadIdentity, objInfo.VersionID) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 		return
 	}

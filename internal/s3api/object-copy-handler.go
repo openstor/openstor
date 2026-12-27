@@ -312,7 +312,7 @@ func (api *Handler) openCopyObjectSource(ctx context.Context, w http.ResponseWri
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 			return false
 		}
-		if state.replicationState.HasUploadIdentity && (state.replicationState.UploadIdentity.VersionID != srcInfo.VersionID || state.replicationState.UploadIdentity.NullVersion != (srcInfo.VersionID == types.NullVersionID)) {
+		if state.replicationState.HasUploadIdentity && !uploadIdentityMatchesVersion(state.replicationState.UploadIdentity, srcInfo.VersionID) {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 			return false
 		}

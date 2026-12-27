@@ -353,7 +353,7 @@ func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSour
 		if err != nil || !identity.Completed {
 			return state, ErrInvalidRequest
 		}
-		if identity.VersionID != state.SourceVersionID || identity.NullVersion != (state.SourceVersionID == types.NullVersionID) {
+		if !uploadIdentityMatchesVersion(identity, state.SourceVersionID) {
 			return state, ErrInvalidRequest
 		}
 		state.HasUploadIdentity = true
@@ -364,7 +364,7 @@ func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSour
 }
 
 func rebindReplicationUploadIdentity(source checksum.UploadIdentity, bucket, object, versionID, storageClass string) (string, error) {
-	if source.VersionID != versionID || source.NullVersion != (versionID == types.NullVersionID) {
+	if !uploadIdentityMatchesVersion(source, versionID) {
 		return "", errors.New("replication upload identity version does not match destination version")
 	}
 	identity := source
@@ -411,7 +411,7 @@ func resolveReplicationDestinationVersion(state replicationSourceState, versione
 		return "", ErrInvalidRequest
 	}
 	if state.HasUploadIdentity {
-		if state.UploadIdentity.VersionID != effective || state.UploadIdentity.NullVersion != (effective == types.NullVersionID) {
+		if !uploadIdentityMatchesVersion(state.UploadIdentity, effective) {
 			return "", ErrInvalidRequest
 		}
 	}
@@ -582,12 +582,16 @@ func partStateIdentityVersion(metadata map[string]string) string {
 	return identity.VersionID
 }
 
+func uploadIdentityMatchesVersion(identity checksum.UploadIdentity, versionID string) bool {
+	return identity.VersionID == versionID && identity.NullVersion == (versionID == types.NullVersionID)
+}
+
 func validateReplicationStateVersion(state replicationSourceState, destinationVersion string) APIErrorCode {
 	if state.SourceVersionID != "" && state.SourceVersionID != destinationVersion {
 		return ErrInvalidRequest
 	}
 	if state.HasUploadIdentity {
-		if state.UploadIdentity.VersionID != destinationVersion || state.UploadIdentity.NullVersion != (destinationVersion == types.NullVersionID) {
+		if !uploadIdentityMatchesVersion(state.UploadIdentity, destinationVersion) {
 			return ErrInvalidRequest
 		}
 	}
