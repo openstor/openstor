@@ -9,7 +9,6 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/google/uuid"
-	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -396,7 +395,7 @@ func (z *XLMetaV2) AddVersion(fi types.FileInfo) error {
 		return err
 	}
 	entry := osxl.Entry{Header: header, Payload: payload}
-	if version.Type == osxl.ObjectType && fi.VersionID == "" && multipart.NullUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey]) {
+	if version.Type == osxl.ObjectType && fi.VersionID == "" && checksum.NullUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey]) {
 		for _, existing := range staged.Entries {
 			if existing.Header.VersionID != id {
 				continue
@@ -406,7 +405,7 @@ func (z *XLMetaV2) AddVersion(fi types.FileInfo) error {
 				return types.ErrFileCorrupt
 			}
 			if current.Type == osxl.ObjectType && current.Object != nil && current.Object.ModTime > version.Object.ModTime &&
-				!multipart.SameUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey], string(current.Object.MetaSys[checksum.UploadIdentityMetadataKey])) {
+				!checksum.SameUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey], string(current.Object.MetaSys[checksum.UploadIdentityMetadataKey])) {
 				return types.ErrConditionalRequestConflict
 			}
 		}
@@ -431,6 +430,12 @@ func (z *XLMetaV2) AddVersion(fi types.FileInfo) error {
 }
 
 func (z *XLMetaV2) UpdateObjectVersion(fi types.FileInfo) error {
+	return z.UpdateObjectVersionWithDeletions(fi, nil)
+}
+
+// UpdateObjectVersionWithDeletions applies a typed metadata patch without
+// changing the stable FileInfo tuple layout.
+func (z *XLMetaV2) UpdateObjectVersionWithDeletions(fi types.FileInfo, deleteMetadataKeys []string) error {
 	_, id, err := versionIDBytes(fi.VersionID)
 	if err != nil {
 		return err
@@ -473,7 +478,7 @@ func (z *XLMetaV2) UpdateObjectVersion(fi types.FileInfo) error {
 			o.MetaUser[k] = v
 		}
 	}
-	for _, key := range fi.DeleteMetadataKeys {
+	for _, key := range deleteMetadataKeys {
 		delete(o.MetaSys, key)
 		delete(o.MetaUser, key)
 	}

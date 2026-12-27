@@ -466,8 +466,8 @@ type transitionFailCommitDisk struct {
 	deletes *atomic.Int32
 }
 
-func (d transitionFailCommitDisk) UpdateMetadata(ctx context.Context, volume, object string, fi types.FileInfo) error {
-	if fi.TransitionStatus == lifecycle.TransitionComplete {
+func (d transitionFailCommitDisk) UpdateMetadata(ctx context.Context, volume, object string, patch types.MetadataPatch) error {
+	if patch.FileInfo.TransitionStatus == lifecycle.TransitionComplete {
 		return types.ErrFaultyDisk
 	}
 	return d.StorageAPI.UpdateMetadata(ctx, volume, object, patch)
@@ -527,7 +527,7 @@ func TestTransitionStorageOverwriteMetadataQuorum(t *testing.T) {
 				conflict := pristine[i]
 				conflict.Metadata = types.CloneMSS(conflict.Metadata)
 				conflict.Metadata["snapshot"] = fmt.Sprintf("disk-%d", i)
-				if err = disk.UpdateMetadata(ctx, bucket, test.name, conflict); err != nil {
+				if err = disk.UpdateMetadata(ctx, bucket, test.name, types.MetadataPatch{FileInfo: conflict}); err != nil {
 					t.Fatal(err)
 				}
 				before[i], err = disk.ReadAll(ctx, bucket, types.PathJoin(test.name, xl.XLStorageFormatFile))

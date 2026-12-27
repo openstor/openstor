@@ -158,7 +158,10 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 		return nil, true, nil, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
-	if err := multipart.ValidateReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
+	if fs.cfg.Runtime == nil {
+		return nil, true, nil, types.NotImplemented{}
+	}
+	if err := fs.cfg.Runtime.ValidatePartReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
 		return nil, true, nil, err
 	}
 
@@ -199,7 +202,10 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 		return nil, true, nil, types.ToObjectErr(err, bucket, object)
 	}
 	part.Size = partFileInfo.Size()
-	partInfo := multipart.PartObjectInfoForRead(base, identity, part, partFileInfo.ModTime())
+	if fs.cfg.Runtime == nil {
+		return nil, true, nil, types.NotImplemented{}
+	}
+	partInfo := fs.cfg.Runtime.PartObjectInfoForRead(base, identity, part, partFileInfo.ModTime())
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {
 		return nil, true, nil, types.PreConditionFailed{}
 	}
@@ -378,7 +384,10 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 		return nil, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
-	if err := multipart.ValidateReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
+	if fs.cfg.Runtime == nil {
+		return nil, types.NotImplemented{}
+	}
+	if err := fs.cfg.Runtime.ValidatePartReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
 		return nil, err
 	}
 	if base.TransitionStatus != "" {
@@ -413,7 +422,7 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 				checksumPart = item
 				logicalOffset = offset
 				found = true
-				part = multipart.LogicalPartGeometry(base, item, base.ETag)
+				part = fs.cfg.Runtime.LogicalPartGeometry(base, item, base.ETag)
 				break
 			}
 			offset += item.Size
@@ -436,7 +445,10 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 		return nil, types.NoSuchPart{Bucket: bucket, Object: object, UploadID: uploadID, PartNumber: partNumber}
 	}
 
-	partInfo := multipart.PartObjectInfoForRead(base, identity, part, base.ModTime)
+	if fs.cfg.Runtime == nil {
+		return nil, types.NotImplemented{}
+	}
+	partInfo := fs.cfg.Runtime.PartObjectInfoForRead(base, identity, part, base.ModTime)
 	partInfo.Size = part.ActualSize
 	// Keep the full part checksum state on the object metadata for response headers.
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {

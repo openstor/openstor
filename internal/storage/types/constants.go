@@ -18,8 +18,6 @@ package types
 
 import (
 	"path"
-
-	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 )
 
 // Shared storage and metadata constants.
@@ -43,8 +41,6 @@ const (
 
 	ReservedMetadataPrefix      = "X-OpenStor-Internal-"
 	ReservedMetadataPrefixLower = "x-openstor-internal-"
-	// EventHoldMetadataKey stores internal Object Lock event-hold state.
-	EventHoldMetadataKey = objectlock.EventHoldMetadataKey
 
 	CompressionAlgorithmV1 = "golang/snappy/LZ77"
 	CompressionAlgorithmV2 = "klauspost/compress/s2"

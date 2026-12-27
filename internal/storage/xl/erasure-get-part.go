@@ -11,6 +11,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
@@ -124,7 +125,7 @@ func (er ErasureObjects) getObjectPartInProgress(ctx context.Context, bucket, ob
 		return nil, true, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
-	if err := multipart.ValidateReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
+	if err := crypto.ValidateReadEncryption(base.UserDefined, identity, bucket, object); err != nil {
 		return nil, true, err
 	}
 
@@ -164,7 +165,7 @@ func (er ErasureObjects) getObjectPartInProgress(ctx context.Context, bucket, ob
 	uploadLock.RUnlock()
 	uploadLocked = false
 
-	partInfo := multipart.PartObjectInfoForRead(base, identity, selected, fi.ModTime)
+	partInfo := crypto.PartObjectInfoForRead(base, identity, selected, fi.ModTime)
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {
 		return nil, true, types.PreConditionFailed{}
 	}
@@ -301,7 +302,7 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 		return nil, true, types.PreConditionFailed{}
 	}
 	opts.AuthorizeReadFn = nil
-	if err := multipart.ValidateReadEncryption(fi.Metadata, identity, bucket, object); err != nil {
+	if err := crypto.ValidateReadEncryption(fi.Metadata, identity, bucket, object); err != nil {
 		return nil, true, err
 	}
 	if base.TransitionStatus != "" {
@@ -337,7 +338,7 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 				checksumPart = item
 				logicalOffset = offset
 				partFound = true
-				selected = multipart.LogicalPartGeometry(base, item, base.ETag)
+				selected = crypto.LogicalPartGeometry(base, item, base.ETag)
 				break
 			}
 			offset += item.Size
@@ -360,7 +361,7 @@ func (er ErasureObjects) getObjectPartCompleted(ctx context.Context, bucket, obj
 		return nil, true, types.InvalidPart{PartNumber: partNumber}
 	}
 
-	partInfo := multipart.PartObjectInfoForRead(base, identity, selected, base.ModTime)
+	partInfo := crypto.PartObjectInfoForRead(base, identity, selected, base.ModTime)
 	partInfo.Size = selected.ActualSize
 	if opts.CheckPrecondFn != nil && opts.CheckPrecondFn(partInfo) {
 		return nil, true, types.PreConditionFailed{}

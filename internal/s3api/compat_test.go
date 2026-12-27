@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"github.com/openstor/openstor/internal/crypto"
 	"io"
 	"net"
 	"net/http"
@@ -48,6 +49,7 @@ import (
 	"github.com/openstor/openstor/pkg/kms"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/pubsub"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 	"github.com/openstor/openstor/pkg/sys"
 )
 
@@ -538,6 +540,15 @@ func (testFSRuntimeHooks) CheckWritePreconditions(ctx context.Context, bucket, o
 }
 func (testFSRuntimeHooks) CheckDeletePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 	return currentHandler().checkObjectDeletePreconditions(ctx, bucket, object, opts, get)
+}
+func (testFSRuntimeHooks) ValidatePartReadEncryption(metadata map[string]string, identity checksum.UploadIdentity, bucket, object string) error {
+	return crypto.ValidateReadEncryption(metadata, identity, bucket, object)
+}
+func (testFSRuntimeHooks) LogicalPartGeometry(base types.ObjectInfo, item checksum.PartChecksum, etag string) types.ObjectPartInfo {
+	return crypto.LogicalPartGeometry(base, item, etag)
+}
+func (testFSRuntimeHooks) PartObjectInfoForRead(base types.ObjectInfo, identity checksum.UploadIdentity, part types.ObjectPartInfo, modTime time.Time) types.ObjectInfo {
+	return crypto.PartObjectInfoForRead(base, identity, part, modTime)
 }
 func (testFSRuntimeHooks) NewGetObjectReader(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {
 	return currentHandler().NewGetObjectReader(rs, oi, opts, cleanUpFns...)

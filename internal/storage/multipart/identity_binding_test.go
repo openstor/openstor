@@ -8,7 +8,7 @@ import (
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
-func TestValidateLogicalPartStateIdentityRequiresExpectedVersion(t *testing.T) {
+func TestLogicalPartStateIdentityRequiresExpectedVersion(t *testing.T) {
 	raw := []byte{1, 2, 3, 4}
 	partState, err := checksum.EncodePartState(checksum.PartState{
 		Algorithm: checksum.CRC32C, Type: checksum.FULL_OBJECT,
@@ -31,20 +31,20 @@ func TestValidateLogicalPartStateIdentityRequiresExpectedVersion(t *testing.T) {
 		checksum.UploadIdentityMetadataKey:   identity,
 		checksum.LogicalPartStateMetadataKey: checksum.LogicalPartStateMarker(partState),
 	}
-	if err := ValidateLogicalPartStateIdentity(metadata, "bucket", "object", versionA); err != nil {
+	if err := checksum.ValidateLogicalPartStateIdentity(metadata, "bucket", "object", versionA); err != nil {
 		t.Fatalf("matching version identity rejected: %v", err)
 	}
-	if err := ValidateLogicalPartStateIdentity(metadata, "bucket", "object"); err != nil {
+	if err := checksum.ValidateLogicalPartStateIdentity(metadata, "bucket", "object"); err != nil {
 		t.Fatalf("unversioned helper call rejected valid identity: %v", err)
 	}
-	if err := ValidateLogicalPartStateIdentity(metadata, "bucket", "object", versionB); err == nil {
+	if err := checksum.ValidateLogicalPartStateIdentity(metadata, "bucket", "object", versionB); err == nil {
 		t.Fatal("stale cross-version identity was accepted")
 	}
 	metadata[checksum.UploadIdentityMetadataKey] = mustEncodeIdentity(t, checksum.UploadIdentity{
 		UploadID: "upload-null", Bucket: "bucket", Object: "object", VersionID: types.NullVersionID,
 		NullVersion: true, Initiated: time.Date(2026, 12, 27, 1, 2, 3, 0, time.UTC), Completed: true,
 	})
-	if err := ValidateLogicalPartStateIdentity(metadata, "bucket", "object", ""); err == nil {
+	if err := checksum.ValidateLogicalPartStateIdentity(metadata, "bucket", "object", ""); err == nil {
 		t.Fatal("null identity was accepted for empty version")
 	}
 }

@@ -30,6 +30,12 @@
       "requiredFromPhase": 6,
       "consumer": "openstor/migrator",
       "note": "Phase 6 target-owned system-document and system-object migration contract; not imported by server packages."
+    },
+    {
+      "path": "pkg/s3/checksum",
+      "requiredFromPhase": 1,
+      "consumer": "server checksum domain and public checksum consumers",
+      "note": "Public checksum algorithm, metadata codec, upload-identity and cross-copy conversion leaf; no engine, IAM, cmd or internal imports."
     }
   ],
   "approvedPublicInternalEdges": [

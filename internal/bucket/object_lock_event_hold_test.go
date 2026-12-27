@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 )
 
 func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
@@ -28,7 +29,7 @@ func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
 			metadata: map[string]string{
 				"x-amz-object-lock-mode":              "GOVERNANCE",
 				"x-amz-object-lock-retain-until-date": past,
-				types.EventHoldMetadataKey:            eventOn("GOVERNANCE", `"Days":5`),
+				objectlock.EventHoldMetadataKey:       eventOn("GOVERNANCE", `"Days":5`),
 			},
 			want: true,
 		},
@@ -37,7 +38,7 @@ func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
 			metadata: map[string]string{
 				"x-amz-object-lock-mode":              "COMPLIANCE",
 				"x-amz-object-lock-retain-until-date": past,
-				types.EventHoldMetadataKey:            eventOn("COMPLIANCE", `"Years":1`),
+				objectlock.EventHoldMetadataKey:       eventOn("COMPLIANCE", `"Years":1`),
 			},
 			want: true,
 		},
@@ -46,7 +47,7 @@ func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
 			metadata: map[string]string{
 				"x-amz-object-lock-mode":              "GOVERNANCE",
 				"x-amz-object-lock-retain-until-date": future,
-				types.EventHoldMetadataKey:            `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + future + `","HighWater":"` + future + `","ReleasedAt":"` + now.Format(time.RFC3339) + `"}`,
+				objectlock.EventHoldMetadataKey:       `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + future + `","HighWater":"` + future + `","ReleasedAt":"` + now.Format(time.RFC3339) + `"}`,
 			},
 			want: true,
 		},
@@ -55,7 +56,7 @@ func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
 			metadata: map[string]string{
 				"x-amz-object-lock-mode":              "GOVERNANCE",
 				"x-amz-object-lock-retain-until-date": past,
-				types.EventHoldMetadataKey:            `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + past + `","HighWater":"` + past + `","ReleasedAt":"` + past + `"}`,
+				objectlock.EventHoldMetadataKey:       `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + past + `","HighWater":"` + past + `","ReleasedAt":"` + past + `"}`,
 			},
 			want: false,
 		},
@@ -69,8 +70,8 @@ func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
 		{
 			name: "malformed-event-state-fails-closed",
 			metadata: map[string]string{
-				"x-amz-object-lock-mode":   "GOVERNANCE",
-				types.EventHoldMetadataKey: `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":0}}`,
+				"x-amz-object-lock-mode":        "GOVERNANCE",
+				objectlock.EventHoldMetadataKey: `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":0}}`,
 			},
 			want: true,
 		},
@@ -79,7 +80,7 @@ func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
 			metadata: map[string]string{
 				"x-amz-object-lock-mode":              "GOVERNANCE",
 				"x-amz-object-lock-retain-until-date": past,
-				types.EventHoldMetadataKey:            `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + past + `","HighWater":"0001-01-01T00:00:00Z","ReleasedAt":"` + past + `"}`,
+				objectlock.EventHoldMetadataKey:       `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + past + `","HighWater":"0001-01-01T00:00:00Z","ReleasedAt":"` + past + `"}`,
 			},
 			want: true,
 		},
@@ -88,7 +89,7 @@ func TestEventHoldLifecycleDeletionEnforcement(t *testing.T) {
 			metadata: map[string]string{
 				"x-amz-object-lock-mode":              "GOVERNANCE",
 				"x-amz-object-lock-retain-until-date": past,
-				types.EventHoldMetadataKey:            `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + past + `","HighWater":"` + past + `","ReleasedAt":"0001-01-01T00:00:00Z"}`,
+				objectlock.EventHoldMetadataKey:       `{"Mode":"GOVERNANCE","State":"OFF","Duration":{"Days":5},"ExplicitMin":"` + past + `","HighWater":"` + past + `","ReleasedAt":"0001-01-01T00:00:00Z"}`,
 			},
 			want: true,
 		},

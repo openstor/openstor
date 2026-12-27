@@ -28,6 +28,7 @@ import (
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // BucketMetadataHooks abstracts bucket metadata creation and timestamps.
@@ -48,6 +49,9 @@ type RuntimeHooks interface {
 	Healthy() bool
 	CheckWritePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error
 	CheckDeletePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error
+	ValidatePartReadEncryption(metadata map[string]string, identity checksum.UploadIdentity, bucket, object string) error
+	LogicalPartGeometry(base types.ObjectInfo, item checksum.PartChecksum, etag string) types.ObjectPartInfo
+	PartObjectInfoForRead(base types.ObjectInfo, identity checksum.UploadIdentity, part types.ObjectPartInfo, modTime time.Time) types.ObjectInfo
 	NewGetObjectReader(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error)
 	NewGetObjectReaderFromReader(r io.Reader, oi types.ObjectInfo, opts types.ObjectOptions, cleanupFns ...func()) (*types.GetObjectReader, error)
 }

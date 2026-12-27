@@ -67,7 +67,7 @@ func TestReplicationModernMetadataOnlyReleaseRepairsMetadataBeforeCompletion(t *
 	info.UserTags = "env=prod"
 	info.UserDefined["cache-control"] = "max-age=60"
 	info.UserDefined["x-amz-meta-key"] = "new-value"
-	info.UserDefined[types.EventHoldMetadataKey] = replicationTestEventHoldOFF(t, objectlock.RetGovernance, 5, now.Add(24*time.Hour), now.Add(6*24*time.Hour), now)
+	info.UserDefined[objectlock.EventHoldMetadataKey] = replicationTestEventHoldOFF(t, objectlock.RetGovernance, 5, now.Add(24*time.Hour), now.Add(6*24*time.Hour), now)
 	info.UserDefined[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	f.source.setObject(info, data)
 
@@ -169,7 +169,7 @@ func TestReplicationModernDestinationEventHoldMatchesExplicitMinimumFloor(t *tes
 	}
 	body := []byte("explicit minimum compare")
 	info := replicationTestSourceInfo("source-bucket", "key", body, now)
-	info.UserDefined[types.EventHoldMetadataKey], _ = sourceOn.Encode()
+	info.UserDefined[objectlock.EventHoldMetadataKey], _ = sourceOn.Encode()
 
 	destHeaders := func(retain string) http.Header {
 		h := http.Header{}
@@ -293,7 +293,7 @@ func TestReplicationModernMetadataOnlyEventHoldChangesRouteThroughRetention(t *t
 			if err != nil {
 				t.Fatal(err)
 			}
-			info.UserDefined[types.EventHoldMetadataKey] = encoded
+			info.UserDefined[objectlock.EventHoldMetadataKey] = encoded
 			info.UserDefined[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 			f.source.setObject(info, data)
 			r2SeedDestination(f, info, data, tc.destHeaders(info, data, now))

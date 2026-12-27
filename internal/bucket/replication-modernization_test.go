@@ -1074,7 +1074,7 @@ func TestReplicationModernSinglePutPreservesIdentityAndPreventsLoop(t *testing.T
 	data := []byte("hello replication")
 	info := replicationTestSourceInfo(f.bucket, "object.txt", data, now)
 	eventState := replicationTestEventHoldON(t, objectlock.RetGovernance, 7, now)
-	info.UserDefined[types.EventHoldMetadataKey] = eventState
+	info.UserDefined[objectlock.EventHoldMetadataKey] = eventState
 	info.UserDefined[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	identity := checksum.UploadIdentity{
 		UploadID: "22222222-2222-2222-2222-222222222222", Bucket: f.bucket, Object: info.Name,
@@ -1127,7 +1127,7 @@ func TestReplicationModernSinglePutPreservesIdentityAndPreventsLoop(t *testing.T
 	if len(f.updated) == 0 || f.updated[len(f.updated)-1][xhttp.AmzBucketReplicationStatus] != replication.Completed.String() {
 		t.Fatalf("source replication status was not completed: %+v", f.updated)
 	}
-	if f.updated[len(f.updated)-1][types.EventHoldMetadataKey] != eventState {
+	if f.updated[len(f.updated)-1][objectlock.EventHoldMetadataKey] != eventState {
 		t.Fatalf("source event hold state changed during replication")
 	}
 
@@ -1483,7 +1483,7 @@ func TestReplicationModernMetadataOnlyReleaseUsesDedicatedRetentionUpdate(t *tes
 	data := []byte("released object")
 	info := replicationTestSourceInfo(f.bucket, "release.txt", data, now)
 	onState := replicationTestEventHoldON(t, objectlock.RetGovernance, 5, now)
-	info.UserDefined[types.EventHoldMetadataKey] = onState
+	info.UserDefined[objectlock.EventHoldMetadataKey] = onState
 	info.UserDefined[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	f.source.setObject(info, data)
 
@@ -1505,7 +1505,7 @@ func TestReplicationModernMetadataOnlyReleaseUsesDedicatedRetentionUpdate(t *tes
 	highWater := now.Add(6 * 24 * time.Hour)
 	sourceReleasedAt := now.Add(72 * time.Hour)
 	offState := replicationTestEventHoldOFF(t, objectlock.RetGovernance, 5, explicitMin, highWater, sourceReleasedAt)
-	info.UserDefined[types.EventHoldMetadataKey] = offState
+	info.UserDefined[objectlock.EventHoldMetadataKey] = offState
 	info.UserDefined[xhttp.AmzObjectLockMode] = string(objectlock.RetGovernance)
 	info.UserDefined[xhttp.AmzObjectLockRetainUntilDate] = sourceReleasedAt.Format(time.RFC3339)
 	f.source.setObject(info, data)
@@ -1545,7 +1545,7 @@ func TestReplicationModernMetadataComparisonChecksumAndEventHold(t *testing.T) {
 	data := []byte("compare")
 	source := replicationTestSourceInfo("src", "key", data, now)
 	onState := replicationTestEventHoldON(t, objectlock.RetGovernance, 5, now)
-	source.UserDefined[types.EventHoldMetadataKey] = onState
+	source.UserDefined[objectlock.EventHoldMetadataKey] = onState
 	sum := checksum.CRC64NVME.New()
 	sum.Write(data)
 	digest := base64.StdEncoding.EncodeToString(sum.Sum(nil))

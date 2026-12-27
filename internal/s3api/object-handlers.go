@@ -3666,10 +3666,10 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 	deleteKeys := make([]string, 0, 1)
 	stageObjectLockMetadataDeletion(objInfo.UserDefined, metadataUpdate, xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate)
 	for existingKey := range objInfo.UserDefined {
-		if !strings.EqualFold(existingKey, types.EventHoldMetadataKey) {
+		if !strings.EqualFold(existingKey, objectlock.EventHoldMetadataKey) {
 			continue
 		}
-		if transition.EventHoldState == nil || existingKey != types.EventHoldMetadataKey {
+		if transition.EventHoldState == nil || existingKey != objectlock.EventHoldMetadataKey {
 			deleteKeys = append(deleteKeys, existingKey)
 			delete(objInfo.UserDefined, existingKey)
 		}
@@ -3686,8 +3686,8 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, encodeErr), r.URL)
 			return
 		}
-		objInfo.UserDefined[types.EventHoldMetadataKey] = encoded
-		metadataUpdate[types.EventHoldMetadataKey] = encoded
+		objInfo.UserDefined[objectlock.EventHoldMetadataKey] = encoded
+		metadataUpdate[objectlock.EventHoldMetadataKey] = encoded
 	}
 	replicate, sync := api.mustReplicate(ctx, r, bucket, object, objInfo.UserDefined, "")
 	if replicate {

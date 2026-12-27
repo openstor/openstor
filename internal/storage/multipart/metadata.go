@@ -12,6 +12,7 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	hashpkg "github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
@@ -269,28 +270,6 @@ func ValidateClientFinal(metadata map[string]string, parts []types.CompletePart,
 	return nil
 }
 
-// NullUploadIdentity reports whether the identity belongs to a suspended-null upload.
-func NullUploadIdentity(encoded string) bool {
-	identity, err := checksum.DecodeUploadIdentity(encoded)
-	return err == nil && identity.NullVersion
-}
-
-// SameUploadIdentity reports whether two versioned records describe the same
-// logical upload, allowing its in-progress-to-completed metadata transition.
-func SameUploadIdentity(left, right string) bool {
-	if left == "" || right == "" {
-		return false
-	}
-	leftIdentity, leftErr := checksum.DecodeUploadIdentity(left)
-	rightIdentity, rightErr := checksum.DecodeUploadIdentity(right)
-	if leftErr != nil || rightErr != nil {
-		return false
-	}
-	return leftIdentity.UploadID == rightIdentity.UploadID && leftIdentity.Bucket == rightIdentity.Bucket &&
-		leftIdentity.Object == rightIdentity.Object && leftIdentity.VersionID == rightIdentity.VersionID &&
-		leftIdentity.Initiated.Equal(rightIdentity.Initiated)
-}
-
 // CheckStaleNull rejects an older suspended-null upload without mutating it.
 func CheckStaleNull(identity checksum.UploadIdentity, currentVersion string, currentModTime time.Time) error {
 	if identity.NullVersion && currentVersion == types.NullVersionID && currentModTime.After(identity.Initiated) {
@@ -324,7 +303,7 @@ func completionMetadataKeyAllowed(key string) bool {
 	switch lower {
 	case "etag",
 		strings.ToLower(checksum.UploadIdentityMetadataKey),
-		strings.ToLower(types.EventHoldMetadataKey),
+		strings.ToLower(objectlock.EventHoldMetadataKey),
 		strings.ToLower(xhttp.AmzObjectLockMode),
 		strings.ToLower(xhttp.AmzObjectLockRetainUntilDate),
 		strings.ToLower(xhttp.AmzObjectLockLegalHold),

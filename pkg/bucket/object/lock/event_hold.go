@@ -33,6 +33,25 @@ import (
 // authoritative Object Lock event hold state.
 const EventHoldMetadataKey = "X-OpenStor-Internal-s3-event-hold-v1"
 
+// NormalizeCopiedEventHoldMetadata validates and canonicalizes event-hold
+// state for a same-object copy. Self-copy preserves the authoritative
+// high-water and final release state; destination-time release recomputation
+// is not an ordinary copy operation.
+func NormalizeCopiedEventHoldMetadata(value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	state, err := DecodeEventHoldState(value)
+	if err != nil {
+		return "", fmt.Errorf("decode event-hold metadata: %w", err)
+	}
+	encoded, err := state.Encode()
+	if err != nil {
+		return "", fmt.Errorf("encode event-hold metadata: %w", err)
+	}
+	return encoded, nil
+}
+
 const (
 	// AmzObjectLockEventHold is the event-hold state request header.
 	AmzObjectLockEventHold = "X-Amz-Object-Lock-Event-Hold"

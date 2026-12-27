@@ -10,6 +10,7 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/versioning"
 )
 
@@ -71,7 +72,7 @@ func TestLifecycleExpiryEnforcesEventHoldAndLegalHold(t *testing.T) {
 	lockedEvent := putOld("event-on", map[string]string{
 		"x-amz-object-lock-mode":              "GOVERNANCE",
 		"x-amz-object-lock-retain-until-date": pastStatic,
-		types.EventHoldMetadataKey:            eventOn,
+		objectlock.EventHoldMetadataKey:       eventOn,
 	})
 	if applyExpiryRule(ctx, obj, lockedEvent, false, true) {
 		t.Fatal("lifecycle expiry deleted event-hold protected version")
@@ -94,7 +95,7 @@ func TestLifecycleExpiryEnforcesEventHoldAndLegalHold(t *testing.T) {
 	expired := putOld("event-off-expired", map[string]string{
 		"x-amz-object-lock-mode":              "GOVERNANCE",
 		"x-amz-object-lock-retain-until-date": pastStatic,
-		types.EventHoldMetadataKey:            eventOffExpired,
+		objectlock.EventHoldMetadataKey:       eventOffExpired,
 	})
 	if applied, expiryErr := executeExpiry(ctx, obj, expired, false, true, &expired); !applied || expiryErr != nil {
 		t.Fatalf("lifecycle expiry did not delete expired event-hold version: applied=%v err=%v", applied, expiryErr)

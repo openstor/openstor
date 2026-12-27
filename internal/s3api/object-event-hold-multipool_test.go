@@ -76,7 +76,7 @@ func seedPoolEventHoldObject(t *testing.T, pools *xl.ErasureServerPools, poolIdx
 	metadata := map[string]string{
 		"x-amz-object-lock-mode":              string(objectlock.RetGovernance),
 		"x-amz-object-lock-retain-until-date": state.HighWater.Format(iso8601TimeFormat),
-		types.EventHoldMetadataKey:            encoded,
+		objectlock.EventHoldMetadataKey:       encoded,
 		"x-amz-meta-base":                     "base",
 	}
 	info, err := pools.ServerPools[poolIdx].PutObject(context.Background(), bucket, key,
@@ -345,7 +345,7 @@ func TestEventHoldRetentionRevalidatesPoolAfterMigration(t *testing.T) {
 		return map[string]string{
 			"x-amz-object-lock-mode":              string(objectlock.RetGovernance),
 			"x-amz-object-lock-retain-until-date": state.HighWater.Format(iso8601TimeFormat),
-			types.EventHoldMetadataKey:            encoded,
+			objectlock.EventHoldMetadataKey:       encoded,
 			"x-amz-meta-base":                     "migrated",
 		}, nil
 	}

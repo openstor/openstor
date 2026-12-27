@@ -20,6 +20,7 @@ package server
 import (
 	"context"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	"github.com/openstor/openstor/internal/crypto"
 	"io"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 func (rt *App) newFSConfig() fs.Config {
@@ -128,6 +130,18 @@ func (r fsRuntimeHooks) CheckWritePreconditions(ctx context.Context, bucket, obj
 
 func (r fsRuntimeHooks) CheckDeletePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 	return r.app.s3.CheckObjectDeletePreconditions(ctx, bucket, object, opts, get)
+}
+
+func (r fsRuntimeHooks) ValidatePartReadEncryption(metadata map[string]string, identity checksum.UploadIdentity, bucket, object string) error {
+	return crypto.ValidateReadEncryption(metadata, identity, bucket, object)
+}
+
+func (r fsRuntimeHooks) LogicalPartGeometry(base types.ObjectInfo, item checksum.PartChecksum, etag string) types.ObjectPartInfo {
+	return crypto.LogicalPartGeometry(base, item, etag)
+}
+
+func (r fsRuntimeHooks) PartObjectInfoForRead(base types.ObjectInfo, identity checksum.UploadIdentity, part types.ObjectPartInfo, modTime time.Time) types.ObjectInfo {
+	return crypto.PartObjectInfoForRead(base, identity, part, modTime)
 }
 
 func (r fsRuntimeHooks) NewGetObjectReader(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {

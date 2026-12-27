@@ -19,11 +19,8 @@ package types
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
-
-	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 )
 
 // CleanMetadata removes internal metadata fields from a copy.
@@ -113,23 +110,4 @@ func RequireNewObject(ctx context.Context, bucket, object string, get func(conte
 		return nil
 	}
 	return err
-}
-
-// NormalizeCopiedEventHoldMetadata validates and canonicalizes event-hold
-// state for a same-object copy. Self-copy preserves the authoritative
-// high-water and final release state; destination-time release recomputation
-// is not an ordinary copy operation.
-func NormalizeCopiedEventHoldMetadata(value string) (string, error) {
-	if value == "" {
-		return "", nil
-	}
-	state, err := objectlock.DecodeEventHoldState(value)
-	if err != nil {
-		return "", fmt.Errorf("decode event-hold metadata: %w", err)
-	}
-	encoded, err := state.Encode()
-	if err != nil {
-		return "", fmt.Errorf("encode event-hold metadata: %w", err)
-	}
-	return encoded, nil
 }

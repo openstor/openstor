@@ -69,7 +69,7 @@ Create one focused public leaf package:
 - Reuse Go standard hashes and the already-reviewed dependencies `github.com/openstor/openstor-kits/crc64nvme`, `github.com/zeebo/xxh3`, `github.com/cespare/xxhash/v2`, and `github.com/klauspost/crc32`. Move existing indirect requirements to direct server requirements where necessary; do not write new cryptographic implementations or change versions unnecessarily.
 - Event hold remains in **`pkg/bucket/object/lock`**; no second object-lock model is created.
 - `internal/s3api` may import `pkg/s3/checksum`. `internal/storage/types` uses plain metadata/value fields and does not import it. FS/XL may use it only through explicitly approved public-leaf edges; protocol-layer verification should normally complete before bytes reach engines.
-- Record new edges in `buildscripts/architecture-ledger.json` and the corresponding architecture spec if required by the boundary checker. Do not hide them behind a broad exception.
+- Record new edges in `buildscripts/architecture-ledger.json` and the corresponding architecture spec if required by the boundary checker. Do not hide them behind a broad exception. The approved narrow public edge `internal/storage/multipart -> pkg/bucket/object/lock` exists only for the canonical event-hold metadata key and copy normalization; no control-plane or crypto dependency is allowed there.
 - `pkg/hash.Reader` retains existing MD5/SHA256 and ETag behavior. Flexible checksum readers wrap rather than replace it.
 
 ## 4. Checksum design

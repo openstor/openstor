@@ -218,11 +218,11 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 	metadataUpdate := map[string]string{
 		strings.ToLower(xhttp.AmzObjectLockMode):            string(desired.Mode),
 		strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): desired.HighWater.UTC().Format(iso8601TimeFormat),
-		types.EventHoldMetadataKey:                          encoded,
+		objectlock.EventHoldMetadataKey:                     encoded,
 	}
 	deleteKeys := make([]string, 0, 1)
 	for existingKey := range objInfo.UserDefined {
-		if strings.EqualFold(existingKey, types.EventHoldMetadataKey) && existingKey != types.EventHoldMetadataKey {
+		if strings.EqualFold(existingKey, objectlock.EventHoldMetadataKey) && existingKey != objectlock.EventHoldMetadataKey {
 			deleteKeys = append(deleteKeys, existingKey)
 		}
 	}

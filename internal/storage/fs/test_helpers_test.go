@@ -19,6 +19,7 @@ package fs
 
 import (
 	"context"
+	"github.com/openstor/openstor/internal/crypto"
 	"io"
 	"net/http"
 	"os"
@@ -32,6 +33,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
 	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 func testConfig() Config {
@@ -127,6 +129,15 @@ func (testRuntimeHooks) CheckDeletePreconditions(ctx context.Context, bucket, ob
 	return testRuntimeHooks{}.CheckWritePreconditions(ctx, bucket, object, opts, get)
 }
 
+func (testRuntimeHooks) ValidatePartReadEncryption(metadata map[string]string, identity checksum.UploadIdentity, bucket, object string) error {
+	return crypto.ValidateReadEncryption(metadata, identity, bucket, object)
+}
+func (testRuntimeHooks) LogicalPartGeometry(base types.ObjectInfo, item checksum.PartChecksum, etag string) types.ObjectPartInfo {
+	return crypto.LogicalPartGeometry(base, item, etag)
+}
+func (testRuntimeHooks) PartObjectInfoForRead(base types.ObjectInfo, identity checksum.UploadIdentity, part types.ObjectPartInfo, modTime time.Time) types.ObjectInfo {
+	return crypto.PartObjectInfoForRead(base, identity, part, modTime)
+}
 func (testRuntimeHooks) NewGetObjectReader(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {
 	var off, length int64
 	var err error

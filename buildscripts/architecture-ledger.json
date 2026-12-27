@@ -5099,6 +5099,7 @@
         "sourcePrefix": "internal/storage/multipart",
         "allowedProjectPrefixes": [
           "pkg/hash",
+          "pkg/bucket/object/lock",
           "pkg/s3/checksum",
           "internal/storage/types",
           "internal/xhttp"
@@ -5122,7 +5123,6 @@
         "allowedProjectPrefixes": [
           "pkg/osxl",
           "pkg/s3/checksum",
-          "internal/storage/multipart",
           "internal/storage/types",
           "internal/xhttp",
           "pkg/bucket/lifecycle",

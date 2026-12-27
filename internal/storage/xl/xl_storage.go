@@ -41,7 +41,6 @@ import (
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/logger"
-	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -1907,10 +1906,10 @@ func (s *XLStorage) RenameData(ctx context.Context, srcVolume, srcPath string, f
 		}
 	}
 
-	if fi.VersionID == "" && multipart.NullUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey]) {
+	if fi.VersionID == "" && checksum.NullUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey]) {
 		current, currentErr := xlMeta.ToFileInfo(dstVolume, dstPath, "")
 		if currentErr == nil && current.VersionID == "" && current.ModTime.After(fi.ModTime) &&
-			!multipart.SameUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey], current.Metadata[checksum.UploadIdentityMetadataKey]) {
+			!checksum.SameUploadIdentity(fi.Metadata[checksum.UploadIdentityMetadataKey], current.Metadata[checksum.UploadIdentityMetadataKey]) {
 			// Reject before AddVersion or oldDstDataPath cleanup can replace
 			// the newer null generation or move its data to deleted storage.
 			return types.ErrConditionalRequestConflict

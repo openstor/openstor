@@ -10,7 +10,6 @@ import (
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor/internal/crypto"
-	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -65,7 +64,7 @@ func buildReplicationPlan(info types.ObjectInfo) (*replicationPlan, error) {
 		if rawPartState == "" || marker != checksum.LogicalPartStateMarker(rawPartState) {
 			return nil, errors.New("source logical part state marker does not match part state")
 		}
-		if err := multipart.ValidateLogicalPartStateIdentity(info.UserDefined, info.Bucket, info.Name, info.VersionID); err != nil {
+		if err := checksum.ValidateLogicalPartStateIdentity(info.UserDefined, info.Bucket, info.Name, info.VersionID); err != nil {
 			return nil, err
 		}
 	}

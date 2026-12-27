@@ -3,13 +3,13 @@
 package multipart
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -84,29 +84,6 @@ func PreserveSelfCopyStateMetadata(metadata, source map[string]string, bucket, o
 	return MarkPreservedLogicalPartState(metadata, bucket, object)
 }
 
-var errLogicalPartStateIdentity = errors.New("logical part state requires a completed upload identity matching the destination")
-
-// ValidateLogicalPartStateIdentity enforces the marker validator prerequisites:
-// the destination metadata must carry a decodable completed upload identity for
-// the same bucket and object.
-func ValidateLogicalPartStateIdentity(metadata map[string]string, bucket, object string, expectedVersion ...string) error {
-	key, ok := findMetadataKey(metadata, checksum.UploadIdentityMetadataKey)
-	if !ok || metadata[key] == "" {
-		return errLogicalPartStateIdentity
-	}
-	identity, err := checksum.DecodeUploadIdentity(metadata[key])
-	if err != nil || !identity.Completed || identity.Bucket != bucket || identity.Object != object {
-		return errLogicalPartStateIdentity
-	}
-	if identity.NullVersion != (identity.VersionID == types.NullVersionID) {
-		return errLogicalPartStateIdentity
-	}
-	if len(expectedVersion) > 0 && identity.VersionID != expectedVersion[0] {
-		return errLogicalPartStateIdentity
-	}
-	return nil
-}
-
 // MarkPreservedLogicalPartState records that the stored part state describes
 // logical boundaries preserved by a full self-copy rewrite even when the
 // destination storage compacts the physical object to one part or none.
@@ -127,7 +104,7 @@ func MarkPreservedLogicalPartState(metadata map[string]string, bucket, object st
 		// Single-part state needs no logical-boundary marker.
 		return nil
 	}
-	if err = ValidateLogicalPartStateIdentity(metadata, bucket, object); err != nil {
+	if err = checksum.ValidateLogicalPartStateIdentity(metadata, bucket, object); err != nil {
 		return err
 	}
 	metadata[checksum.LogicalPartStateMetadataKey] = checksum.LogicalPartStateMarker(metadata[partKey])
@@ -174,7 +151,7 @@ func preserveSelfCopyMetadata(metadata, source map[string]string, preserveRepres
 		preserved := lower == strings.ToLower("x-amz-object-lock-mode") ||
 			lower == strings.ToLower("x-amz-object-lock-retain-until-date") ||
 			lower == strings.ToLower("x-amz-object-lock-legal-hold") ||
-			lower == strings.ToLower(types.EventHoldMetadataKey)
+			lower == strings.ToLower(objectlock.EventHoldMetadataKey)
 		if preserveRepresentation {
 			preserved = preserved ||
 				lower == strings.ToLower(types.ReservedMetadataPrefix+"compression") ||
@@ -185,10 +162,10 @@ func preserveSelfCopyMetadata(metadata, source map[string]string, preserveRepres
 		}
 		metadata[key] = value
 	}
-	if key, ok := findMetadataKey(metadata, types.EventHoldMetadataKey); ok {
-		sourceKey, sourceValue := findMetadataEntryFold(source, types.EventHoldMetadataKey)
+	if key, ok := findMetadataKey(metadata, objectlock.EventHoldMetadataKey); ok {
+		sourceKey, sourceValue := findMetadataEntryFold(source, objectlock.EventHoldMetadataKey)
 		if sourceKey == "" || metadata[key] == sourceValue {
-			normalized, err := types.NormalizeCopiedEventHoldMetadata(metadata[key])
+			normalized, err := objectlock.NormalizeCopiedEventHoldMetadata(metadata[key])
 			if err != nil {
 				return err
 			}
@@ -224,7 +201,7 @@ func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject 
 			delete(metadata, key)
 		}
 	}
-	for _, lockKey := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, xhttp.AmzObjectLockLegalHold, types.EventHoldMetadataKey} {
+	for _, lockKey := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, xhttp.AmzObjectLockLegalHold, objectlock.EventHoldMetadataKey} {
 		for key := range metadata {
 			if strings.EqualFold(key, lockKey) {
 				delete(metadata, key)
@@ -242,8 +219,8 @@ func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject 
 			metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = value
 		case strings.EqualFold(key, xhttp.AmzObjectLockLegalHold):
 			metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = value
-		case strings.EqualFold(key, types.EventHoldMetadataKey):
-			metadata[types.EventHoldMetadataKey] = value
+		case strings.EqualFold(key, objectlock.EventHoldMetadataKey):
+			metadata[objectlock.EventHoldMetadataKey] = value
 		}
 	}
 	checksumKey, hasChecksum := findMetadataKey(metadata, checksum.ChecksumMetadataKey)
@@ -270,82 +247,28 @@ func SanitizeCrossCopyMetadata(metadata map[string]string, dstBucket, dstObject 
 			stateValid = true
 		}
 	}
-	switch final.Type {
-	case checksum.FULL_OBJECT:
-		if stateValid && singlePartStateMatches(state, final.Algorithm, checksum.FULL_OBJECT, logicalSize) {
-			return nil
-		}
-		if final.Algorithm.SupportsFullObject() && logicalSize >= 0 {
-			if raw, decodeErr := final.Algorithm.Decode(final.Digest); decodeErr == nil {
-				if encoded, encodeErr := encodeSinglePartState(final.Algorithm, logicalSize, raw); encodeErr == nil {
-					metadata[checksum.PartStateMetadataKey] = encoded
-					if hasPartState && partKey != checksum.PartStateMetadataKey {
-						delete(metadata, partKey)
-					}
-					return nil
-				}
-			}
-		}
-		if hasPartState {
-			delete(metadata, partKey)
-		}
-	case checksum.COMPOSITE:
-		if final.Algorithm.SupportsFullObject() && stateValid && state.Algorithm == final.Algorithm && partStateCoversObject(state, logicalSize) {
-			combined, combineErr := final.Algorithm.FullObject(state.Parts)
-			if combineErr == nil {
-				encodedChecksum, encodeErr := checksum.EncodeChecksumMetadata(checksum.ChecksumMetadata{
-					Algorithm: final.Algorithm, Type: checksum.FULL_OBJECT, Digest: combined,
-				})
-				raw, decodeErr := final.Algorithm.Decode(combined)
-				if encodeErr == nil && decodeErr == nil {
-					if encodedState, stateErr := encodeSinglePartState(final.Algorithm, logicalSize, raw); stateErr == nil {
-						if checksumKey != checksum.ChecksumMetadataKey {
-							delete(metadata, checksumKey)
-						}
-						metadata[checksum.ChecksumMetadataKey] = encodedChecksum
-						if hasPartState && partKey != checksum.PartStateMetadataKey {
-							delete(metadata, partKey)
-						}
-						metadata[checksum.PartStateMetadataKey] = encodedState
-						return nil
-					}
-				}
-			}
-		}
+	converted, ok := checksum.ConvertCrossCopyChecksum(final, state, stateValid, logicalSize)
+	if !ok {
 		// Never relabel a COMPOSITE value as FULL_OBJECT without recomputation.
 		delete(metadata, checksumKey)
 		if hasPartState {
 			delete(metadata, partKey)
 		}
+		return nil
+	}
+	if checksumKey != checksum.ChecksumMetadataKey {
+		delete(metadata, checksumKey)
+	}
+	metadata[checksum.ChecksumMetadataKey] = converted.ChecksumMetadata
+	if hasPartState && partKey != checksum.PartStateMetadataKey {
+		delete(metadata, partKey)
+	}
+	if converted.HasPartState {
+		metadata[checksum.PartStateMetadataKey] = converted.PartState
+	} else if hasPartState {
+		delete(metadata, checksum.PartStateMetadataKey)
 	}
 	return nil
-}
-
-func singlePartStateMatches(state checksum.PartState, algorithm checksum.Algorithm, kind checksum.ChecksumType, logicalSize int64) bool {
-	return state.Algorithm == algorithm && state.Type == kind && len(state.Parts) == 1 &&
-		state.Parts[0].Number == 1 && (logicalSize < 0 || state.Parts[0].Size == logicalSize)
-}
-
-func partStateCoversObject(state checksum.PartState, logicalSize int64) bool {
-	if len(state.Parts) == 0 || logicalSize < 0 {
-		return false
-	}
-	var total int64
-	for index, part := range state.Parts {
-		if part.Number != index+1 || part.Size < 0 || part.Size > logicalSize-total {
-			return false
-		}
-		total += part.Size
-	}
-	return total == logicalSize
-}
-
-func encodeSinglePartState(algorithm checksum.Algorithm, logicalSize int64, rawDigest []byte) (string, error) {
-	return checksum.EncodePartState(checksum.PartState{
-		Algorithm: algorithm,
-		Type:      checksum.FULL_OBJECT,
-		Parts:     []checksum.PartChecksum{{Number: 1, Size: logicalSize, Digest: rawDigest}},
-	})
 }
 
 // EnsureFreshUploadIdentity gives a cross-object copy its own upload identity

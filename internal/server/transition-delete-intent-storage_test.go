@@ -29,11 +29,11 @@ type transitionIntentFaultDisk struct {
 	failIntent bool
 }
 
-func (d transitionIntentFaultDisk) UpdateMetadata(ctx context.Context, bucket, key string, fi types.FileInfo) error {
-	if d.failIntent && key == d.key && fi.Metadata[types.TransitionDeleteIntentKey] != "" {
+func (d transitionIntentFaultDisk) UpdateMetadata(ctx context.Context, bucket, key string, patch types.MetadataPatch) error {
+	if d.failIntent && key == d.key && patch.FileInfo.Metadata[types.TransitionDeleteIntentKey] != "" {
 		return types.ErrFaultyDisk
 	}
-	return d.StorageAPI.UpdateMetadata(ctx, bucket, key, fi)
+	return d.StorageAPI.UpdateMetadata(ctx, bucket, key, patch)
 }
 
 func (d transitionIntentFaultDisk) DeleteVersion(ctx context.Context, bucket, key string, fi types.FileInfo, force bool) error {

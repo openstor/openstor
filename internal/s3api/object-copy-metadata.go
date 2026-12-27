@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -126,7 +125,7 @@ func planCopyChecksum(r *http.Request, sourceMetadata map[string]string, logical
 			return plan, ErrNone
 		}
 		plan.recompute = true
-		plan.recomputePartSizes = recomputeCopyPartSizes(sourceState, hasSourceState, logicalSize)
+		plan.recomputePartSizes = checksum.RecomputeCopyPartSizes(sourceState, hasSourceState, logicalSize)
 		plan.fullRewrite = !selection.algorithm.SupportsFullObject()
 		return plan, ErrNone
 	}
@@ -154,105 +153,20 @@ func planCopyChecksum(r *http.Request, sourceMetadata map[string]string, logical
 }
 
 func planFromExistingChecksum(plan *copyChecksumPlan, sourceChecksum checksum.ChecksumMetadata, sourceState checksum.PartState, hasSourceState bool, logicalSize int64) bool {
-	switch sourceChecksum.Type {
-	case checksum.FULL_OBJECT:
-		encodedChecksum, err := checksum.EncodeChecksumMetadata(sourceChecksum)
-		if err != nil {
-			return false
-		}
+	converted, ok := checksum.ConvertCrossCopyChecksum(sourceChecksum, sourceState, hasSourceState, logicalSize)
+	if !ok {
+		return false
+	}
+	plan.algorithm = converted.Algorithm
+	if converted.HasChecksumMetadata {
+		plan.fixedChecksum = converted.ChecksumMetadata
 		plan.hasFixedChecksum = true
-		plan.algorithm = sourceChecksum.Algorithm
-		plan.fixedChecksum = encodedChecksum
-		if hasSourceState && stateMatchesSinglePart(sourceState, sourceChecksum.Algorithm, checksum.FULL_OBJECT, logicalSize) {
-			encodedState, err := checksum.EncodePartState(sourceState)
-			if err == nil {
-				plan.fixedPartState = encodedState
-				plan.hasFixedPartState = true
-			}
-			return true
-		}
-		if sourceChecksum.Algorithm.SupportsFullObject() {
-			if raw, err := sourceChecksum.Algorithm.Decode(sourceChecksum.Digest); err == nil {
-				state := checksum.PartState{
-					Algorithm: sourceChecksum.Algorithm,
-					Type:      checksum.FULL_OBJECT,
-					Parts:     []checksum.PartChecksum{{Number: 1, Size: logicalSize, Digest: raw}},
-				}
-				if encodedState, encodeErr := checksum.EncodePartState(state); encodeErr == nil {
-					plan.fixedPartState = encodedState
-					plan.hasFixedPartState = true
-				}
-			}
-		}
-		return true
-	case checksum.COMPOSITE:
-		if !sourceChecksum.Algorithm.SupportsFullObject() || !hasSourceState || sourceState.Algorithm != sourceChecksum.Algorithm || !stateCoversCopyObject(sourceState, logicalSize) {
-			return false
-		}
-		combined, err := sourceChecksum.Algorithm.FullObject(sourceState.Parts)
-		if err != nil {
-			return false
-		}
-		final := checksum.ChecksumMetadata{Algorithm: sourceChecksum.Algorithm, Type: checksum.FULL_OBJECT, Digest: combined}
-		encoded, err := checksum.EncodeChecksumMetadata(final)
-		if err != nil {
-			return false
-		}
-		raw, err := sourceChecksum.Algorithm.Decode(combined)
-		if err != nil {
-			return false
-		}
-		state := checksum.PartState{
-			Algorithm: sourceChecksum.Algorithm,
-			Type:      checksum.FULL_OBJECT,
-			Parts:     []checksum.PartChecksum{{Number: 1, Size: logicalSize, Digest: raw}},
-		}
-		encodedState, err := checksum.EncodePartState(state)
-		if err != nil {
-			return false
-		}
-		plan.algorithm = sourceChecksum.Algorithm
-		plan.fixedChecksum = encoded
-		plan.hasFixedChecksum = true
-		plan.fixedPartState = encodedState
+	}
+	if converted.HasPartState {
+		plan.fixedPartState = converted.PartState
 		plan.hasFixedPartState = true
-		return true
-	default:
-		return false
 	}
-}
-
-func stateMatchesSinglePart(state checksum.PartState, algorithm checksum.Algorithm, kind checksum.ChecksumType, logicalSize int64) bool {
-	return state.Algorithm == algorithm && state.Type == kind && len(state.Parts) == 1 &&
-		state.Parts[0].Number == 1 && state.Parts[0].Size == logicalSize
-}
-
-func stateCoversCopyObject(state checksum.PartState, logicalSize int64) bool {
-	if len(state.Parts) == 0 {
-		return false
-	}
-	var total int64
-	for index, part := range state.Parts {
-		if part.Number != index+1 || part.Size < 0 || part.Size > logicalSize-total {
-			return false
-		}
-		total += part.Size
-	}
-	return total == logicalSize
-}
-
-func recomputeCopyPartSizes(sourceState checksum.PartState, hasSourceState bool, logicalSize int64) []int64 {
-	if hasSourceState && logicalSize >= 0 && stateCoversCopyObject(sourceState, logicalSize) {
-		sizes := make([]int64, len(sourceState.Parts))
-		for index, part := range sourceState.Parts {
-			sizes[index] = part.Size
-		}
-		return sizes
-	}
-	if logicalSize < 0 {
-		return nil
-	}
-	return []int64{logicalSize}
+	return true
 }
 
 func copyMetadataValue(metadata map[string]string, key string) string {
@@ -362,7 +276,7 @@ func (f *copyChecksumFinalizer) finalize(metadata map[string]string) error {
 		}
 	}
 	if f.writePartState && f.algorithm.SupportsFullObject() && len(f.partSizes) > 1 {
-		if err := multipart.ValidateLogicalPartStateIdentity(metadata, f.bucket, f.object); err != nil {
+		if err := checksum.ValidateLogicalPartStateIdentity(metadata, f.bucket, f.object); err != nil {
 			return err
 		}
 	}
@@ -482,8 +396,8 @@ func (s3 *Handler) applySelfCopyLockMetadata(ctx context.Context, r *http.Reques
 		return objectlock.ErrObjectLocked
 	}
 	if sourceHas && sourceEffective.Mode.Valid() {
-		if eventKey, value := copyMetadataEntry(source, types.EventHoldMetadataKey); eventKey != "" {
-			normalized, normalizeErr := types.NormalizeCopiedEventHoldMetadata(value)
+		if eventKey, value := copyMetadataEntry(source, objectlock.EventHoldMetadataKey); eventKey != "" {
+			normalized, normalizeErr := objectlock.NormalizeCopiedEventHoldMetadata(value)
 			if normalizeErr != nil {
 				return normalizeErr
 			}

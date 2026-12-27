@@ -120,7 +120,7 @@ func lockResultMetadata(result putObjectLockResult) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		metadata[types.EventHoldMetadataKey] = encoded
+		metadata[objectlock.EventHoldMetadataKey] = encoded
 	}
 	if result.LegalHold.Status.Valid() {
 		metadata[strings.ToLower(xhttp.AmzObjectLockLegalHold)] = string(result.LegalHold.Status)
@@ -302,7 +302,7 @@ func applyLockResultMetadata(metadata map[string]string, result putObjectLockRes
 	for _, key := range []string{
 		xhttp.AmzObjectLockMode,
 		xhttp.AmzObjectLockRetainUntilDate,
-		types.EventHoldMetadataKey,
+		objectlock.EventHoldMetadataKey,
 	} {
 		for existing := range metadata {
 			if strings.EqualFold(existing, key) {

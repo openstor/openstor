@@ -17,6 +17,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -552,7 +553,7 @@ func TestChecksumReadInternalMetadataFiltering(t *testing.T) {
 		payload := []byte("internal-metadata-filtering-payload")
 		digest := checksumReadDigest(checksum.CRC64NVME, payload)
 		metadata := checksumFixValidPreservedMetadata(t, "upload-internal-secret", bucket, "filtered-read", payload)
-		metadata[types.EventHoldMetadataKey] = "event-hold-secret-value"
+		metadata[objectlock.EventHoldMetadataKey] = "event-hold-secret-value"
 		metadata[types.ReservedMetadataPrefix+"secret"] = "reserved-secret-value"
 		metadata["X-Amz-Meta-X-OpenStor-Internal-Wrapped-Secret"] = "wrapped-secret-value"
 		metadata["x-minio-internal-secret"] = "legacy-minio-secret-value"

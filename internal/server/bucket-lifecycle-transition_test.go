@@ -57,8 +57,8 @@ type lifecycleCommitFailDisk struct {
 	fail        *atomic.Bool
 }
 
-func (f lifecycleCommitFailDisk) UpdateMetadata(ctx context.Context, bucket, key string, fi types.FileInfo) error {
-	if f.fail.Load() && bucket == f.bucket && key == f.key && fi.TransitionStatus == lifecycle.TransitionComplete {
+func (f lifecycleCommitFailDisk) UpdateMetadata(ctx context.Context, bucket, key string, patch types.MetadataPatch) error {
+	if f.fail.Load() && bucket == f.bucket && key == f.key && patch.FileInfo.TransitionStatus == lifecycle.TransitionComplete {
 		return errors.New("injected source commit failure after remote ACK")
 	}
 	return f.StorageAPI.UpdateMetadata(ctx, bucket, key, patch)

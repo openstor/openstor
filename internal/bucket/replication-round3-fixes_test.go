@@ -51,7 +51,7 @@ func TestReplicationModernMetadataOnlyReleaseRepairsContentEncodingAndExpires(t 
 			if tc.sourceEncoding != "" {
 				info.UserDefined["content-encoding"] = tc.sourceEncoding
 			}
-			info.UserDefined[types.EventHoldMetadataKey] = encodedState
+			info.UserDefined[objectlock.EventHoldMetadataKey] = encodedState
 			info.UserDefined[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 			f.source.setObject(info, data)
 

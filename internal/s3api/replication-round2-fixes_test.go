@@ -157,7 +157,7 @@ func TestReplicationRetentionExplicitMinimumAndDestinationFloors(t *testing.T) {
 			t.Helper()
 			encoded := retEncodedEventState(t, state)
 			metadata := map[string]string{
-				types.EventHoldMetadataKey:                          encoded,
+				objectlock.EventHoldMetadataKey:                     encoded,
 				strings.ToLower(xhttp.AmzObjectLockMode):            string(state.Mode),
 				strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): state.HighWater.UTC().Format(iso8601TimeFormat),
 				"x-amz-meta-keep":                                   "yes",

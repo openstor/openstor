@@ -23,6 +23,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
@@ -1286,7 +1287,7 @@ func TestCopyMetadataMatrixDirectSetPaths(t *testing.T) {
 				checksum.ChecksumMetadataKey:                  compositeMeta,
 				checksum.PartStateMetadataKey:                 partState,
 				checksum.UploadIdentityMetadataKey:            identity,
-				types.EventHoldMetadataKey:                    `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5}}`,
+				objectlock.EventHoldMetadataKey:               `{"Mode":"GOVERNANCE","State":"ON","Duration":{"Days":5}}`,
 				strings.ToLower(xhttp.AmzObjectLockLegalHold): "ON",
 				"x-amz-meta-original":                         "source",
 			}
@@ -1330,7 +1331,7 @@ func TestCopyMetadataMatrixDirectSetPaths(t *testing.T) {
 			if targetIdentity == "" || targetIdentity == identity || err != nil || decoded.Bucket != bucket || decoded.Object != dstKey {
 				t.Fatalf("same-set target identity = %+v / %v, source=%q", decoded, err, identity)
 			}
-			for _, key := range []string{types.EventHoldMetadataKey, strings.ToLower(xhttp.AmzObjectLockLegalHold)} {
+			for _, key := range []string{objectlock.EventHoldMetadataKey, strings.ToLower(xhttp.AmzObjectLockLegalHold)} {
 				if target.UserDefined[key] != "" {
 					t.Fatalf("same-set target leaked %s: %#v", key, target.UserDefined)
 				}
@@ -1466,7 +1467,7 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 				lockKeys[0]:                        "GOVERNANCE",
 				lockKeys[1]:                        time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339),
 				lockKeys[2]:                        "ON",
-				types.EventHoldMetadataKey:         eventHold,
+				objectlock.EventHoldMetadataKey:    eventHold,
 				"x-amz-meta-original":              "source",
 			}
 			if _, err := obj.PutObject(ctx, bucket, "direct-source", mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{UserDefined: metadata}); err != nil {
@@ -1495,7 +1496,7 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 			if afterSelf.UserDefined["x-amz-meta-replaced"] != "new" {
 				t.Fatalf("self copy metadata replacement lost: %#v", afterSelf.UserDefined)
 			}
-			if got := afterSelf.UserDefined[types.EventHoldMetadataKey]; got != eventHold {
+			if got := afterSelf.UserDefined[objectlock.EventHoldMetadataKey]; got != eventHold {
 				t.Fatalf("self copy changed authoritative event-hold state: got %q want %q", got, eventHold)
 			}
 
@@ -1520,7 +1521,7 @@ func TestCopyMetadataMatrixStorage(t *testing.T) {
 			if err != nil || decodedIdentity.Bucket != bucket || decodedIdentity.Object != "direct-target" {
 				t.Fatalf("storage cross-copy fresh identity = %+v / %v", decodedIdentity, err)
 			}
-			if target.UserDefined[types.EventHoldMetadataKey] != "" {
+			if target.UserDefined[objectlock.EventHoldMetadataKey] != "" {
 				t.Fatalf("storage cross-copy leaked event-hold state: %#v", target.UserDefined)
 			}
 			for _, key := range lockKeys {

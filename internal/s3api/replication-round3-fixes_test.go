@@ -37,7 +37,7 @@ func TestReplicationRetentionFixedAndEventHoldModeFloors(t *testing.T) {
 		seedEvent := func(key string, state objectlock.EventHoldState) types.ObjectInfo {
 			t.Helper()
 			return objectLockSecurityPut(t, obj, bucket, key, map[string]string{
-				types.EventHoldMetadataKey:                          retEncodedEventState(t, state),
+				objectlock.EventHoldMetadataKey:                     retEncodedEventState(t, state),
 				strings.ToLower(xhttp.AmzObjectLockMode):            string(state.Mode),
 				strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): state.HighWater.UTC().Format(iso8601TimeFormat),
 				"x-amz-meta-keep":                                   "yes",

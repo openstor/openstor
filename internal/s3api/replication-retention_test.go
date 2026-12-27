@@ -392,7 +392,7 @@ func TestReplicationRetentionDestinationTimeReleaseComputation(t *testing.T) {
 				state := retSourceEventState(t, objectlock.RetGovernance, tc.duration, now.Add(tc.explicitMin), now.Add(tc.highWater))
 				encoded := retEncodedEventState(t, state)
 				metadata := map[string]string{
-					types.EventHoldMetadataKey:                          encoded,
+					objectlock.EventHoldMetadataKey:                     encoded,
 					strings.ToLower(xhttp.AmzObjectLockMode):            string(objectlock.RetGovernance),
 					strings.ToLower(xhttp.AmzObjectLockRetainUntilDate): state.HighWater.UTC().Format(iso8601TimeFormat),
 					"x-amz-meta-keep":                                   "preserved",

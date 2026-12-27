@@ -29,7 +29,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
 	"github.com/openstor/openstor/internal/crypto"
-	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -465,7 +464,7 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 		if err != nil {
 			return ErrInvalidRequest
 		}
-		for _, key := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, types.EventHoldMetadataKey} {
+		for _, key := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, objectlock.EventHoldMetadataKey} {
 			for existing := range metadata {
 				if strings.EqualFold(existing, key) {
 					delete(metadata, existing)
@@ -474,7 +473,7 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 		}
 		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(desired.Mode)
 		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = desired.HighWater.UTC().Format(time.RFC3339)
-		metadata[types.EventHoldMetadataKey] = encoded
+		metadata[objectlock.EventHoldMetadataKey] = encoded
 	}
 	if state.HasUploadIdentity {
 		storedClass := ""
@@ -536,7 +535,7 @@ func applyReplicationChecksumState(metadata map[string]string, state replication
 					if marker == "" || marker == checksum.LogicalPartStateMarker(rawPartState) {
 						stateMatches = true
 						if marker != "" && len(partState.Parts) > 1 {
-							if err := multipart.ValidateLogicalPartStateIdentity(metadata, bucket, object, partStateIdentityVersion(metadata)); err != nil {
+							if err := checksum.ValidateLogicalPartStateIdentity(metadata, bucket, object, partStateIdentityVersion(metadata)); err != nil {
 								stateMatches = false
 							}
 						}
