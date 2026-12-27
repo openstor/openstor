@@ -72,6 +72,25 @@ class CompareTestScenariosTests(unittest.TestCase):
             self.assertIn("status_changed", kinds)
             self.assertTrue(any(item.get("identity") == "p::TestSkip" for item in findings))
 
+    def test_rejects_empty_capture_and_reports_package_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            before, after, ledger, output = root / "before.jsonl", root / "after.jsonl", root / "ledger.json", root / "out.json"
+            ledger.write_text(json.dumps({"schemaVersion": 1, "renames": []}), encoding="utf-8")
+            before.write_text("", encoding="utf-8")
+            write_jsonl(after, [event("run", "p", "TestA"), event("pass", "p", "TestA")])
+            result = self.run_compare(before, after, ledger, output)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("terminal", (result.stderr + result.stdout).lower())
+
+            write_jsonl(before, [event("run", "p", "TestA"), event("pass", "p", "TestA")])
+            write_jsonl(after, [event("run", "p", "TestA"), event("pass", "p", "TestA"),
+                                json.dumps({"Action": "fail", "Package": "p"})])
+            result = self.run_compare(before, after, ledger, output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            findings = json.loads(output.read_text(encoding="utf-8"))["findings"]
+            self.assertTrue(any(item["kind"] == "package_failure" and item["package"] == "p" for item in findings))
+
     def test_rejects_schema_mismatch(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

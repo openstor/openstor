@@ -11,6 +11,7 @@ import sys
 def read_jsonl(path: Path):
     runs = set()
     terminals = {}
+    package_failures = set()
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
@@ -20,15 +21,19 @@ def read_jsonl(path: Path):
             raise ValueError(f"{path}:{line_number}: invalid JSON: {exc}") from exc
         package = event.get("Package") or ""
         test = event.get("Test") or ""
+        action = event.get("Action")
         if not test:
+            if action == "fail" and package:
+                package_failures.add(package)
             continue
         identity = f"{package}::{test}"
-        action = event.get("Action")
         if action == "run":
             runs.add(identity)
         elif action in ("pass", "fail", "skip"):
             terminals.setdefault(identity, []).append(action)
-    return runs, terminals
+    if not terminals:
+        raise ValueError(f"{path}: no test terminal events")
+    return runs, terminals, package_failures
 
 
 def load_ledger(path: Path):
@@ -61,14 +66,16 @@ def findings_for_side(side, runs, terminals):
 
 
 def compare(before_path: Path, after_path: Path, ledger_path: Path):
-    before_runs, before_terminals = read_jsonl(before_path)
-    after_runs, after_terminals = read_jsonl(after_path)
+    before_runs, before_terminals, before_package_failures = read_jsonl(before_path)
+    after_runs, after_terminals, after_package_failures = read_jsonl(after_path)
     renames, semantic_rows = load_ledger(ledger_path)
 
     before_status = {identity: statuses[0] for identity, statuses in before_terminals.items()}
     after_status = {identity: statuses[0] for identity, statuses in after_terminals.items()}
     findings = findings_for_side("before", before_runs, before_terminals)
     findings += findings_for_side("after", after_runs, after_terminals)
+    findings += [{"kind": "package_failure", "side": "before", "package": package} for package in sorted(before_package_failures)]
+    findings += [{"kind": "package_failure", "side": "after", "package": package} for package in sorted(after_package_failures)]
     mapped_after = set()
     for identity in sorted(before_status):
         target = renames.get(identity, identity)
