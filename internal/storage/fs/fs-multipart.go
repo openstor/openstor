@@ -948,10 +948,11 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 
 		// Consolidate logical plaintext size with overflow-safe 50 TB
 		// enforcement before any merged data or metadata is committed.
-		if actualSize < 0 || actualSize > types.MaxMultipartObjectSize-objectActualSize {
-			return oi, types.ErrDataTooLarge
+		nextActualSize, sizeErr := multipart.AddLogicalPartSize(objectActualSize, actualSize)
+		if sizeErr != nil {
+			return oi, sizeErr
 		}
-		objectActualSize += actualSize
+		objectActualSize = nextActualSize
 
 		if i == len(parts)-1 {
 			break

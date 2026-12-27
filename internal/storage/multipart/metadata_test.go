@@ -49,3 +49,29 @@ func TestApplyCompletionMetadata(t *testing.T) {
 		t.Fatalf("nil map result: %#v", nilResult)
 	}
 }
+
+func TestAddLogicalPartSize(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		total    int64
+		partSize int64
+		want     int64
+		wantErr  bool
+	}{
+		{name: "zero", total: 0, partSize: 0, want: 0},
+		{name: "exact ceiling", total: types.MaxMultipartObjectSize - 5, partSize: 5, want: types.MaxMultipartObjectSize},
+		{name: "above ceiling", total: types.MaxMultipartObjectSize, partSize: 1, want: types.MaxMultipartObjectSize, wantErr: true},
+		{name: "negative part", total: 0, partSize: -1, want: 0, wantErr: true},
+		{name: "overflow", total: types.MaxMultipartObjectSize - 1, partSize: 2, want: types.MaxMultipartObjectSize - 1, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := AddLogicalPartSize(tc.total, tc.partSize)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Fatalf("got %d, want %d", got, tc.want)
+			}
+		})
+	}
+}

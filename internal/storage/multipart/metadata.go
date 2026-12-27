@@ -283,6 +283,15 @@ func CheckStaleNull(identity checksum.UploadIdentity, currentVersion string, cur
 	return nil
 }
 
+// AddLogicalPartSize accumulates a validated logical part size while rejecting
+// negative sizes and overflow above the decimal multipart object ceiling.
+func AddLogicalPartSize(total, partSize int64) (int64, error) {
+	if partSize < 0 || partSize > types.MaxMultipartObjectSize-total {
+		return total, types.ErrDataTooLarge
+	}
+	return total + partSize, nil
+}
+
 // MergeCompletionMetadata overlays validated completion-time metadata (for
 // example preserved ETag, replication identity or Object Lock event-hold
 // state) using case-insensitive key replacement.

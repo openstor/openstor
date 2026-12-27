@@ -1073,10 +1073,11 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 		// Save the consolidated logical plaintext size, rejecting overflow or
 		// excess before upload metadata is rewritten or data is renamed.
 		partActualSize := currentFI.Parts[partIdx].ActualSize
-		if partActualSize < 0 || partActualSize > types.MaxMultipartObjectSize-objectActualSize {
-			return oi, types.ErrDataTooLarge
+		nextActualSize, sizeErr := multipart.AddLogicalPartSize(objectActualSize, partActualSize)
+		if sizeErr != nil {
+			return oi, sizeErr
 		}
-		objectActualSize += partActualSize
+		objectActualSize = nextActualSize
 
 		// Add incoming parts.
 		fi.Parts[i] = types.ObjectPartInfo{
