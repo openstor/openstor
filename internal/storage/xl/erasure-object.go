@@ -1518,8 +1518,7 @@ func (er ErasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 
 	writeFI := fi
 	writeFI.Metadata = metadataUpdate
-	writeFI.DeleteMetadataKeys = opts.DeleteMetadataKeys
-	if err = er.updateObjectMeta(ctx, bucket, object, writeFI); err != nil {
+	if err = er.updateObjectMeta(ctx, bucket, object, writeFI, opts.DeleteMetadataKeys); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
@@ -1584,8 +1583,7 @@ func (er ErasureObjects) PutObjectTags(ctx context.Context, bucket, object strin
 
 	writeFI := fi
 	writeFI.Metadata = metadataUpdate
-	writeFI.DeleteMetadataKeys = opts.DeleteMetadataKeys
-	if err = er.updateObjectMeta(ctx, bucket, object, writeFI); err != nil {
+	if err = er.updateObjectMeta(ctx, bucket, object, writeFI, opts.DeleteMetadataKeys); err != nil {
 		return types.ObjectInfo{}, types.ToObjectErr(err, bucket, object)
 	}
 
@@ -1593,9 +1591,9 @@ func (er ErasureObjects) PutObjectTags(ctx context.Context, bucket, object strin
 }
 
 // updateObjectMeta will update the metadata of a file.
-func (er ErasureObjects) updateObjectMeta(ctx context.Context, bucket, object string, fi types.FileInfo) error {
+func (er ErasureObjects) updateObjectMeta(ctx context.Context, bucket, object string, fi types.FileInfo, deleteMetadataKeys []string) error {
 	defer er.rt.depsObjectPathUpdated(types.PathJoin(bucket, object))
-	if len(fi.Metadata) == 0 && len(fi.DeleteMetadataKeys) == 0 && fi.ModTime.IsZero() {
+	if len(fi.Metadata) == 0 && len(deleteMetadataKeys) == 0 && fi.ModTime.IsZero() {
 		return nil
 	}
 
@@ -1610,7 +1608,7 @@ func (er ErasureObjects) updateObjectMeta(ctx context.Context, bucket, object st
 			if disks[index] == nil {
 				return types.ErrDiskNotFound
 			}
-			return disks[index].UpdateMetadata(ctx, bucket, object, fi)
+			return disks[index].UpdateMetadata(ctx, bucket, object, types.MetadataPatch{FileInfo: fi, DeleteMetadataKeys: deleteMetadataKeys})
 		}, index)
 	}
 

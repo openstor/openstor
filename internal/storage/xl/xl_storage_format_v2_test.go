@@ -144,7 +144,7 @@ func TestOSXLAdapterFailClosedWritesAndRepair(t *testing.T) {
 	assertUnchanged()
 	update := fi
 	update.Metadata = map[string]string{"content-type": "application/octet-stream"}
-	if err := s.UpdateMetadata(ctx, "bucket", "object", update); err != types.ErrFileCorrupt {
+	if err := s.UpdateMetadata(ctx, "bucket", "object", types.MetadataPatch{FileInfo: update}); err != types.ErrFileCorrupt {
 		t.Fatalf("UpdateMetadata corrupt error = %v", err)
 	}
 	assertUnchanged()

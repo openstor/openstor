@@ -545,7 +545,7 @@ func (p *XLStorageDiskIDCheck) DeleteVersion(ctx context.Context, volume, path s
 	return p.storage.DeleteVersion(ctx, volume, path, fi, forceDelMarker)
 }
 
-func (p *XLStorageDiskIDCheck) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {
+func (p *XLStorageDiskIDCheck) UpdateMetadata(ctx context.Context, volume, path string, patch types.MetadataPatch) (err error) {
 	defer p.updateStorageMetrics(StorageMetricUpdateMetadata, volume, path)()
 
 	select {
@@ -558,7 +558,7 @@ func (p *XLStorageDiskIDCheck) UpdateMetadata(ctx context.Context, volume, path 
 		return err
 	}
 
-	return p.storage.UpdateMetadata(ctx, volume, path, fi)
+	return p.storage.UpdateMetadata(ctx, volume, path, patch)
 }
 
 func (p *XLStorageDiskIDCheck) WriteMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {

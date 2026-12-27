@@ -19,7 +19,7 @@ package xl
 import "github.com/openstor/openstor/internal/storage/types"
 
 const (
-	StorageRESTVersion       = "v32" // Added RepairMetadata()
+	StorageRESTVersion       = "v33" // UpdateMetadata uses MetadataPatch to preserve FileInfo tuple layout
 	StorageRESTVersionPrefix = types.SlashSeparator + StorageRESTVersion
 	StorageRESTPrefix        = types.SlashSeparator + types.OpenStorReservedBucket + "/storage"
 )

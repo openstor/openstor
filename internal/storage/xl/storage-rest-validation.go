@@ -209,3 +209,26 @@ func decodeStorageFileInfo(r *http.Request, fi *types.FileInfo) error {
 	*fi = infos[0]
 	return nil
 }
+
+// decodeStorageMetadataPatch decodes one explicit metadata patch message and
+// rejects trailing or malformed data. The nested FileInfo remains a strict
+// 19-field tuple.
+func decodeStorageMetadataPatch(r *http.Request, patch *types.MetadataPatch) error {
+	b, err := readStorageRESTBody(r)
+	if err != nil {
+		return err
+	}
+	budget := maxStorageMsgpackValues
+	rest, err := checkStorageMsgpack(b, 0, &budget)
+	if err != nil || len(rest) != 0 {
+		return types.ErrInvalidArgument
+	}
+	left, err := patch.UnmarshalMsg(b)
+	if err != nil {
+		return err
+	}
+	if len(left) != 0 {
+		return types.ErrInvalidArgument
+	}
+	return nil
+}

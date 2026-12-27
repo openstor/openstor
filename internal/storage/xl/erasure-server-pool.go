@@ -2068,7 +2068,7 @@ func (z *ErasureServerPools) HealErasureSet(ctx context.Context, poolIdx, setIdx
 
 // UpdateObjectMetaInPoolSet updates object metadata in a selected pool/set.
 func (z *ErasureServerPools) UpdateObjectMetaInPoolSet(ctx context.Context, poolIdx int, bucket, object string, fi types.FileInfo) error {
-	return z.ServerPools[poolIdx].GetHashedSet(object).updateObjectMeta(ctx, bucket, object, fi)
+	return z.ServerPools[poolIdx].GetHashedSet(object).updateObjectMeta(ctx, bucket, object, fi, nil)
 }
 
 // UpdateObjectReplicationMetadata updates replication status/tags in the pool

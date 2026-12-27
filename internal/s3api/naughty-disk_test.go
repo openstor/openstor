@@ -253,11 +253,11 @@ func (d *naughtyDisk) RepairMetadata(ctx context.Context, volume, path string, f
 	return d.disk.RepairMetadata(ctx, volume, path, fi)
 }
 
-func (d *naughtyDisk) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) (err error) {
+func (d *naughtyDisk) UpdateMetadata(ctx context.Context, volume, path string, patch types.MetadataPatch) (err error) {
 	if err := d.calcError(); err != nil {
 		return err
 	}
-	return d.disk.UpdateMetadata(ctx, volume, path, fi)
+	return d.disk.UpdateMetadata(ctx, volume, path, patch)
 }
 
 func (d *naughtyDisk) DeleteVersion(ctx context.Context, volume, path string, fi types.FileInfo, forceDelMarker bool) (err error) {

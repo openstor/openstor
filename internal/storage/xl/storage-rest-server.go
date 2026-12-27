@@ -358,13 +358,13 @@ func (s *StorageRESTServer) UpdateMetadataHandler(w http.ResponseWriter, r *http
 		return
 	}
 
-	var fi types.FileInfo
-	if err := decodeStorageFileInfo(r, &fi); err != nil {
+	var patch types.MetadataPatch
+	if err := decodeStorageMetadataPatch(r, &patch); err != nil {
 		s.writeErrorResponse(w, err)
 		return
 	}
 
-	err := s.storage.UpdateMetadata(r.Context(), volume, filePath, fi)
+	err := s.storage.UpdateMetadata(r.Context(), volume, filePath, patch)
 	if err != nil {
 		s.writeErrorResponse(w, err)
 	}

@@ -104,7 +104,7 @@ func TestStorageSecurityBoundaryOperations(t *testing.T) {
 				},
 				"delete":             func() error { return s.Delete(ctx, "bucket", name, true) },
 				"metadata":           func() error { return s.WriteMetadata(ctx, "bucket", name, fi) },
-				"update":             func() error { return s.UpdateMetadata(ctx, "bucket", name, types.FileInfo{}) },
+				"update":             func() error { return s.UpdateMetadata(ctx, "bucket", name, types.MetadataPatch{}) },
 				"read-version":       func() error { _, err := s.ReadVersion(ctx, "bucket", name, "", false); return err },
 				"delete-version":     func() error { return s.DeleteVersion(ctx, "bucket", name, types.FileInfo{}, false) },
 				"check":              func() error { return s.CheckParts(ctx, "bucket", name, fi) },

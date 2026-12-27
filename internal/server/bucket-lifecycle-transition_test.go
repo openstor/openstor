@@ -61,7 +61,7 @@ func (f lifecycleCommitFailDisk) UpdateMetadata(ctx context.Context, bucket, key
 	if f.fail.Load() && bucket == f.bucket && key == f.key && fi.TransitionStatus == lifecycle.TransitionComplete {
 		return errors.New("injected source commit failure after remote ACK")
 	}
-	return f.StorageAPI.UpdateMetadata(ctx, bucket, key, fi)
+	return f.StorageAPI.UpdateMetadata(ctx, bucket, key, patch)
 }
 
 func lifecycleFailCompletion(source types.ObjectLayer, bucket, key string) (*atomic.Bool, func()) {

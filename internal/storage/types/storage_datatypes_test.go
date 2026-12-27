@@ -220,15 +220,8 @@ func BenchmarkEncodeFileInfoGOB(b *testing.B) {
 	}
 }
 
-func TestFileInfoMsgpackDeleteMetadataKeysRoundTrip(t *testing.T) {
-	fi := FileInfo{
-		Volume:             "bucket",
-		Name:               "object",
-		VersionID:          "version",
-		Metadata:           map[string]string{"x-amz-meta-keep": "updated"},
-		DeleteMetadataKeys: []string{"X-OpenStor-Internal-s3-event-hold-v1", "x-amz-object-lock-mode"},
-	}
-
+func TestFileInfoTupleLayoutStaysNineteenFieldsAndRejectsExtra(t *testing.T) {
+	fi := FileInfo{Volume: "bucket", Name: "object", VersionID: "version"}
 	raw, err := fi.MarshalMsg(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -237,44 +230,20 @@ func TestFileInfoMsgpackDeleteMetadataKeysRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if count != 20 {
-		t.Fatalf("FileInfo tuple field count = %d, want 20", count)
+	if count != 19 {
+		t.Fatalf("FileInfo tuple field count = %d, want 19", count)
 	}
-	if len(rest) == 0 {
-		t.Fatal("tuple count read consumed the complete message")
-	}
-	if fi.Msgsize() < len(raw) {
-		t.Fatalf("Msgsize() = %d, smaller than encoded message %d", fi.Msgsize(), len(raw))
-	}
-
 	var decoded FileInfo
 	left, err := decoded.UnmarshalMsg(raw)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(left) != 0 {
+		t.Fatalf("19-field decode = %v, left %d", err, len(left))
 	}
-	if len(left) != 0 {
-		t.Fatalf("UnmarshalMsg left %d bytes", len(left))
-	}
-	if len(decoded.DeleteMetadataKeys) != 2 || decoded.DeleteMetadataKeys[0] != fi.DeleteMetadataKeys[0] ||
-		decoded.DeleteMetadataKeys[1] != fi.DeleteMetadataKeys[1] {
-		t.Fatalf("DeleteMetadataKeys round-trip = %#v, want %#v", decoded.DeleteMetadataKeys, fi.DeleteMetadataKeys)
-	}
-	if decoded.Metadata["x-amz-meta-keep"] != "updated" {
-		t.Fatalf("Metadata round-trip = %#v", decoded.Metadata)
-	}
-
-	var encoded bytes.Buffer
-	if err = msgp.Encode(&encoded, &fi); err != nil {
-		t.Fatal(err)
-	}
-	if encoded.Len() != len(raw) {
-		t.Fatalf("Encode len = %d, MarshalMsg len = %d", encoded.Len(), len(raw))
-	}
-	var streamed FileInfo
-	if err = msgp.Decode(&encoded, &streamed); err != nil {
-		t.Fatal(err)
-	}
-	if len(streamed.DeleteMetadataKeys) != 2 || streamed.DeleteMetadataKeys[0] != fi.DeleteMetadataKeys[0] {
-		t.Fatalf("Encode/Decode DeleteMetadataKeys = %#v, want %#v", streamed.DeleteMetadataKeys, fi.DeleteMetadataKeys)
+	_ = rest
+	extra := msgp.AppendArrayHeader(nil, 20)
+	extra = append(extra, raw[1:]...)
+	extra = append(extra, 0xc0)
+	var rejected FileInfo
+	if _, err := rejected.UnmarshalMsg(extra); err == nil {
+		t.Fatal("20-field FileInfo tuple must fail closed")
 	}
 }

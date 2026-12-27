@@ -375,13 +375,13 @@ func (client *StorageRESTClient) RepairMetadata(ctx context.Context, volume, pat
 	return err
 }
 
-func (client *StorageRESTClient) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
+func (client *StorageRESTClient) UpdateMetadata(ctx context.Context, volume, path string, patch types.MetadataPatch) error {
 	values := make(url.Values)
 	values.Set(StorageRESTVolume, volume)
 	values.Set(StorageRESTFilePath, path)
 
 	var reader bytes.Buffer
-	if err := msgp.Encode(&reader, &fi); err != nil {
+	if err := msgp.Encode(&reader, &patch); err != nil {
 		return err
 	}
 

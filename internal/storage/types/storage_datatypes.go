@@ -112,7 +112,6 @@ type FileInfo struct {
 	Size                          int64
 	Mode                          uint32
 	Metadata                      map[string]string
-	DeleteMetadataKeys            []string
 	Parts                         []ObjectPartInfo
 	Erasure                       ErasureInfo
 	MarkDeleted                   bool

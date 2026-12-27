@@ -380,7 +380,7 @@ func (er *ErasureObjects) listPath(ctx context.Context, o metacache.ListPathOpti
 					for k, v := range meta {
 						fi.Metadata[k] = v
 					}
-					err := er.updateObjectMeta(ctx, types.OpenStorMetaBucket, o.ObjectPath(0), fi)
+					err := er.updateObjectMeta(ctx, types.OpenStorMetaBucket, o.ObjectPath(0), fi, nil)
 					if err == nil {
 						break
 					}

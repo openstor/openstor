@@ -852,14 +852,15 @@ func (s *XLStorage) writeTransitionMetadata(ctx context.Context, volume, object 
 }
 
 // Updates only metadata for a given version.
-func (s *XLStorage) UpdateMetadata(ctx context.Context, volume, path string, fi types.FileInfo) error {
+func (s *XLStorage) UpdateMetadata(ctx context.Context, volume, path string, patch types.MetadataPatch) error {
+	fi := patch.FileInfo
 	if err := types.ValidateStorageFileInfo(fi, false); err != nil {
 		return err
 	}
 	if !types.ValidStoragePath(path) {
 		return types.ErrFileAccessDenied
 	}
-	if len(fi.Metadata) == 0 && len(fi.DeleteMetadataKeys) == 0 && fi.ModTime.IsZero() {
+	if len(fi.Metadata) == 0 && len(patch.DeleteMetadataKeys) == 0 && fi.ModTime.IsZero() {
 		return types.ErrInvalidArgument
 	}
 
@@ -883,7 +884,7 @@ func (s *XLStorage) UpdateMetadata(ctx context.Context, volume, path string, fi 
 		return types.ErrFileCorrupt
 	}
 
-	if err = xlMeta.UpdateObjectVersion(fi); err != nil {
+	if err = xlMeta.UpdateObjectVersionWithDeletions(fi, patch.DeleteMetadataKeys); err != nil {
 		return err
 	}
 

@@ -470,7 +470,7 @@ func (d transitionFailCommitDisk) UpdateMetadata(ctx context.Context, volume, ob
 	if fi.TransitionStatus == lifecycle.TransitionComplete {
 		return types.ErrFaultyDisk
 	}
-	return d.StorageAPI.UpdateMetadata(ctx, volume, object, fi)
+	return d.StorageAPI.UpdateMetadata(ctx, volume, object, patch)
 }
 
 func (d transitionFailCommitDisk) DeleteVersion(ctx context.Context, volume, object string, fi types.FileInfo, force bool) error {
