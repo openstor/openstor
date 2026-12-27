@@ -799,13 +799,8 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 	defer api.Logger.AuditLog(ctx, w, r, api.mustGetClaimsFromToken(r))
 
 	objectAPI := api.ObjectAPI()
-	if objectAPI == nil {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrServerNotInitialized), r.URL)
-		return
-	}
-
-	if _, ok := crypto.IsRequested(r.Header); !objectAPI.IsEncryptionSupported() && ok {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrNotImplemented), r.URL)
+	if s3Err := validateObjectWriteLayer(r, objectAPI); s3Err != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
 
@@ -1092,12 +1087,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 	var objectEncryptionKey crypto.ObjectKey
 
 	// Check if bucket encryption is enabled
-	if _, err = api.Bucket.SSEConfig.Get(bucket); err == nil {
-		// This request header needs to be set prior to setting ObjectOptions
-		if !crypto.SSEC.IsRequested(r.Header) {
-			r.Header.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
-		}
-	}
+	api.applyBucketDefaultSSE(bucket, r.Header)
 
 	var opts types.ObjectOptions
 	opts, err = api.putOpts(ctx, r, bucket, object, metadata)
