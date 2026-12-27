@@ -176,7 +176,7 @@ func newMultiPoolReplicationTestFixture(t *testing.T, target *replicationFakeTar
 		t.Fatal(err)
 	}
 	f.sys = sys
-	roleARN := "arn:minio:replication::acct:" + f.dest
+	roleARN := "arn:openstor:replication::acct:" + f.dest
 	replicationXML := `<ReplicationConfiguration><Role>` + roleARN + `</Role><Rule><ID>r</ID><Status>Enabled</Status><Priority>1</Priority><DeleteMarkerReplication><Status>Disabled</Status></DeleteMarkerReplication><DeleteReplication><Status>Disabled</Status></DeleteReplication><Filter><Prefix></Prefix></Filter><Destination><Bucket>arn:aws:s3:::` + f.dest + `</Bucket></Destination></Rule></ReplicationConfiguration>`
 	meta := NewBucketMetadata(f.bucket)
 	meta.ReplicationConfigXML = []byte(replicationXML)
