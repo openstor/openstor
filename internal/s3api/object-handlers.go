@@ -3427,7 +3427,15 @@ func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, lockErr), r.URL)
 		return
 	}
-	defer unlock()
+	released := false
+	releaseLock := func() {
+		if released {
+			return
+		}
+		released = true
+		unlock()
+	}
+	defer releaseLock()
 	ctx = lockedCtx
 	getObjectInfo := func(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 		opts.NoLock = true
@@ -3468,6 +3476,9 @@ func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	// The metadata transaction is committed; drop its object write lock before
+	// synchronous metadata replication re-reads and updates the same object.
+	releaseLock()
 	if replicate {
 		api.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.MetadataReplicationType)
 	}
@@ -3609,7 +3620,15 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, lockErr), r.URL)
 		return
 	}
-	defer unlock()
+	released := false
+	releaseLock := func() {
+		if released {
+			return
+		}
+		released = true
+		unlock()
+	}
+	defer releaseLock()
 	ctx = lockedCtx
 
 	getObjectInfo := func(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
@@ -3706,6 +3725,9 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
+	// The metadata transaction is committed; drop its object write lock before
+	// synchronous metadata replication re-reads and updates the same object.
+	releaseLock()
 	if replicate {
 		api.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.MetadataReplicationType)
 	}
