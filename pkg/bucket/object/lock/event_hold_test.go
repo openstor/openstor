@@ -459,3 +459,17 @@ func TestEventHoldMalformedOffStateFailsClosed(t *testing.T) {
 		t.Fatalf("valid empty-duration explicit OFF state rejected: %v", err)
 	}
 }
+
+func TestEventHoldHeaderDurationScalarValidation(t *testing.T) {
+	if value, err := parseEventHoldDurationScalar([]string{" 5 "}); err != nil || value != 5 {
+		t.Fatalf("valid scalar = %d / %v", value, err)
+	}
+	if value, err := parseEventHoldDurationScalar([]string{"0"}); err != nil || value != 0 {
+		t.Fatalf("zero scalar = %d / %v", value, err)
+	}
+	for _, values := range [][]string{{}, {"1", "2"}, {"x"}, {"-1"}, {"1,2"}, {"18446744073709551616"}} {
+		if _, err := parseEventHoldDurationScalar(values); err != ErrInvalidEventHold {
+			t.Fatalf("invalid values %v err = %v", values, err)
+		}
+	}
+}
