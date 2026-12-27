@@ -1657,7 +1657,11 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-var errExtractResponseWritten = errors.New("object extract error response written")
+type extractResponseWrittenError string
+
+func (e extractResponseWrittenError) Error() string { return string(e) }
+
+const errExtractResponseWritten extractResponseWrittenError = "object extract error response written"
 
 // PutObjectExtractHandler - PUT Object extract is an extended API
 // based off from AWS Snowball feature to auto extract compressed

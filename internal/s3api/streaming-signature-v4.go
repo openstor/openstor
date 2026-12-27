@@ -258,19 +258,6 @@ func (s3 *Handler) newSignV4ChunkedReader(req *http.Request) (io.ReadCloser, API
 	return cr, ErrNone
 }
 
-var streamingChecksumAlgorithms = []checksum.Algorithm{
-	checksum.CRC32,
-	checksum.CRC32C,
-	checksum.CRC64NVME,
-	checksum.SHA1,
-	checksum.SHA256,
-	checksum.SHA512,
-	checksum.MD5,
-	checksum.XXHASH3,
-	checksum.XXHASH64,
-	checksum.XXHASH128,
-}
-
 func streamingTrailerChecksum(req *http.Request) (checksum.Algorithm, string, APIErrorCode) {
 	var declared []string
 	for _, value := range req.Header.Values(awsTrailerHeader) {
@@ -284,7 +271,7 @@ func streamingTrailerChecksum(req *http.Request) (checksum.Algorithm, string, AP
 	if len(declared) != 1 {
 		return checksum.AlgorithmNone, "", ErrInvalidRequest
 	}
-	for _, algorithm := range streamingChecksumAlgorithms {
+	for _, algorithm := range checksum.SupportedAlgorithms() {
 		if declared[0] != algorithm.Header() {
 			continue
 		}

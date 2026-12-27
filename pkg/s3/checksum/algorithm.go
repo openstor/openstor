@@ -34,6 +34,13 @@ const (
 	XXHASH128
 )
 
+// SupportedAlgorithms returns the supported protocol checksum algorithms in
+// deterministic order. Each call constructs a fresh slice so callers can never
+// observe or mutate shared package state.
+func SupportedAlgorithms() []Algorithm {
+	return []Algorithm{CRC32, CRC32C, CRC64NVME, SHA1, SHA256, SHA512, MD5, XXHASH3, XXHASH64, XXHASH128}
+}
+
 // New returns a new hash for a, or nil when a is not a supported algorithm.
 func (a Algorithm) New() hash.Hash {
 	switch a {

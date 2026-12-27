@@ -20,7 +20,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -843,9 +842,15 @@ func ParseObjectLockRequestHeadersAt(h http.Header, now time.Time) (ObjectRetent
 	return request, ValidateRetentionAt(&request, now)
 }
 
+// EventHoldError identifies a static event-hold validation failure.
+type EventHoldError string
+
+// Error returns the event-hold validation failure description.
+func (e EventHoldError) Error() string { return string(e) }
+
 // ErrEventHoldInvalidHeaders indicates an incomplete or conflicting Object Lock
 // request header set.
-var ErrEventHoldInvalidHeaders = errors.New("invalid object lock event hold headers")
+const ErrEventHoldInvalidHeaders EventHoldError = "invalid object lock event hold headers"
 
 // ParseObjectRetentionAt parses object retention XML at now.
 func ParseObjectRetentionAt(reader io.Reader, now time.Time) (*ObjectRetention, error) {

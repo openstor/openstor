@@ -25,13 +25,25 @@ import (
 	"path"
 )
 
-var (
+// AuthenticationError identifies a locked-batch authorization denial.
+type AuthenticationError string
+
+// Error returns the authorization failure description.
+func (e AuthenticationError) Error() string { return string(e) }
+
+// ConditionalAuthorizationAbortedError marks other entries in a suppressed batch.
+type ConditionalAuthorizationAbortedError string
+
+// Error returns the batch abort description.
+func (e ConditionalAuthorizationAbortedError) Error() string { return string(e) }
+
+const (
 	// ErrAuthentication reports an authorization denial from a locked
 	// conditional callback. Batch deletion must abort every entry on it.
-	ErrAuthentication = errors.New("Authentication failed, check your access credentials")
+	ErrAuthentication AuthenticationError = "Authentication failed, check your access credentials"
 	// ErrConditionalAuthorizationAborted marks other entries in a batch that
 	// was suppressed because one locked conditional authorization failed.
-	ErrConditionalAuthorizationAborted = errors.New("conditional batch authorization aborted")
+	ErrConditionalAuthorizationAborted ConditionalAuthorizationAbortedError = "conditional batch authorization aborted"
 )
 
 // IsConditionalAuthorizationError reports whether err is a batch-wide

@@ -5,7 +5,6 @@ package s3api
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -629,4 +628,8 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 	return response, nil
 }
 
-var errObjectAttributesChecksumMismatch = errors.New("checksum metadata does not match part checksum state")
+type objectAttributesChecksumMismatchError string
+
+func (e objectAttributesChecksumMismatchError) Error() string { return string(e) }
+
+const errObjectAttributesChecksumMismatch objectAttributesChecksumMismatchError = "checksum metadata does not match part checksum state"

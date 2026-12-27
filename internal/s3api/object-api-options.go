@@ -78,17 +78,29 @@ var openstorSourceHeaderKeys = []string{
 	xhttp.OpenStorSourceUploadIdentity,
 }
 
-// openstorReplicationStateHeaderKeys are the bounded authoritative fields that
-// may only be accepted from an authenticated replication request carrying
-// s3:ReplicateObject. Keeping them separate lets ordinary transition headers
-// retain their existing authorization contract while replication-only state
-// fails closed without the explicit replication request marker.
-var openstorReplicationStateHeaderKeys = []string{
-	xhttp.OpenStorSourceVersionID,
-	xhttp.OpenStorSourceChecksumAlgorithm,
-	xhttp.OpenStorSourceChecksumType,
-	xhttp.OpenStorSourceEventHold,
-	xhttp.OpenStorSourceUploadIdentity,
+// isOpenStorReplicationStateHeader reports whether key is one of the bounded
+// authoritative replication-state headers that may only be accepted from an
+// authenticated replication request carrying s3:ReplicateObject.
+func isOpenStorReplicationStateHeader(key string) bool {
+	switch strings.ToLower(key) {
+	case strings.ToLower(xhttp.OpenStorSourceVersionID),
+		strings.ToLower(xhttp.OpenStorSourceChecksumAlgorithm),
+		strings.ToLower(xhttp.OpenStorSourceChecksumType),
+		strings.ToLower(xhttp.OpenStorSourceEventHold),
+		strings.ToLower(xhttp.OpenStorSourceUploadIdentity):
+		return true
+	default:
+		return false
+	}
+}
+
+func hasAnyOpenStorReplicationStateHeader(h http.Header) bool {
+	for key := range h {
+		if isOpenStorReplicationStateHeader(key) {
+			return true
+		}
+	}
+	return false
 }
 
 const (
@@ -159,7 +171,7 @@ func (s3 *Handler) enforceSourceHeaderIAM(ctx context.Context, r *http.Request, 
 	if !s3.hasAnyOpenStorSourceHeader(r.Header) {
 		return nil
 	}
-	if hasAnyHeaderFold(r.Header, openstorReplicationStateHeaderKeys) {
+	if hasAnyOpenStorReplicationStateHeader(r.Header) {
 		if !hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest) {
 			return errAccessDeniedReplicationHeader
 		}
@@ -229,17 +241,6 @@ func (s3 *Handler) enforceReplicationMutationIAM(ctx context.Context, r *http.Re
 	return nil
 }
 
-func hasAnyHeaderFold(h http.Header, keys []string) bool {
-	for key := range h {
-		for _, candidate := range keys {
-			if strings.EqualFold(key, candidate) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func hasHeaderPresenceFold(h http.Header, key string) bool {
 	for candidate := range h {
 		if strings.EqualFold(candidate, key) {
@@ -271,7 +272,7 @@ func (state replicationSourceState) SourceMTimeZero() bool { return state.Source
 
 func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSourceState, APIErrorCode) {
 	var state replicationSourceState
-	hasStateHeader := hasAnyHeaderFold(r.Header, openstorReplicationStateHeaderKeys)
+	hasStateHeader := hasAnyOpenStorReplicationStateHeader(r.Header)
 	hasReplicationRequest := hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest)
 	if !hasStateHeader && !hasReplicationRequest {
 		return state, ErrNone

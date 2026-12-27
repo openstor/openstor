@@ -42,7 +42,11 @@ type fsCompletionMarker struct {
 	UploadID string `json:"uploadId"`
 }
 
-var errFSCompletionPending = errors.New("object completion publication is in progress")
+type fsCompletionPendingError string
+
+func (e fsCompletionPendingError) Error() string { return string(e) }
+
+const errFSCompletionPending fsCompletionPendingError = "object completion publication is in progress"
 
 func (m fsMetaV1) completionState() (string, error) {
 	if m.Completion == nil {

@@ -39,7 +39,7 @@ func checksumDigestHeaders(headers http.Header) (map[checksum.Algorithm][]string
 			continue
 		}
 		matched := false
-		for _, algorithm := range streamingChecksumAlgorithms {
+		for _, algorithm := range checksum.SupportedAlgorithms() {
 			if lower == algorithm.Header() {
 				values[algorithm] = append(values[algorithm], checksumHeaderValues(headers, name)...)
 				matched = true
@@ -188,7 +188,7 @@ func parseObjectChecksumSelectionForMultipart(r *http.Request, state *checksum.P
 			return selection, ErrInvalidRequest
 		}
 		matched := false
-		for _, algorithm := range streamingChecksumAlgorithms {
+		for _, algorithm := range checksum.SupportedAlgorithms() {
 			if declared[0] == algorithm.Header() {
 				if (selected || state != nil) && algorithm != selection.algorithm {
 					return selection, ErrInvalidRequest

@@ -112,10 +112,19 @@ var (
 	ErrObjectLockInvalidHeaders = errors.New("x-amz-object-lock-retain-until-date and x-amz-object-lock-mode must both be supplied")
 	// ErrMalformedXML - generic error indicating malformed XML
 	ErrMalformedXML = errors.New("the XML you provided was not well-formed or did not validate against our published schema")
+)
+
+// LockError identifies a static Object Lock validation or protection failure.
+type LockError string
+
+// Error returns the Object Lock failure description.
+func (e LockError) Error() string { return string(e) }
+
+const (
 	// ErrInvalidEventHold - indicates invalid event-hold state, duration, or transition.
-	ErrInvalidEventHold = errors.New("invalid object lock event hold configuration")
+	ErrInvalidEventHold LockError = "invalid object lock event hold configuration"
 	// ErrObjectLocked - indicates a protected object cannot be changed.
-	ErrObjectLocked = errors.New("object is WORM protected and cannot be overwritten")
+	ErrObjectLocked LockError = "object is WORM protected and cannot be overwritten"
 )
 
 const (
