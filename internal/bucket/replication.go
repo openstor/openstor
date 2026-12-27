@@ -545,7 +545,7 @@ func getReplicationAction(oi1 types.ObjectInfo, oi2 openstor.ObjectInfo) replica
 		oi1.VersionID != oi2.VersionID ||
 		oi1.Size != oi2.Size ||
 		oi1.DeleteMarker != oi2.IsDeleteMarker ||
-		oi1.ModTime.Unix() != oi2.LastModified.Unix() {
+		!destinationModTimeEqual(oi2, oi1.ModTime) {
 		return replicateAll
 	}
 	plan, err := buildReplicationPlan(oi1)
@@ -671,6 +671,13 @@ func (s *Sys) ReplicateObject(ctx context.Context, ri types.ReplicateObjectInfo,
 	objInfo := ri.ObjectInfo
 	bucket := objInfo.Bucket
 	object := objInfo.Name
+	releaseReplication, lockErr := s.acquireReplicationSerialization(ctx, bucket, object, objInfo.VersionID)
+	if lockErr != nil {
+		s.emitEvent(ctx, event.ObjectReplicationNotTracked, bucket, objInfo)
+		s.deps.logger().LogIf(ctx, fmt.Errorf("Replication cancelled before source snapshot %s/%s(%s): %w", bucket, object, objInfo.VersionID, lockErr))
+		return
+	}
+	defer releaseReplication()
 
 	cfg, err := s.GetReplicationConfig(ctx, bucket)
 	if err != nil {

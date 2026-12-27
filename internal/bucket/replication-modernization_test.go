@@ -476,7 +476,9 @@ func (f *replicationFakeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request
 			}
 		}
 		if corruptMtime {
-			headers.Set("Last-Modified", time.Now().UTC().Add(72*time.Hour).Format(http.TimeFormat))
+			corruptTime := time.Now().UTC().Add(72 * time.Hour)
+			headers.Set("Last-Modified", corruptTime.Format(http.TimeFormat))
+			headers.Set(xhttp.OpenStorReplicationMTime, corruptTime.Format(time.RFC3339Nano))
 		}
 		if corruptIdentity {
 			headers.Set(xhttp.OpenStorReplicationUploadIdentityFingerprint, "corrupt-identity")
@@ -911,6 +913,7 @@ func applyFakeReplicationMetadata(headers http.Header, req *http.Request, size i
 	if mtime := req.Header.Get("X-OpenStor-Source-Mtime"); mtime != "" {
 		if parsed, err := time.Parse(time.RFC3339Nano, mtime); err == nil {
 			headers.Set("Last-Modified", parsed.UTC().Format(http.TimeFormat))
+			headers.Set(xhttp.OpenStorReplicationMTime, parsed.UTC().Format(time.RFC3339Nano))
 		}
 	}
 	if contentLength >= 0 {

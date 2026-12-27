@@ -96,6 +96,8 @@ type Sys struct {
 	Expiry               *ExpiryState
 	Transition           *TransitionState
 	TransitionConcurrent int
+
+	replicationLocks replicationSerializationState
 }
 
 func NewSys(ctx context.Context, deps Deps) (*Sys, error) {

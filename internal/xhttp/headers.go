@@ -175,6 +175,7 @@ const (
 	// canonical fingerprints; internal metadata keys are never emitted.
 	OpenStorReplicationPartStateFingerprint      = "X-OpenStor-Replication-Part-State-Fingerprint"
 	OpenStorReplicationUploadIdentityFingerprint = "X-OpenStor-Replication-Upload-Identity-Fingerprint"
+	OpenStorReplicationMTime                     = "X-OpenStor-Replication-MTime"
 )
 
 // Common http query params S3 API

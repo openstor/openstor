@@ -3,12 +3,17 @@ package bucket
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -506,6 +511,28 @@ func uploadInfoChecksumMatches(info openstorgo.UploadInfo, source checksum.Check
 	return info.ChecksumMode == "" || strings.EqualFold(info.ChecksumMode, source.Type.String())
 }
 
+func destinationModTime(dest openstorgo.ObjectInfo) (time.Time, bool) {
+	if raw, ok := destinationRawMetadataValue(dest, xhttp.OpenStorReplicationMTime); ok {
+		parsed, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return time.Time{}, false
+		}
+		return parsed.UTC(), true
+	}
+	if dest.LastModified.IsZero() {
+		return time.Time{}, false
+	}
+	return dest.LastModified.UTC(), true
+}
+
+func destinationModTimeEqual(dest openstorgo.ObjectInfo, source time.Time) bool {
+	destTime, ok := destinationModTime(dest)
+	if !ok {
+		return source.IsZero()
+	}
+	return destTime.Equal(source)
+}
+
 func verifyReplicatedDestination(ctx context.Context, tgt *TargetClient, dest replication.Destination, object string, sourceInfo types.ObjectInfo, plan *replicationPlan, metadataOnly bool) error {
 	if tgt == nil || tgt.Client == nil {
 		return errors.New("replication target client is unavailable")
@@ -527,7 +554,7 @@ func verifyReplicatedDestination(ctx context.Context, tgt *TargetClient, dest re
 	if destInfo.VersionID != sourceInfo.VersionID {
 		return fmt.Errorf("destination version %q does not match source %q", destInfo.VersionID, sourceInfo.VersionID)
 	}
-	if !sourceInfo.ModTime.IsZero() && destInfo.LastModified.Unix() != sourceInfo.ModTime.Unix() {
+	if !sourceInfo.ModTime.IsZero() && !destinationModTimeEqual(destInfo, sourceInfo.ModTime) {
 		return fmt.Errorf("destination mtime %s does not match source %s", destInfo.LastModified, sourceInfo.ModTime)
 	}
 	if _, encrypted := crypto.IsEncrypted(sourceInfo.UserDefined); !encrypted && plan.actualSize >= 0 && destInfo.Size != plan.actualSize {
@@ -560,6 +587,74 @@ func verifyReplicatedDestination(ctx context.Context, tgt *TargetClient, dest re
 	return nil
 }
 
+func canonicalReplicationTags(raw string) string {
+	if raw == "" {
+		return "{}"
+	}
+	parsed, err := tags.ParseObjectTags(raw)
+	if err != nil {
+		return "raw:" + raw
+	}
+	encoded, err := json.Marshal(parsed.ToMap())
+	if err != nil {
+		return "raw:" + raw
+	}
+	return string(encoded)
+}
+
+func canonicalReplicationMetadata(info types.ObjectInfo) (map[string]string, error) {
+	canonical := make(map[string]string, len(info.UserDefined))
+	for key, value := range info.UserDefined {
+		lower := strings.ToLower(key)
+		switch lower {
+		case strings.ToLower(xhttp.AmzBucketReplicationStatus), strings.ToLower(xhttp.AmzObjectTagging):
+			continue
+		case strings.ToLower(objectlock.EventHoldMetadataKey):
+			state, err := objectlock.DecodeEventHoldState(value)
+			if err != nil {
+				return nil, fmt.Errorf("invalid event-hold metadata: %w", err)
+			}
+			encoded, err := state.Encode()
+			if err != nil {
+				return nil, err
+			}
+			value = encoded
+		case strings.ToLower(checksum.ChecksumMetadataKey):
+			decoded, err := checksum.DecodeChecksumMetadata(value)
+			if err != nil {
+				return nil, fmt.Errorf("invalid checksum metadata: %w", err)
+			}
+			encoded, err := checksum.EncodeChecksumMetadata(decoded)
+			if err != nil {
+				return nil, err
+			}
+			value = encoded
+		case strings.ToLower(checksum.PartStateMetadataKey):
+			decoded, err := checksum.DecodePartState(value)
+			if err != nil {
+				return nil, fmt.Errorf("invalid part state metadata: %w", err)
+			}
+			encoded, err := checksum.EncodePartState(decoded)
+			if err != nil {
+				return nil, err
+			}
+			value = encoded
+		case strings.ToLower(checksum.UploadIdentityMetadataKey):
+			decoded, err := checksum.DecodeUploadIdentity(value)
+			if err != nil {
+				return nil, fmt.Errorf("invalid upload identity metadata: %w", err)
+			}
+			encoded, err := checksum.EncodeUploadIdentity(decoded)
+			if err != nil {
+				return nil, err
+			}
+			value = encoded
+		}
+		canonical[lower] = value
+	}
+	return canonical, nil
+}
+
 func replicationSnapshotMatches(current, snapshot types.ObjectInfo) error {
 	if current.ETag != snapshot.ETag {
 		return fmt.Errorf("source etag changed from %q to %q", snapshot.ETag, current.ETag)
@@ -570,31 +665,49 @@ func replicationSnapshotMatches(current, snapshot types.ObjectInfo) error {
 	if current.VersionID != snapshot.VersionID {
 		return fmt.Errorf("source version changed from %q to %q", snapshot.VersionID, current.VersionID)
 	}
-	snapshotIdentity := lookupMetadataValue(snapshot.UserDefined, checksum.UploadIdentityMetadataKey)
-	currentIdentity := lookupMetadataValue(current.UserDefined, checksum.UploadIdentityMetadataKey)
-	if (snapshotIdentity == "") != (currentIdentity == "") {
-		return errors.New("source upload identity presence changed")
+	if current.Size != snapshot.Size || current.DeleteMarker != snapshot.DeleteMarker {
+		return errors.New("source object identity changed during replication")
 	}
-	if snapshotIdentity != "" {
-		snapshotDecoded, err := checksum.DecodeUploadIdentity(snapshotIdentity)
-		if err != nil {
-			return fmt.Errorf("invalid replicated source upload identity: %w", err)
+	if current.ContentType != snapshot.ContentType || current.ContentEncoding != snapshot.ContentEncoding {
+		return errors.New("source content headers changed during replication")
+	}
+	if !current.Expires.Equal(snapshot.Expires) || current.StorageClass != snapshot.StorageClass ||
+		current.TransitionStatus != snapshot.TransitionStatus || current.IsDir != snapshot.IsDir {
+		return errors.New("source object metadata changed during replication")
+	}
+	if canonicalReplicationTags(current.UserTags) != canonicalReplicationTags(snapshot.UserTags) {
+		return errors.New("source tags changed during replication")
+	}
+	if !slices.Equal(current.Parts, snapshot.Parts) {
+		return errors.New("source part list changed during replication")
+	}
+	currentMetadata, err := canonicalReplicationMetadata(current)
+	if err != nil {
+		return fmt.Errorf("invalid current source replication metadata: %w", err)
+	}
+	snapshotMetadata, err := canonicalReplicationMetadata(snapshot)
+	if err != nil {
+		return fmt.Errorf("invalid snapshot source replication metadata: %w", err)
+	}
+	if !maps.Equal(currentMetadata, snapshotMetadata) {
+		keys := map[string]struct{}{}
+		for key := range currentMetadata {
+			keys[key] = struct{}{}
 		}
-		currentDecoded, err := checksum.DecodeUploadIdentity(currentIdentity)
-		if err != nil {
-			return fmt.Errorf("invalid current source upload identity: %w", err)
+		for key := range snapshotMetadata {
+			keys[key] = struct{}{}
 		}
-		snapshotFingerprint, err := checksum.UploadIdentityFingerprint(&snapshotDecoded)
-		if err != nil {
-			return err
+		ordered := make([]string, 0, len(keys))
+		for key := range keys {
+			ordered = append(ordered, key)
 		}
-		currentFingerprint, err := checksum.UploadIdentityFingerprint(&currentDecoded)
-		if err != nil {
-			return err
+		sort.Strings(ordered)
+		for _, key := range ordered {
+			if currentMetadata[key] != snapshotMetadata[key] {
+				return fmt.Errorf("source replication metadata key %q changed during replication", key)
+			}
 		}
-		if snapshotFingerprint != currentFingerprint {
-			return errors.New("source upload identity changed during replication")
-		}
+		return errors.New("source replication metadata changed during replication")
 	}
 	return nil
 }

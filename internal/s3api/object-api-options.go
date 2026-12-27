@@ -630,6 +630,9 @@ func (s3 *Handler) setReplicationMetadataHeaders(header http.Header, objInfo typ
 	}
 	header.Set(xhttp.OpenStorReplicationPartStateFingerprint, partFingerprint)
 	header.Set(xhttp.OpenStorReplicationUploadIdentityFingerprint, identityFingerprint)
+	if !objInfo.ModTime.IsZero() {
+		header.Set(xhttp.OpenStorReplicationMTime, objInfo.ModTime.UTC().Format(time.RFC3339Nano))
+	}
 	return ErrNone
 }
 
