@@ -69,14 +69,10 @@ func objectLockSecurityRetentionRequest(t *testing.T, bucket, object, versionID,
 func objectLockSecurityPut(t *testing.T, obj types.ObjectLayer, bucket, key string, metadata map[string]string) types.ObjectInfo {
 	t.Helper()
 	_, versioned := obj.(*xl.ErasureServerPools)
-	info, err := obj.PutObject(context.Background(), bucket, key, ifMatchBackendReader(t, "locked data"), types.ObjectOptions{
+	return putTestObjectSuccess(t, obj, bucket, key, []byte("locked data"), types.ObjectOptions{
 		Versioned:   versioned,
 		UserDefined: metadata,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return info
 }
 
 func objectLockSecurityGet(t *testing.T, obj types.ObjectLayer, bucket, key, versionID string) types.ObjectInfo {

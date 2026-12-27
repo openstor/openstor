@@ -341,9 +341,7 @@ func TestGetObjectAttributesNoAdditionalChecksum(t *testing.T) {
 		ctx := context.Background()
 		key := "attributes-legacy"
 		payload := []byte("legacy-without-checksum")
-		if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{}); err != nil {
-			t.Fatal(err)
-		}
+		_ = putTestObjectSuccess(t, obj, bucket, key, payload, types.ObjectOptions{})
 		info, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)

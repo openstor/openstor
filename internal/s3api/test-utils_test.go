@@ -222,6 +222,15 @@ func mustGetPutObjReader(t TestErrHandler, data io.Reader, size int64, md5hex, s
 	return types.NewPutObjReader(hr)
 }
 
+func putTestObjectSuccess(t testing.TB, obj types.ObjectLayer, bucket, key string, payload []byte, opts types.ObjectOptions) types.ObjectInfo {
+	t.Helper()
+	info, err := obj.PutObject(context.Background(), bucket, key, mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), opts)
+	if err != nil {
+		t.Fatalf("PutObject %s/%s: %v", bucket, key, err)
+	}
+	return info
+}
+
 func mustGetMultipartPutObjReader(t TestErrHandler, partNumber int, data io.Reader, size int64, md5hex, sha256hex string, extraFinalize func(map[string]string) error) *types.PutObjReader {
 	t.Helper()
 	hasher := checksum.CRC64NVME.New()

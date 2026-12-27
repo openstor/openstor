@@ -3,7 +3,6 @@
 package s3api
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -66,10 +65,7 @@ func TestAPIUnsupportedObjectWriteConditions(t *testing.T) {
 func testAPIUnsupportedObjectWriteConditions(obj types.ObjectLayer, instance, bucket string, router http.Handler, credentials auth.Credentials, t *testing.T) {
 	ctx := context.Background()
 	data := []byte("preserve this object")
-	info, err := obj.PutObject(ctx, bucket, "original", mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	info := putTestObjectSuccess(t, obj, bucket, "original", data, types.ObjectOptions{})
 	for _, header := range []string{"If-Match", "If-None-Match"} {
 		for _, operation := range []struct {
 			name, method, url string

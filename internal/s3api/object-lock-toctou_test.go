@@ -365,9 +365,7 @@ func TestObjectLockTOCTOUOverwriteAndDelete(t *testing.T) {
 		for _, kind := range []string{"compliance", "legal-hold", "event-hold"} {
 			t.Run("delete/"+kind, func(t *testing.T) {
 				key := "delete-" + kind + "-" + strings.ToLower(backend)
-				if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader("original-body"), int64(len("original-body")), "", ""), types.ObjectOptions{}); err != nil {
-					t.Fatal(err)
-				}
+				_ = putTestObjectSuccess(t, obj, bucket, key, []byte("original-body"), types.ObjectOptions{})
 				pause := newTOCTOUPause()
 				layer := &toctouBarrierLayer{ObjectLayer: obj, deleteOne: pause}
 				setObjectLayer(layer)
@@ -390,9 +388,7 @@ func TestObjectLockTOCTOUOverwriteAndDelete(t *testing.T) {
 			protectedKey := "bulk-protected-" + strings.ToLower(backend)
 			otherKey := "bulk-other-" + strings.ToLower(backend)
 			for _, key := range []string{protectedKey, otherKey} {
-				if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader("original-body"), int64(len("original-body")), "", ""), types.ObjectOptions{}); err != nil {
-					t.Fatal(err)
-				}
+				_ = putTestObjectSuccess(t, obj, bucket, key, []byte("original-body"), types.ObjectOptions{})
 			}
 			pause := newTOCTOUPause()
 			layer := &toctouBarrierLayer{ObjectLayer: obj, deleteMany: pause}
@@ -440,9 +436,7 @@ func TestObjectLockTOCTOUOverwriteAndDelete(t *testing.T) {
 
 		t.Run("governance-bypass-under-lock", func(t *testing.T) {
 			key := "governance-bypass-" + strings.ToLower(backend)
-			if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader("original-body"), int64(len("original-body")), "", ""), types.ObjectOptions{}); err != nil {
-				t.Fatal(err)
-			}
+			_ = putTestObjectSuccess(t, obj, bucket, key, []byte("original-body"), types.ObjectOptions{})
 			pause := newTOCTOUPause()
 			layer := &toctouBarrierLayer{ObjectLayer: obj, put: pause}
 			setObjectLayer(layer)
@@ -465,9 +459,7 @@ func TestObjectLockTOCTOUOverwriteAndDelete(t *testing.T) {
 
 		t.Run("governance-bypass-denied-under-lock", func(t *testing.T) {
 			key := "governance-denied-" + strings.ToLower(backend)
-			if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader("original-body"), int64(len("original-body")), "", ""), types.ObjectOptions{}); err != nil {
-				t.Fatal(err)
-			}
+			_ = putTestObjectSuccess(t, obj, bucket, key, []byte("original-body"), types.ObjectOptions{})
 			user := objectLockSecurityUser(t, obj, "deny-bypass-"+strings.ToLower(backend), bucket, "s3:PutObject", "s3:GetObject")
 			pause := newTOCTOUPause()
 			layer := &toctouBarrierLayer{ObjectLayer: obj, put: pause}
@@ -492,9 +484,7 @@ func TestObjectLockTOCTOUOverwriteAndDelete(t *testing.T) {
 			protectedKey := "bulk-governance-protected-" + strings.ToLower(backend)
 			otherKey := "bulk-governance-other-" + strings.ToLower(backend)
 			for _, key := range []string{protectedKey, otherKey} {
-				if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, strings.NewReader("original-body"), int64(len("original-body")), "", ""), types.ObjectOptions{}); err != nil {
-					t.Fatal(err)
-				}
+				_ = putTestObjectSuccess(t, obj, bucket, key, []byte("original-body"), types.ObjectOptions{})
 			}
 			user := objectLockSecurityUser(t, obj, "deny-bulk-bypass-"+strings.ToLower(backend), bucket, "s3:DeleteObject")
 			pause := newTOCTOUPause()

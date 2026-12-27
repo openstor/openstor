@@ -39,9 +39,7 @@ func (o *logicalSizeObjectLayer) GetObjectNInfo(ctx context.Context, bucket, obj
 
 func putSizeTestObject(t *testing.T, obj types.ObjectLayer, bucket, object string, body []byte) {
 	t.Helper()
-	if _, err := obj.PutObject(context.Background(), bucket, object, mustGetPutObjReader(t, bytes.NewReader(body), int64(len(body)), "", ""), types.ObjectOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	_ = putTestObjectSuccess(t, obj, bucket, object, body, types.ObjectOptions{})
 }
 
 func makeSizeTestBucket(t *testing.T, obj types.ObjectLayer, bucket string) {

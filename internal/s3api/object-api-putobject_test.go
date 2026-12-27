@@ -330,11 +330,7 @@ func testObjectAPIPutObjectStaleFiles(obj types.ObjectLayer, instanceType string
 
 	data := []byte("hello, world")
 	// Create object.
-	_, err = obj.PutObject(context.Background(), bucket, object, mustGetPutObjReader(t, bytes.NewReader(data), int64(len(data)), "", ""), types.ObjectOptions{})
-	if err != nil {
-		// Failed to create object, abort.
-		t.Fatalf("%s : %s", instanceType, err.Error())
-	}
+	_ = putTestObjectSuccess(t, obj, bucket, object, data, types.ObjectOptions{})
 
 	for _, disk := range disks {
 		tmpMetaDir := path.Join(disk, types.OpenStorMetaTmpBucket)
