@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/dustin/go-humanize v1.1.0
 	github.com/google/uuid v1.6.0
-	github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261225191628-7043a44c1237
+	github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261226231546-6b660419d02c
 )
 
 require (
