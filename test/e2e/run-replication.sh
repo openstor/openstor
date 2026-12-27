@@ -273,17 +273,22 @@ if target_event.is_file():
             errors.append(f"target OFF minus source OFF is only {(target_off - source_off).total_seconds()}s, not controlled delay evidence")
         if target_off <= target_on:
             errors.append(f"target OFF retain-until {target_off.isoformat()} is not after target ON retain-until {target_on.isoformat()}")
-    if details.get("controlledDelayMs", 0) < 1000:
-        errors.append(f"event release controlledDelayMs is too small: {details.get('controlledDelayMs')}")
+    if details.get("controlledDelayMs") != 3000:
+        errors.append(f"event release controlledDelayMs must be exact 3000, got {details.get('controlledDelayMs')!r}")
     if details.get("delayLogObserved") is not True:
         errors.append("event release did not record observed proxy DELAY log")
     if details.get("targetOffRetainedOnReread") is not True:
         errors.append("event release idempotent reread was not recorded")
+    if details.get("destinationTimeRelease") is not True:
+        errors.append("event release did not record destination-time release")
 proxy_text = proxy_log.read_text() if proxy_log.is_file() else ""
 if "FAULT" not in proxy_text:
     errors.append("fault proxy did not inject a replication transfer fault")
-if "DELAY ms=" not in proxy_text:
+delay_lines = [line for line in proxy_text.splitlines() if line.startswith("DELAY ms=")]
+if not delay_lines:
     errors.append("fault proxy did not inject the controlled event-release delay")
+elif len(delay_lines) != 1 or not delay_lines[0].startswith("DELAY ms=3000 bytes="):
+    errors.append(f"event release DELAY log was not exactly one DELAY ms=3000 bytes=<n> record: {delay_lines!r}")
 tags = sorted({tag for run in runs for scenario in run.get("scenarios", []) if scenario.get("status") == "passed" for tag in scenario.get("tags", [])})
 required_tags = [
     "replication-source-large-multipart",
