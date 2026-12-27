@@ -222,6 +222,19 @@ func mustGetPutObjReader(t TestErrHandler, data io.Reader, size int64, md5hex, s
 	return types.NewPutObjReader(hr)
 }
 
+func initiateMultipartWithFirstPart(t testing.TB, obj types.ObjectLayer, bucket, object string, payload []byte) (types.MultipartInitiation, types.PartInfo) {
+	t.Helper()
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucket, object, types.ObjectOptions{})
+	if err != nil {
+		t.Fatalf("NewMultipartUpload %s/%s: %v", bucket, object, err)
+	}
+	part, err := obj.PutObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, mustGetMultipartPutObjReader(t, 1, bytes.NewReader(payload), int64(len(payload)), "", "", nil), types.ObjectOptions{})
+	if err != nil {
+		t.Fatalf("PutObjectPart %s/%s: %v", bucket, object, err)
+	}
+	return initiation, part
+}
+
 func putTestObjectSuccess(t testing.TB, obj types.ObjectLayer, bucket, key string, payload []byte, opts types.ObjectOptions) types.ObjectInfo {
 	t.Helper()
 	info, err := obj.PutObject(context.Background(), bucket, key, mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), opts)

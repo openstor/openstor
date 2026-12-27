@@ -419,14 +419,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 		t.Run(backend+"/multipart", func(t *testing.T) {
 			const key = "multipart-match"
 			old := put(key, "current destination", "")
-			upload, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			part, err := obj.PutObjectPart(ctx, bucket, key, upload.UploadID, 1, mustGetMultipartPutObjReader(t, 1, strings.NewReader("multipart new"), 13, "", "", nil), types.ObjectOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			upload, part := initiateMultipartWithFirstPart(t, obj, bucket, key, []byte("multipart new"))
 			payload := fmt.Sprintf(`<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"%s"</ETag><ChecksumCRC64NVME>%s</ChecksumCRC64NVME></Part></CompleteMultipartUpload>`, part.ETag, part.Checksum)
 			url := getCompleteMultipartUploadURL("http://openstor.test", bucket, key, upload.UploadID)
 			for _, match := range []string{part.ETag, old.ETag} {
