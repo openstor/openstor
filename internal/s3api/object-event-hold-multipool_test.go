@@ -403,3 +403,122 @@ func TestEventHoldRetentionRevalidatesPoolAfterMigration(t *testing.T) {
 		t.Fatalf("pool1 object unexpectedly present after migration: %v", err)
 	}
 }
+
+type migratePoolFailureLayer struct {
+	types.ObjectLayer
+	migrate          func() error
+	migrateErr       error
+	once             sync.Once
+	newLockCalls     atomic.Int32
+	metadataWrites   atomic.Int32
+	revalidateCalls  atomic.Int32
+	forcePoolChanged bool
+}
+
+func (l *migratePoolFailureLayer) NewObjectNSLock(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectNSLock, error) {
+	lock, err := l.ObjectLayer.NewObjectNSLock(ctx, bucket, object, opts)
+	if err != nil {
+		return nil, err
+	}
+	l.newLockCalls.Add(1)
+	l.once.Do(func() {
+		l.migrateErr = l.migrate()
+	})
+	if l.migrateErr != nil {
+		return nil, l.migrateErr
+	}
+	if l.forcePoolChanged {
+		return &alwaysPoolChangedLock{ObjectNSLock: lock, calls: &l.revalidateCalls}, nil
+	}
+	return lock, nil
+}
+
+func (l *migratePoolFailureLayer) PutObjectMetadata(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+	l.metadataWrites.Add(1)
+	return l.ObjectLayer.PutObjectMetadata(ctx, bucket, object, opts)
+}
+
+type alwaysPoolChangedLock struct {
+	types.ObjectNSLock
+	calls *atomic.Int32
+}
+
+func (l *alwaysPoolChangedLock) Revalidate(ctx context.Context) error {
+	l.calls.Add(1)
+	return types.ErrObjectLockPoolChanged
+}
+
+func TestEventHoldRetentionMigrationFailurePaths(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-pool erasure fixture")
+	}
+	body := `<Retention><Mode>GOVERNANCE</Mode><EventHold>ON</EventHold><EventHoldDuration><Days>5</Days></EventHoldDuration></Retention>`
+	run := func(t *testing.T, layer *migratePoolFailureLayer, obj types.ObjectLayer, bucket, key string) *httptest.ResponseRecorder {
+		api := testHandlerWithObjectAPI(func() types.ObjectLayer { return layer })
+		request := multipoolRetentionRequest(t, http.MethodPut, bucket, key, "", body, serverState.activeCred, nil)
+		response := httptest.NewRecorder()
+		api.PutObjectRetentionHandler(response, request)
+		return response
+	}
+
+	t.Run("disappearance-no-recreate", func(t *testing.T) {
+		obj, pools, _, _ := openMultiPoolDeleteFixture(t, nil)
+		ctx := context.Background()
+		bucket := "event-hold-multipool-disappear"
+		setupMultiPoolEventHoldBucket(t, obj, bucket)
+		key := "disappearing-object"
+		seedPoolEventHoldObject(t, pools, 1, bucket, key, 3)
+		layer := &migratePoolFailureLayer{ObjectLayer: obj}
+		layer.migrate = func() error {
+			_, err := pools.ServerPools[1].DeleteObject(ctx, bucket, key, types.ObjectOptions{})
+			return err
+		}
+		response := run(t, layer, obj, bucket, key)
+		if response.Code == http.StatusNoContent || response.Code < http.StatusBadRequest {
+			t.Fatalf("disappeared object retention update unexpectedly succeeded: %d: %s", response.Code, response.Body.String())
+		}
+		if got := layer.metadataWrites.Load(); got != 0 {
+			t.Fatalf("disappeared object retention attempted %d metadata writes", got)
+		}
+		for _, idx := range []int{0, 1} {
+			if _, err := pools.ServerPools[idx].GetObjectInfo(ctx, bucket, key, types.ObjectOptions{}); !types.IsErrObjectNotFound(err) {
+				t.Fatalf("pool %d object exists after disappearance: %v", idx, err)
+			}
+		}
+	})
+
+	t.Run("retry-exhaustion", func(t *testing.T) {
+		obj, pools, _, _ := openMultiPoolDeleteFixture(t, nil)
+		ctx := context.Background()
+		bucket := "event-hold-multipool-retry-exhaustion"
+		setupMultiPoolEventHoldBucket(t, obj, bucket)
+		key := "retry-exhausted-object"
+		seedPoolEventHoldObject(t, pools, 1, bucket, key, 3)
+		layer := &migratePoolFailureLayer{ObjectLayer: obj, forcePoolChanged: true}
+		layer.migrate = func() error { return nil }
+		response := run(t, layer, obj, bucket, key)
+		if response.Code == http.StatusNoContent || response.Code < http.StatusBadRequest {
+			t.Fatalf("retry-exhausted retention update unexpectedly succeeded: %d: %s", response.Code, response.Body.String())
+		}
+		if got := layer.revalidateCalls.Load(); got != 9 {
+			t.Fatalf("revalidate attempts = %d, want 9", got)
+		}
+		if got := layer.newLockCalls.Load(); got != 9 {
+			t.Fatalf("lock attempts = %d, want 9", got)
+		}
+		if got := layer.metadataWrites.Load(); got != 0 {
+			t.Fatalf("retry-exhausted retention attempted %d metadata writes", got)
+		}
+		info, err := pools.ServerPools[1].GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
+		if err != nil {
+			t.Fatalf("original object missing after retry exhaustion: %v", err)
+		}
+		state, ok, raw := eventHoldMetadata(info)
+		if !ok || state.Duration.Days == nil || *state.Duration.Days != 3 {
+			t.Fatalf("retry exhaustion changed original state: %+v present=%v raw=%s", state, ok, raw)
+		}
+		if info.UserDefined["x-amz-meta-base"] != "base" {
+			t.Fatalf("retry exhaustion changed unrelated metadata: %#v", info.UserDefined)
+		}
+	})
+}
