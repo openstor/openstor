@@ -688,8 +688,9 @@ func testListMultipartUploads(s3Client *s3.S3) {
 	defer cleanup(s3Client, bucket, object, function, args, startTime, true)
 
 	multipartUpload, err := s3Client.CreateMultipartUpload(&s3.CreateMultipartUploadInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(object),
+		Bucket:            aws.String(bucket),
+		Key:               aws.String(object),
+		ChecksumAlgorithm: aws.String(s3.ChecksumAlgorithmSha256),
 	})
 	if err != nil {
 		failureLog(function, args, startTime, "", "AWS SDK Go createMultipartupload API failed", err).Fatal()
@@ -698,11 +699,12 @@ func testListMultipartUploads(s3Client *s3.S3) {
 	parts := make([]*string, 5)
 	for i := 0; i < 5; i++ {
 		result, errUpload := s3Client.UploadPart(&s3.UploadPartInput{
-			Bucket:     aws.String(bucket),
-			Key:        aws.String(object),
-			UploadId:   multipartUpload.UploadId,
-			PartNumber: aws.Int64(int64(i + 1)),
-			Body:       aws.ReadSeekCloser(strings.NewReader("fileToUpload")),
+			Bucket:            aws.String(bucket),
+			Key:               aws.String(object),
+			UploadId:          multipartUpload.UploadId,
+			PartNumber:        aws.Int64(int64(i + 1)),
+			Body:              aws.ReadSeekCloser(strings.NewReader("fileToUpload")),
+			ChecksumAlgorithm: aws.String(s3.ChecksumAlgorithmSha256),
 		})
 		if errUpload != nil {
 			_, _ = s3Client.AbortMultipartUpload(&s3.AbortMultipartUploadInput{
@@ -739,8 +741,9 @@ func testListMultipartUploads(s3Client *s3.S3) {
 			return
 		}
 		completedParts[i] = &s3.CompletedPart{
-			ETag:       part.ETag,
-			PartNumber: part.PartNumber,
+			ETag:           part.ETag,
+			PartNumber:     part.PartNumber,
+			ChecksumSHA256: part.ChecksumSHA256,
 		}
 	}
 

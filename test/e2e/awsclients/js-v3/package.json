@@ -1,0 +1,14 @@
+{
+  "name": "openstor-e2e-aws-js-v3",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1197.0",
+    "@smithy/protocol-http": "5.3.10",
+    "@smithy/signature-v4": "5.7.6"
+  }
+}

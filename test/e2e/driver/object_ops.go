@@ -178,15 +178,13 @@ func checkMultipartOperations(ctx context.Context, env *environment, cov *covera
 	}
 	cov.record("newmultipartupload")
 
-	part1, err := core.CopyObjectPart(ctx, bucketBasic, "mp-source", bucketBasic, "mp-complete", uploadID, 1, 0, int64(len(part1Data)), nil)
-	if err != nil {
+	if _, err := core.CopyObjectPart(ctx, bucketBasic, "mp-source", bucketBasic, "mp-complete", uploadID, 1, 0, int64(len(part1Data)), nil); err != nil {
 		return fmt.Errorf("copy object part: %w", err)
 	}
 	cov.record("copyobjectpart")
 
 	part2Data := patternData(1<<20+3, 17)
-	part2, err := core.PutObjectPart(ctx, bucketBasic, "mp-complete", uploadID, 2, bytes.NewReader(part2Data), int64(len(part2Data)), openstor.PutObjectPartOptions{})
-	if err != nil {
+	if _, err := core.PutObjectPart(ctx, bucketBasic, "mp-complete", uploadID, 2, bytes.NewReader(part2Data), int64(len(part2Data)), openstor.PutObjectPartOptions{}); err != nil {
 		return fmt.Errorf("put object part: %w", err)
 	}
 	cov.record("putobjectpart")
@@ -224,10 +222,25 @@ func checkMultipartOperations(ctx context.Context, env *environment, cov *covera
 	}
 	cov.record("abortmultipartupload")
 
-	_, err = core.CompleteMultipartUpload(ctx, bucketBasic, "mp-complete", uploadID, []openstor.CompletePart{
-		{PartNumber: 1, ETag: part1.ETag},
-		{PartNumber: 2, ETag: part2.ETag},
-	}, openstor.PutObjectOptions{ContentType: "application/octet-stream"})
+	completeParts := make([]openstor.CompletePart, 0, len(parts.ObjectParts))
+	for _, listedPart := range parts.ObjectParts {
+		completeParts = append(completeParts, openstor.CompletePart{
+			PartNumber:        listedPart.PartNumber,
+			ETag:              listedPart.ETag,
+			ChecksumCRC32:     listedPart.ChecksumCRC32,
+			ChecksumCRC32C:    listedPart.ChecksumCRC32C,
+			ChecksumSHA1:      listedPart.ChecksumSHA1,
+			ChecksumSHA256:    listedPart.ChecksumSHA256,
+			ChecksumCRC64NVME: listedPart.ChecksumCRC64NVME,
+			ChecksumMD5:       listedPart.ChecksumMD5,
+			ChecksumSHA512:    listedPart.ChecksumSHA512,
+			ChecksumXXHash64:  listedPart.ChecksumXXHash64,
+			ChecksumXXHash3:   listedPart.ChecksumXXHash3,
+			ChecksumXXHash128: listedPart.ChecksumXXHash128,
+		})
+	}
+	_, err = core.CompleteMultipartUpload(ctx, bucketBasic, "mp-complete", uploadID, completeParts,
+		openstor.PutObjectOptions{ContentType: "application/octet-stream"})
 	if err != nil {
 		return fmt.Errorf("complete multipart upload: %w", err)
 	}

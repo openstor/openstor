@@ -22,6 +22,7 @@ HOME_ROOT="$WORK_DIR/homes"
 
 OPENSTOR_BIN="${OPENSTOR_BIN:-openstor}"
 DRIVER_BIN="${E2E_DRIVER_BIN:-openstor-e2e-driver}"
+GO_V2_RUNNER="${E2E_GO_V2_RUNNER:-openstor-e2e-aws-go-v2}"
 MINT_ROOT_DIR="${MINT_ROOT_DIR:-/mint}"
 # Reuses Mint's runner with the harnesses compatible with OpenStor's product
 # boundary: aws-sdk-go has no S3 Select test, and the TLS harness pins TLS 1.2
@@ -245,6 +246,35 @@ rolling_restart_cluster() {
   done
 }
 
+resolve_runner() {
+  local label=$1 value=$2
+  if [[ "$value" == */* ]]; then
+    [ -x "$value" ] || fail "missing required $label executable: $value"
+    printf '%s' "$value"
+    return
+  fi
+  local resolved
+  resolved="$(command -v "$value" 2>/dev/null || true)"
+  [ -n "$resolved" ] || fail "missing required $label executable on PATH: $value"
+  printf '%s' "$resolved"
+}
+
+run_go_v2_topology() {
+  E2E_CLIENT_ENDPOINT="$ENDPOINT" \
+  E2E_CLIENT_ACCESS_KEY="$ROOT_USER" \
+  E2E_CLIENT_SECRET_KEY="$ROOT_PASSWORD" \
+  E2E_CLIENT_REGION="us-east-1" \
+  E2E_CLIENT_TOPOLOGY="distributed" \
+  E2E_CLIENT_SUITE="topology" \
+  E2E_CLIENT_PREFIX="e2e-distributed-go-v2" \
+  E2E_CLIENT_RESULTS="$REPORT_DIR/go-v2-topology.json" \
+  E2E_CLIENT_CACERT="$CERT_DIR/public.crt" \
+  E2E_SERVER_COMMIT="${E2E_SERVER_COMMIT:-$(git -C "$(dirname "$0")/../.." rev-parse HEAD 2>/dev/null || echo unknown)}" \
+    "$GO_V2_RUNNER" > "$REPORT_DIR/go-v2-topology.log" 2>&1 \
+    || fail "AWS Go v2 distributed topology assertion failed"
+  [ -f "$REPORT_DIR/go-v2-topology.json" ] || fail "AWS Go v2 topology runner wrote no result JSON"
+}
+
 run_driver() {
   local command=$1
   shift
@@ -288,6 +318,7 @@ run_mint() {
 
 main() {
   log "starting four-node OpenStor E2E in $WORK_DIR"
+  GO_V2_RUNNER="$(resolve_runner 'AWS Go v2 runner' "$GO_V2_RUNNER")"
   prepare_workdir
   if [ -d /opt/openstor-e2e/buildinfo ]; then
     cp /opt/openstor-e2e/buildinfo/*.buildinfo "$REPORT_DIR/"
@@ -299,6 +330,7 @@ main() {
     cp /opt/openstor-e2e/topology.json "$REPORT_DIR/"
   fi
   "$OPENSTOR_BIN" --version > "$REPORT_DIR/openstor.version" 2>/dev/null || true
+  "$GO_V2_RUNNER" --version > "$REPORT_DIR/go-v2.version" 2>&1 || fail "AWS Go v2 runner did not report version"
 
   start_webhook
   setup_tls
@@ -311,6 +343,9 @@ main() {
 
   log "running complete S3 route coverage driver"
   run_driver run > "$REPORT_DIR/s3-operations.log" 2>&1
+
+  log "running AWS Go v2 distributed explicit 501 topology assertions"
+  run_go_v2_topology
 
   rolling_restart_cluster
   wait_cluster_ready
@@ -327,6 +362,8 @@ drives=4
 s3_api_coverage=all-registered-routes-and-rejected-subresources
 rolling_restart=passed
 post_restart_verify=passed
+go_v2_topology=passed
+go_v2_version=$(cat "$REPORT_DIR/go-v2.version")
 mint_harnesses=$MINT_HARNESSES
 SUMMARY
   chmod -R a+rX "$REPORT_DIR"

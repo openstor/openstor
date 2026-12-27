@@ -15,13 +15,50 @@
     "kms": "local-master-key",
     "notification": "webhook"
   },
+  "local_topologies": [
+    "fs",
+    "single-pool-4-drive-erasure",
+    "multi-pool-2x4-drive-erasure"
+  ],
+  "replication_topology": "two-cluster-single-pool-erasure",
+  "clients": {
+    "aws-sdk-go-v2": {
+      "toolchain": "go1.27.5",
+      "modules": {
+        "github.com/aws/aws-sdk-go-v2": "v1.51.2",
+        "github.com/aws/aws-sdk-go-v2/config": "v1.34.3",
+        "github.com/aws/aws-sdk-go-v2/credentials": "v1.22.3",
+        "github.com/aws/aws-sdk-go-v2/feature/s3/manager": "v1.23.42",
+        "github.com/aws/aws-sdk-go-v2/service/s3": "v1.119.3"
+      }
+    },
+    "aws-sdk-javascript-v3": {
+      "node": "v26.15.0",
+      "modules": {
+        "@aws-sdk/client-s3": "3.1197.0"
+      }
+    },
+    "boto3": {
+      "python": "3.13.12",
+      "packages": {
+        "boto3": "1.45.8",
+        "botocore": "1.45.8"
+      }
+    }
+  },
   "coverage": {
     "s3_api": "all registered fiber_api_router routes and rejected subresource routes",
+    "clients": [
+      "aws-sdk-go-v2",
+      "aws-sdk-javascript-v3",
+      "boto3"
+    ],
     "mint_harnesses": [
       "aws-sdk-go",
       "healthcheck",
       "security",
       "versioning"
-    ]
+    ],
+    "capacity_claim": "10,000-part and 50 TB checks are metadata/generated or arithmetic evidence; no physical 10,000 x 5 MiB upload is claimed on the 4 x 1 GiB loop-device topology"
   }
 }

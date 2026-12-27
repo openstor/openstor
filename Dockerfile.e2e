@@ -7,11 +7,20 @@ ENV CGO_ENABLED=0 \
     GOTOOLCHAIN=local \
     GOWORK=off
 
+# Pinned current AWS SDK client toolchains and runners.
+ARG NODE_VERSION=v26.15.0
+ENV NODE_TARBALL="node-${NODE_VERSION}-linux-x64.tar.xz"
+ENV NODE_SHA256="8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6"
+
 RUN set -eu; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates; \
+    apt-get install -y --no-install-recommends ca-certificates curl xz-utils python3 python3-venv python3-pip; \
     rm -rf /var/lib/apt/lists/*; \
-    mkdir -p /out/bin /out/buildinfo /out/licenses
+    mkdir -p /out/bin /out/buildinfo /out/licenses /out/awsclients /out/node; \
+    curl -fsSLo "/tmp/${NODE_TARBALL}" "https://nodejs.org/dist/${NODE_VERSION}/${NODE_TARBALL}"; \
+    echo "${NODE_SHA256}  /tmp/${NODE_TARBALL}" | sha256sum -c -; \
+    tar -xJf "/tmp/${NODE_TARBALL}" -C /out/node --strip-components=1; \
+    rm -f "/tmp/${NODE_TARBALL}"
 
 WORKDIR /src
 COPY . /src
@@ -19,8 +28,26 @@ COPY . /src
 RUN set -eu; \
     go build -trimpath -tags kqueue -buildvcs=false -o /out/bin/openstor .; \
     go build -trimpath -buildvcs=false -o /out/bin/openstor-e2e-driver ./test/e2e/driver; \
+    (cd test/e2e/awsclients/go-v2 && GOWORK=off go build -trimpath -buildvcs=false -o /out/bin/openstor-e2e-aws-go-v2 .); \
     go version -m /out/bin/openstor > /out/buildinfo/openstor.buildinfo; \
-    go version -m /out/bin/openstor-e2e-driver > /out/buildinfo/openstor-e2e-driver.buildinfo
+    go version -m /out/bin/openstor-e2e-driver > /out/buildinfo/openstor-e2e-driver.buildinfo; \
+    go version -m /out/bin/openstor-e2e-aws-go-v2 > /out/buildinfo/openstor-e2e-aws-go-v2.buildinfo
+
+RUN set -eu; \
+    mkdir -p /out/awsclients/js-v3; \
+    cd /src/test/e2e/awsclients/js-v3; \
+    PATH=/out/node/bin:$PATH npm ci --no-audit --no-fund; \
+    cp -a package.json package-lock.json client.mjs run.sh node_modules /out/awsclients/js-v3/; \
+    printf 'node %s @aws-sdk/client-s3 %s\n' "$(/out/node/bin/node --version)" "$(/out/node/bin/node -p "require('./node_modules/@aws-sdk/client-s3/package.json').version")" > /out/buildinfo/aws-js-v3.version; \
+    PATH=/out/node/bin:$PATH node --version > /out/buildinfo/node.version
+
+RUN set -eu; \
+    mkdir -p /out/awsclients/boto3; \
+    cp -a /src/test/e2e/awsclients/boto3/requirements.txt /src/test/e2e/awsclients/boto3/client.py /src/test/e2e/awsclients/boto3/run.sh /out/awsclients/boto3/; \
+    python3 -m venv /out/awsclients/venv; \
+    /out/awsclients/venv/bin/pip install --no-cache-dir -r /src/test/e2e/awsclients/boto3/requirements.txt; \
+    /out/awsclients/venv/bin/python --version > /out/buildinfo/python-boto3.version; \
+    /out/awsclients/venv/bin/python -c 'import boto3, botocore; print("boto3", boto3.__version__, "botocore", botocore.__version__)' >> /out/buildinfo/python-boto3.version
 
 RUN set -eu; \
     mkdir -p /mint; \
@@ -46,17 +73,27 @@ FROM --platform=linux/amd64 debian:bookworm-slim@sha256:8fc23199a66929a35c183c25
 RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-      bash ca-certificates coreutils curl e2fsprogs iproute2 openssl util-linux; \
+      bash ca-certificates coreutils curl e2fsprogs iproute2 libstdc++6 openssl python3 util-linux; \
     rm -rf /var/lib/apt/lists/*; \
     mkdir -p /usr/local/share/ca-certificates
 
 COPY --from=build /out/bin/openstor /usr/local/bin/openstor
 COPY --from=build /out/bin/openstor-e2e-driver /usr/local/bin/openstor-e2e-driver
+COPY --from=build /out/bin/openstor-e2e-aws-go-v2 /usr/local/bin/openstor-e2e-aws-go-v2
+COPY --from=build /out/node/bin/node /usr/local/bin/node
+COPY --from=build /out/awsclients /opt/awsclients
 COPY --from=build /mint /mint
 COPY --from=build /out/buildinfo /opt/openstor-e2e/buildinfo
 COPY --from=build /out/licenses /opt/openstor-e2e/licenses
 COPY test/e2e/topology.json /opt/openstor-e2e/topology.json
 COPY test/e2e/run-e2e.sh /opt/openstor-e2e/run-e2e.sh
-RUN chmod 0755 /opt/openstor-e2e/run-e2e.sh
+COPY test/e2e/run-local-matrix.sh /opt/openstor-e2e/test/e2e/run-local-matrix.sh
+COPY test/e2e/run-replication.sh /opt/openstor-e2e/test/e2e/run-replication.sh
+COPY test/e2e/scenario-manifest.json /opt/openstor-e2e/test/e2e/scenario-manifest.json
+COPY test/e2e/fault-proxy.py /opt/openstor-e2e/test/e2e/fault-proxy.py
+RUN set -eu; \
+    chmod 0755 /opt/openstor-e2e/run-e2e.sh /opt/openstor-e2e/test/e2e/run-local-matrix.sh /opt/openstor-e2e/test/e2e/run-replication.sh /opt/openstor-e2e/test/e2e/fault-proxy.py /opt/awsclients/js-v3/run.sh /opt/awsclients/boto3/run.sh; \
+    ln -s /opt/awsclients/js-v3/run.sh /usr/local/bin/openstor-e2e-aws-js-v3; \
+    ln -s /opt/awsclients/boto3/run.sh /usr/local/bin/openstor-e2e-boto3
 
 ENTRYPOINT ["/opt/openstor-e2e/run-e2e.sh"]

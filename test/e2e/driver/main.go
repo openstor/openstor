@@ -23,6 +23,26 @@ func main() {
 		}
 		return
 	}
+	if command == "iam-policy" {
+		if len(os.Args) != 7 {
+			usage()
+			os.Exit(2)
+		}
+		if err := runIAMPolicyCommand(context.Background(), os.Args[2:]); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	if command == "replication-setup" {
+		if len(os.Args) != 7 {
+			usage()
+			os.Exit(2)
+		}
+		if err := runReplicationSetupCommand(context.Background(), os.Args[2:]); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	if len(os.Args) != 3 {
 		usage()
 		os.Exit(2)
@@ -83,6 +103,8 @@ func runAllOperations(ctx context.Context, env *environment, cov *coverageRecord
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: openstor-e2e-driver <wait|run|verify> <https://host:port>")
 	fmt.Fprintln(os.Stderr, "       openstor-e2e-driver webserver <listen-address>")
+	fmt.Fprintln(os.Stderr, "       openstor-e2e-driver iam-policy <endpoint> <access-key> <secret-key> <policy-name> <policy-file>")
+	fmt.Fprintln(os.Stderr, "       openstor-e2e-driver replication-setup <source-endpoint> <target-endpoint> <remote-endpoint> <source-bucket> <target-bucket>")
 }
 
 func fatal(err error) {
