@@ -385,18 +385,10 @@ func applyLockResultMetadata(metadata map[string]string, result putObjectLockRes
 		xhttp.AmzObjectLockRetainUntilDate,
 		objectlock.EventHoldMetadataKey,
 	} {
-		for existing := range metadata {
-			if strings.EqualFold(existing, key) {
-				delete(metadata, existing)
-			}
-		}
+		deleteMetadataFold(metadata, key)
 	}
 	if result.LegalHold.Status.Valid() {
-		for existing := range metadata {
-			if strings.EqualFold(existing, xhttp.AmzObjectLockLegalHold) {
-				delete(metadata, existing)
-			}
-		}
+		deleteMetadataFold(metadata, xhttp.AmzObjectLockLegalHold)
 	}
 	for key, value := range result.Metadata {
 		metadata[key] = value

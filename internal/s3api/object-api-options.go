@@ -466,11 +466,7 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 			return ErrInvalidRequest
 		}
 		for _, key := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, objectlock.EventHoldMetadataKey} {
-			for existing := range metadata {
-				if strings.EqualFold(existing, key) {
-					delete(metadata, existing)
-				}
-			}
+			deleteMetadataFold(metadata, key)
 		}
 		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(desired.Mode)
 		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = desired.HighWater.UTC().Format(time.RFC3339)
@@ -488,11 +484,7 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 		if err != nil {
 			return ErrInvalidRequest
 		}
-		for existing := range metadata {
-			if strings.EqualFold(existing, checksum.UploadIdentityMetadataKey) {
-				delete(metadata, existing)
-			}
-		}
+		deleteMetadataFold(metadata, checksum.UploadIdentityMetadataKey)
 		metadata[checksum.UploadIdentityMetadataKey] = encoded
 	}
 	return ErrNone
@@ -563,11 +555,8 @@ func applyReplicationChecksumState(metadata map[string]string, state replication
 	if err != nil {
 		return ErrInvalidRequest
 	}
-	for existing := range metadata {
-		if strings.EqualFold(existing, checksum.PartStateMetadataKey) || strings.EqualFold(existing, checksum.LogicalPartStateMetadataKey) {
-			delete(metadata, existing)
-		}
-	}
+	deleteMetadataFold(metadata, checksum.PartStateMetadataKey)
+	deleteMetadataFold(metadata, checksum.LogicalPartStateMetadataKey)
 	metadata[checksum.PartStateMetadataKey] = canonical
 	return ErrNone
 }

@@ -184,14 +184,6 @@ func copyMetadataValue(metadata map[string]string, key string) string {
 	return ""
 }
 
-func deleteMetadataFold(metadata map[string]string, key string) {
-	for existing := range metadata {
-		if strings.EqualFold(existing, key) {
-			delete(metadata, existing)
-		}
-	}
-}
-
 type copyChecksumFinalizer struct {
 	bucket         string
 	object         string
