@@ -364,6 +364,19 @@ if not any(
 ):
     errors.append("missing passed multi-pool explicit 501/not-implemented scenario")
 
+for run in runs:
+    for scenario in run.get("scenarios", []):
+        if scenario.get("name") != "delete-objects-checksum-etag" or scenario.get("status") != "passed":
+            continue
+        details = scenario.get("details", {})
+        count = details.get("wireCallsChecked", details.get("deleteObjectsWireCallsChecked"))
+        expected_calls = 6 if run.get("topology") == "single-pool" else 4
+        if count != expected_calls:
+            errors.append(
+                f"delete-objects-checksum-etag wire call count client={run.get('client')} "
+                f"topology={run.get('topology')} = {count!r}, want {expected_calls}"
+            )
+
 if errors:
     for err in errors:
         print(f"[local-matrix] COVERAGE ERROR: {err}", file=sys.stderr)

@@ -288,7 +288,6 @@ func scenarioDeleteObjectsChecksumETag(ctx context.Context, env *environment) ([
 	details := map[string]any{
 		"wireChecksumHeader":   checksumHeader,
 		"wireChecksumValue":    checksumValue,
-		"wireCallsChecked":     wireCalls,
 		"duplicateDeleted":     2,
 		"conflictRejectedCode": "InvalidRequest",
 		"etagVersionRejected":  "InvalidRequest",
@@ -364,5 +363,6 @@ func scenarioDeleteObjectsChecksumETag(ctx context.Context, env *environment) ([
 		details["versionedDeletedVersionId"] = aws.ToString(first.VersionId)
 		details["versionedRemainingVersionId"] = aws.ToString(second.VersionId)
 	}
+	details["wireCallsChecked"] = wireCalls
 	return tags, details, nil
 }

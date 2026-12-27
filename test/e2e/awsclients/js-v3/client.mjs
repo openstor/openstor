@@ -819,6 +819,7 @@ async function scenarioNegativeNoMutation() {
 async function scenarioDeleteObjectsChecksumETag() {
   const bucket = bucketName('deleteobjects')
   await ensureBucket(bucket)
+  let wireCalls = 0
   const runDelete = async (input) => {
     deleteObjectsWireCaptures.length = 0
     let output = null
@@ -829,6 +830,7 @@ async function scenarioDeleteObjectsChecksumETag() {
       failure = err
     }
     const wireHeaderValue = assertDeleteObjectsWireCaptures()
+    wireCalls++
     return { output, failure, wireHeaderValue }
   }
   const put = async (key, payload) =>
@@ -974,6 +976,7 @@ async function scenarioDeleteObjectsChecksumETag() {
     details.versionedDeletedVersionId = first.VersionId
     details.versionedRemainingVersionId = second.VersionId
   }
+  details.wireCallsChecked = wireCalls
   return { tags, details }
 }
 

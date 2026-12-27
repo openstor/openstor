@@ -596,8 +596,10 @@ def scenario_delete_objects_checksum_etag():
     bucket = bucket_name("deleteobjects")
     ensure_bucket(bucket)
     event_name = "before-send.s3.DeleteObjects"
+    wire_calls = 0
 
     def run_delete(**kwargs):
+        nonlocal wire_calls
         DELETE_WIRE_CAPTURES.clear()
         output = None
         failure = None
@@ -606,6 +608,7 @@ def scenario_delete_objects_checksum_etag():
         except ClientError as err:
             failure = err
         wire_header_value = assert_delete_objects_wire_captures()
+        wire_calls += 1
         return output, failure, wire_header_value
 
     def head_missing(key):
@@ -688,7 +691,6 @@ def scenario_delete_objects_checksum_etag():
         details = {
             "wireChecksumHeader": "x-amz-checksum-crc32",
             "wireChecksumValue": wire_header_value,
-            "deleteObjectsWireCallsChecked": 5,
             "duplicateDeleted": 2,
             "conflictRejectedCode": "InvalidRequest",
             "etagVersionRejected": "InvalidRequest",
@@ -728,6 +730,7 @@ def scenario_delete_objects_checksum_etag():
             tags.append("deleteobjects-version")
             details["versionedDeletedVersionId"] = first["VersionId"]
             details["versionedRemainingVersionId"] = second["VersionId"]
+        details["deleteObjectsWireCallsChecked"] = wire_calls
         return {"tags": tags, "details": details}
     finally:
         client.meta.events.unregister(event_name, _capture_delete_objects)
