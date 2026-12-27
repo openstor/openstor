@@ -1095,23 +1095,35 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	// Save the final object size and immutable initiation time. Quorum
 	// metadata may advance during part writes, but version ordering cannot.
 	fi.Size = objectSize
-	fi.ModTime = opts.MTime
-	if identityFound {
+	if !opts.MTime.IsZero() {
+		fi.ModTime = opts.MTime
+	} else if identityFound {
 		fi.ModTime = identity.Initiated
-	} else if opts.MTime.IsZero() {
+	} else {
 		fi.ModTime = types.UTCNow()
 	}
 
-	// Save successfully calculated md5sum.
-	fi.Metadata["etag"] = s3MD5
-	if opts.UserDefined["etag"] != "" { // preserve ETag if set
-		fi.Metadata["etag"] = opts.UserDefined["etag"]
-	}
-
 	// Save the consolidated actual size and calculated integrity identity.
+	if fi.Metadata == nil {
+		fi.Metadata = make(map[string]string)
+	}
 	fi.Metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 	for key, value := range checksumUpdates {
 		fi.Metadata[key] = value
+	}
+	// Completion options in the replication path carry the preserved source
+	// ETag and upload identity. The multipart finalizer already wrote checksum
+	// state from actual destination parts, so only authoritative completion
+	// fields are overlaid.
+	multipart.MergeCompletionMetadata(fi.Metadata, opts.UserDefined)
+
+	// Save successfully calculated md5sum unless an authoritative completion
+	// ETag was supplied.
+	if fi.Metadata["etag"] == "" || opts.UserDefined["etag"] == "" {
+		fi.Metadata["etag"] = s3MD5
+		if opts.UserDefined["etag"] != "" {
+			fi.Metadata["etag"] = opts.UserDefined["etag"]
+		}
 	}
 
 	// Evaluate conditions before rewriting upload metadata or removing unused

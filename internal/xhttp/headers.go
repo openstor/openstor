@@ -162,6 +162,14 @@ const (
 	OpenStorSourceProxyRequest = "X-OpenStor-Source-Proxy-Request"
 	// Header indicates that this request is a replication request to create a REPLICA
 	OpenStorSourceReplicationRequest = "X-OpenStor-Source-Replication-Request"
+
+	// Authenticated small replication identity fields. These are transport
+	// fields only; persisted internal metadata keys are never sent as headers.
+	OpenStorSourceVersionID         = "X-OpenStor-Source-Version-Id"
+	OpenStorSourceChecksumAlgorithm = "X-OpenStor-Source-Checksum-Algorithm"
+	OpenStorSourceChecksumType      = "X-OpenStor-Source-Checksum-Type"
+	OpenStorSourceEventHold         = "X-OpenStor-Source-Event-Hold"
+	OpenStorSourceUploadIdentity    = "X-OpenStor-Source-Upload-Identity"
 )
 
 // Common http query params S3 API
@@ -171,4 +179,8 @@ const (
 	PartNumber = "partNumber"
 
 	UploadID = "uploadId"
+
+	// ReplicationRetention is the dedicated authenticated replication retention
+	// update query.
+	ReplicationRetention = "replication-retention"
 )

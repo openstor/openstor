@@ -162,6 +162,7 @@ func (s3 *Handler) objectS3APIRules(api *Handler) []RouteRule {
 		s3.s3RouteStream([]string{http.MethodGet}, "getobject", true, api.GetObjectHandler, nil, nil),
 		s3.s3Route([]string{http.MethodPut}, "copyobject", false, api.CopyObjectHandler, nil,
 			map[string]*regexp.Regexp{xhttp.AmzCopySource: fiberAmzCopySourceRegex}),
+		s3.s3Route([]string{http.MethodPut}, "putobjectreplicationretention", false, api.PutObjectReplicationRetentionHandler, s3.qm("replication-retention", ""), nil),
 		s3.s3Route([]string{http.MethodPut}, "putobjectretention", false, api.PutObjectRetentionHandler, s3.qm("retention", ""), nil),
 		s3.s3Route([]string{http.MethodPut}, "putobjectlegalhold", false, api.PutObjectLegalHoldHandler, s3.qm("legal-hold", ""), nil),
 		s3.s3Route([]string{http.MethodPut}, "putobject", true, api.PutObjectExtractHandler, nil,

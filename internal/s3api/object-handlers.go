@@ -660,6 +660,14 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 		return
 	}
+	if authErr := api.enforceSourceHeaderIAM(ctx, r, dstBucket, dstObject); authErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+		return
+	}
+	if _, stateCode := api.parseReplicationSourceState(r); stateCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(stateCode), r.URL)
+		return
+	}
 
 	// Read escaped copy source path to check for parameters.
 	cpSrcPath, vid := api.getCopySource(r)
@@ -1388,8 +1396,17 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if authErr := api.enforceReplicationMutationIAM(ctx, r, bucket, object); authErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+		return
+	}
+	replicationState, stateCode := api.parseReplicationSourceState(r)
+	if stateCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(stateCode), r.URL)
+		return
+	}
 
-	checksumStream, reader, s3Err := newObjectChecksumStream(r, reader)
+	checksumStream, reader, s3Err := newReplicationObjectChecksumStream(r, reader, replicationState)
 	if s3Err != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
@@ -1461,6 +1478,23 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	applyLockResultMetadata(metadata, lockResult)
+	if replicationState.Present {
+		if replicationState.SourceVersionID != "" {
+			if opts.VersionID != "" && opts.VersionID != replicationState.SourceVersionID {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+			if !opts.Versioned && !opts.VersionSuspended && replicationState.SourceVersionID != types.NullVersionID {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+			opts.VersionID = replicationState.SourceVersionID
+		}
+		if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, metadata, replicationState, opts.VersionID, opts.VersionSuspended || opts.VersionID == types.NullVersionID); code != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+			return
+		}
+	}
 	if ok, _ := api.mustReplicate(ctx, r, bucket, object, metadata, ""); ok {
 		metadata[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	}
@@ -1860,6 +1894,15 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 		return
 	}
+	if authErr := api.enforceReplicationMutationIAM(ctx, r, bucket, object); authErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+		return
+	}
+	replicationState, stateCode := api.parseReplicationSourceState(r)
+	if stateCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(stateCode), r.URL)
+		return
+	}
 
 	// Check if bucket encryption is enabled
 	_, err = api.Bucket.SSEConfig.Get(bucket)
@@ -1922,7 +1965,7 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 	}
 
-	checksumState, checksumCode := parseMultipartUploadChecksum(r)
+	checksumState, checksumCode := newReplicationMultipartChecksumState(r, replicationState)
 	if checksumCode != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
 		return
@@ -1937,6 +1980,23 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
+	}
+	if replicationState.Present {
+		if replicationState.SourceVersionID != "" {
+			if opts.VersionID != "" && opts.VersionID != replicationState.SourceVersionID {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+			if !opts.Versioned && !opts.VersionSuspended && replicationState.SourceVersionID != types.NullVersionID {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+			opts.VersionID = replicationState.SourceVersionID
+		}
+		if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, metadata, replicationState, opts.VersionID, opts.VersionSuspended || opts.VersionID == types.NullVersionID); code != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+			return
+		}
 	}
 	newMultipartUpload := objectAPI.NewMultipartUpload
 
@@ -2372,6 +2432,14 @@ func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request)
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 		return
 	}
+	if authErr := api.enforceReplicationMutationIAM(ctx, r, bucket, object); authErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+		return
+	}
+	if _, stateCode := api.parseReplicationSourceState(r); stateCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(stateCode), r.URL)
+		return
+	}
 
 	switch rAuthType {
 	case authTypeStreamingSigned:
@@ -2769,6 +2837,15 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 			return
 		}
 	}
+	if authErr := api.enforceReplicationMutationIAM(ctx, r, bucket, object); authErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+		return
+	}
+	replicationState, completeStateCode := api.parseReplicationSourceState(r)
+	if completeStateCode != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(completeStateCode), r.URL)
+		return
+	}
 
 	// Content-Length is required and should be non-zero
 	if r.ContentLength <= 0 {
@@ -2894,6 +2971,64 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 	completeOpts := types.ObjectOptions{
 		Versioned:        api.Bucket.Versioning.Enabled(bucket),
 		VersionSuspended: api.Bucket.Versioning.Suspended(bucket),
+	}
+	if replicationState.Present {
+		if replicationState.HasChecksum {
+			state, err := checksum.DecodePartState(mi.UserDefined[checksum.PartStateMetadataKey])
+			if err != nil || state.Algorithm != replicationState.ChecksumAlgorithm || state.Type != replicationState.ChecksumType {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+		}
+		if replicationState.SourceVersionID != "" {
+			expectedVersion := mi.VersionID
+			if expectedVersion == "" {
+				expectedVersion = types.NullVersionID
+			}
+			sourceVersion := replicationState.SourceVersionID
+			if sourceVersion == types.NullVersionID && expectedVersion != types.NullVersionID {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+			if sourceVersion != types.NullVersionID && sourceVersion != expectedVersion {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+		}
+		if !replicationState.SourceMTimeZero() {
+			completeOpts.MTime = replicationState.SourceMTime
+		}
+		completeMeta := make(map[string]string, 6)
+		if etag := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceETag)); etag != "" {
+			completeMeta["etag"] = etag
+		}
+		if replicationState.HasEventHold {
+			_, present, _ := objectlock.GetEventHoldStateMeta(mi.UserDefined)
+			if !present {
+				if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, completeMeta, replicationState, mi.VersionID, mi.VersionID == "" || mi.VersionID == types.NullVersionID); code != ErrNone {
+					api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+					return
+				}
+			}
+		}
+		if replicationState.HasUploadIdentity {
+			storedClass := ""
+			for existing, value := range mi.UserDefined {
+				if strings.EqualFold(existing, xhttp.AmzStorageClass) {
+					storedClass = value
+					break
+				}
+			}
+			encoded, err := rebindReplicationUploadIdentity(replicationState.UploadIdentity, bucket, object, mi.VersionID, mi.VersionID == "" || mi.VersionID == types.NullVersionID, storedClass)
+			if err != nil {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				return
+			}
+			completeMeta[checksum.UploadIdentityMetadataKey] = encoded
+		}
+		if len(completeMeta) != 0 {
+			completeOpts.UserDefined = completeMeta
+		}
 	}
 	if conditionalError := api.setObjectWriteConditions(ctx, r, bucket, object, &completeOpts); conditionalError != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(conditionalError), r.URL)

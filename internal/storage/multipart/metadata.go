@@ -299,6 +299,41 @@ func CheckStaleNull(identity checksum.UploadIdentity, currentVersion string, cur
 	return nil
 }
 
+// MergeCompletionMetadata overlays validated completion-time metadata (for
+// example preserved ETag, replication identity or Object Lock event-hold
+// state) using case-insensitive key replacement.
+func MergeCompletionMetadata(metadata, updates map[string]string) {
+	if metadata == nil || len(updates) == 0 {
+		return
+	}
+	for key, value := range updates {
+		if value == "" || !completionMetadataKeyAllowed(key) {
+			continue
+		}
+		for existing := range metadata {
+			if strings.EqualFold(existing, key) {
+				delete(metadata, existing)
+			}
+		}
+		metadata[key] = value
+	}
+}
+
+func completionMetadataKeyAllowed(key string) bool {
+	lower := strings.ToLower(key)
+	switch lower {
+	case "etag",
+		strings.ToLower(checksum.UploadIdentityMetadataKey),
+		strings.ToLower(types.EventHoldMetadataKey),
+		strings.ToLower(xhttp.AmzObjectLockMode),
+		strings.ToLower(xhttp.AmzObjectLockRetainUntilDate),
+		strings.ToLower(xhttp.AmzObjectLockLegalHold),
+		strings.ToLower(xhttp.AmzBucketReplicationStatus):
+		return true
+	}
+	return false
+}
+
 func checksumBase64(_ checksum.Algorithm, digest []byte) string {
 	return base64.StdEncoding.EncodeToString(digest)
 }

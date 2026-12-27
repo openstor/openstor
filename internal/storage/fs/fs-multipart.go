@@ -1057,10 +1057,39 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	for key, value := range checksumUpdates {
 		objectMeta.Meta[key] = value
 	}
-	objectMeta.Meta["etag"] = s3MD5
+	ledgerIdentity := objectMeta.Meta[checksum.UploadIdentityMetadataKey]
+	multipart.MergeCompletionMetadata(objectMeta.Meta, opts.UserDefined)
+	if objectMeta.Meta["etag"] == "" || opts.UserDefined["etag"] == "" {
+		objectMeta.Meta["etag"] = s3MD5
+		if opts.UserDefined["etag"] != "" {
+			objectMeta.Meta["etag"] = opts.UserDefined["etag"]
+		}
+	}
+	if !opts.MTime.IsZero() {
+		updateIdentityTime := func(encoded string) string {
+			if encoded == "" {
+				return encoded
+			}
+			identity, decodeErr := checksum.DecodeUploadIdentity(encoded)
+			if decodeErr != nil {
+				return encoded
+			}
+			identity.Initiated = opts.MTime.UTC()
+			updated, encodeErr := checksum.EncodeUploadIdentity(identity)
+			if encodeErr != nil {
+				return encoded
+			}
+			return updated
+		}
+		objectMeta.Meta[checksum.UploadIdentityMetadataKey] = updateIdentityTime(objectMeta.Meta[checksum.UploadIdentityMetadataKey])
+		ledgerIdentity = updateIdentityTime(ledgerIdentity)
+	}
 	objectMeta.Meta[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 	objectMeta.Parts = objectParts
 	completedUploadMeta := cloneFSMetaV1(objectMeta)
+	if ledgerIdentity != "" {
+		completedUploadMeta.Meta[checksum.UploadIdentityMetadataKey] = ledgerIdentity
+	}
 	completedUploadMeta.setCompletionState(fsCompletionStateCompleted)
 
 	if err = fs.publishCompletedMultipart(ctx, bucket, object, uploadID, uploadMetaPath, activeUploadBytes, uploadMeta, objectMeta, completedUploadMeta, appendFilePath); err != nil {

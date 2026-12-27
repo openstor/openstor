@@ -31,7 +31,9 @@ import (
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
+	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // SECURITY: trust boundary for fork-private replication headers.
@@ -69,6 +71,24 @@ var openstorSourceHeaderKeys = []string{
 	xhttp.OpenStorSourceDeleteMarker,
 	xhttp.OpenStorSourceDeleteMarkerDelete,
 	xhttp.OpenStorSourceReplicationRequest,
+	xhttp.OpenStorSourceVersionID,
+	xhttp.OpenStorSourceChecksumAlgorithm,
+	xhttp.OpenStorSourceChecksumType,
+	xhttp.OpenStorSourceEventHold,
+	xhttp.OpenStorSourceUploadIdentity,
+}
+
+// openstorReplicationStateHeaderKeys are the bounded authoritative fields that
+// may only be accepted from an authenticated replication request carrying
+// s3:ReplicateObject. Keeping them separate lets ordinary transition headers
+// retain their existing authorization contract while replication-only state
+// fails closed without the explicit replication request marker.
+var openstorReplicationStateHeaderKeys = []string{
+	xhttp.OpenStorSourceVersionID,
+	xhttp.OpenStorSourceChecksumAlgorithm,
+	xhttp.OpenStorSourceChecksumType,
+	xhttp.OpenStorSourceEventHold,
+	xhttp.OpenStorSourceUploadIdentity,
 }
 
 // errAccessDeniedReplicationHeader is the sentinel returned by getOpts /
@@ -134,10 +154,267 @@ func (s3 *Handler) enforceSourceHeaderIAM(ctx context.Context, r *http.Request, 
 	if !s3.hasAnyOpenStorSourceHeader(r.Header) {
 		return nil
 	}
+	if hasAnyHeaderFold(r.Header, openstorReplicationStateHeaderKeys) {
+		if !hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest) {
+			return errAccessDeniedReplicationHeader
+		}
+		switch s3.getRequestAuthType(r) {
+		case authTypeSigned, authTypePresigned, authTypeStreamingSigned:
+		default:
+			return errAccessDeniedReplicationHeader
+		}
+	}
 	if s3Err := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.ReplicateObjectAction); s3Err != ErrNone {
 		return errAccessDeniedReplicationHeader
 	}
 	return nil
+}
+
+// enforceReplicationMutationIAM enforces the same replication-status and
+// X-OpenStor-Source-* authorization on every object mutation entry point.
+func (s3 *Handler) enforceReplicationMutationIAM(ctx context.Context, r *http.Request, bucket, object string) error {
+	if err := s3.enforceSourceHeaderIAM(ctx, r, bucket, object); err != nil {
+		return err
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get(xhttp.AmzBucketReplicationStatus)), "REPLICA") {
+		if s3Err := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.ReplicateObjectAction); s3Err != ErrNone {
+			return errAccessDeniedReplicationHeader
+		}
+	}
+	return nil
+}
+
+func hasAnyHeaderFold(h http.Header, keys []string) bool {
+	for key := range h {
+		for _, candidate := range keys {
+			if strings.EqualFold(key, candidate) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasHeaderPresenceFold(h http.Header, key string) bool {
+	for candidate := range h {
+		if strings.EqualFold(candidate, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// replicationSourceState is the bounded authoritative replication state
+// carried by X-OpenStor-Source-* fields. Large part maps and internal metadata
+// are never accepted in headers.
+type replicationSourceState struct {
+	Present           bool
+	SourceVersionID   string
+	HasChecksum       bool
+	ChecksumAlgorithm checksum.Algorithm
+	ChecksumType      checksum.ChecksumType
+	HasEventHold      bool
+	EventHold         objectlock.EventHoldState
+	EventHoldEncoded  string
+	HasUploadIdentity bool
+	UploadIdentity    checksum.UploadIdentity
+	UploadIdentityRaw string
+	SourceMTime       time.Time
+}
+
+func (state replicationSourceState) SourceMTimeZero() bool { return state.SourceMTime.IsZero() }
+
+func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSourceState, APIErrorCode) {
+	var state replicationSourceState
+	if !hasAnyHeaderFold(r.Header, openstorReplicationStateHeaderKeys) {
+		return state, ErrNone
+	}
+	// Caller must have authenticated the replication request first.
+	if !hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest) {
+		return state, ErrAccessDeniedReplicationHeader
+	}
+	state.Present = true
+	if raw := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceMTime)); raw != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return state, ErrInvalidRequest
+		}
+		state.SourceMTime = parsed
+	}
+	state.SourceVersionID = strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceVersionID))
+	if state.SourceVersionID != "" && state.SourceVersionID != types.NullVersionID {
+		if _, err := uuid.Parse(state.SourceVersionID); err != nil {
+			return state, ErrInvalidRequest
+		}
+	}
+	algorithmValue := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceChecksumAlgorithm))
+	typeValue := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceChecksumType))
+	if algorithmValue != "" || typeValue != "" {
+		if algorithmValue == "" || typeValue == "" {
+			return state, ErrInvalidRequest
+		}
+		algorithm, err := checksum.ParseAlgorithm(algorithmValue)
+		if err != nil {
+			return state, ErrInvalidDigest
+		}
+		checksumType, err := checksum.ParseChecksumType(typeValue)
+		if err != nil {
+			return state, ErrInvalidRequest
+		}
+		switch checksumType {
+		case checksum.COMPOSITE:
+			if !algorithm.SupportsComposite() {
+				return state, ErrInvalidRequest
+			}
+		case checksum.FULL_OBJECT:
+			if algorithm.New() == nil {
+				return state, ErrInvalidRequest
+			}
+		default:
+			return state, ErrInvalidRequest
+		}
+		state.HasChecksum = true
+		state.ChecksumAlgorithm = algorithm
+		state.ChecksumType = checksumType
+	}
+	if raw := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceEventHold)); raw != "" {
+		decoded, err := objectlock.DecodeEventHoldState(raw)
+		if err != nil {
+			return state, ErrInvalidRequest
+		}
+		encoded, err := decoded.Encode()
+		if err != nil {
+			return state, ErrInvalidRequest
+		}
+		state.HasEventHold = true
+		state.EventHold = decoded
+		state.EventHoldEncoded = encoded
+	}
+	if raw := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceUploadIdentity)); raw != "" {
+		identity, err := checksum.DecodeUploadIdentity(raw)
+		if err != nil || !identity.Completed {
+			return state, ErrInvalidRequest
+		}
+		if state.SourceVersionID != "" && identity.VersionID != "" && identity.VersionID != state.SourceVersionID {
+			return state, ErrInvalidRequest
+		}
+		state.HasUploadIdentity = true
+		state.UploadIdentity = identity
+		state.UploadIdentityRaw = raw
+	}
+	return state, ErrNone
+}
+
+func rebindReplicationUploadIdentity(source checksum.UploadIdentity, bucket, object, versionID string, nullVersion bool, storageClass string) (string, error) {
+	identity := source
+	identity.Bucket = bucket
+	identity.Object = object
+	identity.VersionID = versionID
+	identity.NullVersion = nullVersion || versionID == types.NullVersionID
+	identity.Completed = true
+	identity.Encryption = nil
+	if storageClass != "" {
+		identity.StorageClass = storageClass
+	}
+	return checksum.EncodeUploadIdentity(identity)
+}
+
+// applyReplicationSourceStateMetadata applies authenticated small replication
+// state to destination object metadata. The caller must hold the destination
+// object lock or be constructing a new version before commit.
+func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, bucket, object string, metadata map[string]string, state replicationSourceState, versionID string, nullVersion bool) APIErrorCode {
+	if !state.Present {
+		return ErrNone
+	}
+	if state.HasEventHold {
+		retentionCfg, err := s3.Bucket.ObjectLock.Get(bucket)
+		if err != nil || !retentionCfg.LockEnabled {
+			return ErrInvalidBucketObjectLockConfiguration
+		}
+		now, err := objectlock.UTCNowNTP()
+		if err != nil {
+			return ErrObjectLocked
+		}
+		now = now.UTC()
+		desired := state.EventHold
+		if desired.State == objectlock.EventHoldOff {
+			var final time.Time
+			if desired.Duration.Days != nil || desired.Duration.Years != nil {
+				days, err := desired.Duration.TotalDays()
+				if err != nil {
+					return ErrInvalidRequest
+				}
+				final = now.Add(time.Duration(days) * 24 * time.Hour)
+				if now.After(final) {
+					final = now
+				}
+				final = maxTimeValue(desired.ExplicitMin, desired.HighWater, final)
+			} else {
+				final = maxTimeValue(desired.ExplicitMin, desired.HighWater, now)
+			}
+			if final.IsZero() {
+				return ErrInvalidRequest
+			}
+			desired = objectlock.EventHoldState{
+				Mode: desired.Mode, State: objectlock.EventHoldOff, Duration: desired.Duration.Copy(),
+				ExplicitMin: desired.ExplicitMin, HighWater: final, ReleasedAt: now,
+			}
+		} else {
+			if len(metadata) > 0 {
+				if effective, err := desired.EffectiveRetainUntil(now); err == nil && desired.HighWater.IsZero() {
+					desired.HighWater = effective
+				}
+			}
+		}
+		if err := desired.Validate(); err != nil {
+			return ErrInvalidRequest
+		}
+		encoded, err := desired.Encode()
+		if err != nil {
+			return ErrInvalidRequest
+		}
+		for _, key := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, types.EventHoldMetadataKey} {
+			for existing := range metadata {
+				if strings.EqualFold(existing, key) {
+					delete(metadata, existing)
+				}
+			}
+		}
+		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(desired.Mode)
+		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = desired.HighWater.UTC().Format(time.RFC3339)
+		metadata[types.EventHoldMetadataKey] = encoded
+	}
+	if state.HasUploadIdentity {
+		storedClass := ""
+		for existing, value := range metadata {
+			if strings.EqualFold(existing, xhttp.AmzStorageClass) {
+				storedClass = value
+				break
+			}
+		}
+		encoded, err := rebindReplicationUploadIdentity(state.UploadIdentity, bucket, object, versionID, nullVersion, storedClass)
+		if err != nil {
+			return ErrInvalidRequest
+		}
+		for existing := range metadata {
+			if strings.EqualFold(existing, checksum.UploadIdentityMetadataKey) {
+				delete(metadata, existing)
+			}
+		}
+		metadata[checksum.UploadIdentityMetadataKey] = encoded
+	}
+	return ErrNone
+}
+
+func maxTimeValue(values ...time.Time) time.Time {
+	var max time.Time
+	for _, value := range values {
+		value = value.UTC()
+		if value.After(max) {
+			max = value
+		}
+	}
+	return max
 }
 
 // set encryption options for pass through to the backend with UserDefined metadata

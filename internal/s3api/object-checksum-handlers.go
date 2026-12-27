@@ -217,6 +217,62 @@ type objectChecksumStream struct {
 	logicalSize     int64
 }
 
+// newReplicationObjectChecksumStream computes and persists the destination
+// object checksum using the authenticated source algorithm/type instead of
+// trusting a transported digest. It never accepts a large part map header.
+func newReplicationObjectChecksumStream(r *http.Request, reader io.Reader, state replicationSourceState) (*objectChecksumStream, io.Reader, APIErrorCode) {
+	if !state.Present {
+		return newObjectChecksumStream(r, reader)
+	}
+	if !state.HasChecksum {
+		return newObjectChecksumStream(r, reader)
+	}
+	if state.ChecksumType != checksum.FULL_OBJECT {
+		return nil, nil, ErrInvalidRequest
+	}
+	if digests, code := checksumDigestHeaders(r.Header); code != ErrNone || len(digests) != 0 {
+		return nil, nil, ErrInvalidRequest
+	}
+	if algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header); code != ErrNone || selected && algorithm != state.ChecksumAlgorithm {
+		return nil, nil, ErrInvalidRequest
+	}
+	if types := checksumHeaderValues(r.Header, amzChecksumType); len(types) > 0 {
+		if len(types) != 1 || !strings.EqualFold(types[0], checksum.FULL_OBJECT.String()) {
+			return nil, nil, ErrInvalidRequest
+		}
+	}
+	if len(checksumHeaderValues(r.Header, awsTrailerHeader)) != 0 {
+		return nil, nil, ErrInvalidRequest
+	}
+	selection := objectChecksumSelection{algorithm: state.ChecksumAlgorithm, checksumType: checksum.FULL_OBJECT}
+	stream := &objectChecksumStream{request: r, selection: selection, hasher: selection.algorithm.New()}
+	return stream, io.TeeReader(reader, stream.hasher), ErrNone
+}
+
+// newReplicationMultipartChecksumState chooses the authenticated source
+// algorithm/type when present, while rejecting conflicting explicit headers.
+func newReplicationMultipartChecksumState(r *http.Request, state replicationSourceState) (checksum.PartState, APIErrorCode) {
+	if !state.Present || !state.HasChecksum {
+		return parseMultipartUploadChecksum(r)
+	}
+	if digests, code := checksumDigestHeaders(r.Header); code != ErrNone || len(digests) != 0 {
+		return checksum.PartState{}, ErrInvalidRequest
+	}
+	if algorithm, selected, code := parseChecksumAlgorithmSelection(r.Header); code != ErrNone || selected && algorithm != state.ChecksumAlgorithm {
+		return checksum.PartState{}, ErrInvalidRequest
+	}
+	if types := checksumHeaderValues(r.Header, amzChecksumType); len(types) > 0 {
+		if len(types) != 1 || !strings.EqualFold(types[0], state.ChecksumType.String()) {
+			return checksum.PartState{}, ErrInvalidRequest
+		}
+	}
+	stateValue := checksum.PartState{Algorithm: state.ChecksumAlgorithm, Type: state.ChecksumType}
+	if _, err := checksum.EncodePartState(stateValue); err != nil {
+		return checksum.PartState{}, ErrInvalidRequest
+	}
+	return stateValue, ErrNone
+}
+
 func newObjectChecksumStream(r *http.Request, reader io.Reader) (*objectChecksumStream, io.Reader, APIErrorCode) {
 	selection, code := parseObjectChecksumSelection(r)
 	if code != ErrNone {

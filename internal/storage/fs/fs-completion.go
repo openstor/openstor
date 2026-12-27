@@ -282,6 +282,14 @@ func sameCompletedUploadIdentity(left, right checksum.UploadIdentity) bool {
 		left.NullVersion == right.NullVersion
 }
 
+func sameCompletedUploadLogicalIdentity(left, right checksum.UploadIdentity) bool {
+	return left.Bucket == right.Bucket &&
+		left.Object == right.Object &&
+		left.VersionID == right.VersionID &&
+		left.NullVersion == right.NullVersion &&
+		left.Initiated.Equal(right.Initiated)
+}
+
 // removeCompletedUploadStateAndRecord removes the residual upload state before
 // deleting the durable completion record, so a crash cannot leave an active
 // upload snapshot unguarded by the ledger.
@@ -327,7 +335,7 @@ func (fs *FSObjects) cleanupCompletedUploadRecordsForObject(ctx context.Context,
 		return err
 	}
 	for _, record := range records {
-		if current != nil && sameCompletedUploadIdentity(record.Identity, *current) {
+		if current != nil && (sameCompletedUploadIdentity(record.Identity, *current) || sameCompletedUploadLogicalIdentity(record.Identity, *current)) {
 			continue
 		}
 		if err := fs.removeCompletedUploadStateAndRecord(ctx, bucket, object, record.UploadID); err != nil {
@@ -367,7 +375,7 @@ func (fs *FSObjects) cleanupOrphanCompletedUploadRecord(ctx context.Context, buc
 	if err != nil || !found {
 		return
 	}
-	if current != nil && sameCompletedUploadIdentity(recordIdentity, *current) {
+	if current != nil && (sameCompletedUploadIdentity(recordIdentity, *current) || sameCompletedUploadLogicalIdentity(recordIdentity, *current)) {
 		return
 	}
 	if err := fs.removeCompletedUploadStateAndRecord(lockedCtx, bucket, object, uploadID); err != nil {
