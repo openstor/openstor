@@ -1127,7 +1127,7 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 
 	// Evaluate conditions before rewriting upload metadata or removing unused
 	// parts, so a failed condition leaves the upload intact and can be retried.
-	if opts.RequireNewObject || opts.IfMatch != nil {
+	if opts.RequireNewObject || opts.IfMatch != nil || opts.MutationPrecondition != nil {
 		if err = er.rt.CheckWritePreconditions(ctx, bucket, object, opts, er.getObjectInfo); err != nil {
 			return oi, err
 		}

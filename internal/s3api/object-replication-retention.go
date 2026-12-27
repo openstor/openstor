@@ -1,7 +1,6 @@
 package s3api
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -65,33 +64,13 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 		opts.VersionID = state.SourceVersionID
 	}
 
-	const maxObjectLockPoolRetries = 8
-	var lock types.ObjectNSLock
-	for attempt := 0; ; attempt++ {
-		lock, err = objectAPI.NewObjectNSLock(ctx, bucket, object, opts)
-		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-			return
-		}
-		lockedCtx, lockErr := lock.GetLock(ctx, api.Config.OperationTimeout)
-		if lockErr != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, lockErr), r.URL)
-			return
-		}
-		revalidateErr := lock.Revalidate(lockedCtx)
-		if revalidateErr == nil {
-			ctx = lockedCtx
-			break
-		}
-		lock.Unlock()
-		if errors.Is(revalidateErr, types.ErrObjectLockPoolChanged) && attempt < maxObjectLockPoolRetries {
-			continue
-		}
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, revalidateErr), r.URL)
+	lockedCtx, unlock, lockErr := api.lockObjectMetadataTransaction(ctx, objectAPI, bucket, object, &opts)
+	if lockErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, lockErr), r.URL)
 		return
 	}
-	defer lock.Unlock()
-	opts.NoLock = true
+	defer unlock()
+	ctx = lockedCtx
 	objInfo, err := objectAPI.GetObjectInfo(ctx, bucket, object, opts)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)

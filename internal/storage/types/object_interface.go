@@ -35,6 +35,10 @@ type CheckPreconditionFn func(o ObjectInfo) bool
 // GetObjectInfoFn is the signature of GetObjectInfo function.
 type GetObjectInfoFn func(ctx context.Context, bucket, object string, opts ObjectOptions) (ObjectInfo, error)
 
+// MutationPreconditionFn evaluates an authoritative mutation precondition
+// under the backend destination/object lock using the current metadata.
+type MutationPreconditionFn func(ctx context.Context, bucket, object string, opts ObjectOptions, get GetObjectInfoFn) error
+
 // ObjectIfMatchCondition describes a condition on the current destination.
 type ObjectIfMatchCondition struct {
 	ETag      string
@@ -67,6 +71,7 @@ type ObjectOptions struct {
 	NoLock                        bool                                                  // indicates to lower layers if the caller is expecting to hold locks.
 	RequireNewObject              bool                                                  // If-None-Match: *; evaluated while holding the destination write lock.
 	IfMatch                       *ObjectIfMatchCondition                               // If-Match; evaluated against the current object under the destination write lock.
+	MutationPrecondition          MutationPreconditionFn                                // Authoritative overwrite/delete lock precondition evaluated under the destination/object lock.
 	CopySourceExpected            *ObjectInfo                                           // Raw source snapshot for a self-copy, rechecked under the destination write lock.
 	CopySourceVersionID           string                                                // Source version selected by a self-copy; empty selects the current version.
 	CopySourceIdentityOnly        bool                                                  // Internal fallback snapshot came from edited copy metadata; only its data identity is authoritative.

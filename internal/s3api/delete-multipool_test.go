@@ -69,33 +69,32 @@ func openMultiPoolDeleteFixture(t *testing.T, configureDeps func(*xl.Deps)) (typ
 func multiPoolDeleteConditionHooks() func(*xl.Deps) {
 	return func(deps *xl.Deps) {
 		deps.CheckDeletePreconditions = func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
-			if opts.IfMatch == nil {
-				return nil
-			}
-			current, err := get(ctx, bucket, object, types.ObjectOptions{
-				NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended,
-			})
-			missing := types.IsErrObjectNotFound(types.ToObjectErr(err, bucket, object))
-			if err != nil && !missing {
-				return err
-			}
-			if opts.IfMatch.Authorize != nil {
-				authoritative := current
+			if opts.IfMatch != nil {
+				current, err := get(ctx, bucket, object, types.ObjectOptions{
+					NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended,
+				})
+				missing := types.IsErrObjectNotFound(types.ToObjectErr(err, bucket, object))
+				if err != nil && !missing {
+					return err
+				}
+				if opts.IfMatch.Authorize != nil {
+					authoritative := current
+					if missing {
+						authoritative = types.ObjectInfo{}
+					}
+					if authErr := opts.IfMatch.Authorize(authoritative); authErr != nil {
+						return authErr
+					}
+				}
 				if missing {
-					authoritative = types.ObjectInfo{}
+					return types.ObjectNotFound{Bucket: bucket, Object: object}
 				}
-				if authErr := opts.IfMatch.Authorize(authoritative); authErr != nil {
-					return authErr
+				if !opts.IfMatch.Any && current.ETag != opts.IfMatch.ETag {
+					return types.PreConditionFailed{}
 				}
 			}
-			if missing {
-				return types.ObjectNotFound{Bucket: bucket, Object: object}
-			}
-			if opts.IfMatch.Any {
-				return nil
-			}
-			if current.ETag != opts.IfMatch.ETag {
-				return types.PreConditionFailed{}
+			if opts.MutationPrecondition != nil {
+				return opts.MutationPrecondition(ctx, bucket, object, opts, get)
 			}
 			return nil
 		}

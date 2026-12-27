@@ -230,15 +230,23 @@ func (s3 *Handler) setObjectWriteConditions(ctx context.Context, r *http.Request
 // must remain held until commit, and all competing mutations must participate.
 func (s3 *Handler) checkObjectWritePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 	if opts.IfMatch == nil {
-		if !opts.RequireNewObject {
-			return nil
+		if opts.RequireNewObject {
+			if err := s3.requireNewErasureObject(ctx, bucket, object, opts, get); err != nil {
+				return err
+			}
 		}
-		return s3.requireNewErasureObject(ctx, bucket, object, opts, get)
+	} else {
+		if opts.RequireNewObject || opts.VersionID != "" {
+			return types.NotImplemented{Message: "If-Match cannot be combined with create-only or explicit-version writes"}
+		}
+		if err := s3.checkObjectIfMatchCurrent(ctx, bucket, object, opts, get, false); err != nil {
+			return err
+		}
 	}
-	if opts.RequireNewObject || opts.VersionID != "" {
-		return types.NotImplemented{Message: "If-Match cannot be combined with create-only or explicit-version writes"}
+	if opts.MutationPrecondition != nil {
+		return opts.MutationPrecondition(ctx, bucket, object, opts, get)
 	}
-	return s3.checkObjectIfMatchCurrent(ctx, bucket, object, opts, get, false)
+	return nil
 }
 
 // checkObjectIfMatchCurrent evaluates the current live destination under the

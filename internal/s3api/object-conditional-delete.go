@@ -107,13 +107,18 @@ func (s3 *Handler) checkObjectDeletePreconditions(ctx context.Context, bucket, o
 	if opts.RequireNewObject {
 		return types.NotImplemented{Message: "If-None-Match is not supported for DELETE"}
 	}
-	if opts.IfMatch == nil {
-		return nil
+	if opts.IfMatch != nil {
+		if !s3.conditionalDeleteSupported() || opts.VersionID != "" || opts.DeleteMarker ||
+			opts.DeleteMarkerReplicationStatus != "" || !opts.VersionPurgeStatus.Empty() ||
+			opts.TransitionStatus != "" || opts.TransitionedObject != nil || opts.TransitionExpected != nil {
+			return types.NotImplemented{Message: "Conditional DELETE supports the current live object only"}
+		}
+		if err := s3.checkObjectIfMatchCurrent(ctx, bucket, object, opts, get, true); err != nil {
+			return err
+		}
 	}
-	if !s3.conditionalDeleteSupported() || opts.VersionID != "" || opts.DeleteMarker ||
-		opts.DeleteMarkerReplicationStatus != "" || !opts.VersionPurgeStatus.Empty() ||
-		opts.TransitionStatus != "" || opts.TransitionedObject != nil || opts.TransitionExpected != nil {
-		return types.NotImplemented{Message: "Conditional DELETE supports the current live object only"}
+	if opts.MutationPrecondition != nil {
+		return opts.MutationPrecondition(ctx, bucket, object, opts, get)
 	}
-	return s3.checkObjectIfMatchCurrent(ctx, bucket, object, opts, get, true)
+	return nil
 }

@@ -660,7 +660,7 @@ func (fs *FSObjects) CopyObject(ctx context.Context, srcBucket, srcObject, dstBu
 			return oi, types.ToObjectErr(err, dstBucket, dstObject)
 		}
 	}
-	if dstOpts.IfMatch != nil {
+	if dstOpts.RequireNewObject || dstOpts.IfMatch != nil || dstOpts.MutationPrecondition != nil {
 		if fs.cfg.Runtime == nil {
 			return oi, types.NotImplemented{}
 		}
@@ -1221,7 +1221,7 @@ func (fs *FSObjects) PutObject(ctx context.Context, bucket string, object string
 	}
 	defer lk.Unlock()
 	defer fs.objectPathUpdated(path.Join(bucket, object))
-	if opts.RequireNewObject || opts.IfMatch != nil {
+	if opts.RequireNewObject || opts.IfMatch != nil || opts.MutationPrecondition != nil {
 		if fs.cfg.Runtime == nil {
 			return objInfo, types.NotImplemented{}
 		}
@@ -1447,7 +1447,7 @@ func (fs *FSObjects) DeleteObjects(ctx context.Context, bucket string, objects [
 			}
 			continue
 		}
-		if itemOpts.IfMatch == nil {
+		if itemOpts.IfMatch == nil && itemOpts.MutationPrecondition == nil {
 			continue
 		}
 		if fs.cfg.Runtime == nil {
@@ -1758,6 +1758,15 @@ func (fs *FSObjects) PutObjectMetadata(ctx context.Context, bucket, object strin
 	}
 	if opts.TransitionExpected != nil && !types.SameTransitionSource(o, opts.TransitionExpected) {
 		return types.ObjectInfo{}, types.PreConditionFailed{}
+	}
+	if opts.MutationPrecondition != nil {
+		if err := opts.MutationPrecondition(ctx, bucket, object,
+			types.ObjectOptions{NoLock: true, VersionID: opts.VersionID, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended},
+			func(context.Context, string, string, types.ObjectOptions) (types.ObjectInfo, error) {
+				return o, nil
+			}); err != nil {
+			return types.ObjectInfo{}, err
+		}
 	}
 	for k, v := range opts.UserDefined {
 		if v == "" && !strings.HasPrefix(strings.ToLower(k), types.ReservedMetadataPrefixLower) {

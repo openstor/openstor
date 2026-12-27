@@ -82,7 +82,7 @@ func (er ErasureObjects) CopyObject(ctx context.Context, srcBucket, srcObject, d
 			return oi, err
 		}
 	}
-	if dstOpts.IfMatch != nil {
+	if dstOpts.RequireNewObject || dstOpts.IfMatch != nil || dstOpts.MutationPrecondition != nil {
 		if err = er.rt.CheckWritePreconditions(ctx, dstBucket, dstObject, dstOpts, er.getObjectInfo); err != nil {
 			return oi, err
 		}
@@ -830,7 +830,7 @@ func (er ErasureObjects) putObject(ctx context.Context, bucket string, object st
 		}
 		defer lk.Unlock()
 	}
-	if opts.RequireNewObject || opts.IfMatch != nil {
+	if opts.RequireNewObject || opts.IfMatch != nil || opts.MutationPrecondition != nil {
 		if err := er.rt.CheckWritePreconditions(ctx, bucket, object, opts, er.getObjectInfo); err != nil {
 			return types.ObjectInfo{}, err
 		}
@@ -1100,10 +1100,17 @@ func (er ErasureObjects) prepareDeleteObjects(ctx context.Context, bucket string
 		itemOpts.NoLock = true
 		if condition := objects[i].ObjectIfMatchCondition; condition != nil {
 			itemOpts.IfMatch = condition
+		}
+		if itemOpts.IfMatch != nil || itemOpts.MutationPrecondition != nil {
 			prepared[i].itemOpts = itemOpts
-			liveOpts := types.ObjectOptions{NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended}
-			get := func(ctx context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
-				return er.getObjectInfo(ctx, bucket, object, liveOpts)
+			get := func(ctx context.Context, bucket, object string, lookupOpts types.ObjectOptions) (types.ObjectInfo, error) {
+				lookupOpts.NoLock = true
+				lookupOpts.Versioned = opts.Versioned
+				lookupOpts.VersionSuspended = opts.VersionSuspended
+				if lookupOpts.VersionID == "" {
+					lookupOpts.VersionID = itemOpts.VersionID
+				}
+				return er.getObjectInfo(ctx, bucket, object, lookupOpts)
 			}
 			if err := er.rt.CheckDeletePreconditions(ctx, bucket, objects[i].ObjectName, itemOpts, get); err != nil {
 				prepared[i].err = err
@@ -1484,8 +1491,18 @@ func (er ErasureObjects) PutObjectMetadata(ctx context.Context, bucket, object s
 		}
 		return types.ObjectInfo{}, types.ToObjectErr(types.ErrMethodNotAllowed, bucket, object)
 	}
-	if !types.SameTransitionSource(er.rt.objectInfo(fi, bucket, object), opts.TransitionExpected) {
+	currentInfo := er.rt.objectInfo(fi, bucket, object)
+	if !types.SameTransitionSource(currentInfo, opts.TransitionExpected) {
 		return types.ObjectInfo{}, types.PreConditionFailed{}
+	}
+	if opts.MutationPrecondition != nil {
+		if err := opts.MutationPrecondition(ctx, bucket, object,
+			types.ObjectOptions{NoLock: true, VersionID: opts.VersionID, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended},
+			func(context.Context, string, string, types.ObjectOptions) (types.ObjectInfo, error) {
+				return currentInfo, nil
+			}); err != nil {
+			return types.ObjectInfo{}, err
+		}
 	}
 
 	// The adapter consumes a patch, not the merged snapshot returned to the

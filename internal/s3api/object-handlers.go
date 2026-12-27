@@ -1160,10 +1160,12 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), dstBucket, dstObject, r, iampolicy.PutObjectLegalHoldAction)
 	getObjectInfo := objectAPI.GetObjectInfo
 	if !cpSrcDstSame {
-		if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, dstBucket, dstObject, dstOpts, getObjectInfo); overwriteErr != ErrNone {
+		if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, dstBucket, dstObject, &dstOpts, getObjectInfo); overwriteErr != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
 			return
 		}
+	} else {
+		api.installObjectLockWritePrecondition(r, dstBucket, &dstOpts, false)
 	}
 
 	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, dstBucket, dstObject, getObjectInfo, retPerms, holdPerms, cpSrcDstSame && selfCopyPreservesRetention(sourceMetadata))
@@ -1541,7 +1543,7 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, opts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
+	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, &opts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
 		return
 	}
@@ -1843,7 +1845,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		}
 		opts.MTime = info.ModTime()
 
-		if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, opts, getObjectInfo); overwriteErr != ErrNone {
+		if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, &opts, getObjectInfo); overwriteErr != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
 			return errExtractResponseWritten
 		}
@@ -3082,7 +3084,7 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(conditionalError), r.URL)
 		return
 	}
-	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, completeOpts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
+	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, &completeOpts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
 		return
 	}
@@ -3296,6 +3298,7 @@ func (api *Handler) DeleteObjectHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	deleteObject := objectAPI.DeleteObject
+	opts.MutationPrecondition = api.objectLockDeletePrecondition(r, bucket)
 
 	// The backend removes remote data before releasing its durable source
 	// reference. Propagate remote failures so clients can retry safely.
@@ -3414,12 +3417,21 @@ func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	getObjectInfo := objectAPI.GetObjectInfo
-
 	opts, err := api.getOpts(ctx, r, bucket, object)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
+	}
+	lockedCtx, unlock, lockErr := api.lockObjectMetadataTransaction(ctx, objectAPI, bucket, object, &opts)
+	if lockErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, lockErr), r.URL)
+		return
+	}
+	defer unlock()
+	ctx = lockedCtx
+	getObjectInfo := func(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
+		opts.NoLock = true
+		return objectAPI.GetObjectInfo(ctx, bucket, object, opts)
 	}
 
 	objInfo, err := getObjectInfo(ctx, bucket, object, opts)
@@ -3450,6 +3462,7 @@ func (api *Handler) PutObjectLegalHoldHandler(w http.ResponseWriter, r *http.Req
 		MTime:       opts.MTime,
 		VersionID:   opts.VersionID,
 		UserDefined: metadataUpdate,
+		NoLock:      true,
 	}
 	if _, err = objectAPI.PutObjectMetadata(ctx, bucket, object, popts); err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
@@ -3591,33 +3604,13 @@ func (api *Handler) PutObjectRetentionHandler(w http.ResponseWriter, r *http.Req
 	// one per-version transaction on the owning pool/set. Lower layers must not
 	// reacquire this lock. Revalidate after acquisition so a delete/recreate
 	// migration to another pool retries under the owning pool's lock.
-	const maxObjectLockPoolRetries = 8
-	var lock types.ObjectNSLock
-	for attempt := 0; ; attempt++ {
-		lock, err = objectAPI.NewObjectNSLock(ctx, bucket, object, opts)
-		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-			return
-		}
-		lockedCtx, lockErr := lock.GetLock(ctx, api.Config.OperationTimeout)
-		if lockErr != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, lockErr), r.URL)
-			return
-		}
-		revalidateErr := lock.Revalidate(lockedCtx)
-		if revalidateErr == nil {
-			ctx = lockedCtx
-			break
-		}
-		lock.Unlock()
-		if errors.Is(revalidateErr, types.ErrObjectLockPoolChanged) && attempt < maxObjectLockPoolRetries {
-			continue
-		}
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, revalidateErr), r.URL)
+	lockedCtx, unlock, lockErr := api.lockObjectMetadataTransaction(ctx, objectAPI, bucket, object, &opts)
+	if lockErr != nil {
+		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, lockErr), r.URL)
 		return
 	}
-	defer lock.Unlock()
-	opts.NoLock = true
+	defer unlock()
+	ctx = lockedCtx
 
 	getObjectInfo := func(ctx context.Context, bucket, object string, opts types.ObjectOptions) (types.ObjectInfo, error) {
 		opts.NoLock = true

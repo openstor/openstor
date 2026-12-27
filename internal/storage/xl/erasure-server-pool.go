@@ -1023,6 +1023,7 @@ func (z *ErasureServerPools) CopyObject(ctx context.Context, srcBucket, srcObjec
 		VersionSuspended:       dstOpts.VersionSuspended,
 		RequireNewObject:       dstOpts.RequireNewObject,
 		IfMatch:                dstOpts.IfMatch,
+		MutationPrecondition:   dstOpts.MutationPrecondition,
 		VersionID:              dstOpts.VersionID,
 		MTime:                  dstOpts.MTime,
 		NoLock:                 dstOpts.NoLock,

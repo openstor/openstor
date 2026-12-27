@@ -553,10 +553,14 @@ func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.
 	var backendObjects []types.DeletedObject
 	var backendErrors []error
 	if !authorizationFailed && len(deleteList) != 0 {
-		backendObjects, backendErrors = deleteObjectsFn(ctx, bucket, deleteList, types.ObjectOptions{
+		deleteOpts := types.ObjectOptions{
 			Versioned:        versioned,
 			VersionSuspended: versionSuspended,
-		})
+		}
+		if hasLockEnabled {
+			deleteOpts.MutationPrecondition = api.objectLockDeletePrecondition(r, bucket)
+		}
+		backendObjects, backendErrors = deleteObjectsFn(ctx, bucket, deleteList, deleteOpts)
 	}
 
 	type deleteOutcome struct {
@@ -1101,7 +1105,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 		api.writeErrorResponseHeadersOnly(w, api.toAPIError(ctx, err))
 		return
 	}
-	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, opts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
+	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, &opts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
 		return
 	}

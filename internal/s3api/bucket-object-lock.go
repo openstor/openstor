@@ -263,37 +263,127 @@ func (s3 *Handler) checkPutObjectLockAllowed(ctx context.Context, rq *http.Reque
 	return result.Mode, result.RetainUntilDate, result.LegalHold, code
 }
 
-// enforceObjectOverwriteProtection enforces event hold, fixed retention, and
-// legal hold when a write replaces the current version of an unversioned or
-// suspended bucket. Versioned writes creating a new version leave old versions
-// protected in place, and explicit VersionId writes are checked by the lock
-// resolver.
-func (s3 *Handler) enforceObjectOverwriteProtection(ctx context.Context, r *http.Request, bucket, object string, opts types.ObjectOptions, getObjectInfoFn types.GetObjectInfoFn) APIErrorCode {
-	if opts.VersionID != "" || opts.Versioned {
-		return ErrNone
+func objectLockPreconditionError(code APIErrorCode) error {
+	switch code {
+	case ErrNone:
+		return nil
+	case ErrObjectLocked:
+		return objectlock.ErrObjectLocked
+	case ErrAccessDenied:
+		return types.ErrAuthentication
+	default:
+		return objectlock.ErrObjectLocked
 	}
+}
+
+// objectLockWritePrecondition builds the authoritative overwrite/version
+// replacement precondition evaluated by the backend under its destination lock.
+func (s3 *Handler) objectLockWritePrecondition(r *http.Request, bucket string, opts types.ObjectOptions, protectCurrent bool) types.MutationPreconditionFn {
 	retentionCfg, err := s3.Bucket.ObjectLock.Get(bucket)
 	if err != nil || !retentionCfg.LockEnabled {
+		return nil
+	}
+	replica := r.Header.Get(xhttp.AmzBucketReplicationStatus) == replication.Replica.String()
+	if opts.Versioned && opts.VersionID == "" {
+		return nil
+	}
+	if opts.VersionID != "" && replica {
+		return nil
+	}
+	if opts.VersionID == "" && !protectCurrent {
+		return nil
+	}
+	if opts.VersionID == "" && opts.Versioned {
+		return nil
+	}
+	return func(ctx context.Context, bucket, object string, callOpts types.ObjectOptions, get types.GetObjectInfoFn) error {
+		versionID := callOpts.VersionID
+		if versionID == "" {
+			versionID = opts.VersionID
+		}
+		lookupOpts := types.ObjectOptions{
+			NoLock: true, VersionID: versionID,
+			Versioned: callOpts.Versioned, VersionSuspended: callOpts.VersionSuspended,
+		}
+		oi, gerr := get(ctx, bucket, object, lookupOpts)
+		if versionID == "" {
+			if gerr != nil {
+				if types.IsErrObjectNotFound(gerr) || types.IsErrVersionNotFound(gerr) {
+					return nil
+				}
+				if _, marker := gerr.(types.MethodNotAllowed); marker {
+					return nil
+				}
+				return gerr
+			}
+			if oi.DeleteMarker {
+				return nil
+			}
+		} else if gerr != nil {
+			if types.IsErrObjectNotFound(gerr) || types.IsErrVersionNotFound(gerr) {
+				return nil
+			}
+			if _, marker := gerr.(types.MethodNotAllowed); marker {
+				return nil
+			}
+			return gerr
+		}
+		code := s3.enforceRetentionBypassForDelete(ctx, r, bucket, types.ObjectToDelete{
+			ObjectName: object,
+			VersionID:  lookupOpts.VersionID,
+		}, oi, nil)
+		return objectLockPreconditionError(code)
+	}
+}
+
+func (s3 *Handler) installObjectLockWritePrecondition(r *http.Request, bucket string, opts *types.ObjectOptions, protectCurrent bool) {
+	if opts == nil {
+		return
+	}
+	opts.MutationPrecondition = s3.objectLockWritePrecondition(r, bucket, *opts, protectCurrent)
+}
+
+// objectLockDeletePrecondition builds the authoritative delete/version-purge
+// precondition evaluated by the backend under its destination/object lock.
+func (s3 *Handler) objectLockDeletePrecondition(r *http.Request, bucket string) types.MutationPreconditionFn {
+	retentionCfg, err := s3.Bucket.ObjectLock.Get(bucket)
+	if err != nil || !retentionCfg.LockEnabled {
+		return nil
+	}
+	return func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
+		lookupOpts := types.ObjectOptions{
+			NoLock: true, VersionID: opts.VersionID,
+			Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended,
+		}
+		oi, gerr := get(ctx, bucket, object, lookupOpts)
+		enforce := opts.VersionID != ""
+		if !enforce && opts.VersionID == "" && !opts.Versioned && !oi.DeleteMarker {
+			enforce = true
+		}
+		if !enforce {
+			return nil
+		}
+		code := s3.enforceRetentionBypassForDelete(ctx, r, bucket, types.ObjectToDelete{
+			ObjectName: object,
+			VersionID:  opts.VersionID,
+		}, oi, gerr)
+		return objectLockPreconditionError(code)
+	}
+}
+
+// enforceObjectOverwriteProtection enforces event hold, fixed retention, and
+// legal hold when a write replaces the current version of an unversioned or
+// suspended bucket. The same predicate is installed as a backend mutation
+// precondition evaluated again under the destination commit lock.
+func (s3 *Handler) enforceObjectOverwriteProtection(ctx context.Context, r *http.Request, bucket, object string, opts *types.ObjectOptions, getObjectInfoFn types.GetObjectInfoFn) APIErrorCode {
+	s3.installObjectLockWritePrecondition(r, bucket, opts, true)
+	if opts == nil || opts.MutationPrecondition == nil {
 		return ErrNone
 	}
-	lookupOpts := types.ObjectOptions{VersionID: "", Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended}
-	oi, gerr := getObjectInfoFn(ctx, bucket, object, lookupOpts)
-	if gerr != nil {
-		if types.IsErrObjectNotFound(gerr) || types.IsErrVersionNotFound(gerr) {
-			return ErrNone
-		}
-		if _, marker := gerr.(types.MethodNotAllowed); marker {
-			return ErrNone
-		}
-		return s3.toAPIErrorCode(ctx, gerr)
+	if err := opts.MutationPrecondition(ctx, bucket, object, *opts, getObjectInfoFn); err != nil {
+		return s3.toAPIErrorCode(ctx, err)
 	}
-	if oi.DeleteMarker {
-		return ErrNone
-	}
-	return s3.enforceRetentionBypassForDelete(ctx, r, bucket, types.ObjectToDelete{
-		ObjectName: object,
-		VersionID:  oi.VersionID,
-	}, oi, nil)
+	return ErrNone
 }
 
 // applyLockResultMetadata applies one lock result to a new object metadata map,

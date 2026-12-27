@@ -80,12 +80,17 @@ func (testRuntimeHooks) Healthy() bool                                  { return
 
 func (testRuntimeHooks) CheckWritePreconditions(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 	if opts.IfMatch == nil {
-		if !opts.RequireNewObject {
-			return nil
+		if opts.RequireNewObject {
+			if err := types.RequireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (types.ObjectInfo, error) {
+				return get(ctx, bucket, object, types.ObjectOptions{NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended})
+			}); err != nil {
+				return err
+			}
 		}
-		return types.RequireNewObject(ctx, bucket, object, func(ctx context.Context, bucket, object string) (types.ObjectInfo, error) {
-			return get(ctx, bucket, object, types.ObjectOptions{NoLock: true, Versioned: opts.Versioned, VersionSuspended: opts.VersionSuspended})
-		})
+		if opts.MutationPrecondition != nil {
+			return opts.MutationPrecondition(ctx, bucket, object, opts, get)
+		}
+		return nil
 	}
 	if opts.RequireNewObject || opts.VersionID != "" {
 		return types.NotImplemented{Message: "If-Match cannot be combined with create-only or explicit-version writes"}
@@ -116,6 +121,9 @@ func (testRuntimeHooks) CheckWritePreconditions(ctx context.Context, bucket, obj
 	if current.ETag != opts.IfMatch.ETag {
 		return types.PreConditionFailed{}
 	}
+	if opts.MutationPrecondition != nil {
+		return opts.MutationPrecondition(ctx, bucket, object, opts, get)
+	}
 	return nil
 }
 
@@ -124,6 +132,9 @@ func (testRuntimeHooks) CheckDeletePreconditions(ctx context.Context, bucket, ob
 		return types.NotImplemented{Message: "If-None-Match is not supported for DELETE"}
 	}
 	if opts.IfMatch == nil {
+		if opts.MutationPrecondition != nil {
+			return opts.MutationPrecondition(ctx, bucket, object, opts, get)
+		}
 		return nil
 	}
 	return testRuntimeHooks{}.CheckWritePreconditions(ctx, bucket, object, opts, get)

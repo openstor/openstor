@@ -971,7 +971,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	if err != nil {
 		return oi, types.ToObjectErr(err, bucket, object, uploadID)
 	}
-	if opts.RequireNewObject || opts.IfMatch != nil {
+	if opts.RequireNewObject || opts.IfMatch != nil || opts.MutationPrecondition != nil {
 		if fs.cfg.Runtime == nil {
 			return oi, types.NotImplemented{}
 		}
