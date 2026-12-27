@@ -758,7 +758,7 @@ func serveChecksumFixGetPart(t *testing.T, layer types.ObjectLayer, headers http
 func TestGetPartCorruptChecksumStateAndChecksumMode(t *testing.T) {
 	payload := []byte("get-part-corrupt-state-payload-0123456789")
 	for _, caseName := range checksumFixCorruptCases {
-		if caseName == "missing-identity" || caseName == "orphan-part-state" {
+		if caseName == "missing-identity" {
 			continue
 		}
 		t.Run(caseName, func(t *testing.T) {

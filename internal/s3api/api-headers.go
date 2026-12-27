@@ -273,13 +273,8 @@ func validateGetPartChecksumState(objInfo types.ObjectInfo, completed bool) (sta
 	}
 	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if !hasMetadata {
-		if marker != "" {
+		if marker != "" || (completed && hasState) {
 			return checksum.PartState{}, false, errObjectAttributesChecksumMismatch
-		}
-		if completed && hasState {
-			if err := validateChecksumStatePartSequence(state.Parts); err != nil {
-				return checksum.PartState{}, false, err
-			}
 		}
 		return state, hasState, nil
 	}
