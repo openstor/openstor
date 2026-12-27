@@ -44,9 +44,9 @@ func TestUploadIdentityFingerprintSemanticAndSensitive(t *testing.T) {
 		t.Fatalf("relocation changed fingerprint: %q %q %v", first, same, err)
 	}
 	for name, mutate := range map[string]func(*UploadIdentity){
-		"upload":   func(i *UploadIdentity) { i.UploadID = "u2" },
-		"version":  func(i *UploadIdentity) { i.VersionID = "22222222-2222-2222-2222-222222222222" },
-		"null":     func(i *UploadIdentity) { i.VersionID = "null"; i.NullVersion = true },
+		"upload":    func(i *UploadIdentity) { i.UploadID = "u2" },
+		"version":   func(i *UploadIdentity) { i.VersionID = "22222222-2222-2222-2222-222222222222" },
+		"null":      func(i *UploadIdentity) { i.VersionID = "null"; i.NullVersion = true },
 		"initiated": func(i *UploadIdentity) { i.Initiated = initiated.Add(time.Second) },
 		"completed": func(i *UploadIdentity) { i.Completed = false },
 	} {
