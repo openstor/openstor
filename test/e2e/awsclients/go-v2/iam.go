@@ -383,8 +383,8 @@ func scenarioIAMModernAllowDeny(ctx context.Context, env *environment) ([]string
 					Mode: types.ObjectLockRetentionModeGovernance, DefaultEventHold: &types.EventHoldDuration{Days: aws.Int32(5)},
 				}},
 			},
-		}); apiErrorCode(err) != "NotImplemented" && apiErrorCode(err) != "ObjectLockConfigurationNotAllowed" && apiErrorCode(err) != "InvalidRequest" {
-			return nil, nil, fmt.Errorf("FS event-hold config expected rejection, got %v", err)
+		}); expectCode(err, "NotImplemented") != nil {
+			return nil, nil, fmt.Errorf("FS event-hold config expected NotImplemented: %v", err)
 		}
 	}
 

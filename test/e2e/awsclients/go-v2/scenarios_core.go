@@ -42,7 +42,14 @@ func scenarioDefaultPutGet(ctx context.Context, env *environment) ([]string, map
 	if aws.ToInt64(head.ContentLength) != int64(len(payload)) {
 		return nil, nil, fmt.Errorf("HeadObject length = %d, want %d", aws.ToInt64(head.ContentLength), len(payload))
 	}
-	return []string{"default-checksum", "ordinary-upload-download"}, map[string]any{
+	tags := []string{"default-checksum", "ordinary-upload-download"}
+	switch env.topology {
+	case "fs":
+		tags = append(tags, "topology-fs-success")
+	case "single-pool":
+		tags = append(tags, "topology-single-pool-success")
+	}
+	return tags, map[string]any{
 		"defaultAlgorithm": string(algo),
 		"defaultDigest":    digest,
 	}, nil
@@ -90,9 +97,17 @@ func scenarioDefaultMultipart(ctx context.Context, env *environment) ([]string, 
 	if attr.ObjectParts == nil || aws.ToInt32(attr.ObjectParts.TotalPartsCount) != 2 {
 		return nil, nil, fmt.Errorf("default multipart attributes parts = %+v", attr.ObjectParts)
 	}
+	if got := aws.ToString(getOut.ChecksumCRC32); got != defaultMultipartCRC32Digest {
+		return nil, nil, fmt.Errorf("default multipart GetObject CRC32 = %q, want %q", got, defaultMultipartCRC32Digest)
+	}
+	if getOut.ChecksumType != types.ChecksumTypeComposite {
+		return nil, nil, fmt.Errorf("default multipart GetObject checksum type = %q, want COMPOSITE", getOut.ChecksumType)
+	}
 	details := map[string]any{
 		"uploadId":              out.UploadID,
 		"checksumCRC32Response": aws.ToString(getOut.ChecksumCRC32),
+		"checksumType":          string(getOut.ChecksumType),
+		"expectedDigest":        defaultMultipartCRC32Digest,
 	}
 	return []string{"default-checksum", "multipart-upload-download"}, details, nil
 }
@@ -496,11 +511,11 @@ func scenarioAllTenAlgorithms(ctx context.Context, env *environment) ([]string, 
 			return nil, nil, fmt.Errorf("multipart %s payload mismatch", algo)
 		}
 		mpDigest := getOutputChecksum(mpGetOut, algo)
-		if mpDigest == "" {
-			return nil, nil, fmt.Errorf("multipart %s GetObject missing checksum", algo)
+		if got := completeOutputChecksum(complete, algo); got != vector.multipartDigest {
+			return nil, nil, fmt.Errorf("multipart %s CompleteMultipartUpload checksum = %q, want %q", algo, got, vector.multipartDigest)
 		}
-		if complete.ChecksumType == types.ChecksumTypeFullObject && mpDigest != vector.digest {
-			return nil, nil, fmt.Errorf("multipart %s FULL_OBJECT checksum = %q, want %q", algo, mpDigest, vector.digest)
+		if mpDigest != vector.multipartDigest {
+			return nil, nil, fmt.Errorf("multipart %s GetObject checksum = %q, want %q", algo, mpDigest, vector.multipartDigest)
 		}
 		tags = append(tags, "algo-multipart:"+string(algo))
 		details["multipart"] = append(details["multipart"].([]string), string(algo))

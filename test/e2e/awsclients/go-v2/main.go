@@ -45,27 +45,31 @@ type runResult struct {
 }
 
 type environment struct {
-	endpoint       string
-	accessKey      string
-	secretKey      string
-	region         string
-	topology       string
-	suite          string
-	prefix         string
-	results        string
-	caCert         string
-	driverBin      string
-	rootUser       string
-	rootPass       string
-	iamUser        string
-	iamSecret      string
-	serverComm     string
-	sourceEndpoint string
-	sourceBucket   string
-	targetBucket   string
-	faultLog       string
-	client         *s3.Client
-	httpClient     *http.Client
+	endpoint                string
+	accessKey               string
+	secretKey               string
+	region                  string
+	topology                string
+	suite                   string
+	prefix                  string
+	results                 string
+	caCert                  string
+	driverBin               string
+	rootUser                string
+	rootPass                string
+	iamUser                 string
+	iamSecret               string
+	serverComm              string
+	sourceEndpoint          string
+	sourceBucket            string
+	targetBucket            string
+	faultLog                string
+	controlFile             string
+	sourceDiskDirs          string
+	expectedSourceETag      string
+	expectedSourceVersionID string
+	client                  *s3.Client
+	httpClient              *http.Client
 }
 
 func mustEnv(name string) string {
@@ -79,25 +83,29 @@ func mustEnv(name string) string {
 
 func loadEnvironment() (*environment, error) {
 	env := &environment{
-		endpoint:       strings.TrimRight(mustEnv("E2E_CLIENT_ENDPOINT"), "/"),
-		accessKey:      mustEnv("E2E_CLIENT_ACCESS_KEY"),
-		secretKey:      mustEnv("E2E_CLIENT_SECRET_KEY"),
-		region:         mustEnv("E2E_CLIENT_REGION"),
-		topology:       mustEnv("E2E_CLIENT_TOPOLOGY"),
-		suite:          mustEnv("E2E_CLIENT_SUITE"),
-		prefix:         mustEnv("E2E_CLIENT_PREFIX"),
-		results:        mustEnv("E2E_CLIENT_RESULTS"),
-		caCert:         os.Getenv("E2E_CLIENT_CACERT"),
-		driverBin:      os.Getenv("E2E_DRIVER_BIN"),
-		rootUser:       os.Getenv("E2E_ROOT_USER"),
-		rootPass:       os.Getenv("E2E_ROOT_PASSWORD"),
-		iamUser:        os.Getenv("E2E_IAM_USER"),
-		iamSecret:      os.Getenv("E2E_IAM_SECRET"),
-		serverComm:     os.Getenv("E2E_SERVER_COMMIT"),
-		sourceEndpoint: strings.TrimRight(os.Getenv("E2E_REPLICATION_SOURCE_ENDPOINT"), "/"),
-		sourceBucket:   os.Getenv("E2E_REPLICATION_SOURCE_BUCKET"),
-		targetBucket:   os.Getenv("E2E_REPLICATION_TARGET_BUCKET"),
-		faultLog:       os.Getenv("E2E_REPLICATION_FAULT_LOG"),
+		endpoint:                strings.TrimRight(mustEnv("E2E_CLIENT_ENDPOINT"), "/"),
+		accessKey:               mustEnv("E2E_CLIENT_ACCESS_KEY"),
+		secretKey:               mustEnv("E2E_CLIENT_SECRET_KEY"),
+		region:                  mustEnv("E2E_CLIENT_REGION"),
+		topology:                mustEnv("E2E_CLIENT_TOPOLOGY"),
+		suite:                   mustEnv("E2E_CLIENT_SUITE"),
+		prefix:                  mustEnv("E2E_CLIENT_PREFIX"),
+		results:                 mustEnv("E2E_CLIENT_RESULTS"),
+		caCert:                  os.Getenv("E2E_CLIENT_CACERT"),
+		driverBin:               os.Getenv("E2E_DRIVER_BIN"),
+		rootUser:                os.Getenv("E2E_ROOT_USER"),
+		rootPass:                os.Getenv("E2E_ROOT_PASSWORD"),
+		iamUser:                 os.Getenv("E2E_IAM_USER"),
+		iamSecret:               os.Getenv("E2E_IAM_SECRET"),
+		serverComm:              os.Getenv("E2E_SERVER_COMMIT"),
+		sourceEndpoint:          strings.TrimRight(os.Getenv("E2E_REPLICATION_SOURCE_ENDPOINT"), "/"),
+		sourceBucket:            os.Getenv("E2E_REPLICATION_SOURCE_BUCKET"),
+		targetBucket:            os.Getenv("E2E_REPLICATION_TARGET_BUCKET"),
+		faultLog:                os.Getenv("E2E_REPLICATION_FAULT_LOG"),
+		controlFile:             os.Getenv("E2E_REPLICATION_CONTROL_FILE"),
+		sourceDiskDirs:          os.Getenv("E2E_REPLICATION_SOURCE_DISK_DIRS"),
+		expectedSourceETag:      os.Getenv("E2E_REPLICATION_EXPECTED_SOURCE_ETAG"),
+		expectedSourceVersionID: os.Getenv("E2E_REPLICATION_EXPECTED_SOURCE_VERSION_ID"),
 	}
 	if env.serverComm == "" {
 		env.serverComm = "unknown"
@@ -217,6 +225,9 @@ func main() {
 		})
 		run("conditional-copy-completion-delete", func(ctx context.Context) ([]string, map[string]any, error) {
 			return scenarioConditionals(ctx, env)
+		})
+		run("delete-objects-checksum-etag", func(ctx context.Context) ([]string, map[string]any, error) {
+			return scenarioDeleteObjectsChecksumETag(ctx, env)
 		})
 		run("multipart-versionid", func(ctx context.Context) ([]string, map[string]any, error) {
 			return scenarioMultipartVersionID(ctx, env)

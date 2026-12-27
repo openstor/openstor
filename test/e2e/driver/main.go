@@ -43,6 +43,16 @@ func main() {
 		}
 		return
 	}
+	if command == "inspect-object-metadata" {
+		if len(os.Args) != 5 {
+			usage()
+			os.Exit(2)
+		}
+		if err := runInspectObjectMetadata(os.Args[2:]); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	if len(os.Args) != 3 {
 		usage()
 		os.Exit(2)
@@ -105,6 +115,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       openstor-e2e-driver webserver <listen-address>")
 	fmt.Fprintln(os.Stderr, "       openstor-e2e-driver iam-policy <endpoint> <access-key> <secret-key> <policy-name> <policy-file>")
 	fmt.Fprintln(os.Stderr, "       openstor-e2e-driver replication-setup <source-endpoint> <target-endpoint> <remote-endpoint> <source-bucket> <target-bucket>")
+	fmt.Fprintln(os.Stderr, "       openstor-e2e-driver inspect-object-metadata <disk-root> <bucket> <key>")
 }
 
 func fatal(err error) {

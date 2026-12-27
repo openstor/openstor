@@ -28,7 +28,6 @@ LOG_DIR="$WORK_DIR/logs"
 HOME_DIR="$WORK_DIR/homes"
 PID_DIR="$WORK_DIR/pids"
 CERT_DIR="$WORK_DIR/certs"
-SERVER_COMMIT="${E2E_SERVER_COMMIT:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}"
 
 ROOT_USER="${E2E_ROOT_USER:-rootuser}"
 ROOT_PASSWORD="${E2E_ROOT_PASSWORD:-rootpassword123}"
@@ -80,18 +79,48 @@ require_file() {
   [ -f "$1" ] || fail "missing required file: $1"
 }
 
+resolve_server_commit() {
+  local openstor_path="$OPENSTOR_BIN" explicit="${E2E_SERVER_COMMIT:-}" commit=""
+  if [[ "$openstor_path" != */* ]]; then
+    openstor_path="$(command -v "$openstor_path" 2>/dev/null || true)"
+  fi
+  if [ -n "$explicit" ]; then
+    commit="$explicit"
+  elif [ -f /opt/openstor-e2e/buildinfo/server-commit ]; then
+    commit="$(tr -d '[:space:]' < /opt/openstor-e2e/buildinfo/server-commit)"
+  elif [ -f "$ROOT/buildinfo/server-commit" ]; then
+    commit="$(tr -d '[:space:]' < "$ROOT/buildinfo/server-commit")"
+  elif [ -n "$openstor_path" ] && command -v go >/dev/null 2>&1; then
+    local buildinfo
+    buildinfo="$(go version -m "$openstor_path" 2>/dev/null || true)"
+    commit="$(printf '%s\n' "$buildinfo" | awk '$1=="build" && $2 ~ /^vcs\.revision=/ {sub(/^vcs\.revision=/,"",$2); print $2; exit}')"
+    if [ -z "$commit" ]; then
+      commit="$(printf '%s\n' "$buildinfo" | sed -n 's/.*cmd\.CommitID=\([0-9a-f]\{40\}\).*/\1/p' | head -n1)"
+    fi
+  fi
+  if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+    fail "unable to resolve exact 40-hex server commit for $OPENSTOR_BIN (set E2E_SERVER_COMMIT or provide embedded build info)"
+  fi
+  printf '%s' "$commit"
+}
+
 require_file "$MANIFEST"
 OPENSTOR_BIN="$(resolve_executable openstor "$OPENSTOR_BIN")"
 DRIVER_BIN="$(resolve_executable e2e-driver "$DRIVER_BIN")"
 GO_V2_RUNNER="$(resolve_executable 'AWS SDK Go v2 client runner' "$GO_V2_RUNNER")"
 JS_V3_RUNNER="$(resolve_executable 'AWS SDK JavaScript v3 client runner' "$JS_V3_RUNNER")"
 BOTO3_RUNNER="$(resolve_executable 'boto3/botocore client runner' "$BOTO3_RUNNER")"
+SERVER_COMMIT="$(resolve_server_commit)"
 
-mkdir -p "$REPORT_DIR/results" "$LOG_DIR" "$PID_DIR" "$HOME_DIR" "$CERT_DIR/CAs"
-rm -rf "$DATA_DIR"
-mkdir -p "$DATA_DIR"
+rm -rf "$REPORT_DIR" "$LOG_DIR" "$PID_DIR" "$HOME_DIR" "$CERT_DIR" "$DATA_DIR"
+mkdir -p "$REPORT_DIR/results" "$LOG_DIR" "$PID_DIR" "$HOME_DIR" "$CERT_DIR/CAs" "$DATA_DIR"
 
 "$OPENSTOR_BIN" --version > "$REPORT_DIR/openstor.version" 2>&1 || true
+if [ -f /opt/openstor-e2e/buildinfo/openstor.buildinfo ]; then
+  cp /opt/openstor-e2e/buildinfo/openstor.buildinfo "$REPORT_DIR/openstor.buildinfo"
+elif command -v go >/dev/null 2>&1; then
+  go version -m "$OPENSTOR_BIN" > "$REPORT_DIR/openstor.buildinfo" 2>&1 || true
+fi
 "$GO_V2_RUNNER" --version > "$REPORT_DIR/go-v2.version" 2>&1 || fail "AWS Go v2 runner did not report its pinned version"
 "$JS_V3_RUNNER" --version > "$REPORT_DIR/js-v3.version" 2>&1 || fail "AWS JavaScript v3 runner did not report its pinned version"
 "$BOTO3_RUNNER" --version > "$REPORT_DIR/boto3.version" 2>&1 || fail "boto3 runner did not report its pinned version"
@@ -214,32 +243,61 @@ run_topology fs "$FS_PORT"
 run_topology single-pool "$POOL_PORT"
 run_multipool
 
-python3 - "$MANIFEST" "$REPORT_DIR" <<'PY'
-import glob
+python3 - "$MANIFEST" "$REPORT_DIR" "$SERVER_COMMIT" <<'PY'
 import json
 import pathlib
 import sys
 
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
 report_dir = pathlib.Path(sys.argv[2])
+expected_commit = sys.argv[3]
 results_dir = report_dir / "results"
+version_files = {
+    "aws-sdk-go-v2": report_dir / "go-v2.version",
+    "aws-sdk-javascript-v3": report_dir / "js-v3.version",
+    "boto3": report_dir / "boto3.version",
+}
+expected_versions = {}
+errors = []
+for client_name, path in version_files.items():
+    if not path.is_file() or not path.read_text().strip():
+        errors.append(f"missing pinned version file for {client_name}: {path}")
+    else:
+        expected_versions[client_name] = path.read_text().strip()
+
 runs = []
 for path in sorted(results_dir.glob("*.json")):
     data = json.loads(path.read_text())
     data["_path"] = str(path)
     runs.append(data)
+if not runs:
+    errors.append(f"no result JSON files found in {results_dir}")
 
-errors = []
 required_runner_fields = ("client", "clientVersion", "serverCommit", "endpoint", "topology", "scenarios")
 for run in runs:
     for field in required_runner_fields:
         if not run.get(field):
             errors.append(f"{run.get('_path')}: missing field {field}")
-    if run.get("endpoint", "").startswith("https://") is False:
-        pass
+    client = run.get("client")
+    if client not in expected_versions:
+        errors.append(f"{run.get('_path')}: unknown client {client!r}")
+    elif run.get("clientVersion") != expected_versions[client]:
+        errors.append(
+            f"{run.get('_path')}: clientVersion {run.get('clientVersion')!r} does not match pinned version file {expected_versions[client]!r}"
+        )
+    commit = run.get("serverCommit")
+    if not commit or commit == "unknown":
+        errors.append(f"{run.get('_path')}: missing or unknown serverCommit {commit!r}")
+    elif commit != expected_commit:
+        errors.append(f"{run.get('_path')}: serverCommit {commit!r} does not match expected {expected_commit!r}")
+    endpoint = str(run.get("endpoint", ""))
+    if not endpoint.startswith("https://"):
+        errors.append(f"{run.get('_path')}: endpoint {endpoint!r} is not https")
     for scenario in run.get("scenarios", []):
         if scenario.get("status") != "passed":
-            errors.append(f"{run.get('_path')}: scenario {scenario.get('name')} status={scenario.get('status')} error={scenario.get('error', '')}")
+            errors.append(
+                f"{run.get('_path')}: scenario {scenario.get('name')} status={scenario.get('status')} error={scenario.get('error', '')}"
+            )
 
 def passed_scenarios(topology):
     passed = {}
@@ -270,20 +328,40 @@ for client_name, spec in manifest["clients"].items():
                 errors.append(f"missing passed scenario: client={client_name} topology={topology} scenario={scenario_name}")
 
 all_tags = set()
+tags_by_topology = {}
 for run in runs:
-    if run.get("topology") == "multi-pool":
-        continue
+    topology = run.get("topology")
     for scenario in run.get("scenarios", []):
         if scenario.get("status") == "passed":
             for tag in scenario.get("tags", []):
                 all_tags.add(tag)
+                tags_by_topology.setdefault(topology, set()).add(tag)
 for required in manifest["globalCoverage"]:
     if required.startswith("topology-"):
-        continue
-    if required not in all_tags:
+        if required.endswith("-success"):
+            topology = required[len("topology-") : -len("-success")]
+        elif required.endswith("-501"):
+            topology = required[len("topology-") : -len("-501")]
+        else:
+            errors.append(f"unrecognized topology coverage tag format: {required}")
+            continue
+        topology_matches = [
+            candidate
+            for candidate in list(manifest["topologies"]) + ["multi-pool"]
+            if candidate.replace("-", "") == topology.replace("-", "")
+        ]
+        if len(topology_matches) == 1:
+            topology = topology_matches[0]
+        if required not in tags_by_topology.get(topology, set()):
+            errors.append(f"missing required coverage tag: {required} in topology={topology}")
+    elif required not in all_tags:
         errors.append(f"missing required coverage tag: {required}")
 
-if not any(run.get("topology") == "multi-pool" and any(s.get("name") == "topology-multipool-501" and s.get("status") == "passed" for s in run.get("scenarios", [])) for run in runs):
+if not any(
+    run.get("topology") == "multi-pool"
+    and any(s.get("name") == "topology-multipool-501" and s.get("status") == "passed" for s in run.get("scenarios", []))
+    for run in runs
+):
     errors.append("missing passed multi-pool explicit 501/not-implemented scenario")
 
 if errors:
@@ -295,7 +373,7 @@ summary = {
     "schema": 1,
     "result": "passed",
     "topologies": ["fs", "single-pool", "multi-pool"],
-    "serverCommit": runs[0].get("serverCommit") if runs else "unknown",
+    "serverCommit": expected_commit,
     "serverVersion": (report_dir / "openstor.version").read_text().strip(),
     "clientVersions": {
         "go-v2": (report_dir / "go-v2.version").read_text().strip(),

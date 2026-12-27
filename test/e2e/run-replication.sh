@@ -9,7 +9,6 @@ GO_V2_RUNNER="${E2E_GO_V2_RUNNER:-openstor-e2e-aws-go-v2}"
 PYTHON_BIN="${E2E_BOTO3_PYTHON:-python3}"
 WORK_ROOT="${E2E_WORK_DIR:-/tmp/openstor-replication}"
 REPORT_DIR="${E2E_REPORT_DIR:-$WORK_ROOT/artifacts}"
-SERVER_COMMIT="${E2E_SERVER_COMMIT:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}"
 ROOT_USER="${E2E_ROOT_USER:-rootuser}"
 ROOT_PASSWORD="${E2E_ROOT_PASSWORD:-rootpassword123}"
 SOURCE_PORT="${E2E_REPLICATION_SOURCE_PORT:-19400}"
@@ -41,6 +40,31 @@ resolve() {
   printf '%s' "$resolved"
 }
 
+resolve_server_commit() {
+  local openstor_path="$OPENSTOR_BIN" explicit="${E2E_SERVER_COMMIT:-}" commit=""
+  if [[ "$openstor_path" != */* ]]; then
+    openstor_path="$(command -v "$openstor_path" 2>/dev/null || true)"
+  fi
+  if [ -n "$explicit" ]; then
+    commit="$explicit"
+  elif [ -f /opt/openstor-e2e/buildinfo/server-commit ]; then
+    commit="$(tr -d '[:space:]' < /opt/openstor-e2e/buildinfo/server-commit)"
+  elif [ -f "$ROOT/buildinfo/server-commit" ]; then
+    commit="$(tr -d '[:space:]' < "$ROOT/buildinfo/server-commit")"
+  elif [ -n "$openstor_path" ] && command -v go >/dev/null 2>&1; then
+    local buildinfo
+    buildinfo="$(go version -m "$openstor_path" 2>/dev/null || true)"
+    commit="$(printf '%s\n' "$buildinfo" | awk '$1=="build" && $2 ~ /^vcs\.revision=/ {sub(/^vcs\.revision=/,"",$2); print $2; exit}')"
+    if [ -z "$commit" ]; then
+      commit="$(printf '%s\n' "$buildinfo" | sed -n 's/.*cmd\.CommitID=\([0-9a-f]\{40\}\).*/\1/p' | head -n1)"
+    fi
+  fi
+  if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+    fail "unable to resolve exact 40-hex server commit for $OPENSTOR_BIN (set E2E_SERVER_COMMIT or provide embedded build info)"
+  fi
+  printf '%s' "$commit"
+}
+
 cleanup() {
   local rc=$?
   set +e
@@ -61,9 +85,10 @@ DRIVER_BIN="$(resolve e2e-driver "$DRIVER_BIN")"
 GO_V2_RUNNER="$(resolve 'AWS SDK Go v2 runner' "$GO_V2_RUNNER")"
 [ -x "$PYTHON_BIN" ] || PYTHON_BIN="$(resolve python "$PYTHON_BIN")"
 [ -f "$ROOT/test/e2e/fault-proxy.py" ] || fail "missing fault proxy"
+SERVER_COMMIT="$(resolve_server_commit)"
 
+rm -rf "$REPORT_DIR" "$LOG_DIR" "$CERT_DIR" "$PID_DIR" "$HOME_DIR" "$DATA_DIR"
 mkdir -p "$REPORT_DIR/results" "$LOG_DIR" "$CERT_DIR/CAs" "$PID_DIR" "$HOME_DIR"
-rm -rf "$DATA_DIR"
 mkdir -p "$DATA_DIR/source"/d{1..4} "$DATA_DIR/target"/d{1..4}
 
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$CERT_DIR/private.key" -out "$CERT_DIR/public.crt" \
@@ -73,6 +98,11 @@ chmod 0644 "$CERT_DIR/public.crt" "$CERT_DIR/CAs/public.crt"
 chmod 0600 "$CERT_DIR/private.key"
 
 "$OPENSTOR_BIN" --version > "$REPORT_DIR/openstor.version" 2>&1 || true
+if [ -f /opt/openstor-e2e/buildinfo/openstor.buildinfo ]; then
+  cp /opt/openstor-e2e/buildinfo/openstor.buildinfo "$REPORT_DIR/openstor.buildinfo"
+elif command -v go >/dev/null 2>&1; then
+  go version -m "$OPENSTOR_BIN" > "$REPORT_DIR/openstor.buildinfo" 2>&1 || true
+fi
 "$GO_V2_RUNNER" --version > "$REPORT_DIR/go-v2.version" 2>&1 || fail "AWS Go v2 runner did not report version"
 "$PYTHON_BIN" --version > "$REPORT_DIR/python-for-proxy.version" 2>&1
 
@@ -125,11 +155,16 @@ run_repl() {
   E2E_CLIENT_RESULTS="$result" \
   E2E_CLIENT_CACERT="$CERT_DIR/public.crt" \
   E2E_SERVER_COMMIT="$SERVER_COMMIT" \
+  E2E_DRIVER_BIN="$DRIVER_BIN" \
   E2E_REPLICATION_SOURCE_ENDPOINT="$SOURCE_ENDPOINT" \
   E2E_REPLICATION_SOURCE_BUCKET="$SOURCE_BUCKET" \
   E2E_REPLICATION_TARGET_BUCKET="$TARGET_BUCKET" \
   E2E_REPLICATION_FAULT_LOG="$PROXY_LOG" \
+  E2E_REPLICATION_CONTROL_FILE="$CONTROL_FILE" \
+  E2E_REPLICATION_SOURCE_DISK_DIRS="$DATA_DIR/source/d1,$DATA_DIR/source/d2,$DATA_DIR/source/d3,$DATA_DIR/source/d4" \
   E2E_REPLICATION_LARGE_UPLOAD_ID="${E2E_REPLICATION_LARGE_UPLOAD_ID:-}" \
+  E2E_REPLICATION_EXPECTED_SOURCE_ETAG="${EXPECTED_SOURCE_ETAG:-}" \
+  E2E_REPLICATION_EXPECTED_SOURCE_VERSION_ID="${EXPECTED_SOURCE_VERSION_ID:-}" \
     "$GO_V2_RUNNER" | tee "$LOG_DIR/$result_name.log"
   [ -f "$result" ] || fail "suite $suite did not write $result"
 }
@@ -137,13 +172,21 @@ run_repl() {
 # Arm one mid-transfer fault before the large multipart replication begins.
 printf 'threshold=131072\n' > "$CONTROL_FILE"
 run_repl replication-source-large "$SOURCE_ENDPOINT" repl-source-large
-E2E_REPLICATION_LARGE_UPLOAD_ID="$("$PYTHON_BIN" - "$REPORT_DIR/results/repl-source-large.json" <<'PY'
+mapfile -t SOURCE_LARGE_FIELDS < <("$PYTHON_BIN" - "$REPORT_DIR/results/repl-source-large.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
-print(data["scenarios"][0].get("details", {}).get("uploadId", ""))
+details = data["scenarios"][0].get("details", {})
+print(details.get("uploadId", ""))
+print(details.get("sourceETag", ""))
+print(details.get("sourceVersionId", ""))
 PY
-)"
+)
+E2E_REPLICATION_LARGE_UPLOAD_ID="${SOURCE_LARGE_FIELDS[0]:-}"
+EXPECTED_SOURCE_ETAG="${SOURCE_LARGE_FIELDS[1]:-}"
+EXPECTED_SOURCE_VERSION_ID="${SOURCE_LARGE_FIELDS[2]:-}"
 [ -n "$E2E_REPLICATION_LARGE_UPLOAD_ID" ] || fail "did not extract source multipart upload id"
+[ -n "$EXPECTED_SOURCE_ETAG" ] || fail "did not extract pre-replication source ETag"
+[ -n "$EXPECTED_SOURCE_VERSION_ID" ] || fail "did not extract pre-replication source VersionId"
 
 run_repl replication-target-large "$TARGET_ENDPOINT" repl-target-large
 run_repl replication-source-event "$SOURCE_ENDPOINT" repl-source-event
@@ -151,10 +194,15 @@ run_repl replication-target-event-release "$TARGET_ENDPOINT" repl-target-event-r
 run_repl replication-source-ssec "$SOURCE_ENDPOINT" repl-source-ssec
 run_repl replication-target-ssec "$TARGET_ENDPOINT" repl-target-ssec
 
-"$PYTHON_BIN" - "$REPORT_DIR" "$PROXY_LOG" <<'PY'
-import glob, json, pathlib, sys
+"$PYTHON_BIN" - "$REPORT_DIR" "$PROXY_LOG" "$SERVER_COMMIT" <<'PY'
+import datetime
+import json
+import pathlib
+import sys
+
 report_dir = pathlib.Path(sys.argv[1])
 proxy_log = pathlib.Path(sys.argv[2])
+expected_commit = sys.argv[3]
 runs = []
 errors = []
 expected = {
@@ -165,6 +213,10 @@ expected = {
     "repl-source-ssec": "replication-source-ssec",
     "repl-target-ssec": "replication-ssec-excluded",
 }
+version_path = report_dir / "go-v2.version"
+expected_version = version_path.read_text().strip() if version_path.is_file() else ""
+if not expected_version:
+    errors.append(f"missing pinned go-v2 version file {version_path}")
 for name, scenario in expected.items():
     path = report_dir / "results" / f"{name}.json"
     if not path.is_file():
@@ -172,6 +224,13 @@ for name, scenario in expected.items():
         continue
     data = json.loads(path.read_text())
     runs.append(data)
+    if data.get("clientVersion") != expected_version:
+        errors.append(f"{name}: clientVersion {data.get('clientVersion')!r} != pinned {expected_version!r}")
+    commit = data.get("serverCommit")
+    if not commit or commit == "unknown":
+        errors.append(f"{name}: missing or unknown serverCommit {commit!r}")
+    elif commit != expected_commit:
+        errors.append(f"{name}: serverCommit {commit!r} != expected {expected_commit!r}")
     match = [s for s in data.get("scenarios", []) if s.get("name") == scenario]
     if not match or match[0].get("status") != "passed":
         errors.append(f"{name}: scenario {scenario} not passed")
@@ -180,13 +239,51 @@ for data in runs:
         if scenario.get("status") != "passed":
             errors.append(f"{data.get('suite')}: scenario {scenario.get('name')} failed: {scenario.get('error')}")
 large = report_dir / "results" / "repl-source-large.json"
+target_large = report_dir / "results" / "repl-target-large.json"
 if large.is_file():
     details = json.loads(large.read_text())["scenarios"][0].get("details", {})
     if details.get("partStateBytes", 0) <= 8192:
-        errors.append(f"large multipart part state is not >8KiB: {details.get('partStateBytes')}")
+        errors.append(f"measured source part state metadata is not >8KiB: {details.get('partStateBytes')}")
+    if details.get("partStateSource") != "source-xl-meta":
+        errors.append(f"source partStateBytes was not measured from persisted xl.meta: {details.get('partStateSource')!r}")
+    if details.get("partStateMetadataDisks", 0) < 1:
+        errors.append("source part state metadata disk count is empty")
+    if target_large.is_file():
+        target_details = json.loads(target_large.read_text())["scenarios"][0].get("details", {})
+        for field in ("sourceETag", "targetETag"):
+            if target_details.get(field) != details.get("sourceETag"):
+                errors.append(f"pre-replication source ETag {details.get('sourceETag')!r} != post-replication {field} {target_details.get(field)!r}")
+        for field in ("sourceVersionId", "targetVersionId"):
+            if target_details.get(field) != details.get("sourceVersionId"):
+                errors.append(f"pre-replication source VersionId {details.get('sourceVersionId')!r} != post-replication {field} {target_details.get(field)!r}")
+target_event = report_dir / "results" / "repl-target-event-release.json"
+if target_event.is_file():
+    details = json.loads(target_event.read_text())["scenarios"][0].get("details", {})
+    parse = lambda value: datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    try:
+        source_off = parse(details["sourceRetainUntil"])
+        target_off = parse(details["targetOffRetainUntil"])
+        target_on = parse(details["targetOnRetainUntil"])
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"event release details not parseable: {exc}")
+    else:
+        if target_off <= source_off:
+            errors.append(f"target OFF retain-until {target_off.isoformat()} is not after source OFF retain-until {source_off.isoformat()}")
+        if (target_off - source_off).total_seconds() < 1.5:
+            errors.append(f"target OFF minus source OFF is only {(target_off - source_off).total_seconds()}s, not controlled delay evidence")
+        if target_off <= target_on:
+            errors.append(f"target OFF retain-until {target_off.isoformat()} is not after target ON retain-until {target_on.isoformat()}")
+    if details.get("controlledDelayMs", 0) < 1000:
+        errors.append(f"event release controlledDelayMs is too small: {details.get('controlledDelayMs')}")
+    if details.get("delayLogObserved") is not True:
+        errors.append("event release did not record observed proxy DELAY log")
+    if details.get("targetOffRetainedOnReread") is not True:
+        errors.append("event release idempotent reread was not recorded")
 proxy_text = proxy_log.read_text() if proxy_log.is_file() else ""
 if "FAULT" not in proxy_text:
     errors.append("fault proxy did not inject a replication transfer fault")
+if "DELAY ms=" not in proxy_text:
+    errors.append("fault proxy did not inject the controlled event-release delay")
 tags = sorted({tag for run in runs for scenario in run.get("scenarios", []) if scenario.get("status") == "passed" for tag in scenario.get("tags", [])})
 required_tags = [
     "replication-source-large-multipart",
@@ -210,9 +307,9 @@ summary = {
     "topology": "two-cluster-single-pool-erasure",
     "sourceBucket": "e2e-repl-source",
     "targetBucket": "e2e-repl-target",
-    "serverCommit": runs[0].get("serverCommit"),
+    "serverCommit": expected_commit,
     "serverVersion": (report_dir / "openstor.version").read_text().strip(),
-    "clientVersions": {"go-v2": (report_dir / "go-v2.version").read_text().strip()},
+    "clientVersions": {"go-v2": expected_version},
     "faultLog": proxy_text.strip().splitlines(),
     "tags": tags,
     "runs": [

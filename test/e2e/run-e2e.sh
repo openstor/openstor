@@ -246,6 +246,31 @@ rolling_restart_cluster() {
   done
 }
 
+resolve_server_commit() {
+  local openstor_path="$OPENSTOR_BIN" explicit="${E2E_SERVER_COMMIT:-}" commit=""
+  if [[ "$openstor_path" != */* ]]; then
+    openstor_path="$(command -v "$openstor_path" 2>/dev/null || true)"
+  fi
+  if [ -n "$explicit" ]; then
+    commit="$explicit"
+  elif [ -f /opt/openstor-e2e/buildinfo/server-commit ]; then
+    commit="$(tr -d '[:space:]' < /opt/openstor-e2e/buildinfo/server-commit)"
+  elif [ -f "$(dirname "$0")/buildinfo/server-commit" ]; then
+    commit="$(tr -d '[:space:]' < "$(dirname "$0")/buildinfo/server-commit")"
+  elif [ -n "$openstor_path" ] && command -v go >/dev/null 2>&1; then
+    local buildinfo
+    buildinfo="$(go version -m "$openstor_path" 2>/dev/null || true)"
+    commit="$(printf '%s\n' "$buildinfo" | awk '$1=="build" && $2 ~ /^vcs\.revision=/ {sub(/^vcs\.revision=/,"",$2); print $2; exit}')"
+    if [ -z "$commit" ]; then
+      commit="$(printf '%s\n' "$buildinfo" | sed -n 's/.*cmd\.CommitID=\([0-9a-f]\{40\}\).*/\1/p' | head -n1)"
+    fi
+  fi
+  if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+    fail "unable to resolve exact 40-hex server commit for $OPENSTOR_BIN (set E2E_SERVER_COMMIT or provide embedded build info)"
+  fi
+  printf '%s' "$commit"
+}
+
 resolve_runner() {
   local label=$1 value=$2
   if [[ "$value" == */* ]]; then
@@ -269,7 +294,7 @@ run_go_v2_topology() {
   E2E_CLIENT_PREFIX="e2e-distributed-go-v2" \
   E2E_CLIENT_RESULTS="$REPORT_DIR/go-v2-topology.json" \
   E2E_CLIENT_CACERT="$CERT_DIR/public.crt" \
-  E2E_SERVER_COMMIT="${E2E_SERVER_COMMIT:-$(git -C "$(dirname "$0")/../.." rev-parse HEAD 2>/dev/null || echo unknown)}" \
+  E2E_SERVER_COMMIT="$SERVER_COMMIT" \
     "$GO_V2_RUNNER" > "$REPORT_DIR/go-v2-topology.log" 2>&1 \
     || fail "AWS Go v2 distributed topology assertion failed"
   [ -f "$REPORT_DIR/go-v2-topology.json" ] || fail "AWS Go v2 topology runner wrote no result JSON"
@@ -319,6 +344,7 @@ run_mint() {
 main() {
   log "starting four-node OpenStor E2E in $WORK_DIR"
   GO_V2_RUNNER="$(resolve_runner 'AWS Go v2 runner' "$GO_V2_RUNNER")"
+  SERVER_COMMIT="$(resolve_server_commit)"
   prepare_workdir
   if [ -d /opt/openstor-e2e/buildinfo ]; then
     cp /opt/openstor-e2e/buildinfo/*.buildinfo "$REPORT_DIR/"
@@ -330,6 +356,9 @@ main() {
     cp /opt/openstor-e2e/topology.json "$REPORT_DIR/"
   fi
   "$OPENSTOR_BIN" --version > "$REPORT_DIR/openstor.version" 2>/dev/null || true
+  if command -v go >/dev/null 2>&1; then
+    go version -m "$OPENSTOR_BIN" > "$REPORT_DIR/openstor.buildinfo" 2>&1 || true
+  fi
   "$GO_V2_RUNNER" --version > "$REPORT_DIR/go-v2.version" 2>&1 || fail "AWS Go v2 runner did not report version"
 
   start_webhook
@@ -357,6 +386,7 @@ main() {
   cat > "$REPORT_DIR/summary.txt" <<SUMMARY
 result=passed
 topology=4-node-4-loop-device
+server_commit=$SERVER_COMMIT
 nodes=4
 drives=4
 s3_api_coverage=all-registered-routes-and-rejected-subresources

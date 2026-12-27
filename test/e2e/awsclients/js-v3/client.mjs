@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import https from 'node:https'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { crc32 as nodeCrc32 } from 'node:zlib'
 import {
   S3Client,
   CreateBucketCommand,
@@ -11,6 +12,7 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   CopyObjectCommand,
   CreateMultipartUploadCommand,
   UploadPartCommand,
@@ -68,6 +70,47 @@ const client = new S3Client({
   credentials: { accessKeyId: env.accessKey, secretAccessKey: env.secretKey },
   maxAttempts: 3,
 })
+
+const deleteObjectsWireCaptures = []
+client.middlewareStack.add(
+  (next, context) => async (args) => {
+    const request = args.request
+    if (context.commandName === 'DeleteObjectsCommand') {
+      let body
+      if (typeof request.body === 'string') body = Buffer.from(request.body)
+      else if (Buffer.isBuffer(request.body)) body = Buffer.from(request.body)
+      else if (request.body instanceof Uint8Array) body = Buffer.from(request.body)
+      else throw new Error(`unsupported DeleteObjects wire body type ${typeof request.body}`)
+      const headers = {}
+      for (const [name, value] of Object.entries(request.headers || {})) headers[name.toLowerCase()] = String(value)
+      deleteObjectsWireCaptures.push({ body, headers, query: request.query || {}, path: request.path || '' })
+    }
+    return next(args)
+  },
+  { step: 'finalizeRequest', name: 'captureDeleteObjectsWire', priority: 'high' },
+)
+
+function crc32Base64(buf) {
+  const out = Buffer.alloc(4)
+  out.writeUInt32BE(nodeCrc32(buf) >>> 0, 0)
+  return out.toString('base64')
+}
+
+function assertDeleteObjectsWireCaptures() {
+  if (deleteObjectsWireCaptures.length === 0) throw new Error('no DeleteObjects wire request captured')
+  let headerValue = ''
+  for (const capture of deleteObjectsWireCaptures) {
+    const value = capture.headers['x-amz-checksum-crc32']
+    if (!value) {
+      throw new Error(`DeleteObjects omitted x-amz-checksum-crc32 headers=${JSON.stringify(capture.headers)}`)
+    }
+    const want = crc32Base64(capture.body)
+    if (value !== want) throw new Error(`DeleteObjects x-amz-checksum-crc32=${value} want ${want}`)
+    headerValue = value
+  }
+  deleteObjectsWireCaptures.length = 0
+  return headerValue
+}
 
 const result = {
   client: 'aws-sdk-javascript-v3',
@@ -143,6 +186,14 @@ const checksumVectors = [
   ['SHA1', '98O8HYCOBHMq32eZZczDTKeuNEE='],
   ['SHA256', 'FeKw08M4keuw8e9gnsQZQgwg4yDOlMZfvIwzEkSOsiU='],
 ]
+const multipartDigests = {
+  CRC32: '7kxlUA==-1',
+  CRC32C: 'pzJFoA==-1',
+  CRC64NVME: 'rosUhgp5mIg=',
+  SHA1: 'zGcEPHvP9e6lVmvZsfPHT9mlz10=-1',
+  SHA256: 'KSsNAHVmgy25S/rmic1w0at3KBH9RLn0nYVQ7p6mpJQ=-1',
+}
+const defaultMultipartCRC32Digest = 'ePqHnQ==-2'
 function checksumField(obj, algorithm) {
   if (!obj) return ''
   const key = {
@@ -196,7 +247,10 @@ async function scenarioDefaultPutGet() {
   if (!data.equals(payload)) throw new Error('default GetObject payload mismatch')
   const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: 'default.bin' }))
   if (head.ContentLength !== payload.length) throw new Error(`HeadObject length ${head.ContentLength}`)
-  return { details: { defaultAlgorithm: algo, defaultDigest: checksumField(put, algo) } }
+  const tags = []
+  if (env.topology === 'fs') tags.push('topology-fs-success')
+  if (env.topology === 'single-pool') tags.push('topology-single-pool-success')
+  return { tags, details: { defaultAlgorithm: algo, defaultDigest: checksumField(put, algo) } }
 }
 
 async function scenarioDefaultMultipart() {
@@ -233,7 +287,7 @@ async function scenarioDefaultMultipart() {
   setPartChecksum(p1, 'CRC32', up1.ChecksumCRC32)
   const p2 = { PartNumber: 2, ETag: up2.ETag }
   setPartChecksum(p2, 'CRC32', up2.ChecksumCRC32)
-  await client.send(
+  const completed = await client.send(
     new CompleteMultipartUploadCommand({
       Bucket: bucket,
       Key: 'default-mp.bin',
@@ -241,10 +295,23 @@ async function scenarioDefaultMultipart() {
       MultipartUpload: { Parts: [p1, p2] },
     }),
   )
+  if (checksumField(completed, 'CRC32') !== defaultMultipartCRC32Digest) {
+    throw new Error(`default multipart completion CRC32=${checksumField(completed, 'CRC32')} want ${defaultMultipartCRC32Digest}`)
+  }
   const got = await client.send(new GetObjectCommand({ Bucket: bucket, Key: 'default-mp.bin', ChecksumMode: 'ENABLED' }))
   const data = await readBody(got.Body)
   if (!data.equals(payload)) throw new Error('default multipart payload mismatch')
-  return { details: { uploadId: created.UploadId, defaultPartAlgorithm: 'CRC32' } }
+  if (checksumField(got, 'CRC32') !== defaultMultipartCRC32Digest || got.ChecksumType !== 'COMPOSITE') {
+    throw new Error(`default multipart GetObject CRC32=${checksumField(got, 'CRC32')} type=${got.ChecksumType} want ${defaultMultipartCRC32Digest}/COMPOSITE`)
+  }
+  return {
+    details: {
+      uploadId: created.UploadId,
+      defaultPartAlgorithm: 'CRC32',
+      checksumCRC32: checksumField(got, 'CRC32'),
+      expectedDigest: defaultMultipartCRC32Digest,
+    },
+  }
 }
 
 async function scenarioResponseValidation() {
@@ -512,7 +579,7 @@ async function scenarioAlgorithmsStandard() {
     }
     const completedPart = { PartNumber: 1, ETag: part.ETag }
     setPartChecksum(completedPart, algorithm, digest)
-    await client.send(
+    const completedMp = await client.send(
       new CompleteMultipartUploadCommand({
         Bucket: bucket,
         Key: `multipart-${algorithm.toLowerCase()}`,
@@ -520,11 +587,14 @@ async function scenarioAlgorithmsStandard() {
         MultipartUpload: { Parts: [completedPart] },
       }),
     )
+    if (checksumField(completedMp, algorithm) !== multipartDigests[algorithm]) {
+      throw new Error(`${algorithm} CompleteMultipartUpload digest ${checksumField(completedMp, algorithm)} want ${multipartDigests[algorithm]}`)
+    }
     const gotMp = await client.send(
       new GetObjectCommand({ Bucket: bucket, Key: `multipart-${algorithm.toLowerCase()}`, ChecksumMode: 'ENABLED' }),
     )
-    if (!(await readBody(gotMp.Body)).equals(payload) || !checksumField(gotMp, algorithm)) {
-      throw new Error(`${algorithm} multipart GetObject mismatch`)
+    if (!(await readBody(gotMp.Body)).equals(payload) || checksumField(gotMp, algorithm) !== multipartDigests[algorithm]) {
+      throw new Error(`${algorithm} multipart GetObject digest ${checksumField(gotMp, algorithm)} want ${multipartDigests[algorithm]}`)
     }
   }
   return { tags, details: { algorithms: checksumVectors.map(([a]) => a) } }
@@ -740,10 +810,171 @@ async function scenarioNegativeNoMutation() {
         throw new Error('FS event-hold config succeeded')
       })
       .catch((err) => {
-        if (!['NotImplemented', 'InvalidRequest', 'ObjectLockConfigurationNotAllowed'].includes(apiCode(err))) throw err
+        if (apiCode(err) !== 'NotImplemented') throw err
       })
   }
   return { tags: ['negative-no-mutation'], details: { wrongChecksum: 'BadDigest', kms: 'NotImplemented' } }
+}
+
+async function scenarioDeleteObjectsChecksumETag() {
+  const bucket = bucketName('deleteobjects')
+  await ensureBucket(bucket)
+  const runDelete = async (input) => {
+    deleteObjectsWireCaptures.length = 0
+    let output = null
+    let failure = null
+    try {
+      output = await client.send(new DeleteObjectsCommand(input))
+    } catch (err) {
+      failure = err
+    }
+    const wireHeaderValue = assertDeleteObjectsWireCaptures()
+    return { output, failure, wireHeaderValue }
+  }
+  const put = async (key, payload) =>
+    client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: Buffer.from(payload) }))
+  const headMissing = async (key) => {
+    try {
+      await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+    } catch (err) {
+      return ['NotFound', 'NoSuchKey'].includes(apiCode(err))
+    }
+    return false
+  }
+
+  const matchedPut = await put('batch/matched', 'delete matched')
+  const mismatchPut = await put('batch/mismatch', 'keep mismatch')
+  let result = await runDelete({
+    Bucket: bucket,
+    Delete: {
+      Objects: [
+        { Key: 'batch/matched', ETag: matchedPut.ETag },
+        { Key: 'batch/mismatch', ETag: '"wrong-etag"' },
+      ],
+    },
+  })
+  if (result.failure) throw result.failure
+  if ((result.output.Deleted || []).length !== 1 || result.output.Deleted[0].Key !== 'batch/matched') {
+    throw new Error(`conditional DeleteObjects Deleted=${JSON.stringify(result.output.Deleted)}`)
+  }
+  if ((result.output.Errors || []).length !== 1 || result.output.Errors[0].Key !== 'batch/mismatch' || result.output.Errors[0].Code !== 'PreconditionFailed') {
+    throw new Error(`conditional DeleteObjects Errors=${JSON.stringify(result.output.Errors)}`)
+  }
+  if (!(await headMissing('batch/matched'))) throw new Error('matched conditional DeleteObjects object remains')
+  const mismatchStill = await client.send(new GetObjectCommand({ Bucket: bucket, Key: 'batch/mismatch' }))
+  if (!(await readBody(mismatchStill.Body)).equals(Buffer.from('keep mismatch'))) {
+    throw new Error('mismatched conditional DeleteObjects mutated object')
+  }
+  const wireHeaderValue = result.wireHeaderValue
+  deleteObjectsWireCaptures.length = 0
+
+  const duplicatePut = await put('batch/duplicate', 'delete duplicate')
+  result = await runDelete({
+    Bucket: bucket,
+    Delete: {
+      Objects: [
+        { Key: 'batch/duplicate', ETag: duplicatePut.ETag },
+        { Key: 'batch/duplicate', ETag: duplicatePut.ETag },
+      ],
+    },
+  })
+  if (result.failure) throw result.failure
+  if (
+    (result.output.Deleted || []).length !== 2 ||
+    result.output.Deleted.some((item) => item.Key !== 'batch/duplicate') ||
+    (result.output.Errors || []).length !== 0
+  ) {
+    throw new Error(`duplicate DeleteObjects output=${JSON.stringify(result.output)}`)
+  }
+  if (!(await headMissing('batch/duplicate'))) throw new Error('duplicate DeleteObjects object remains')
+
+  const conflictPut = await put('batch/conflict', 'keep conflict')
+  result = await runDelete({
+    Bucket: bucket,
+    Delete: {
+      Objects: [
+        { Key: 'batch/conflict', ETag: conflictPut.ETag },
+        { Key: 'batch/conflict', ETag: '"other-etag"' },
+      ],
+    },
+  })
+  if (apiCode(result.failure) !== 'InvalidRequest') {
+    throw new Error(`conflicting duplicate DeleteObjects expected InvalidRequest, got ${apiCode(result.failure)}`)
+  }
+  const conflictStill = await client.send(new GetObjectCommand({ Bucket: bucket, Key: 'batch/conflict' }))
+  if (!(await readBody(conflictStill.Body)).equals(Buffer.from('keep conflict'))) {
+    throw new Error('conflicting duplicate DeleteObjects mutated object')
+  }
+
+  const etagVersionPut = await put('batch/etag-version', 'keep etag version')
+  result = await runDelete({
+    Bucket: bucket,
+    Delete: {
+      Objects: [{ Key: 'batch/etag-version', ETag: etagVersionPut.ETag, VersionId: 'null' }],
+    },
+  })
+  if (apiCode(result.failure) !== 'InvalidRequest') {
+    throw new Error(`ETag+VersionId DeleteObjects expected InvalidRequest, got ${apiCode(result.failure)}`)
+  }
+  const etagVersionStill = await client.send(new GetObjectCommand({ Bucket: bucket, Key: 'batch/etag-version' }))
+  if (!(await readBody(etagVersionStill.Body)).equals(Buffer.from('keep etag version'))) {
+    throw new Error('ETag+VersionId DeleteObjects mutated object')
+  }
+
+  const tags = ['deleteobjects-etag', 'deleteobjects-duplicate-conflict', 'negative-no-mutation']
+  const details = {
+    wireChecksumHeader: 'x-amz-checksum-crc32',
+    wireChecksumValue: wireHeaderValue,
+    duplicateDeleted: 2,
+    conflictRejectedCode: 'InvalidRequest',
+    etagVersionRejected: 'InvalidRequest',
+  }
+  if (env.topology === 'single-pool') {
+    const versionedBucket = bucketName('deleteobjects-versioned')
+    await ensureBucket(versionedBucket, true)
+    const first = await client.send(
+      new PutObjectCommand({ Bucket: versionedBucket, Key: 'versioned-key', Body: Buffer.from('version one') }),
+    )
+    const second = await client.send(
+      new PutObjectCommand({ Bucket: versionedBucket, Key: 'versioned-key', Body: Buffer.from('version two') }),
+    )
+    if (!first.VersionId || !second.VersionId || first.VersionId === second.VersionId) {
+      throw new Error(`version ids not distinct: ${first.VersionId}/${second.VersionId}`)
+    }
+    result = await runDelete({
+      Bucket: versionedBucket,
+      Delete: { Objects: [{ Key: 'versioned-key', ETag: second.ETag, VersionId: second.VersionId }] },
+    })
+    if (apiCode(result.failure) !== 'InvalidRequest') {
+      throw new Error(`versioned ETag+VersionId expected InvalidRequest, got ${apiCode(result.failure)}`)
+    }
+    const before = await client.send(
+      new ListObjectVersionsCommand({ Bucket: versionedBucket, Prefix: 'versioned-key' }),
+    )
+    if ((before.Versions || []).length !== 2) throw new Error(`versioned rejection changed history ${JSON.stringify(before.Versions)}`)
+    result = await runDelete({
+      Bucket: versionedBucket,
+      Delete: { Objects: [{ Key: 'versioned-key', VersionId: first.VersionId }] },
+    })
+    if (result.failure) throw result.failure
+    if (!(result.output.Deleted || []).some((item) => item.Key === 'versioned-key' && item.VersionId === first.VersionId)) {
+      throw new Error(`versioned DeleteObjects Deleted=${JSON.stringify(result.output.Deleted)}`)
+    }
+    const current = await client.send(new GetObjectCommand({ Bucket: versionedBucket, Key: 'versioned-key' }))
+    if (!(await readBody(current.Body)).equals(Buffer.from('version two'))) {
+      throw new Error('versioned DeleteObjects changed current version')
+    }
+    const after = await client.send(
+      new ListObjectVersionsCommand({ Bucket: versionedBucket, Prefix: 'versioned-key' }),
+    )
+    if ((after.Versions || []).length !== 1 || after.Versions[0].VersionId !== second.VersionId) {
+      throw new Error(`versioned DeleteObjects remaining versions ${JSON.stringify(after.Versions)}`)
+    }
+    tags.push('deleteobjects-version')
+    details.versionedDeletedVersionId = first.VersionId
+    details.versionedRemainingVersionId = second.VersionId
+  }
+  return { tags, details }
 }
 
 async function scenarioEventHold() {
@@ -809,6 +1040,7 @@ const scenarios = {
   getpart: [['getpart'], scenarioGetPart],
   'algorithms-standard': [['algorithms-standard'], scenarioAlgorithmsStandard],
   'trailer-signed': [['trailer-signed'], scenarioSignedTrailer],
+  'delete-objects-checksum-etag': [['deleteobjects-checksum'], scenarioDeleteObjectsChecksumETag],
   'negative-no-mutation': [['negative-no-mutation'], scenarioNegativeNoMutation],
   'event-hold': [['event-hold'], scenarioEventHold],
 }
@@ -822,6 +1054,7 @@ const order = [
   'getpart',
   'algorithms-standard',
   'trailer-signed',
+  'delete-objects-checksum-etag',
   'negative-no-mutation',
 ]
 if (env.topology === 'single-pool') order.push('event-hold')

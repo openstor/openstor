@@ -583,8 +583,8 @@ func scenarioNegativeNoMutation(ctx context.Context, env *environment) ([]string
 	_ = up
 	if _, err := env.client.GetPart(ctx, &s3.GetPartInput{
 		Bucket: aws.String(bucket), Key: aws.String("ssec-part"), UploadId: create.UploadId, PartNumber: aws.Int32(1),
-	}); apiErrorCode(err) != "InvalidArgument" && apiErrorCode(err) != "InvalidRequest" {
-		return nil, nil, fmt.Errorf("SSE-C GetPart should fail closed, got %v", err)
+	}); expectCode(err, "InvalidArgument") != nil {
+		return nil, nil, fmt.Errorf("SSE-C GetPart should fail closed with InvalidArgument: %v", err)
 	}
 	if env.topology == "fs" {
 		// FS explicitly rejects event-hold bucket defaults with NotImplemented.
@@ -598,8 +598,8 @@ func scenarioNegativeNoMutation(ctx context.Context, env *environment) ([]string
 				}},
 			},
 		})
-		if apiErrorCode(err) != "NotImplemented" && apiErrorCode(err) != "InvalidRequest" && apiErrorCode(err) != "ObjectLockConfigurationNotAllowed" {
-			return nil, nil, fmt.Errorf("FS event-hold config expected explicit rejection, got %v", err)
+		if expectCode(err, "NotImplemented") != nil {
+			return nil, nil, fmt.Errorf("FS event-hold config expected NotImplemented: %v", err)
 		}
 	}
 	return []string{"negative-no-mutation"}, map[string]any{
@@ -694,11 +694,15 @@ func scenarioRestartVerify(ctx context.Context, env *environment) ([]string, map
 	part1 := patternData(5<<20, 31)
 	part2 := patternData(123, 33)
 	all := append(append([]byte{}, part1...), part2...)
-	mpGot, _, err := getObjectBytes(ctx, env.client, bucket, "persist-multipart", func(in *s3.GetObjectInput) {
+	const expectedMultipartDigest = "pQHJ3MrHkOE="
+	mpGot, mpGetOut, err := getObjectBytes(ctx, env.client, bucket, "persist-multipart", func(in *s3.GetObjectInput) {
 		in.ChecksumMode = types.ChecksumModeEnabled
 	})
 	if err != nil || !bytes.Equal(mpGot, all) {
 		return nil, nil, fmt.Errorf("persisted multipart object mismatch err=%v", err)
+	}
+	if got := getOutputChecksum(mpGetOut, types.ChecksumAlgorithmCrc64nvme); got != expectedMultipartDigest {
+		return nil, nil, fmt.Errorf("persisted multipart GetObject CRC64NVME = %q, want %q", got, expectedMultipartDigest)
 	}
 	attrs, err := env.client.GetObjectAttributes(ctx, &s3.GetObjectAttributesInput{
 		Bucket: aws.String(bucket), Key: aws.String("persist-multipart"),
@@ -707,8 +711,14 @@ func scenarioRestartVerify(ctx context.Context, env *environment) ([]string, map
 	if err != nil {
 		return nil, nil, err
 	}
-	if attrs.ObjectParts == nil || aws.ToInt32(attrs.ObjectParts.TotalPartsCount) != 2 || attrs.Checksum == nil || aws.ToString(attrs.Checksum.ChecksumCRC64NVME) == "" {
-		return nil, nil, fmt.Errorf("persisted multipart attributes = %+v", attrs)
+	if attrs.ObjectParts == nil || aws.ToInt32(attrs.ObjectParts.TotalPartsCount) != 2 || attrs.Checksum == nil || aws.ToString(attrs.Checksum.ChecksumCRC64NVME) != expectedMultipartDigest {
+		return nil, nil, fmt.Errorf("persisted multipart attributes = %+v, want CRC64NVME %q", attrs, expectedMultipartDigest)
+	}
+	details := map[string]any{
+		"defaultObject":         "persist-default",
+		"multipartParts":        2,
+		"multipartDigest":       expectedMultipartDigest,
+		"multipartDigestSource": "independent-expected",
 	}
 	if env.topology != "fs" {
 		versions, err := env.client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{Bucket: aws.String(bucket), Prefix: aws.String("persist-versioned")})
@@ -718,6 +728,12 @@ func scenarioRestartVerify(ctx context.Context, env *environment) ([]string, map
 		if len(versions.Versions) != 2 {
 			return nil, nil, fmt.Errorf("persisted version count = %d, want 2", len(versions.Versions))
 		}
+		details["versions"] = len(versions.Versions)
+	} else {
+		if _, err := env.client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{Bucket: aws.String(bucket), Prefix: aws.String("persist-versioned")}); expectCode(err, "NotImplemented") != nil {
+			return nil, nil, fmt.Errorf("FS persisted ListObjectVersions expected NotImplemented: %v", err)
+		}
+		details["versioning"] = "NotImplemented"
 	}
 	verGot, _, err := getObjectBytes(ctx, env.client, bucket, "persist-versioned", nil)
 	if err != nil || string(verGot) != "version-two" {
@@ -734,11 +750,7 @@ func scenarioRestartVerify(ctx context.Context, env *environment) ([]string, map
 			return nil, nil, fmt.Errorf("persisted event retention = %+v", ret.Retention)
 		}
 	}
-	return []string{"restart-persistence"}, map[string]any{
-		"defaultObject":  "persist-default",
-		"multipartParts": 2,
-		"versions":       2,
-	}, nil
+	return []string{"restart-persistence"}, details, nil
 }
 
 func scenarioTopologyUnsupported(ctx context.Context, env *environment) ([]string, map[string]any, error) {

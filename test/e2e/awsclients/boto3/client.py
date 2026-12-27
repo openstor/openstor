@@ -9,6 +9,7 @@ import ssl
 import sys
 import urllib.parse
 import uuid
+import zlib
 
 import boto3
 import botocore
@@ -96,6 +97,65 @@ CHECKSUM_MEMBER = {
     "XXHASH64": "ChecksumXXHASH64",
     "XXHASH128": "ChecksumXXHASH128",
 }
+CHECKSUM_MULTIPART_DIGESTS = {
+    "CRC32": "7kxlUA==-1",
+    "CRC32C": "pzJFoA==-1",
+    "CRC64NVME": "rosUhgp5mIg=",
+    "SHA1": "zGcEPHvP9e6lVmvZsfPHT9mlz10=-1",
+    "SHA256": "KSsNAHVmgy25S/rmic1w0at3KBH9RLn0nYVQ7p6mpJQ=-1",
+    "SHA512": "BAhVESR8pFuv/S2pHMrDSxjHVgcYCwozEda98ahLvKJ8ll4B1SyOb7caBgdNEU6tpyb0mS26scvZwucvSD0i8A==-1",
+    "MD5": "WSfF1k2UpXhvkAA6om0BWQ==-1",
+    "XXHASH3": "ksPmtVIgSbU=-1",
+    "XXHASH64": "aIYCMYPSWcc=-1",
+    "XXHASH128": "qhtapxAN/tUuBHXli2H9nQ==-1",
+}
+DEFAULT_MULTIPART_CRC32_DIGEST = "ePqHnQ==-2"
+
+DELETE_WIRE_CAPTURES = []
+
+
+def topology_tag():
+    if ENV["topology"] == "fs":
+        return "topology-fs-success"
+    if ENV["topology"] == "single-pool":
+        return "topology-single-pool-success"
+    return ""
+
+
+def _capture_delete_objects(request, **kwargs):
+    def header_text(value):
+        if isinstance(value, (bytes, bytearray)):
+            return bytes(value).decode("utf-8")
+        return str(value)
+
+    headers = {header_text(name).lower(): header_text(value) for name, value in (request.headers or {}).items()}
+    body = request.body
+    if isinstance(body, (bytes, bytearray)):
+        data = bytes(body)
+    elif hasattr(body, "read"):
+        position = body.tell() if hasattr(body, "tell") else None
+        data = body.read()
+        if position is not None:
+            body.seek(position)
+    else:
+        raise AssertionError(f"unsupported DeleteObjects wire body type {type(body)!r}")
+    DELETE_WIRE_CAPTURES.append({"headers": headers, "body": data})
+
+
+def assert_delete_objects_wire_captures():
+    if not DELETE_WIRE_CAPTURES:
+        raise AssertionError("no DeleteObjects wire request captured")
+    header_value = ""
+    for capture in DELETE_WIRE_CAPTURES:
+        value = capture["headers"].get("x-amz-checksum-crc32", "")
+        if not value:
+            raise AssertionError(f"DeleteObjects omitted x-amz-checksum-crc32 headers={capture['headers']}")
+        want = base64.b64encode((zlib.crc32(capture["body"]) & 0xFFFFFFFF).to_bytes(4, "big")).decode()
+        if value != want:
+            raise AssertionError(f"DeleteObjects x-amz-checksum-crc32={value} want {want}")
+        header_value = value
+    DELETE_WIRE_CAPTURES.clear()
+    return header_value
 
 
 def api_code(err):
@@ -174,7 +234,8 @@ def scenario_default_put_get():
     head = client.head_object(Bucket=bucket, Key="default.bin")
     if head["ContentLength"] != len(payload):
         raise AssertionError(f"HeadObject length {head['ContentLength']}")
-    return {"details": {"defaultAlgorithm": algorithm, "defaultDigest": put[CHECKSUM_MEMBER[algorithm]]}}
+    tags = [topology_tag()] if topology_tag() else []
+    return {"tags": tags, "details": {"defaultAlgorithm": algorithm, "defaultDigest": put[CHECKSUM_MEMBER[algorithm]]}}
 
 
 def scenario_default_multipart():
@@ -200,7 +261,7 @@ def scenario_default_multipart():
         PartNumber=2,
         Body=part2,
     )
-    client.complete_multipart_upload(
+    completed = client.complete_multipart_upload(
         Bucket=bucket,
         Key="default-mp.bin",
         UploadId=created["UploadId"],
@@ -211,10 +272,26 @@ def scenario_default_multipart():
             ]
         },
     )
+    if completed.get("ChecksumCRC32") != DEFAULT_MULTIPART_CRC32_DIGEST:
+        raise AssertionError(
+            f"default multipart completion CRC32={completed.get('ChecksumCRC32')} want {DEFAULT_MULTIPART_CRC32_DIGEST}"
+        )
     got = client.get_object(Bucket=bucket, Key="default-mp.bin", ChecksumMode="ENABLED")
     if got["Body"].read() != payload:
         raise AssertionError("default multipart payload mismatch")
-    return {"details": {"uploadId": created["UploadId"], "defaultPartAlgorithm": "CRC32"}}
+    if got.get("ChecksumCRC32") != DEFAULT_MULTIPART_CRC32_DIGEST or got.get("ChecksumType") != "COMPOSITE":
+        raise AssertionError(
+            f"default multipart GetObject CRC32={got.get('ChecksumCRC32')} type={got.get('ChecksumType')} "
+            f"want {DEFAULT_MULTIPART_CRC32_DIGEST}/COMPOSITE"
+        )
+    return {
+        "details": {
+            "uploadId": created["UploadId"],
+            "defaultPartAlgorithm": "CRC32",
+            "checksumCRC32": got.get("ChecksumCRC32"),
+            "expectedDigest": DEFAULT_MULTIPART_CRC32_DIGEST,
+        }
+    }
 
 
 def scenario_response_validation():
@@ -445,15 +522,22 @@ def scenario_algorithms_extended():
         if part.get(CHECKSUM_MEMBER[algorithm]) != digest:
             raise AssertionError(f"{algorithm} UploadPart checksum {part.get(CHECKSUM_MEMBER[algorithm])} want {digest}")
         complete_part = {"PartNumber": 1, "ETag": part["ETag"], CHECKSUM_MEMBER[algorithm]: digest}
-        client.complete_multipart_upload(
+        completed_mp = client.complete_multipart_upload(
             Bucket=bucket,
             Key=mpk,
             UploadId=created["UploadId"],
             MultipartUpload={"Parts": [complete_part]},
         )
+        expected_mp = CHECKSUM_MULTIPART_DIGESTS[algorithm]
+        if completed_mp.get(CHECKSUM_MEMBER[algorithm]) != expected_mp:
+            raise AssertionError(
+                f"{algorithm} CompleteMultipartUpload digest={completed_mp.get(CHECKSUM_MEMBER[algorithm])} want {expected_mp}"
+            )
         got_mp = client.get_object(Bucket=bucket, Key=mpk, ChecksumMode="ENABLED")
-        if got_mp["Body"].read() != payload or not got_mp.get(CHECKSUM_MEMBER[algorithm]):
-            raise AssertionError(f"{algorithm} multipart GetObject mismatch")
+        if got_mp["Body"].read() != payload or got_mp.get(CHECKSUM_MEMBER[algorithm]) != expected_mp:
+            raise AssertionError(
+                f"{algorithm} multipart GetObject digest={got_mp.get(CHECKSUM_MEMBER[algorithm])} want {expected_mp}"
+            )
         tags.append(f"boto-algo-multipart:{algorithm}")
     return {"tags": tags, "details": {"algorithms": [a for a, _ in CHECKSUM_VECTORS]}}
 
@@ -506,6 +590,147 @@ def scenario_anonymous_unsigned_trailer():
     if got["Body"].read() != payload or got.get("ChecksumSHA256") != digest:
         raise AssertionError("anonymous unsigned trailer readback mismatch")
     return {"tags": ["trailer-anonymous-unsigned"], "details": {"checksum": digest}}
+
+
+def scenario_delete_objects_checksum_etag():
+    bucket = bucket_name("deleteobjects")
+    ensure_bucket(bucket)
+    event_name = "before-send.s3.DeleteObjects"
+
+    def run_delete(**kwargs):
+        DELETE_WIRE_CAPTURES.clear()
+        output = None
+        failure = None
+        try:
+            output = client.delete_objects(**kwargs)
+        except ClientError as err:
+            failure = err
+        wire_header_value = assert_delete_objects_wire_captures()
+        return output, failure, wire_header_value
+
+    def head_missing(key):
+        try:
+            client.head_object(Bucket=bucket, Key=key)
+        except ClientError as err:
+            return api_code(err) in ("404", "NotFound", "NoSuchKey")
+        return False
+
+    client.meta.events.register(event_name, _capture_delete_objects)
+    try:
+        matched = client.put_object(Bucket=bucket, Key="batch/matched", Body=b"delete matched")
+        client.put_object(Bucket=bucket, Key="batch/mismatch", Body=b"keep mismatch")
+        output, failure, wire_header_value = run_delete(
+            Bucket=bucket,
+            Delete={
+                "Objects": [
+                    {"Key": "batch/matched", "ETag": matched["ETag"]},
+                    {"Key": "batch/mismatch", "ETag": '"wrong-etag"'},
+                ]
+            },
+        )
+        if failure is not None:
+            raise failure
+        deleted = output.get("Deleted", [])
+        if len(deleted) != 1 or deleted[0].get("Key") != "batch/matched":
+            raise AssertionError(f"conditional DeleteObjects Deleted={deleted}")
+        errors = output.get("Errors", [])
+        if len(errors) != 1 or errors[0].get("Key") != "batch/mismatch" or errors[0].get("Code") != "PreconditionFailed":
+            raise AssertionError(f"conditional DeleteObjects Errors={errors}")
+        if not head_missing("batch/matched"):
+            raise AssertionError("matched conditional DeleteObjects object remains")
+        if client.get_object(Bucket=bucket, Key="batch/mismatch")["Body"].read() != b"keep mismatch":
+            raise AssertionError("mismatched conditional DeleteObjects mutated object")
+
+        duplicate = client.put_object(Bucket=bucket, Key="batch/duplicate", Body=b"delete duplicate")
+        output, failure, _ = run_delete(
+            Bucket=bucket,
+            Delete={
+                "Objects": [
+                    {"Key": "batch/duplicate", "ETag": duplicate["ETag"]},
+                    {"Key": "batch/duplicate", "ETag": duplicate["ETag"]},
+                ]
+            },
+        )
+        if failure is not None:
+            raise failure
+        deleted = output.get("Deleted", [])
+        if len(deleted) != 2 or any(item.get("Key") != "batch/duplicate" for item in deleted) or output.get("Errors"):
+            raise AssertionError(f"duplicate DeleteObjects output={output}")
+        if not head_missing("batch/duplicate"):
+            raise AssertionError("duplicate DeleteObjects object remains")
+
+        conflict = client.put_object(Bucket=bucket, Key="batch/conflict", Body=b"keep conflict")
+        output, failure, _ = run_delete(
+            Bucket=bucket,
+            Delete={
+                "Objects": [
+                    {"Key": "batch/conflict", "ETag": conflict["ETag"]},
+                    {"Key": "batch/conflict", "ETag": '"other-etag"'},
+                ]
+            },
+        )
+        if api_code(failure) != "InvalidRequest":
+            raise AssertionError(f"conflicting duplicate DeleteObjects expected InvalidRequest, got {api_code(failure)}")
+        if client.get_object(Bucket=bucket, Key="batch/conflict")["Body"].read() != b"keep conflict":
+            raise AssertionError("conflicting duplicate DeleteObjects mutated object")
+
+        etag_version = client.put_object(Bucket=bucket, Key="batch/etag-version", Body=b"keep etag version")
+        output, failure, _ = run_delete(
+            Bucket=bucket,
+            Delete={"Objects": [{"Key": "batch/etag-version", "ETag": etag_version["ETag"], "VersionId": "null"}]},
+        )
+        if api_code(failure) != "InvalidRequest":
+            raise AssertionError(f"ETag+VersionId DeleteObjects expected InvalidRequest, got {api_code(failure)}")
+        if client.get_object(Bucket=bucket, Key="batch/etag-version")["Body"].read() != b"keep etag version":
+            raise AssertionError("ETag+VersionId DeleteObjects mutated object")
+
+        tags = ["deleteobjects-etag", "deleteobjects-duplicate-conflict", "negative-no-mutation"]
+        details = {
+            "wireChecksumHeader": "x-amz-checksum-crc32",
+            "wireChecksumValue": wire_header_value,
+            "deleteObjectsWireCallsChecked": 5,
+            "duplicateDeleted": 2,
+            "conflictRejectedCode": "InvalidRequest",
+            "etagVersionRejected": "InvalidRequest",
+        }
+        if ENV["topology"] == "single-pool":
+            versioned_bucket = bucket_name("deleteobjects-versioned")
+            ensure_bucket(versioned_bucket, versioned=True)
+            first = client.put_object(Bucket=versioned_bucket, Key="versioned-key", Body=b"version one")
+            second = client.put_object(Bucket=versioned_bucket, Key="versioned-key", Body=b"version two")
+            if not first.get("VersionId") or not second.get("VersionId") or first["VersionId"] == second["VersionId"]:
+                raise AssertionError(f"version ids not distinct: {first.get('VersionId')}/{second.get('VersionId')}")
+            output, failure, _ = run_delete(
+                Bucket=versioned_bucket,
+                Delete={"Objects": [{"Key": "versioned-key", "ETag": second["ETag"], "VersionId": second["VersionId"]}]},
+            )
+            if api_code(failure) != "InvalidRequest":
+                raise AssertionError(f"versioned ETag+VersionId expected InvalidRequest, got {api_code(failure)}")
+            before = client.list_object_versions(Bucket=versioned_bucket, Prefix="versioned-key")
+            if len(before.get("Versions", [])) != 2:
+                raise AssertionError(f"versioned rejection changed history {before.get('Versions')}")
+            output, failure, _ = run_delete(
+                Bucket=versioned_bucket,
+                Delete={"Objects": [{"Key": "versioned-key", "VersionId": first["VersionId"]}]},
+            )
+            if failure is not None:
+                raise failure
+            if not any(
+                item.get("Key") == "versioned-key" and item.get("VersionId") == first["VersionId"]
+                for item in output.get("Deleted", [])
+            ):
+                raise AssertionError(f"versioned DeleteObjects Deleted={output.get('Deleted')}")
+            if client.get_object(Bucket=versioned_bucket, Key="versioned-key")["Body"].read() != b"version two":
+                raise AssertionError("versioned DeleteObjects changed current version")
+            after = client.list_object_versions(Bucket=versioned_bucket, Prefix="versioned-key")
+            if len(after.get("Versions", [])) != 1 or after["Versions"][0].get("VersionId") != second["VersionId"]:
+                raise AssertionError(f"versioned DeleteObjects remaining versions {after.get('Versions')}")
+            tags.append("deleteobjects-version")
+            details["versionedDeletedVersionId"] = first["VersionId"]
+            details["versionedRemainingVersionId"] = second["VersionId"]
+        return {"tags": tags, "details": details}
+    finally:
+        client.meta.events.unregister(event_name, _capture_delete_objects)
 
 
 def scenario_event_hold():
@@ -593,8 +818,6 @@ def scenario_negative_no_mutation():
                 },
             ),
             "NotImplemented",
-            "InvalidRequest",
-            "ObjectLockConfigurationNotAllowed",
         )
     return {"tags": ["negative-no-mutation"], "details": {"wrongChecksum": "BadDigest", "kms": "NotImplemented"}}
 
@@ -608,6 +831,7 @@ SCENARIOS = {
     "getpart": (["getpart"], scenario_get_part),
     "algorithms-extended": (["algorithms-extended"], scenario_algorithms_extended),
     "trailer-anonymous-unsigned": (["trailer-anonymous-unsigned"], scenario_anonymous_unsigned_trailer),
+    "delete-objects-checksum-etag": (["deleteobjects-checksum"], scenario_delete_objects_checksum_etag),
     "negative-no-mutation": (["negative-no-mutation"], scenario_negative_no_mutation),
     "event-hold": (["event-hold"], scenario_event_hold),
 }
@@ -620,6 +844,7 @@ ORDER = [
     "getpart",
     "algorithms-extended",
     "trailer-anonymous-unsigned",
+    "delete-objects-checksum-etag",
     "negative-no-mutation",
 ]
 if ENV["topology"] == "single-pool":

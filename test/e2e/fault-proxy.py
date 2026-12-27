@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""Transparent TCP fault proxy for replication retry E2E.
+"""Transparent TCP fault proxy for replication retry and clock-skew E2E.
 
-When control_file contains ``threshold=<bytes>``, one connection that relays at
-least that many client bytes is cut (both directions) and the control file is
-removed. Later connections relay normally. Every injected fault is logged.
+Control directives:
+  threshold=<bytes>   cut one connection that relays at least that many client
+                      bytes (both directions) and remove the control file.
+  delay_next_ms=<ms>  delay the next upstream client chunk once, log DELAY, and
+                      remove the control file.
+
+Every injected fault or delay is logged.
 """
 import os
 import socket
 import sys
 import threading
+import time
 
 listen_host, listen_port, target_host, target_port, control_file, log_file = sys.argv[1:7]
 listen_port = int(listen_port)
 target_port = int(target_port)
 log_lock = threading.Lock()
+control_lock = threading.Lock()
 
 
 def log(message):
@@ -23,18 +29,53 @@ def log(message):
             handle.flush()
 
 
-def threshold_value():
+def control_directives():
     try:
         with open(control_file, encoding="utf-8") as handle:
-            text = handle.read().strip()
-        if text.startswith("threshold="):
-            value = int(text.split("=", 1)[1])
-            if value > 0:
-                return value
+            text = handle.read()
     except FileNotFoundError:
-        pass
-    except (OSError, ValueError):
-        pass
+        return {}
+    except OSError:
+        return {}
+    directives = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if "=" in line:
+            key, value = line.split("=", 1)
+            directives[key.strip()] = value.strip()
+    return directives
+
+
+def threshold_value():
+    with control_lock:
+        directives = control_directives()
+        raw = directives.get("threshold")
+        if raw is not None:
+            try:
+                value = int(raw)
+                if value > 0:
+                    return value
+            except ValueError:
+                pass
+    return None
+
+
+def take_delay_ms():
+    with control_lock:
+        directives = control_directives()
+        raw = directives.get("delay_next_ms")
+        if raw is None:
+            return None
+        try:
+            value = int(raw)
+        except ValueError:
+            value = 0
+        try:
+            os.remove(control_file)
+        except FileNotFoundError:
+            pass
+        if value > 0:
+            return value
     return None
 
 
@@ -54,6 +95,11 @@ def handle(client):
                 if not data:
                     break
                 total += len(data)
+                if armed:
+                    delay_ms = take_delay_ms()
+                    if delay_ms is not None:
+                        log(f"DELAY ms={delay_ms} bytes={total}")
+                        time.sleep(delay_ms / 1000.0)
                 dst.sendall(data)
                 if armed and threshold is None:
                     threshold = threshold_value()

@@ -22,22 +22,26 @@ import (
 )
 
 type checksumVectors struct {
-	algorithm types.ChecksumAlgorithm
-	digest    string
+	algorithm       types.ChecksumAlgorithm
+	digest          string
+	multipartDigest string
 }
 
-// Published Task 4 vectors for the independent payload "123456789".
+const defaultMultipartCRC32Digest = "ePqHnQ==-2"
+
+// Published Task 4 vectors for the independent payload "123456789" and the
+// independently computed one-part multipart result type for each algorithm.
 var tenAlgorithms = []checksumVectors{
-	{types.ChecksumAlgorithmCrc32, "y/Q5Jg=="},
-	{types.ChecksumAlgorithmCrc32c, "4waSgw=="},
-	{types.ChecksumAlgorithmCrc64nvme, "rosUhgp5mIg="},
-	{types.ChecksumAlgorithmSha1, "98O8HYCOBHMq32eZZczDTKeuNEE="},
-	{types.ChecksumAlgorithmSha256, "FeKw08M4keuw8e9gnsQZQgwg4yDOlMZfvIwzEkSOsiU="},
-	{types.ChecksumAlgorithmSha512, "2eZ2LdHI6vbWGzxhkvxAjU1tXxF20MKRabwk5xw/J0rSf81YEbMT1oH35V7ALXPUmclUVba1u1A6z1dPuo/+hQ=="},
-	{types.ChecksumAlgorithmMd5, "JfnnlDI7RTiF9RgfG2JNCw=="},
-	{types.ChecksumAlgorithmXxhash3, "ctyxi2ehff8="},
-	{types.ChecksumAlgorithmXxhash64, "jLhB20DmroM="},
-	{types.ChecksumAlgorithmXxhash128, "MxGUd+3l3NXpcWQnaB1YYA=="},
+	{types.ChecksumAlgorithmCrc32, "y/Q5Jg==", "7kxlUA==-1"},
+	{types.ChecksumAlgorithmCrc32c, "4waSgw==", "pzJFoA==-1"},
+	{types.ChecksumAlgorithmCrc64nvme, "rosUhgp5mIg=", "rosUhgp5mIg="},
+	{types.ChecksumAlgorithmSha1, "98O8HYCOBHMq32eZZczDTKeuNEE=", "zGcEPHvP9e6lVmvZsfPHT9mlz10=-1"},
+	{types.ChecksumAlgorithmSha256, "FeKw08M4keuw8e9gnsQZQgwg4yDOlMZfvIwzEkSOsiU=", "KSsNAHVmgy25S/rmic1w0at3KBH9RLn0nYVQ7p6mpJQ=-1"},
+	{types.ChecksumAlgorithmSha512, "2eZ2LdHI6vbWGzxhkvxAjU1tXxF20MKRabwk5xw/J0rSf81YEbMT1oH35V7ALXPUmclUVba1u1A6z1dPuo/+hQ==", "BAhVESR8pFuv/S2pHMrDSxjHVgcYCwozEda98ahLvKJ8ll4B1SyOb7caBgdNEU6tpyb0mS26scvZwucvSD0i8A==-1"},
+	{types.ChecksumAlgorithmMd5, "JfnnlDI7RTiF9RgfG2JNCw==", "WSfF1k2UpXhvkAA6om0BWQ==-1"},
+	{types.ChecksumAlgorithmXxhash3, "ctyxi2ehff8=", "ksPmtVIgSbU=-1"},
+	{types.ChecksumAlgorithmXxhash64, "jLhB20DmroM=", "aIYCMYPSWcc=-1"},
+	{types.ChecksumAlgorithmXxhash128, "MxGUd+3l3NXpcWQnaB1YYA==", "qhtapxAN/tUuBHXli2H9nQ==-1"},
 }
 
 func sdkChecksumComputed(algo types.ChecksumAlgorithm) bool {
@@ -232,6 +236,35 @@ func completedPartDigestField(part *types.CompletedPart, algo types.ChecksumAlgo
 	case types.ChecksumAlgorithmXxhash128:
 		part.ChecksumXXHASH128 = aws.String(digest)
 	}
+}
+
+func completeOutputChecksum(out *s3.CompleteMultipartUploadOutput, algo types.ChecksumAlgorithm) string {
+	if out == nil {
+		return ""
+	}
+	switch algo {
+	case types.ChecksumAlgorithmCrc32:
+		return aws.ToString(out.ChecksumCRC32)
+	case types.ChecksumAlgorithmCrc32c:
+		return aws.ToString(out.ChecksumCRC32C)
+	case types.ChecksumAlgorithmCrc64nvme:
+		return aws.ToString(out.ChecksumCRC64NVME)
+	case types.ChecksumAlgorithmSha1:
+		return aws.ToString(out.ChecksumSHA1)
+	case types.ChecksumAlgorithmSha256:
+		return aws.ToString(out.ChecksumSHA256)
+	case types.ChecksumAlgorithmSha512:
+		return aws.ToString(out.ChecksumSHA512)
+	case types.ChecksumAlgorithmMd5:
+		return aws.ToString(out.ChecksumMD5)
+	case types.ChecksumAlgorithmXxhash3:
+		return aws.ToString(out.ChecksumXXHASH3)
+	case types.ChecksumAlgorithmXxhash64:
+		return aws.ToString(out.ChecksumXXHASH64)
+	case types.ChecksumAlgorithmXxhash128:
+		return aws.ToString(out.ChecksumXXHASH128)
+	}
+	return ""
 }
 
 func putOutputChecksum(out *s3.PutObjectOutput, algo types.ChecksumAlgorithm) string {

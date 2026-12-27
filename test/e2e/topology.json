@@ -39,10 +39,26 @@
       }
     },
     "boto3": {
-      "python": "3.13.12",
       "packages": {
         "boto3": "1.45.8",
-        "botocore": "1.45.8"
+        "botocore": "1.45.8",
+        "jmespath": "1.1.0",
+        "python-dateutil": "4.0.0",
+        "s3transfer": "0.19.5",
+        "tzdata": "2026.6",
+        "urllib3": "2.8.1"
+      },
+      "environments": {
+        "host": {
+          "python": "3.13.12",
+          "executed": true
+        },
+        "docker_image": {
+          "base": "debian:bookworm-slim",
+          "python": "3.11 (bookworm distro python3 venv)",
+          "executed": false,
+          "not_verified_reason": "Docker image build and containerized execution were not run"
+        }
       }
     }
   },

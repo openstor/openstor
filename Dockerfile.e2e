@@ -7,6 +7,10 @@ ENV CGO_ENABLED=0 \
     GOTOOLCHAIN=local \
     GOWORK=off
 
+# Required full lowercase Git commit SHA for the server binary metadata and
+# container E2E result JSON. Pass with --build-arg OPENSTOR_BUILD_COMMIT=<sha>.
+ARG OPENSTOR_BUILD_COMMIT
+
 # Pinned current AWS SDK client toolchains and runners.
 ARG NODE_VERSION=v26.15.0
 ENV NODE_TARBALL="node-${NODE_VERSION}-linux-x64.tar.xz"
@@ -26,9 +30,17 @@ WORKDIR /src
 COPY . /src
 
 RUN set -eu; \
-    go build -trimpath -tags kqueue -buildvcs=false -o /out/bin/openstor .; \
+    case "${OPENSTOR_BUILD_COMMIT:-}" in \
+      ""|unknown) echo "OPENSTOR_BUILD_COMMIT build arg is required (full lowercase 40-hex commit)" >&2; exit 1;; \
+      *) printf '%s' "$OPENSTOR_BUILD_COMMIT" | grep -Eq '^[0-9a-f]{40}$' || { echo "OPENSTOR_BUILD_COMMIT must be a full lowercase 40-hex commit" >&2; exit 1; };; \
+    esac; \
+    short_commit="$(printf '%s' "$OPENSTOR_BUILD_COMMIT" | cut -c1-12)"; \
+    go build -trimpath -tags kqueue -buildvcs=false \
+      -ldflags "-X github.com/openstor/openstor/cmd.CommitID=${OPENSTOR_BUILD_COMMIT} -X github.com/openstor/openstor/cmd.ShortCommitID=${short_commit}" \
+      -o /out/bin/openstor .; \
     go build -trimpath -buildvcs=false -o /out/bin/openstor-e2e-driver ./test/e2e/driver; \
     (cd test/e2e/awsclients/go-v2 && GOWORK=off go build -trimpath -buildvcs=false -o /out/bin/openstor-e2e-aws-go-v2 .); \
+    printf '%s\n' "$OPENSTOR_BUILD_COMMIT" > /out/buildinfo/server-commit; \
     go version -m /out/bin/openstor > /out/buildinfo/openstor.buildinfo; \
     go version -m /out/bin/openstor-e2e-driver > /out/buildinfo/openstor-e2e-driver.buildinfo; \
     go version -m /out/bin/openstor-e2e-aws-go-v2 > /out/buildinfo/openstor-e2e-aws-go-v2.buildinfo
