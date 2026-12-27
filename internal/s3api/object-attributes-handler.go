@@ -25,20 +25,7 @@ const (
 // objectAttributesHeaderTokens returns every comma-separated value for a
 // header, preserving duplicate and empty entries so validation can reject them.
 func objectAttributesHeaderTokens(h http.Header, name string) ([]string, bool) {
-	var tokens []string
-	present := false
-	for key, values := range h {
-		if !strings.EqualFold(key, name) {
-			continue
-		}
-		present = true
-		for _, value := range values {
-			for _, token := range strings.Split(value, ",") {
-				tokens = append(tokens, strings.TrimSpace(token))
-			}
-		}
-	}
-	return tokens, present
+	return checksumHeaderValues(h, name), hasHeaderPresenceFold(h, name)
 }
 
 func parseObjectAttributesSelection(h http.Header) (objectAttributesSelection, bool) {
@@ -290,28 +277,11 @@ func objectAttributesChecksumDigest(meta checksum.ChecksumMetadata) string {
 }
 
 func setObjectAttributesChecksumValue(algorithm checksum.Algorithm, digest string, assign func(field string)) {
-	switch algorithm {
-	case checksum.CRC32:
-		assign("CRC32")
-	case checksum.CRC32C:
-		assign("CRC32C")
-	case checksum.CRC64NVME:
-		assign("CRC64NVME")
-	case checksum.SHA1:
-		assign("SHA1")
-	case checksum.SHA256:
-		assign("SHA256")
-	case checksum.SHA512:
-		assign("SHA512")
-	case checksum.MD5:
-		assign("MD5")
-	case checksum.XXHASH3:
-		assign("XXHASH3")
-	case checksum.XXHASH64:
-		assign("XXHASH64")
-	case checksum.XXHASH128:
-		assign("XXHASH128")
+	name := algorithm.String()
+	if name == "" || name == "<invalid>" {
+		return
 	}
+	assign(name)
 }
 
 func objectAttributesChecksumResponse(meta checksum.ChecksumMetadata) *GetObjectAttributesChecksum {

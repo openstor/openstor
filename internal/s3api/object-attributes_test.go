@@ -1576,3 +1576,49 @@ func TestGetObjectAttributesSSEC(t *testing.T) {
 		})
 	}, nil)
 }
+
+func TestObjectAttributesSelectionMapping(t *testing.T) {
+	for _, tc := range []struct {
+		token string
+		bit   objectAttributesSelection
+	}{
+		{"ETag", objectAttributeETag},
+		{"Checksum", objectAttributeChecksum},
+		{"ObjectParts", objectAttributeObjectParts},
+		{"StorageClass", objectAttributeStorageClass},
+		{"ObjectSize", objectAttributeObjectSize},
+	} {
+		selection, ok := parseObjectAttributesSelection(http.Header{amzObjectAttributes: {tc.token}})
+		if !ok || !selection.has(tc.bit) {
+			t.Fatalf("token %q selection=%v ok=%v", tc.token, selection, ok)
+		}
+	}
+	for _, value := range []string{"", "ETag,ETag", "ETag,,Checksum", "etag", "Unknown"} {
+		if _, ok := parseObjectAttributesSelection(http.Header{amzObjectAttributes: {value}}); ok {
+			t.Fatalf("invalid selection %q accepted", value)
+		}
+	}
+	if _, ok := parseObjectAttributesSelection(http.Header{"X-Amz-Object-Attributes": []string{}}); ok {
+		t.Fatal("present empty header accepted")
+	}
+}
+
+func TestSetObjectAttributesChecksumValueAlgorithms(t *testing.T) {
+	for _, algorithm := range []checksum.Algorithm{
+		checksum.CRC32, checksum.CRC32C, checksum.CRC64NVME, checksum.SHA1, checksum.SHA256,
+		checksum.SHA512, checksum.MD5, checksum.XXHASH3, checksum.XXHASH64, checksum.XXHASH128,
+	} {
+		var got string
+		setObjectAttributesChecksumValue(algorithm, "digest", func(field string) { got = field })
+		if got != algorithm.String() {
+			t.Fatalf("algorithm %v assigned %q", algorithm, got)
+		}
+	}
+	for _, algorithm := range []checksum.Algorithm{checksum.AlgorithmNone, checksum.Algorithm(9999)} {
+		called := false
+		setObjectAttributesChecksumValue(algorithm, "digest", func(string) { called = true })
+		if called {
+			t.Fatalf("invalid algorithm %v invoked callback", algorithm)
+		}
+	}
+}
