@@ -1059,11 +1059,10 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 	}
 	ledgerIdentity := objectMeta.Meta[checksum.UploadIdentityMetadataKey]
 	multipart.MergeCompletionMetadata(objectMeta.Meta, opts.UserDefined)
-	if objectMeta.Meta["etag"] == "" || opts.UserDefined["etag"] == "" {
+	if override := opts.UserDefined["etag"]; override != "" {
+		objectMeta.Meta["etag"] = override
+	} else if objectMeta.Meta["etag"] == "" {
 		objectMeta.Meta["etag"] = s3MD5
-		if opts.UserDefined["etag"] != "" {
-			objectMeta.Meta["etag"] = opts.UserDefined["etag"]
-		}
 	}
 	if !opts.MTime.IsZero() {
 		updateIdentityTime := func(encoded string) string {

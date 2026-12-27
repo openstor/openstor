@@ -1118,12 +1118,11 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	multipart.MergeCompletionMetadata(fi.Metadata, opts.UserDefined)
 
 	// Save successfully calculated md5sum unless an authoritative completion
-	// ETag was supplied.
-	if fi.Metadata["etag"] == "" || opts.UserDefined["etag"] == "" {
+	// override or initiation ETag is already present.
+	if override := opts.UserDefined["etag"]; override != "" {
+		fi.Metadata["etag"] = override
+	} else if fi.Metadata["etag"] == "" {
 		fi.Metadata["etag"] = s3MD5
-		if opts.UserDefined["etag"] != "" {
-			fi.Metadata["etag"] = opts.UserDefined["etag"]
-		}
 	}
 
 	// Evaluate conditions before rewriting upload metadata or removing unused

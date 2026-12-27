@@ -263,6 +263,7 @@ func TestEventHoldSelfCopyDefaultPolicyConditions(t *testing.T) {
 			t.Helper()
 			document := `{"Version":"2012-10-17","Statement":[` +
 				`{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::` + bucket + `/*"]},` +
+				`{"Effect":"Allow","Action":["s3:ReplicateObject"],"Resource":["arn:aws:s3:::` + bucket + `/*"]},` +
 				`{"Effect":"Allow","Action":["s3:PutObject","s3:PutObjectRetention"],"Resource":["arn:aws:s3:::` + bucket + `/*"],"Condition":{` + condition + `}}]}`
 			return consoleReviewUser(t, obj, name, document)
 		}

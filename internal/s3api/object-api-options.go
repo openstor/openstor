@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
 	"github.com/openstor/openstor/internal/crypto"
+	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -90,6 +91,11 @@ var openstorReplicationStateHeaderKeys = []string{
 	xhttp.OpenStorSourceEventHold,
 	xhttp.OpenStorSourceUploadIdentity,
 }
+
+const (
+	maxReplicationEventHoldBytes      = 2048
+	maxReplicationUploadIdentityBytes = 4096
+)
 
 // errAccessDeniedReplicationHeader is the sentinel returned by getOpts /
 // putOpts / delOpts when the IAM gate rejects a caller that tried to set one
@@ -277,7 +283,12 @@ func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSour
 		state.ChecksumAlgorithm = algorithm
 		state.ChecksumType = checksumType
 	}
-	if raw := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceEventHold)); raw != "" {
+	eventRaw := r.Header.Get(xhttp.OpenStorSourceEventHold)
+	if len(eventRaw) > maxReplicationEventHoldBytes {
+		return state, ErrInvalidRequest
+	}
+	if strings.TrimSpace(eventRaw) != "" {
+		raw := strings.TrimSpace(eventRaw)
 		decoded, err := objectlock.DecodeEventHoldState(raw)
 		if err != nil {
 			return state, ErrInvalidRequest
@@ -290,12 +301,17 @@ func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSour
 		state.EventHold = decoded
 		state.EventHoldEncoded = encoded
 	}
-	if raw := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceUploadIdentity)); raw != "" {
+	identityRaw := r.Header.Get(xhttp.OpenStorSourceUploadIdentity)
+	if len(identityRaw) > maxReplicationUploadIdentityBytes {
+		return state, ErrInvalidRequest
+	}
+	if strings.TrimSpace(identityRaw) != "" {
+		raw := strings.TrimSpace(identityRaw)
 		identity, err := checksum.DecodeUploadIdentity(raw)
 		if err != nil || !identity.Completed {
 			return state, ErrInvalidRequest
 		}
-		if state.SourceVersionID != "" && identity.VersionID != "" && identity.VersionID != state.SourceVersionID {
+		if identity.VersionID != state.SourceVersionID || identity.NullVersion != (state.SourceVersionID == types.NullVersionID) {
 			return state, ErrInvalidRequest
 		}
 		state.HasUploadIdentity = true
@@ -305,12 +321,15 @@ func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSour
 	return state, ErrNone
 }
 
-func rebindReplicationUploadIdentity(source checksum.UploadIdentity, bucket, object, versionID string, nullVersion bool, storageClass string) (string, error) {
+func rebindReplicationUploadIdentity(source checksum.UploadIdentity, bucket, object, versionID, storageClass string) (string, error) {
+	if source.VersionID != versionID || source.NullVersion != (versionID == types.NullVersionID) {
+		return "", errors.New("replication upload identity version does not match destination version")
+	}
 	identity := source
 	identity.Bucket = bucket
 	identity.Object = object
 	identity.VersionID = versionID
-	identity.NullVersion = nullVersion || versionID == types.NullVersionID
+	identity.NullVersion = versionID == types.NullVersionID
 	identity.Completed = true
 	identity.Encryption = nil
 	if storageClass != "" {
@@ -319,10 +338,48 @@ func rebindReplicationUploadIdentity(source checksum.UploadIdentity, bucket, obj
 	return checksum.EncodeUploadIdentity(identity)
 }
 
+// resolveReplicationDestinationVersion binds authenticated source state to the
+// exact destination version namespace. A fresh version allocation can never
+// silently rebind an existing upload identity to another version.
+func resolveReplicationDestinationVersion(state replicationSourceState, versioned, suspended bool, explicit string) (string, APIErrorCode) {
+	explicit = strings.TrimSpace(explicit)
+	effective := ""
+	switch {
+	case versioned:
+		if explicit != "" {
+			effective = explicit
+		} else if state.SourceVersionID != "" {
+			effective = state.SourceVersionID
+		} else if state.HasUploadIdentity {
+			return "", ErrInvalidRequest
+		}
+	case suspended:
+		if explicit == "" || explicit == types.NullVersionID {
+			effective = types.NullVersionID
+		} else {
+			return "", ErrInvalidRequest
+		}
+	default:
+		if explicit != "" && explicit != types.NullVersionID {
+			return "", ErrInvalidRequest
+		}
+		effective = ""
+	}
+	if state.SourceVersionID != "" && state.SourceVersionID != effective {
+		return "", ErrInvalidRequest
+	}
+	if state.HasUploadIdentity {
+		if state.UploadIdentity.VersionID != effective || state.UploadIdentity.NullVersion != (effective == types.NullVersionID) {
+			return "", ErrInvalidRequest
+		}
+	}
+	return effective, ErrNone
+}
+
 // applyReplicationSourceStateMetadata applies authenticated small replication
 // state to destination object metadata. The caller must hold the destination
 // object lock or be constructing a new version before commit.
-func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, bucket, object string, metadata map[string]string, state replicationSourceState, versionID string, nullVersion bool) APIErrorCode {
+func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, bucket, object string, metadata map[string]string, state replicationSourceState, versionID string) APIErrorCode {
 	if !state.Present {
 		return ErrNone
 	}
@@ -337,33 +394,26 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 		}
 		now = now.UTC()
 		desired := state.EventHold
+		hasDuration := desired.Duration.Days != nil || desired.Duration.Years != nil
+		days, durationErr := desired.Duration.TotalDays()
+		if durationErr != nil && (desired.State == objectlock.EventHoldOn || hasDuration) {
+			return ErrInvalidRequest
+		}
 		if desired.State == objectlock.EventHoldOff {
-			var final time.Time
-			if desired.Duration.Days != nil || desired.Duration.Years != nil {
-				days, err := desired.Duration.TotalDays()
-				if err != nil {
-					return ErrInvalidRequest
-				}
+			final := now
+			if hasDuration {
 				final = now.Add(time.Duration(days) * 24 * time.Hour)
-				if now.After(final) {
-					final = now
-				}
-				final = maxTimeValue(desired.ExplicitMin, desired.HighWater, final)
-			} else {
-				final = maxTimeValue(desired.ExplicitMin, desired.HighWater, now)
 			}
-			if final.IsZero() {
-				return ErrInvalidRequest
-			}
+			final = maxTimeValue(desired.ExplicitMin, final)
 			desired = objectlock.EventHoldState{
 				Mode: desired.Mode, State: objectlock.EventHoldOff, Duration: desired.Duration.Copy(),
 				ExplicitMin: desired.ExplicitMin, HighWater: final, ReleasedAt: now,
 			}
 		} else {
-			if len(metadata) > 0 {
-				if effective, err := desired.EffectiveRetainUntil(now); err == nil && desired.HighWater.IsZero() {
-					desired.HighWater = effective
-				}
+			highWater := maxTimeValue(desired.ExplicitMin, now.Add(time.Duration(days)*24*time.Hour))
+			desired = objectlock.EventHoldState{
+				Mode: desired.Mode, State: objectlock.EventHoldOn, Duration: desired.Duration.Copy(),
+				ExplicitMin: desired.ExplicitMin, HighWater: highWater,
 			}
 		}
 		if err := desired.Validate(); err != nil {
@@ -392,7 +442,7 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 				break
 			}
 		}
-		encoded, err := rebindReplicationUploadIdentity(state.UploadIdentity, bucket, object, versionID, nullVersion, storedClass)
+		encoded, err := rebindReplicationUploadIdentity(state.UploadIdentity, bucket, object, versionID, storedClass)
 		if err != nil {
 			return ErrInvalidRequest
 		}
@@ -403,6 +453,141 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 		}
 		metadata[checksum.UploadIdentityMetadataKey] = encoded
 	}
+	return ErrNone
+}
+
+// applyReplicationChecksumState validates transported checksum algorithm/type
+// against the destination object and reconstructs canonical single-part state
+// for metadata-only replication when stored part state is missing or stale.
+func applyReplicationChecksumState(metadata map[string]string, state replicationSourceState, logicalSize int64, bucket, object string) APIErrorCode {
+	if !state.Present || !state.HasChecksum {
+		return ErrNone
+	}
+	encoded := lookupReplicationMetadata(metadata, checksum.ChecksumMetadataKey)
+	if encoded == "" {
+		return ErrInvalidRequest
+	}
+	final, err := checksum.DecodeChecksumMetadata(encoded)
+	if err != nil || final.Algorithm != state.ChecksumAlgorithm || final.Type != state.ChecksumType {
+		return ErrInvalidRequest
+	}
+	rawPartState := lookupReplicationMetadata(metadata, checksum.PartStateMetadataKey)
+	stateMatches := false
+	if rawPartState != "" {
+		partState, decodeErr := checksum.DecodePartState(rawPartState)
+		if decodeErr == nil && partState.Algorithm == final.Algorithm && partState.Type == final.Type {
+			numbers := make([]int, len(partState.Parts))
+			var total int64
+			ok := true
+			for i, part := range partState.Parts {
+				if part.Number != i+1 || part.Size < 0 || part.Size > logicalSize-total {
+					ok = false
+					break
+				}
+				total += part.Size
+				numbers[i] = part.Number
+			}
+			if ok && total == logicalSize {
+				computed, _, finalizeErr := partState.Finalize(numbers)
+				if finalizeErr == nil && computed.Algorithm == final.Algorithm && computed.Type == final.Type && computed.Digest == final.Digest {
+					marker := lookupReplicationMetadata(metadata, checksum.LogicalPartStateMetadataKey)
+					if marker == "" || marker == checksum.LogicalPartStateMarker(rawPartState) {
+						stateMatches = true
+						if marker != "" && len(partState.Parts) > 1 {
+							if err := multipart.ValidateLogicalPartStateIdentity(metadata, bucket, object, partStateIdentityVersion(metadata)); err != nil {
+								stateMatches = false
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if stateMatches {
+		return ErrNone
+	}
+	if final.Type != checksum.FULL_OBJECT || !final.Algorithm.SupportsFullObject() || logicalSize < 0 {
+		return ErrInvalidRequest
+	}
+	rawDigest, err := final.Algorithm.Decode(final.Digest)
+	if err != nil {
+		return ErrInvalidRequest
+	}
+	canonical, err := checksum.EncodePartState(checksum.PartState{
+		Algorithm: final.Algorithm,
+		Type:      checksum.FULL_OBJECT,
+		Parts:     []checksum.PartChecksum{{Number: 1, Size: logicalSize, Digest: rawDigest}},
+	})
+	if err != nil {
+		return ErrInvalidRequest
+	}
+	for existing := range metadata {
+		if strings.EqualFold(existing, checksum.PartStateMetadataKey) || strings.EqualFold(existing, checksum.LogicalPartStateMetadataKey) {
+			delete(metadata, existing)
+		}
+	}
+	metadata[checksum.PartStateMetadataKey] = canonical
+	return ErrNone
+}
+
+func lookupReplicationMetadata(metadata map[string]string, key string) string {
+	for existing, value := range metadata {
+		if strings.EqualFold(existing, key) {
+			return value
+		}
+	}
+	return ""
+}
+
+func partStateIdentityVersion(metadata map[string]string) string {
+	encoded := lookupReplicationMetadata(metadata, checksum.UploadIdentityMetadataKey)
+	if encoded == "" {
+		return ""
+	}
+	identity, err := checksum.DecodeUploadIdentity(encoded)
+	if err != nil {
+		return ""
+	}
+	return identity.VersionID
+}
+
+func validateReplicationStateVersion(state replicationSourceState, destinationVersion string) APIErrorCode {
+	if state.SourceVersionID != "" && state.SourceVersionID != destinationVersion {
+		return ErrInvalidRequest
+	}
+	if state.HasUploadIdentity {
+		if state.UploadIdentity.VersionID != destinationVersion || state.UploadIdentity.NullVersion != (destinationVersion == types.NullVersionID) {
+			return ErrInvalidRequest
+		}
+	}
+	return ErrNone
+}
+
+func (s3 *Handler) setReplicationMetadataHeaders(header http.Header, objInfo types.ObjectInfo) APIErrorCode {
+	partFingerprint := checksum.ReplicationFingerprintNone
+	if raw := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey); raw != "" {
+		state, err := checksum.DecodePartState(raw)
+		if err != nil {
+			return ErrInvalidRequest
+		}
+		partFingerprint, err = checksum.PartStateFingerprint(&state)
+		if err != nil {
+			return ErrInvalidRequest
+		}
+	}
+	identityFingerprint := checksum.ReplicationFingerprintNone
+	if raw := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey); raw != "" {
+		identity, err := checksum.DecodeUploadIdentity(raw)
+		if err != nil {
+			return ErrInvalidRequest
+		}
+		identityFingerprint, err = checksum.UploadIdentityFingerprint(&identity)
+		if err != nil {
+			return ErrInvalidRequest
+		}
+	}
+	header.Set(xhttp.OpenStorReplicationPartStateFingerprint, partFingerprint)
+	header.Set(xhttp.OpenStorReplicationUploadIdentityFingerprint, identityFingerprint)
 	return ErrNone
 }
 

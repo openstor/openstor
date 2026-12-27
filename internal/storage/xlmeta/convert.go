@@ -45,7 +45,14 @@ func ToObjectInfo(fi types.FileInfo, bucket, object string, opts ToObjectInfoOpt
 	versionID := fi.VersionID
 	if encoded := fi.Metadata[checksum.UploadIdentityMetadataKey]; encoded != "" {
 		if identity, err := checksum.DecodeUploadIdentity(encoded); err == nil {
-			versionID = identity.VersionID
+			switch {
+			case fi.VersionID == "" || fi.VersionID == identity.VersionID:
+				versionID = identity.VersionID
+			default:
+				// Keep the authoritative stored version so stale identities
+				// fail validation instead of being masked by metadata.
+				versionID = fi.VersionID
+			}
 		}
 	} else if (opts.Versioned || opts.VersionSuspended) && versionID == "" {
 		versionID = types.NullVersionID

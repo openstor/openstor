@@ -101,6 +101,10 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMethodNotAllowed), r.URL)
 		return
 	}
+	if state.HasUploadIdentity && (state.UploadIdentity.VersionID != objInfo.VersionID || state.UploadIdentity.NullVersion != (objInfo.VersionID == types.NullVersionID)) {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+		return
+	}
 	existingState, existingPresent, stateErr := objectlock.GetEventHoldStateMeta(objInfo.UserDefined)
 	if stateErr != nil {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
@@ -130,10 +134,11 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 			return
 		}
-		final := maxTimeValue(existingState.ExplicitMin, existingState.HighWater, now.Add(time.Duration(days)*24*time.Hour))
+		explicitMin := maxTimeValue(existingState.ExplicitMin, incoming.ExplicitMin)
+		final := maxTimeValue(explicitMin, existingState.HighWater, now.Add(time.Duration(days)*24*time.Hour))
 		desired = objectlock.EventHoldState{
 			Mode: existingState.Mode, State: objectlock.EventHoldOff, Duration: existingState.Duration.Copy(),
-			ExplicitMin: existingState.ExplicitMin, HighWater: final, ReleasedAt: now,
+			ExplicitMin: explicitMin, HighWater: final, ReleasedAt: now,
 		}
 	case objectlock.EventHoldOn:
 		if !incoming.Mode.Valid() {
@@ -145,15 +150,11 @@ func (api *Handler) PutObjectReplicationRetentionHandler(w http.ResponseWriter, 
 			return
 		}
 		explicitMin := incoming.ExplicitMin.UTC()
-		highWater := incoming.HighWater.UTC()
 		if existingPresent {
 			explicitMin = maxTimeValue(explicitMin, existingState.ExplicitMin, existingState.HighWater)
 		}
-		if highWater.IsZero() {
-			days, _ := incoming.Duration.TotalDays()
-			highWater = now.Add(time.Duration(days) * 24 * time.Hour)
-		}
-		highWater = maxTimeValue(highWater, explicitMin)
+		days, _ := incoming.Duration.TotalDays()
+		highWater := maxTimeValue(now.Add(time.Duration(days)*24*time.Hour), explicitMin)
 		desired = objectlock.EventHoldState{
 			Mode: incoming.Mode, State: objectlock.EventHoldOn, Duration: incoming.Duration.Copy(),
 			ExplicitMin: explicitMin, HighWater: highWater,

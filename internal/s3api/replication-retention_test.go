@@ -238,7 +238,6 @@ func TestReplicationRetentionSourceStateAuthorizationAndSpoofing(t *testing.T) {
 			initHeaders := validHeaders()
 			initHeaders.Set(retSourceChecksumAlgo, "SHA256")
 			initHeaders.Set(retSourceChecksumType, "COMPOSITE")
-			initHeaders.Del(retSourceVersionHeader) // destination unversioned/suspended explicit null not required here
 			initReq := retRequest(t, http.MethodPost, "http://openstor.test/"+bucket+"/multipart-rep?uploads=", "", putObjectOnly, initHeaders)
 			initResp := retServe(t, router, initReq)
 			if initResp.Code != http.StatusForbidden {
@@ -248,7 +247,6 @@ func TestReplicationRetentionSourceStateAuthorizationAndSpoofing(t *testing.T) {
 			initHeaders = validHeaders()
 			initHeaders.Set(retSourceChecksumAlgo, "SHA256")
 			initHeaders.Set(retSourceChecksumType, "COMPOSITE")
-			initHeaders.Del(retSourceVersionHeader)
 			// Give the source event hold its own time baseline.
 			initHeaders.Set("X-OpenStor-Source-Mtime", now.Format(time.RFC3339Nano))
 			initReq = retRequest(t, http.MethodPost, "http://openstor.test/"+bucket+"/multipart-rep?uploads=", "", replica, initHeaders)
@@ -268,7 +266,6 @@ func TestReplicationRetentionSourceStateAuthorizationAndSpoofing(t *testing.T) {
 			partHeaders := validHeaders()
 			partHeaders.Set(retSourceChecksumAlgo, "SHA256")
 			partHeaders.Set(retSourceChecksumType, "COMPOSITE")
-			partHeaders.Del(retSourceVersionHeader)
 			partHeaders.Set("X-Amz-Checksum-Sha256", base64.StdEncoding.EncodeToString(partSum[:]))
 			partURL := "http://openstor.test/" + bucket + "/multipart-rep?partNumber=1&uploadId=" + url.QueryEscape(initResult.UploadID)
 			spoofPart := retRequest(t, http.MethodPut, partURL, string(partBody), putObjectOnly, partHeaders)
@@ -289,7 +286,6 @@ func TestReplicationRetentionSourceStateAuthorizationAndSpoofing(t *testing.T) {
 			completeHeaders.Set(retSourceChecksumType, "COMPOSITE")
 			completeHeaders.Set(retSourceEventHoldHeader, eventState)
 			completeHeaders.Set(retSourceUploadIDHeader, identityJSON)
-			completeHeaders.Del(retSourceVersionHeader)
 			spoofComplete := retRequest(t, http.MethodPost, completeURL, completeBody, putRetention, completeHeaders)
 			spoofCompleteResp := retServe(t, router, spoofComplete)
 			if spoofCompleteResp.Code != http.StatusForbidden {

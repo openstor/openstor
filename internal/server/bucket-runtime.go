@@ -7,10 +7,12 @@ package server
 
 import (
 	"context"
+	"fmt"
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"net/http"
 
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -63,22 +65,37 @@ func (rt *App) newBucketSys() (*bucketpkg.Sys, error) {
 			return ok && backend.SinglePool() && !rt.isDistErasure
 		},
 		UpdateReplicationMetadata: func(ctx context.Context, api types.ObjectLayer, b, object string, objInfo types.ObjectInfo, isObjectReplication bool) error {
-			z, ok := api.(*xl.ErasureServerPools)
-			if !ok {
-				return nil
-			}
-			poolIdx, err := z.GetPoolIdx(ctx, b, object, objInfo.Size)
-			if err != nil {
+			switch z := api.(type) {
+			case *xl.ErasureServerPools:
+				poolIdx, err := z.GetPoolIdx(ctx, b, object, objInfo.Size)
+				if err != nil {
+					return err
+				}
+				fi := types.FileInfo{VersionID: objInfo.VersionID, Metadata: make(map[string]string, 2)}
+				if status, ok := objInfo.UserDefined[xhttp.AmzBucketReplicationStatus]; ok {
+					fi.Metadata[xhttp.AmzBucketReplicationStatus] = status
+				}
+				if objInfo.UserTags != "" {
+					fi.Metadata[xhttp.AmzObjectTagging] = objInfo.UserTags
+				}
+				return z.UpdateObjectMetaInPoolSet(ctx, poolIdx, b, object, fi)
+			case *fs.FSObjects:
+				metadata := map[string]string{}
+				if status, ok := objInfo.UserDefined[xhttp.AmzBucketReplicationStatus]; ok {
+					metadata[xhttp.AmzBucketReplicationStatus] = status
+				}
+				if objInfo.UserTags != "" {
+					metadata[xhttp.AmzObjectTagging] = objInfo.UserTags
+				}
+				_, err := z.PutObjectMetadata(ctx, b, object, types.ObjectOptions{
+					VersionID:   objInfo.VersionID,
+					UserDefined: metadata,
+					NoLock:      true,
+				})
 				return err
+			default:
+				return fmt.Errorf("replication metadata update is unsupported for object layer %T", api)
 			}
-			fi := types.FileInfo{VersionID: objInfo.VersionID, Metadata: make(map[string]string, 2)}
-			if status, ok := objInfo.UserDefined[xhttp.AmzBucketReplicationStatus]; ok {
-				fi.Metadata[xhttp.AmzBucketReplicationStatus] = status
-			}
-			if objInfo.UserTags != "" {
-				fi.Metadata[xhttp.AmzObjectTagging] = objInfo.UserTags
-			}
-			return z.UpdateObjectMetaInPoolSet(ctx, poolIdx, b, object, fi)
 		},
 		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (madmin.DataUsageInfo, error) {
 			return rt.cmdXLRuntime().LoadDataUsageFromBackend(ctx, api)

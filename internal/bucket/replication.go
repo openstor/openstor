@@ -1,9 +1,11 @@
 package bucket
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	stdhash "hash"
 	"io"
 	"net/http"
 	"reflect"
@@ -23,6 +25,7 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
 // gets replication config associated to a given bucket name.
@@ -488,7 +491,8 @@ func metadataComparableDiffers(oi1 types.ObjectInfo, oi2 openstor.ObjectInfo, ev
 }
 
 // getReplicationAction returns replicationAction by comparing metadata and
-// explicit checksum/event-hold state between source and target.
+// explicit checksum/part-state/upload-identity/event-hold state between source
+// and target.
 func getReplicationAction(oi1 types.ObjectInfo, oi2 openstor.ObjectInfo) replicationAction {
 	// needs full replication
 	if oi1.ETag != oi2.ETag ||
@@ -506,6 +510,18 @@ func getReplicationAction(oi1 types.ObjectInfo, oi2 openstor.ObjectInfo) replica
 		return replicateAll
 	}
 	action := replicateNone
+	if plan.partState != nil && !destinationPartStateMatches(plan.partState, oi2) {
+		if !canMetadataRebuildPartState(plan) {
+			return replicateAll
+		}
+		action = replicateMetadata
+	}
+	if plan.partState == nil && plan.checksumMetadata != nil && destinationPartStatePresent(oi2) {
+		return replicateAll
+	}
+	if plan.uploadIdentity != nil && !destinationIdentityMatches(plan.uploadIdentity, oi2) {
+		action = replicateMetadata
+	}
 	if plan.eventHold != nil {
 		if !destinationEventHoldMatches(plan.eventHold, oi2) {
 			action = replicateMetadata
@@ -532,26 +548,29 @@ func (s *Sys) updateReplicationMetadataLocked(ctx context.Context, objectAPI typ
 	}
 	defer lock.Unlock()
 	current, infoErr := objectAPI.GetObjectInfo(lockedCtx, bucket, object, types.ObjectOptions{VersionID: updateInfo.VersionID, NoLock: true})
-	if infoErr == nil {
-		merged := current.Clone()
-		if merged.UserDefined == nil {
-			merged.UserDefined = make(map[string]string)
-		}
-		merged.UserDefined[xhttp.AmzBucketReplicationStatus] = updateInfo.UserDefined[xhttp.AmzBucketReplicationStatus]
-		if merged.UserTags != "" {
-			merged.UserDefined[xhttp.AmzObjectTagging] = merged.UserTags
-		}
-		updateInfo = merged
+	if infoErr != nil {
+		return infoErr
 	}
+	if err := replicationSnapshotMatches(current, updateInfo); err != nil {
+		return err
+	}
+	merged := current.Clone()
+	if merged.UserDefined == nil {
+		merged.UserDefined = make(map[string]string)
+	}
+	merged.UserDefined[xhttp.AmzBucketReplicationStatus] = updateInfo.UserDefined[xhttp.AmzBucketReplicationStatus]
+	if merged.UserTags != "" {
+		merged.UserDefined[xhttp.AmzObjectTagging] = merged.UserTags
+	}
+	updateInfo = merged
 	return s.deps.UpdateReplicationMetadata(lockedCtx, objectAPI, bucket, object, updateInfo, isObjectReplication)
 }
 
-func abortReplicationUpload(core *openstorgo.Core, bucket, object, uploadID string) {
+func abortReplicationUpload(core *openstorgo.Core, bucket, object, uploadID string) error {
 	abortCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_ = core.AbortMultipartUpload(abortCtx, bucket, object, uploadID)
+	return core.AbortMultipartUpload(abortCtx, bucket, object, uploadID)
 }
-
 func completePartFromObjectPart(part openstorgo.ObjectPart) openstorgo.CompletePart {
 	return openstorgo.CompletePart{
 		ETag:              part.ETag,
@@ -589,8 +608,7 @@ func (s *Sys) ReplicateObject(ctx context.Context, ri types.ReplicateObjectInfo,
 		return
 	}
 	// Read authoritative source metadata for the selected version without
-	// holding a long-lived object lock. Versioned sources are immutable once
-	// selected; metadata-only updates do not need to stream bytes at all.
+	// holding a long-lived object lock.
 	sourceInfo, infoErr := objectAPI.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{VersionID: objInfo.VersionID})
 	if infoErr != nil {
 		s.emitEvent(ctx, event.ObjectReplicationNotTracked, bucket, objInfo)
@@ -621,82 +639,40 @@ func (s *Sys) ReplicateObject(ctx context.Context, ri types.ReplicateObjectInfo,
 	}
 
 	rtype := replicateAll
-	oi, err := tgt.StatObject(ctx, dest.Bucket, object, openstorgo.StatObjectOptions{
+	oi, statErr := tgt.StatObject(ctx, dest.Bucket, object, openstorgo.StatObjectOptions{
 		VersionID: objInfo.VersionID,
 		Checksum:  true,
 		Internal: openstorgo.AdvancedGetOptions{
-			ReplicationProxyRequest: "false",
+			ReplicationProxyRequest:    "false",
+			ReplicationMetadataRequest: true,
 		}})
-	if err == nil {
+	if statErr == nil {
 		rtype = getReplicationAction(objInfo, oi)
-		if rtype == replicateNone {
-			return
-		}
 	}
 	replicationStatus := replication.Completed
 	core := &openstorgo.Core{Client: tgt.Client}
 
-	if rtype != replicateAll {
-		eventMismatch := false
-		if plan.eventHold != nil {
-			eventMismatch = !destinationEventHoldMatches(plan.eventHold, oi)
-		} else if oi.Headers != nil && strings.TrimSpace(oi.Headers.Get(objectlock.AmzObjectLockEventHold)) != "" {
-			eventMismatch = true
+	switch rtype {
+	case replicateNone:
+		if objInfo.ReplicationStatus == replication.Completed {
+			return
 		}
-		metadataDiffers := metadataComparableDiffers(objInfo, oi, plan.eventHold != nil)
-		if eventMismatch && plan.eventHold != nil && plan.eventHold.State == objectlock.EventHoldOff {
-			// Releases use the dedicated authenticated replication-retention
-			// update, never ordinary CopyObject metadata inheritance.
-			metadataDiffers = false
+		if verifyErr := verifyReplicatedDestination(ctx, tgt, dest, object, objInfo, plan); verifyErr != nil {
+			replicationStatus = replication.Failed
+			s.deps.logger().LogIf(ctx, fmt.Errorf("Destination no longer matches source for %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, verifyErr))
 		}
-		if metadataDiffers {
-			srcOpts := openstorgo.CopySrcOptions{
-				Bucket:    dest.Bucket,
-				Object:    object,
-				VersionID: objInfo.VersionID,
-			}
-			dstOpts := openstorgo.PutObjectOptions{
-				Internal: replicationInternalOptions(plan, objInfo),
-			}
-			if _, err = core.CopyObject(ctx, dest.Bucket, object, dest.Bucket, object, getCopyObjMetadata(objInfo, dest), srcOpts, dstOpts); err != nil {
-				replicationStatus = replication.Failed
-				s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to replicate metadata for object %s/%s(%s): %s", bucket, objInfo.Name, objInfo.VersionID, err))
-			}
-		}
-		if replicationStatus == replication.Completed && eventMismatch {
-			if plan.eventHold == nil {
-				replicationStatus = replication.Failed
-				s.deps.logger().LogIf(ctx, fmt.Errorf("Destination event hold state for %s/%s(%s) has no source state to replicate", bucket, objInfo.Name, objInfo.VersionID))
-			} else {
-				putOpts, prepErr := putReplicationOpts(ctx, dest, objInfo)
-				if prepErr != nil {
-					replicationStatus = replication.Failed
-					s.deps.logger().LogIf(ctx, prepErr)
-				} else if err = core.UpdateReplicationRetention(ctx, dest.Bucket, object, putOpts); err != nil {
-					replicationStatus = replication.Failed
-					s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to replicate retention for object %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, err))
-				}
-			}
-		}
-	} else {
+	case replicateAll:
 		target, targetErr := s.Metadata.GetBucketTarget(bucket, cfg.RoleArn)
 		if targetErr != nil {
 			s.deps.logger().LogIf(ctx, fmt.Errorf("failed to get target for replication bucket:%s cfg:%s err:%s", bucket, cfg.RoleArn, targetErr))
 			s.emitEvent(ctx, event.ObjectReplicationNotTracked, bucket, objInfo)
 			return
 		}
-		putOpts, prepErr := putReplicationOpts(ctx, dest, objInfo)
-		if prepErr != nil {
-			s.deps.logger().LogIf(ctx, fmt.Errorf("failed to prepare replication options for bucket:%s cfg:%s err:%w", bucket, cfg.RoleArn, prepErr))
-			s.emitEvent(ctx, event.ObjectReplicationNotTracked, bucket, objInfo)
-			return
-		}
-
-		// Use a stable version/read snapshot: immutable versioned objects need
-		// no long-lived lock, while current unversioned objects use a read lock
-		// (never the source WriteLock) for the duration of the stream.
+		// Use a stable version/read snapshot: immutable UUID versions need no
+		// long-lived lock, while current unversioned and mutable null versions
+		// hold a read lock (never the source WriteLock) for the stream.
 		lockType := types.ReadLock
-		if objInfo.VersionID != "" {
+		if objInfo.VersionID != "" && objInfo.VersionID != types.NullVersionID {
 			lockType = types.NoLock
 		}
 		gr, readErr := objectAPI.GetObjectNInfo(ctx, bucket, object, nil, http.Header{}, lockType, types.ObjectOptions{VersionID: objInfo.VersionID})
@@ -713,6 +689,29 @@ func (s *Sys) ReplicateObject(ctx context.Context, ri types.ReplicateObjectInfo,
 			}
 		}
 		objInfo = gr.ObjInfo
+		plan, planErr = buildReplicationPlan(objInfo)
+		if planErr != nil {
+			closeSource()
+			s.emitEvent(ctx, event.ObjectReplicationNotTracked, bucket, objInfo)
+			s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to prepare replication snapshot for %s/%s(%s): %w", bucket, object, objInfo.VersionID, planErr))
+			return
+		}
+		if plan.eventHold != nil {
+			retentionCfg, lockErr := s.ObjectLock.Get(bucket)
+			if lockErr != nil || !retentionCfg.LockEnabled {
+				closeSource()
+				s.emitEvent(ctx, event.ObjectReplicationNotTracked, bucket, objInfo)
+				s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to replicate event hold for %s/%s(%s): source Object Lock is not enabled", bucket, object, objInfo.VersionID))
+				return
+			}
+		}
+		putOpts, prepErr := putReplicationOpts(ctx, dest, objInfo)
+		if prepErr != nil {
+			closeSource()
+			s.deps.logger().LogIf(ctx, fmt.Errorf("failed to prepare replication options for bucket:%s cfg:%s err:%w", bucket, cfg.RoleArn, prepErr))
+			s.emitEvent(ctx, event.ObjectReplicationNotTracked, bucket, objInfo)
+			return
+		}
 
 		if plan.useMultipart {
 			uploadInfo, startErr := core.NewMultipartUploadWithResult(ctx, dest.Bucket, object, putOpts)
@@ -724,12 +723,19 @@ func (s *Sys) ReplicateObject(ctx context.Context, ri types.ReplicateObjectInfo,
 				uploadID := uploadInfo.UploadID
 				completedUpload := false
 				abortUpload := func() {
-					if !completedUpload && uploadID != "" {
-						abortReplicationUpload(core, dest.Bucket, object, uploadID)
-						completedUpload = true
+					if completedUpload || uploadID == "" {
+						return
 					}
+					var abortErr error
+					for attempt := 0; attempt < 2; attempt++ {
+						if abortErr = abortReplicationUpload(core, dest.Bucket, object, uploadID); abortErr == nil {
+							completedUpload = true
+							return
+						}
+					}
+					s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to abort replicated multipart upload %s/%s(%s): %w", bucket, objInfo.Name, uploadID, abortErr))
 				}
-				if objInfo.VersionID != "" && uploadInfo.VersionID != "" && objInfo.VersionID != uploadInfo.VersionID {
+				if uploadInfo.VersionID != objInfo.VersionID {
 					replicationStatus = replication.Failed
 					abortUpload()
 					closeSource()
@@ -744,18 +750,48 @@ func (s *Sys) ReplicateObject(ctx context.Context, ri types.ReplicateObjectInfo,
 						}
 						partNumber := i + 1
 						partReader := io.LimitReader(gr, partSize)
+						var partHasher stdhash.Hash
+						partAlgorithm := checksum.AlgorithmNone
+						if plan.checksumMetadata != nil {
+							partAlgorithm = plan.checksumMetadata.Algorithm
+							partHasher = partAlgorithm.New()
+						}
+						partStream := io.Reader(partReader)
+						if partHasher != nil {
+							partStream = io.TeeReader(partReader, partHasher)
+						}
 						partOpts := openstorgo.PutObjectPartOptions{
 							SSE:      putOpts.ServerSideEncryption,
 							Internal: putOpts.Internal,
 						}
-						part, uploadErr := core.PutObjectPart(ctx, dest.Bucket, object, uploadID, partNumber, partReader, partSize, partOpts)
+						part, uploadErr := core.PutObjectPart(ctx, dest.Bucket, object, uploadID, partNumber, partStream, partSize, partOpts)
 						if uploadErr != nil {
 							partFailure = uploadErr
 							break
 						}
-						if plan.checksumMetadata != nil && partChecksumDigest(part, plan.checksumMetadata.Algorithm) == "" {
-							partFailure = errors.New("destination did not return part checksum for selected algorithm")
-							break
+						if plan.checksumMetadata != nil {
+							destDigest := partChecksumDigest(part, partAlgorithm)
+							if destDigest == "" {
+								partFailure = errors.New("destination did not return part checksum for selected algorithm")
+								break
+							}
+							destRaw, decodeErr := partAlgorithm.Decode(destDigest)
+							if decodeErr != nil {
+								partFailure = fmt.Errorf("destination returned invalid part checksum: %w", decodeErr)
+								break
+							}
+							computedRaw := partHasher.Sum(nil)
+							if !bytes.Equal(computedRaw, destRaw) {
+								partFailure = fmt.Errorf("destination part %d checksum does not match source bytes", partNumber)
+								break
+							}
+							if plan.partState != nil {
+								expectedRaw := plan.partState.Parts[i].Digest
+								if !bytes.Equal(computedRaw, expectedRaw) || !bytes.Equal(destRaw, expectedRaw) {
+									partFailure = fmt.Errorf("replicated part %d checksum does not match authoritative source part digest", partNumber)
+									break
+								}
+							}
 						}
 						completeParts = append(completeParts, completePartFromObjectPart(part))
 					}
@@ -769,12 +805,20 @@ func (s *Sys) ReplicateObject(ctx context.Context, ri types.ReplicateObjectInfo,
 							ServerSideEncryption: putOpts.ServerSideEncryption,
 							Internal:             putOpts.Internal,
 						}
-						if _, completeErr := core.CompleteMultipartUpload(ctx, dest.Bucket, object, uploadID, completeParts, completeOpts); completeErr != nil {
+						completeInfo, completeErr := core.CompleteMultipartUpload(ctx, dest.Bucket, object, uploadID, completeParts, completeOpts)
+						if completeErr != nil {
 							replicationStatus = replication.Failed
 							abortUpload()
 							s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to complete replicated multipart object %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, completeErr))
 						} else {
 							completedUpload = true
+							if plan.checksumMetadata != nil && !uploadInfoChecksumMatches(completeInfo, *plan.checksumMetadata) {
+								replicationStatus = replication.Failed
+								s.deps.logger().LogIf(ctx, fmt.Errorf("Destination completion checksum mismatch for %s/%s(%s)", bucket, objInfo.Name, objInfo.VersionID))
+							} else if verifyErr := verifyReplicatedDestination(ctx, tgt, dest, object, objInfo, plan); verifyErr != nil {
+								replicationStatus = replication.Failed
+								s.deps.logger().LogIf(ctx, fmt.Errorf("Destination metadata verification failed for %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, verifyErr))
+							}
 						}
 					}
 				}
@@ -799,11 +843,66 @@ func (s *Sys) ReplicateObject(ctx context.Context, ri types.ReplicateObjectInfo,
 				ClusterBandwidth:     target.BandwidthLimit,
 			}
 			r := bandwidth.NewMonitoredReader(ctx, s.deps.BandwidthMonitor, gr, opts)
-			_, putErr := core.PutObject(ctx, dest.Bucket, object, r, plan.actualSize, "", "", putOpts)
+			putInfo, putErr := core.PutObject(ctx, dest.Bucket, object, r, plan.actualSize, "", "", putOpts)
 			closeSource()
 			if putErr != nil {
 				replicationStatus = replication.Failed
 				s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to replicate for object %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, putErr))
+			} else if plan.checksumMetadata != nil && !uploadInfoChecksumMatches(putInfo, *plan.checksumMetadata) {
+				replicationStatus = replication.Failed
+				s.deps.logger().LogIf(ctx, fmt.Errorf("Destination PUT checksum mismatch for %s/%s(%s)", bucket, objInfo.Name, objInfo.VersionID))
+			} else if verifyErr := verifyReplicatedDestination(ctx, tgt, dest, object, objInfo, plan); verifyErr != nil {
+				replicationStatus = replication.Failed
+				s.deps.logger().LogIf(ctx, fmt.Errorf("Destination metadata verification failed for %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, verifyErr))
+			}
+		}
+	default: // metadata-only replication
+		eventMismatch := false
+		if plan.eventHold != nil {
+			eventMismatch = !destinationEventHoldMatches(plan.eventHold, oi)
+		} else if oi.Headers != nil && strings.TrimSpace(oi.Headers.Get(objectlock.AmzObjectLockEventHold)) != "" {
+			eventMismatch = true
+		}
+		stateDiffers := replicationStateMetadataDiffers(plan, oi)
+		metadataDiffers := metadataComparableDiffers(objInfo, oi, plan.eventHold != nil) || stateDiffers
+		if eventMismatch && plan.eventHold != nil && plan.eventHold.State == objectlock.EventHoldOff && !stateDiffers {
+			// Releases use the dedicated authenticated replication-retention
+			// update, never ordinary CopyObject metadata inheritance.
+			metadataDiffers = false
+		}
+		if metadataDiffers {
+			srcOpts := openstorgo.CopySrcOptions{
+				Bucket:    dest.Bucket,
+				Object:    object,
+				VersionID: objInfo.VersionID,
+			}
+			dstOpts := openstorgo.PutObjectOptions{
+				Internal: replicationInternalOptions(plan, objInfo),
+			}
+			if _, err = core.CopyObject(ctx, dest.Bucket, object, dest.Bucket, object, getCopyObjMetadata(objInfo, dest), srcOpts, dstOpts); err != nil {
+				replicationStatus = replication.Failed
+				s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to replicate metadata for object %s/%s(%s): %s", bucket, objInfo.Name, objInfo.VersionID, err))
+			} else if verifyErr := verifyReplicatedDestination(ctx, tgt, dest, object, objInfo, plan); verifyErr != nil {
+				replicationStatus = replication.Failed
+				s.deps.logger().LogIf(ctx, fmt.Errorf("Destination metadata verification failed for %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, verifyErr))
+			}
+		}
+		if replicationStatus == replication.Completed && eventMismatch {
+			if plan.eventHold == nil {
+				replicationStatus = replication.Failed
+				s.deps.logger().LogIf(ctx, fmt.Errorf("Destination event hold state for %s/%s(%s) has no source state to replicate", bucket, objInfo.Name, objInfo.VersionID))
+			} else {
+				putOpts, prepErr := putReplicationOpts(ctx, dest, objInfo)
+				if prepErr != nil {
+					replicationStatus = replication.Failed
+					s.deps.logger().LogIf(ctx, prepErr)
+				} else if err = core.UpdateReplicationRetention(ctx, dest.Bucket, object, putOpts); err != nil {
+					replicationStatus = replication.Failed
+					s.deps.logger().LogIf(ctx, fmt.Errorf("Unable to replicate retention for object %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, err))
+				} else if verifyErr := verifyReplicatedDestination(ctx, tgt, dest, object, objInfo, plan); verifyErr != nil {
+					replicationStatus = replication.Failed
+					s.deps.logger().LogIf(ctx, fmt.Errorf("Destination retention verification failed for %s/%s(%s): %w", bucket, objInfo.Name, objInfo.VersionID, verifyErr))
+				}
 			}
 		}
 	}

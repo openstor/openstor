@@ -170,6 +170,11 @@ const (
 	OpenStorSourceChecksumType      = "X-OpenStor-Source-Checksum-Type"
 	OpenStorSourceEventHold         = "X-OpenStor-Source-Event-Hold"
 	OpenStorSourceUploadIdentity    = "X-OpenStor-Source-Upload-Identity"
+
+	// Authenticated replication metadata response fields. Values are bounded
+	// canonical fingerprints; internal metadata keys are never emitted.
+	OpenStorReplicationPartStateFingerprint      = "X-OpenStor-Replication-Part-State-Fingerprint"
+	OpenStorReplicationUploadIdentityFingerprint = "X-OpenStor-Replication-Upload-Identity-Fingerprint"
 )
 
 // Common http query params S3 API

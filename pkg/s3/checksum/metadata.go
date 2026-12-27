@@ -3,6 +3,7 @@ package checksum
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -301,4 +302,49 @@ func decodeMetadataJSON(value string, destination any) error {
 		return fmt.Errorf("decode checksum metadata trailing data: %w", err)
 	}
 	return nil
+}
+
+// ReplicationFingerprintNone marks the absence of authoritative checksum or
+// upload identity state in replication metadata replies.
+const ReplicationFingerprintNone = "none"
+
+// PartStateFingerprint returns a bounded identifier for canonical logical part
+// boundaries and digests. Relocation or representation changes do not alter it.
+func PartStateFingerprint(state *PartState) (string, error) {
+	if state == nil {
+		return ReplicationFingerprintNone, nil
+	}
+	encoded, err := EncodePartState(*state)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(encoded))
+	return hex.EncodeToString(digest[:]), nil
+}
+
+type uploadIdentityFingerprintV1 struct {
+	UploadID    string    `json:"uploadId"`
+	VersionID   string    `json:"versionId"`
+	NullVersion bool      `json:"nullVersion"`
+	Initiated   time.Time `json:"initiated"`
+	Completed   bool      `json:"completed"`
+}
+
+// UploadIdentityFingerprint returns a bounded identifier for the cross-cluster
+// semantic fields of an upload identity. Destination bucket/object relocation,
+// storage class and encryption representation are intentionally excluded.
+func UploadIdentityFingerprint(identity *UploadIdentity) (string, error) {
+	if identity == nil {
+		return ReplicationFingerprintNone, nil
+	}
+	value, err := json.Marshal(uploadIdentityFingerprintV1{
+		UploadID: identity.UploadID, VersionID: identity.VersionID,
+		NullVersion: identity.NullVersion, Initiated: identity.Initiated.UTC(),
+		Completed: identity.Completed,
+	})
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(value)
+	return hex.EncodeToString(digest[:]), nil
 }

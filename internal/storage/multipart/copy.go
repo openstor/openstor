@@ -89,13 +89,19 @@ var errLogicalPartStateIdentity = errors.New("logical part state requires a comp
 // ValidateLogicalPartStateIdentity enforces the marker validator prerequisites:
 // the destination metadata must carry a decodable completed upload identity for
 // the same bucket and object.
-func ValidateLogicalPartStateIdentity(metadata map[string]string, bucket, object string) error {
+func ValidateLogicalPartStateIdentity(metadata map[string]string, bucket, object string, expectedVersion ...string) error {
 	key, ok := findMetadataKey(metadata, checksum.UploadIdentityMetadataKey)
 	if !ok || metadata[key] == "" {
 		return errLogicalPartStateIdentity
 	}
 	identity, err := checksum.DecodeUploadIdentity(metadata[key])
 	if err != nil || !identity.Completed || identity.Bucket != bucket || identity.Object != object {
+		return errLogicalPartStateIdentity
+	}
+	if identity.NullVersion != (identity.VersionID == types.NullVersionID) {
+		return errLogicalPartStateIdentity
+	}
+	if len(expectedVersion) > 0 && identity.VersionID != expectedVersion[0] {
 		return errLogicalPartStateIdentity
 	}
 	return nil

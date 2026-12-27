@@ -58,6 +58,19 @@ func (fs *FSObjects) getObjectPartInProgress(ctx context.Context, bucket, object
 	metadataPath := types.PathJoin(uploadIDDir, fs.metaJSONFile)
 	if _, statErr := fs.fsStatFile(ctx, metadataPath); statErr != nil {
 		if statErr == types.ErrFileNotFound || statErr == types.ErrFileAccessDenied {
+			recordIdentity, recordFound, recordErr := fs.readCompletedUploadRecord(bucket, object, uploadID)
+			if recordErr != nil {
+				return nil, true, nil, types.ToObjectErr(recordErr, bucket, object, uploadID)
+			}
+			if recordFound {
+				hint, hintErr := fs.completedUploadHint(fsMetaV1{}, recordIdentity, bucket, object)
+				if hintErr != nil {
+					return nil, true, nil, types.ToObjectErr(hintErr, bucket, object, uploadID)
+				}
+				uploadLock.RUnlock()
+				uploadLocked = false
+				return nil, false, hint, nil
+			}
 			uploadLock.RUnlock()
 			uploadLocked = false
 			return nil, false, nil, nil
@@ -241,6 +254,28 @@ func selectPersistedMultipartPart(parts []types.ObjectPartInfo, partNumber int) 
 	return types.ObjectPartInfo{}, false
 }
 
+func (fs *FSObjects) replicatedCompletedIdentity(objectMeta map[string]string, completedHint *types.ObjectInfo, bucket, object, uploadID, queryVersionID string) (checksum.UploadIdentity, bool) {
+	raw := multipart.MetadataValue(objectMeta, checksum.UploadIdentityMetadataKey)
+	if raw == "" {
+		return checksum.UploadIdentity{}, false
+	}
+	baseIdentity, err := checksum.DecodeUploadIdentity(raw)
+	if err != nil || !baseIdentity.Completed || baseIdentity.Bucket != bucket || baseIdentity.Object != object {
+		return checksum.UploadIdentity{}, false
+	}
+	if queryVersionID != "" && queryVersionID != baseIdentity.VersionID {
+		return checksum.UploadIdentity{}, false
+	}
+	ledgerIdentity, err := multipart.ValidateReadIdentity(completedHint.UserDefined, bucket, object, uploadID, queryVersionID, true)
+	if err != nil {
+		return checksum.UploadIdentity{}, false
+	}
+	if !sameCompletedUploadLogicalIdentity(baseIdentity, ledgerIdentity) {
+		return checksum.UploadIdentity{}, false
+	}
+	return baseIdentity, true
+}
+
 func (fs *FSObjects) completedUploadHint(fsMeta fsMetaV1, rawIdentity checksum.UploadIdentity, bucket, object string) (*types.ObjectInfo, error) {
 	rawIdentity.Completed = true
 	encoded, err := checksum.EncodeUploadIdentity(rawIdentity)
@@ -323,12 +358,17 @@ func (fs *FSObjects) getObjectPartCompleted(ctx context.Context, bucket, object,
 	identity, err := multipart.ValidateReadIdentity(base.UserDefined, bucket, object, uploadID, opts.VersionID, true)
 	if err != nil {
 		var invalidUpload types.InvalidUploadID
-		if errors.As(err, &invalidUpload) {
-			if authErr := fs.authorizeCompletedHint(opts, completedHint, bucket, object, uploadID); authErr != nil {
+		if errors.As(err, &invalidUpload) && completedHint != nil {
+			if resolved, ok := fs.replicatedCompletedIdentity(base.UserDefined, completedHint, bucket, object, uploadID, opts.VersionID); ok {
+				identity = resolved
+				err = nil
+			} else if authErr := fs.authorizeCompletedHint(opts, completedHint, bucket, object, uploadID); authErr != nil {
 				return nil, authErr
 			}
 		}
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
 	}
 	base.VersionID = identity.VersionID
 	if identity.StorageClass != "" {

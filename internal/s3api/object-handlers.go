@@ -273,9 +273,10 @@ func (api *Handler) GetObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Compute and filter object lock metadata according to permissions.
+	replicationMetadataRequest := hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest)
 	getRetPerms := api.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, bucket, object)
 	legalHoldPerms := api.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
-	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone, legalHoldPerms == ErrNone)
+	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone || replicationMetadataRequest, legalHoldPerms == ErrNone || replicationMetadataRequest)
 
 	var checksumHeaders map[string]string
 	if checksumMode {
@@ -303,6 +304,12 @@ func (api *Handler) GetObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	for name, value := range checksumHeaders {
 		w.Header().Set(name, value)
+	}
+	if replicationMetadataRequest {
+		if code := api.setReplicationMetadataHeaders(w.Header(), objInfo); code != ErrNone {
+			api.writeErrorResponseHeadersOnly(w, api.errorCodes().ToAPIErr(code))
+			return
+		}
 	}
 
 	// Set Parts Count Header
@@ -464,9 +471,10 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Compute and filter object lock metadata according to permissions.
+	replicationMetadataRequest := hasHeaderPresenceFold(r.Header, xhttp.OpenStorSourceReplicationRequest)
 	getRetPerms := api.checkRequestAuthType(ctx, r, policy.GetObjectRetentionAction, bucket, object)
 	legalHoldPerms := api.checkRequestAuthType(ctx, r, policy.GetObjectLegalHoldAction, bucket, object)
-	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone, legalHoldPerms == ErrNone)
+	api.applyObjectLockReadHeaders(&objInfo, getRetPerms == ErrNone || replicationMetadataRequest, legalHoldPerms == ErrNone || replicationMetadataRequest)
 
 	if objectAPI.IsEncryptionSupported() {
 		if _, err = api.DecryptObjectInfo(&objInfo, r); err != nil {
@@ -541,6 +549,12 @@ func (api *Handler) HeadObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	for name, value := range checksumHeaders {
 		w.Header().Set(name, value)
+	}
+	if replicationMetadataRequest {
+		if code := api.setReplicationMetadataHeaders(w.Header(), objInfo); code != ErrNone {
+			api.writeErrorResponseHeadersOnly(w, api.errorCodes().ToAPIErr(code))
+			return
+		}
 	}
 
 	// Set Parts Count Header
@@ -660,11 +674,12 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 		return
 	}
-	if authErr := api.enforceSourceHeaderIAM(ctx, r, dstBucket, dstObject); authErr != nil {
+	if authErr := api.enforceReplicationMutationIAM(ctx, r, dstBucket, dstObject); authErr != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
 		return
 	}
-	if _, stateCode := api.parseReplicationSourceState(r); stateCode != ErrNone {
+	replicationState, stateCode := api.parseReplicationSourceState(r)
+	if stateCode != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(stateCode), r.URL)
 		return
 	}
@@ -763,6 +778,14 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dstOpts.VersionSuspended = api.Bucket.Versioning.Suspended(dstBucket)
+	if replicationState.Present {
+		effectiveVersion, versionCode := resolveReplicationDestinationVersion(replicationState, dstOpts.Versioned, dstOpts.VersionSuspended, dstOpts.VersionID)
+		if versionCode != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(versionCode), r.URL)
+			return
+		}
+		dstOpts.VersionID = effectiveVersion
+	}
 	if dstOpts.IfMatch != nil {
 		if code := api.authorizeCopyObjectIfMatchCurrent(ctx, r, dstBucket, dstObject, objectAPI.GetObjectInfo); code != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
@@ -874,6 +897,16 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer gr.Close()
 	srcInfo := gr.ObjInfo
+	if replicationState.Present {
+		if replicationState.SourceVersionID != "" && srcInfo.VersionID != replicationState.SourceVersionID {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+			return
+		}
+		if replicationState.HasUploadIdentity && (replicationState.UploadIdentity.VersionID != srcInfo.VersionID || replicationState.UploadIdentity.NullVersion != (srcInfo.VersionID == types.NullVersionID)) {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+			return
+		}
+	}
 	sourceMetadata := types.CloneMSS(srcInfo.UserDefined)
 
 	// Direct copies retain the 5 TiB ceiling using logical plaintext size,
@@ -1163,6 +1196,16 @@ func (api *Handler) CopyObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// Ensure that metadata does not contain sensitive information
 	crypto.RemoveSensitiveEntries(srcInfo.UserDefined)
 	applyCopyChecksumMetadata(srcInfo.UserDefined, sourceMetadata, copyChecksumPlan)
+	if replicationState.Present {
+		if code := api.applyReplicationSourceStateMetadata(ctx, dstBucket, dstObject, srcInfo.UserDefined, replicationState, dstOpts.VersionID); code != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+			return
+		}
+		if code := applyReplicationChecksumState(srcInfo.UserDefined, replicationState, actualSize, dstBucket, dstObject); code != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+			return
+		}
+	}
 	if cpSrcDstSame && dstOpts.CopySourceExpected != nil &&
 		((!objectEncryption && !crypto.IsSourceEncrypted(sourceMetadata)) || preserveStoredValidator) {
 		// A self-copy preserves the stored validator because logical identity
@@ -1479,18 +1522,13 @@ func (api *Handler) PutObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	applyLockResultMetadata(metadata, lockResult)
 	if replicationState.Present {
-		if replicationState.SourceVersionID != "" {
-			if opts.VersionID != "" && opts.VersionID != replicationState.SourceVersionID {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-				return
-			}
-			if !opts.Versioned && !opts.VersionSuspended && replicationState.SourceVersionID != types.NullVersionID {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-				return
-			}
-			opts.VersionID = replicationState.SourceVersionID
+		effectiveVersion, versionCode := resolveReplicationDestinationVersion(replicationState, opts.Versioned, opts.VersionSuspended, opts.VersionID)
+		if versionCode != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(versionCode), r.URL)
+			return
 		}
-		if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, metadata, replicationState, opts.VersionID, opts.VersionSuspended || opts.VersionID == types.NullVersionID); code != ErrNone {
+		opts.VersionID = effectiveVersion
+		if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, metadata, replicationState, effectiveVersion); code != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
 			return
 		}
@@ -1982,18 +2020,13 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if replicationState.Present {
-		if replicationState.SourceVersionID != "" {
-			if opts.VersionID != "" && opts.VersionID != replicationState.SourceVersionID {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-				return
-			}
-			if !opts.Versioned && !opts.VersionSuspended && replicationState.SourceVersionID != types.NullVersionID {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-				return
-			}
-			opts.VersionID = replicationState.SourceVersionID
+		effectiveVersion, versionCode := resolveReplicationDestinationVersion(replicationState, opts.Versioned, opts.VersionSuspended, opts.VersionID)
+		if versionCode != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(versionCode), r.URL)
+			return
 		}
-		if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, metadata, replicationState, opts.VersionID, opts.VersionSuspended || opts.VersionID == types.NullVersionID); code != ErrNone {
+		opts.VersionID = effectiveVersion
+		if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, metadata, replicationState, effectiveVersion); code != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
 			return
 		}
@@ -2972,7 +3005,15 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 		Versioned:        api.Bucket.Versioning.Enabled(bucket),
 		VersionSuspended: api.Bucket.Versioning.Suspended(bucket),
 	}
+	completeMeta := make(map[string]string, 6)
+	if etag := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceETag)); etag != "" {
+		completeMeta["etag"] = etag
+	}
 	if replicationState.Present {
+		if code := validateReplicationStateVersion(replicationState, mi.VersionID); code != ErrNone {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+			return
+		}
 		if replicationState.HasChecksum {
 			state, err := checksum.DecodePartState(mi.UserDefined[checksum.PartStateMetadataKey])
 			if err != nil || state.Algorithm != replicationState.ChecksumAlgorithm || state.Type != replicationState.ChecksumType {
@@ -2980,55 +3021,18 @@ func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *htt
 				return
 			}
 		}
-		if replicationState.SourceVersionID != "" {
-			expectedVersion := mi.VersionID
-			if expectedVersion == "" {
-				expectedVersion = types.NullVersionID
-			}
-			sourceVersion := replicationState.SourceVersionID
-			if sourceVersion == types.NullVersionID && expectedVersion != types.NullVersionID {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-				return
-			}
-			if sourceVersion != types.NullVersionID && sourceVersion != expectedVersion {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
-				return
-			}
-		}
 		if !replicationState.SourceMTimeZero() {
 			completeOpts.MTime = replicationState.SourceMTime
 		}
-		completeMeta := make(map[string]string, 6)
-		if etag := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceETag)); etag != "" {
-			completeMeta["etag"] = etag
-		}
-		if replicationState.HasEventHold {
-			_, present, _ := objectlock.GetEventHoldStateMeta(mi.UserDefined)
-			if !present {
-				if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, completeMeta, replicationState, mi.VersionID, mi.VersionID == "" || mi.VersionID == types.NullVersionID); code != ErrNone {
-					api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
-					return
-				}
-			}
-		}
-		if replicationState.HasUploadIdentity {
-			storedClass := ""
-			for existing, value := range mi.UserDefined {
-				if strings.EqualFold(existing, xhttp.AmzStorageClass) {
-					storedClass = value
-					break
-				}
-			}
-			encoded, err := rebindReplicationUploadIdentity(replicationState.UploadIdentity, bucket, object, mi.VersionID, mi.VersionID == "" || mi.VersionID == types.NullVersionID, storedClass)
-			if err != nil {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+		if replicationState.HasEventHold || replicationState.HasUploadIdentity {
+			if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, completeMeta, replicationState, mi.VersionID); code != ErrNone {
+				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
 				return
 			}
-			completeMeta[checksum.UploadIdentityMetadataKey] = encoded
 		}
-		if len(completeMeta) != 0 {
-			completeOpts.UserDefined = completeMeta
-		}
+	}
+	if len(completeMeta) != 0 {
+		completeOpts.UserDefined = completeMeta
 	}
 	if conditionalError := api.setObjectWriteConditions(ctx, r, bucket, object, &completeOpts); conditionalError != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(conditionalError), r.URL)

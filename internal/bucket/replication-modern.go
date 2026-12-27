@@ -1,6 +1,8 @@
 package bucket
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
+	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -61,7 +64,7 @@ func buildReplicationPlan(info types.ObjectInfo) (*replicationPlan, error) {
 		if rawPartState == "" || marker != checksum.LogicalPartStateMarker(rawPartState) {
 			return nil, errors.New("source logical part state marker does not match part state")
 		}
-		if err := multipart.ValidateLogicalPartStateIdentity(info.UserDefined, info.Bucket, info.Name); err != nil {
+		if err := multipart.ValidateLogicalPartStateIdentity(info.UserDefined, info.Bucket, info.Name, info.VersionID); err != nil {
 			return nil, err
 		}
 	}
@@ -96,7 +99,9 @@ func buildReplicationPlan(info types.ObjectInfo) (*replicationPlan, error) {
 	}
 	if encoded := lookupMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey); encoded != "" {
 		decoded, err := checksum.DecodeUploadIdentity(encoded)
-		if err != nil || !decoded.Completed || decoded.Bucket != info.Bucket || decoded.Object != info.Name {
+		if err != nil || !decoded.Completed || decoded.Bucket != info.Bucket || decoded.Object != info.Name ||
+			decoded.VersionID != info.VersionID || decoded.NullVersion != (decoded.VersionID == types.NullVersionID) ||
+			decoded.NullVersion != (info.VersionID == types.NullVersionID) {
 			return nil, errors.New("invalid source upload identity")
 		}
 		plan.uploadIdentity = &decoded
@@ -298,4 +303,224 @@ func partChecksumDigest(part openstorgo.ObjectPart, algorithm checksum.Algorithm
 	default:
 		return ""
 	}
+}
+
+func destinationRawMetadataValue(dest openstorgo.ObjectInfo, key string) (string, bool) {
+	if dest.Headers != nil {
+		for existing, values := range dest.Headers {
+			if strings.EqualFold(existing, key) && len(values) > 0 {
+				return strings.TrimSpace(values[0]), true
+			}
+		}
+	}
+	if dest.Metadata != nil {
+		for existing, values := range dest.Metadata {
+			if strings.EqualFold(existing, key) && len(values) > 0 {
+				return strings.TrimSpace(values[0]), true
+			}
+		}
+	}
+	return "", false
+}
+
+func destinationPartStateMatches(expected *checksum.PartState, dest openstorgo.ObjectInfo) bool {
+	if expected == nil {
+		return true
+	}
+	expectedFingerprint, err := checksum.PartStateFingerprint(expected)
+	if err != nil {
+		return false
+	}
+	if value, ok := destinationRawMetadataValue(dest, xhttp.OpenStorReplicationPartStateFingerprint); ok {
+		return value == expectedFingerprint && value != checksum.ReplicationFingerprintNone
+	}
+	if raw, ok := destinationRawMetadataValue(dest, checksum.PartStateMetadataKey); ok && raw != "" {
+		state, err := checksum.DecodePartState(raw)
+		if err != nil {
+			return false
+		}
+		actual, err := checksum.PartStateFingerprint(&state)
+		return err == nil && actual == expectedFingerprint
+	}
+	return false
+}
+
+func destinationPartStatePresent(dest openstorgo.ObjectInfo) bool {
+	if value, ok := destinationRawMetadataValue(dest, xhttp.OpenStorReplicationPartStateFingerprint); ok {
+		return value != checksum.ReplicationFingerprintNone
+	}
+	if raw, ok := destinationRawMetadataValue(dest, checksum.PartStateMetadataKey); ok && raw != "" {
+		return true
+	}
+	return false
+}
+
+func destinationIdentityMatches(expected *checksum.UploadIdentity, dest openstorgo.ObjectInfo) bool {
+	if expected == nil {
+		return true
+	}
+	expectedFingerprint, err := checksum.UploadIdentityFingerprint(expected)
+	if err != nil {
+		return false
+	}
+	if value, ok := destinationRawMetadataValue(dest, xhttp.OpenStorReplicationUploadIdentityFingerprint); ok {
+		return value == expectedFingerprint && value != checksum.ReplicationFingerprintNone
+	}
+	for _, candidate := range []string{checksum.UploadIdentityMetadataKey, xhttp.OpenStorSourceUploadIdentity} {
+		if raw, ok := destinationRawMetadataValue(dest, candidate); ok && raw != "" {
+			identity, decodeErr := checksum.DecodeUploadIdentity(raw)
+			if decodeErr != nil {
+				return false
+			}
+			actual, fingerprintErr := checksum.UploadIdentityFingerprint(&identity)
+			return fingerprintErr == nil && actual == expectedFingerprint
+		}
+	}
+	return false
+}
+
+func canMetadataRebuildPartState(plan *replicationPlan) bool {
+	if plan == nil || plan.partState == nil || plan.checksumMetadata == nil ||
+		plan.checksumMetadata.Type != checksum.FULL_OBJECT || !plan.checksumMetadata.Algorithm.SupportsFullObject() ||
+		len(plan.partState.Parts) != 1 {
+		return false
+	}
+	part := plan.partState.Parts[0]
+	if part.Number != 1 || part.Size != plan.actualSize {
+		return false
+	}
+	raw, err := plan.checksumMetadata.Algorithm.Decode(plan.checksumMetadata.Digest)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(part.Digest, raw)
+}
+
+func replicationStateMetadataDiffers(plan *replicationPlan, dest openstorgo.ObjectInfo) bool {
+	if plan.partState != nil && !destinationPartStateMatches(plan.partState, dest) {
+		return true
+	}
+	if plan.partState == nil && plan.checksumMetadata != nil && destinationPartStatePresent(dest) {
+		return true
+	}
+	if plan.uploadIdentity != nil && !destinationIdentityMatches(plan.uploadIdentity, dest) {
+		return true
+	}
+	return false
+}
+
+func uploadInfoChecksumDigest(info openstorgo.UploadInfo, algorithm checksum.Algorithm) string {
+	switch algorithm {
+	case checksum.CRC32:
+		return info.ChecksumCRC32
+	case checksum.CRC32C:
+		return info.ChecksumCRC32C
+	case checksum.CRC64NVME:
+		return info.ChecksumCRC64NVME
+	case checksum.SHA1:
+		return info.ChecksumSHA1
+	case checksum.SHA256:
+		return info.ChecksumSHA256
+	case checksum.SHA512:
+		return info.ChecksumSHA512
+	case checksum.MD5:
+		return info.ChecksumMD5
+	case checksum.XXHASH3:
+		return info.ChecksumXXHash3
+	case checksum.XXHASH64:
+		return info.ChecksumXXHash64
+	case checksum.XXHASH128:
+		return info.ChecksumXXHash128
+	default:
+		return ""
+	}
+}
+
+func uploadInfoChecksumMatches(info openstorgo.UploadInfo, source checksum.ChecksumMetadata) bool {
+	digest := uploadInfoChecksumDigest(info, source.Algorithm)
+	if digest == "" || digest != source.Digest {
+		return false
+	}
+	return info.ChecksumMode == "" || strings.EqualFold(info.ChecksumMode, source.Type.String())
+}
+
+func verifyReplicatedDestination(ctx context.Context, tgt *TargetClient, dest replication.Destination, object string, sourceInfo types.ObjectInfo, plan *replicationPlan) error {
+	if tgt == nil || tgt.Client == nil {
+		return errors.New("replication target client is unavailable")
+	}
+	destInfo, err := tgt.StatObject(ctx, dest.Bucket, object, openstorgo.StatObjectOptions{
+		VersionID: sourceInfo.VersionID,
+		Checksum:  true,
+		Internal: openstorgo.AdvancedGetOptions{
+			ReplicationProxyRequest:    "false",
+			ReplicationMetadataRequest: true,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("verify destination stat: %w", err)
+	}
+	if strings.Trim(destInfo.ETag, "\"") != strings.Trim(sourceInfo.ETag, "\"") {
+		return fmt.Errorf("destination etag %q does not match source %q", destInfo.ETag, sourceInfo.ETag)
+	}
+	if destInfo.VersionID != sourceInfo.VersionID {
+		return fmt.Errorf("destination version %q does not match source %q", destInfo.VersionID, sourceInfo.VersionID)
+	}
+	if !sourceInfo.ModTime.IsZero() && destInfo.LastModified.Unix() != sourceInfo.ModTime.Unix() {
+		return fmt.Errorf("destination mtime %s does not match source %s", destInfo.LastModified, sourceInfo.ModTime)
+	}
+	if _, encrypted := crypto.IsEncrypted(sourceInfo.UserDefined); !encrypted && plan.actualSize >= 0 && destInfo.Size != plan.actualSize {
+		return fmt.Errorf("destination size %d does not match source logical size %d", destInfo.Size, plan.actualSize)
+	}
+	if plan.checksumMetadata != nil && !destinationChecksumMatches(*plan.checksumMetadata, destInfo) {
+		return errors.New("destination final checksum metadata does not match source")
+	}
+	if plan.eventHold != nil && !destinationEventHoldMatches(plan.eventHold, destInfo) {
+		return errors.New("destination event hold metadata does not match source")
+	}
+	if plan.partState != nil && !destinationPartStateMatches(plan.partState, destInfo) {
+		return errors.New("destination part state does not match source")
+	}
+	if plan.uploadIdentity != nil && !destinationIdentityMatches(plan.uploadIdentity, destInfo) {
+		return errors.New("destination upload identity does not match source")
+	}
+	return nil
+}
+
+func replicationSnapshotMatches(current, snapshot types.ObjectInfo) error {
+	if current.ETag != snapshot.ETag {
+		return fmt.Errorf("source etag changed from %q to %q", snapshot.ETag, current.ETag)
+	}
+	if !current.ModTime.Equal(snapshot.ModTime) {
+		return fmt.Errorf("source mtime changed from %s to %s", snapshot.ModTime, current.ModTime)
+	}
+	if current.VersionID != snapshot.VersionID {
+		return fmt.Errorf("source version changed from %q to %q", snapshot.VersionID, current.VersionID)
+	}
+	snapshotIdentity := lookupMetadataValue(snapshot.UserDefined, checksum.UploadIdentityMetadataKey)
+	currentIdentity := lookupMetadataValue(current.UserDefined, checksum.UploadIdentityMetadataKey)
+	if (snapshotIdentity == "") != (currentIdentity == "") {
+		return errors.New("source upload identity presence changed")
+	}
+	if snapshotIdentity != "" {
+		snapshotDecoded, err := checksum.DecodeUploadIdentity(snapshotIdentity)
+		if err != nil {
+			return fmt.Errorf("invalid replicated source upload identity: %w", err)
+		}
+		currentDecoded, err := checksum.DecodeUploadIdentity(currentIdentity)
+		if err != nil {
+			return fmt.Errorf("invalid current source upload identity: %w", err)
+		}
+		snapshotFingerprint, err := checksum.UploadIdentityFingerprint(&snapshotDecoded)
+		if err != nil {
+			return err
+		}
+		currentFingerprint, err := checksum.UploadIdentityFingerprint(&currentDecoded)
+		if err != nil {
+			return err
+		}
+		if snapshotFingerprint != currentFingerprint {
+			return errors.New("source upload identity changed during replication")
+		}
+	}
+	return nil
 }
