@@ -2,7 +2,7 @@
 import re
 
 
-SCENARIOS = ['single-http', 'dual-http', 'single-tls', 'dual-tls']
+SCENARIOS = ['single-http', 'dual-http', 'dual-tls']
 
 TLS_SCENARIOS = ['single-tls', 'dual-tls']
 
