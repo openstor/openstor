@@ -428,17 +428,15 @@ func (s3 *Handler) pathClean(p string) string {
 }
 
 func (s3 *Handler) trimLeadingSlash(ep string) string {
-	if len(ep) > 0 && ep[0] == '/' {
-		// Path ends with '/' preserve it
-		if ep[len(ep)-1] == '/' && len(ep) > 1 {
-			ep = path.Clean(ep)
-			ep += slashSeparator
-		} else {
-			ep = path.Clean(ep)
-		}
-		ep = ep[1:]
+	if strings.TrimPrefix(ep, slashSeparator) == ep {
+		return ep
 	}
-	return ep
+	trailingSlash := len(ep) > 1 && ep[len(ep)-1] == '/'
+	ep = path.Clean(ep)
+	if trailingSlash {
+		ep += slashSeparator
+	}
+	return strings.TrimPrefix(ep, slashSeparator)
 }
 
 // unescapeGeneric is similar to url.PathUnescape or url.QueryUnescape

@@ -103,14 +103,13 @@ func (d EventHoldDuration) TotalDays() (int64, error) {
 	if err := d.Validate(); err != nil {
 		return 0, err
 	}
-	const maxInt64 = int64(^uint64(0) >> 1)
 	if d.Days != nil {
-		if *d.Days > uint64(maxInt64) {
+		if *d.Days > maximumRetentionDays {
 			return 0, ErrInvalidEventHold
 		}
 		return int64(*d.Days), nil
 	}
-	if *d.Years > uint64(maxInt64/365) {
+	if *d.Years > maximumRetentionYears {
 		return 0, ErrInvalidEventHold
 	}
 	return int64(*d.Years) * 365, nil

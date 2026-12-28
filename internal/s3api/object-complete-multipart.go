@@ -30,19 +30,13 @@ type whiteSpaceWriter struct {
 	written bool
 }
 
-func (w *whiteSpaceWriter) Write(b []byte) (n int, err error) {
-	n, err = w.ResponseWriter.Write(b)
-	w.written = true
-	return
-}
-
 func (w *whiteSpaceWriter) WriteHeader(statusCode int) {
 	if !w.written {
 		w.ResponseWriter.WriteHeader(statusCode)
 	}
 }
 
-func (s3 *Handler) sendWhiteSpace(w http.ResponseWriter) <-chan bool {
+func (s3 *Handler) sendWhiteSpace(w *whiteSpaceWriter) <-chan bool {
 	doneCh := make(chan bool)
 	go func() {
 		ticker := time.NewTicker(time.Second * 10)
@@ -51,11 +45,12 @@ func (s3 *Handler) sendWhiteSpace(w http.ResponseWriter) <-chan bool {
 			select {
 			case <-ticker.C:
 				if !headerWritten {
-					w.Write([]byte(xml.Header))
+					_, _ = w.ResponseWriter.Write([]byte(xml.Header))
 					headerWritten = true
 				}
-				w.Write([]byte(" "))
-				w.(http.Flusher).Flush()
+				_, _ = w.ResponseWriter.Write([]byte(" "))
+				w.written = true
+				w.Flush()
 			case doneCh <- headerWritten:
 				ticker.Stop()
 				return
@@ -306,8 +301,9 @@ func (s3 *Handler) writeCompleteMultipartError(ctx context.Context, w http.Respo
 
 func (s3 *Handler) executeCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, req completeMultipartUploadRequest) {
 	s3.setEventStreamHeaders(w)
-	w = &whiteSpaceWriter{ResponseWriter: w, Flusher: w.(http.Flusher)}
-	completeDoneCh := s3.sendWhiteSpace(w)
+	keepAliveWriter := &whiteSpaceWriter{ResponseWriter: w, Flusher: w.(http.Flusher)}
+	w = keepAliveWriter
+	completeDoneCh := s3.sendWhiteSpace(keepAliveWriter)
 	objInfo, err := objectAPI.CompleteMultipartUpload(ctx, req.bucket, req.object, req.uploadID, req.parts, req.opts)
 	headerWritten := <-completeDoneCh
 	if err != nil {
