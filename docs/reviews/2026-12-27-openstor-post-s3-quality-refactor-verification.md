@@ -4,8 +4,9 @@ Date: 2026-12-27
 
 Plan: `docs/plans/2026-12-27-openstor-post-s3-quality-refactor.md`
 Execution branch: `post-s3-quality-refactor` (base repository `main` at `c63a380`; plan/review docs commit `6188414`)
-Integrated product/test HEAD: `55b6c94` (`55b6c94cdc4fa2d5bed964e566951fcb5c09f383`)
-Report commit follows this document and is docs-only.
+Integrated product/test HEAD after compression cleanup: `7bc7d62` (`7bc7d62cdc4fa2d5bed964e566951fcb5c09f383`)
+Compression cleanup addendum: `docs/reviews/2026-12-27-openstor-quality-refactor-compression-cleanup.md` (commits `4130f5f`, `7bc7d62`).
+The verification report and compression cleanup addendum are docs-only commits.
 
 ## Commits and evidence
 
@@ -17,6 +18,7 @@ All 22 plan tasks completed:
 - Phase 3: `bd5741b`, `3439ebf`, `5451af5`, `1edfb02`, `a370ebd`, test-fixture fix `f3a0c07`; evidence `8cf5770`.
 - Phase 4: `6c6ed1b`, `e4f7c04`, `3730592`, `048aa51`; evidence `a969fd7`.
 - Final independent-review fixes: `895f5df` (CopyObject source reader rollback close + regression assertion), `55b6c94` (scenario comparator rejects empty captures and reports package failures).
+- Compression cleanup follow-up: `4130f5f` (reuse write preflight/decoded-length parsing), `7bc7d62` (remove redundant state and fixture keep-alives). See `docs/reviews/2026-12-27-openstor-quality-refactor-compression-cleanup.md` for cleanup-specific verification and metrics.
 - Phase evidence: `docs/reviews/2026-12-27-openstor-post-s3-quality-refactor-{baseline,phase-1,phase-2,phase-3,phase-4}.md`.
 
 ## Implemented scope
@@ -66,12 +68,12 @@ All sibling worktrees were clean at final verification; this implementation chan
 - `openstor/charts`: **unchanged with evidence**; clean worktree, no deployment/topology/secret/upgrade change.
 - Release assets/SBOM/NOTICE/CREDITS/provenance and sibling pins: **deliberately unchanged**; no dependency/generated/license/release workflow change and no publication.
 
-## Final metrics (repo baseline → final)
+## Final metrics before compression cleanup (repo baseline → `55b6c94`)
 
 - Non-test Go files/effective lines: 699 → 709; effective 131,399 → 131,904 (**+505**). Handwritten non-test `+505`; generated non-test/test files and lines unchanged (`0`).
 - Test Go files/effective lines: 436 → 443; effective 107,917 → 108,245 (**+328**). Scoped `s3api`+FS+XL+multipart test effective lines: 64,615 → 64,908 (**+293** due new focused characterization tests; Phase 4 itself removed 84 effective test lines vs Phase 3).
 - Non-test functions 5,665 → 5,719; average span 21.474 → 21.217; max non-test span 683 → 342 (max now an E2E client `scenarioIAMModernAllowDeny`, not a product handler). Public handler spans are small as listed above.
-- Overall repository effective-line compression target (historical 10%) is **not met**. Safe surveyed candidates were exhausted; no check/scenario was deleted to force a line quota. The plan explicitly treats numeric targets as measurements, not drift-inducing gates.
+- Overall repository effective-line compression target (historical 10%) is **not met**. A follow-up cleanup at `7bc7d62` removes a further 49 non-test effective lines; final cleanup deltas are `+456` non-test and `+390` test against the Task 1 baseline, documented in the addendum. Safe surveyed candidates were exhausted; no check/scenario was deleted to force a line quota. The plan explicitly treats numeric targets as measurements, not drift-inducing gates.
 
 ## Independent review and closure
 
@@ -79,7 +81,7 @@ Fresh-context independent review of `c63a380..a969fd7` returned **REVISE** with 
 
 - Critical: `openCopyObjectSource` leaked an opened source reader/read lock on post-open validation failures. Fixed in `895f5df` with an explicit rollback-close guard and regression assertion in `TestObjectSizeDirectCopyUsesLogicalActualSize` (cleanup count exactly 1).
 - Minor: scenario comparator accepted empty captures and ignored package-level failures. Fixed in `55b6c94` with terminal-event presence validation and package-failure findings; 4 comparator unit tests pass.
-- Follow-up review of the fixes returned **APPROVE (fix scope)** with no remaining Critical/Important findings. Residual note: semantic unnamed table rows remain manual ledger evidence, not mechanically cross-referenced.
+- Follow-up review of the fixes returned **APPROVE (fix scope)** with no remaining Critical/Important findings. A separate independent review of compression cleanup commits `4130f5f`/`7bc7d62` also returned **APPROVE** with no new findings. Residual note: semantic unnamed table rows remain manual ledger evidence, not mechanically cross-referenced.
 
 ## Explicitly not verified / residual limitations
 
