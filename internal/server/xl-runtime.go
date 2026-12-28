@@ -402,12 +402,12 @@ func (rt *App) cmdXLDeps() xl.Deps {
 }
 
 func (rt *App) newStorageAPIForXL(endpoint types.Endpoint, healthcheck bool) (types.StorageAPI, error) {
-	storage, err := xl.NewXLStorage(endpoint, rt.cmdXLRuntime())
-	if err != nil {
-		return nil, err
-	}
-	if !healthcheck {
+	if endpoint.IsLocal {
+		storage, err := xl.NewXLStorage(endpoint, rt.cmdXLRuntime())
+		if err != nil {
+			return nil, err
+		}
 		return xl.NewXLStorageDiskIDCheck(storage, rt.cmdXLRuntime()), nil
 	}
-	return xl.NewXLStorageDiskIDCheck(storage, rt.cmdXLRuntime()), nil
+	return xl.NewStorageRESTClient(rt.cmdXLRuntime(), endpoint, healthcheck), nil
 }
