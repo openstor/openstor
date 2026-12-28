@@ -35,11 +35,11 @@ if sys.argv[1:3] == ["list", "-m"]:
     print(os.environ.get("FAKE_MODULE", "example.test/storage"))
     sys.exit(int(os.environ.get("FAKE_MODULE_EXIT", "0")))
 if sys.argv[1] == "list":
-    print(os.environ.get("FAKE_PACKAGES", "example.test/storage\\nexample.test/storage/cmd\\nexample.test/storage/pkg/storagecache"))
+    print(os.environ.get("FAKE_PACKAGES", "example.test/storage\\nexample.test/storage/cmd\\nexample.test/storage/internal/s3api\\nexample.test/storage/pkg/storagecache"))
     sys.exit(int(os.environ.get("FAKE_LIST_EXIT", "0")))
 if sys.argv[1] == "test":
-    if "-skip" in sys.argv and "FAKE_CMD_TEST_EXIT" in os.environ:
-        sys.exit(int(os.environ["FAKE_CMD_TEST_EXIT"]))
+    if "-skip" in sys.argv and "FAKE_MULTIPART_TEST_EXIT" in os.environ:
+        sys.exit(int(os.environ["FAKE_MULTIPART_TEST_EXIT"]))
     sys.exit(int(os.environ.get("FAKE_TEST_EXIT", "0")))
 if sys.argv[1] == "env":
     print("/tmp/fake-go")
@@ -64,7 +64,8 @@ sys.exit(91)
         calls = self.calls()
         self.assertEqual(calls[1]["args"], ["list", "-tags", "kqueue", "-race", "./..."])
         self.assertEqual(calls[2]["args"], ["test", "-tags", "kqueue", "-race", "-timeout", "90m", "-count=1",
-                                         "example.test/storage", "example.test/storage/cmd", "example.test/storage/pkg/storagecache"])
+                                         "example.test/storage", "example.test/storage/cmd",
+                                         "example.test/storage/internal/s3api", "example.test/storage/pkg/storagecache"])
         self.assertTrue(all(call["cgo"] == "1" for call in calls))
         self.assertTrue(all(call["cwd"] == str(self.root) for call in calls))
 
@@ -95,30 +96,32 @@ sys.exit(91)
         self.assertEqual(self.run_script("-json").returncode, 0)
         self.assertIn("-json", self.calls()[-1]["args"])
 
-    def test_shards_partition_cmd_and_keep_all_other_packages(self):
+    def test_shards_partition_multipart_and_keep_all_other_packages(self):
         test = "^TestAPIGetObjectWithMPHandler$"
-        cmd = "example.test/storage/cmd"
+        multipart = "example.test/storage/internal/s3api"
         options = ["test", "-tags", "kqueue", "-race", "-timeout", "90m", "-count=1", "-json"]
 
         main = self.run_script("--shard=main", "-json")
         self.assertEqual(main.returncode, 0, main.stderr)
         self.assertEqual([call["args"] for call in self.calls()[2:]], [
-            options + ["-skip", test, cmd],
-            options + ["example.test/storage", "example.test/storage/pkg/storagecache"],
+            options + ["-skip", test, multipart],
+            options + ["example.test/storage", "example.test/storage/cmd",
+                       "example.test/storage/pkg/storagecache"],
         ])
 
         self.log.unlink()
-        multipart = self.run_script("--shard=multipart", "-json")
-        self.assertEqual(multipart.returncode, 0, multipart.stderr)
-        self.assertEqual([call["args"] for call in self.calls()[2:]], [options + ["-run", test, cmd]])
+        multipart_shard = self.run_script("--shard=multipart", "-json")
+        self.assertEqual(multipart_shard.returncode, 0, multipart_shard.stderr)
+        self.assertEqual([call["args"] for call in self.calls()[2:]], [options + ["-run", test, multipart]])
 
-    def test_shards_check_that_cmd_exists(self):
-        result = self.run_script("--shard=main", FAKE_PACKAGES="example.test/storage")
+    def test_shards_check_that_multipart_package_exists(self):
+        result = self.run_script("--shard=main",
+                                 FAKE_PACKAGES="example.test/storage\nexample.test/storage/cmd")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any(call["args"][0] == "test" for call in self.calls()))
 
-    def test_failed_cmd_does_not_skip_other_packages(self):
-        result = self.run_script("--shard=main", FAKE_CMD_TEST_EXIT="66")
+    def test_failed_multipart_shard_does_not_skip_other_packages(self):
+        result = self.run_script("--shard=main", FAKE_MULTIPART_TEST_EXIT="66")
         self.assertEqual(result.returncode, 66)
         self.assertEqual(sum(call["args"][0] == "test" for call in self.calls()), 2)
 

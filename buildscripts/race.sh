@@ -26,15 +26,15 @@ fi
 package_list=$(go list -tags kqueue -race ./...)
 packages=()
 other_packages=()
-cmd_package="$module_path/cmd"
-has_cmd=false
+multipart_package="$module_path/internal/s3api"
+has_multipart=false
 while IFS= read -r package; do
     case "$package" in
         "") continue ;;
     esac
     packages+=("$package")
-    if [[ "$package" == "$cmd_package" ]]; then
-        has_cmd=true
+    if [[ "$package" == "$multipart_package" ]]; then
+        has_multipart=true
     else
         other_packages+=("$package")
     fi
@@ -45,26 +45,27 @@ if [[ ${#packages[@]} -eq 0 ]]; then
 fi
 
 # Reuse compilation, not previous successful test results. The timeout
-# covers an entire package, including the object tests in cmd.
+# covers an entire package, including the object tests in internal/s3api.
 test_command=(go test -tags kqueue -race -timeout 90m -count=1 "$@")
 if [[ "$shard" == "full" ]]; then
     printf 'Race testing %s packages\n' "${#packages[@]}" >&2
     exec "${test_command[@]}" "${packages[@]}"
 fi
 
-if [[ "$has_cmd" != "true" || ${#other_packages[@]} -eq 0 ]]; then
-    echo "Expected cmd and other packages for race test sharding" >&2
+if [[ "$has_multipart" != "true" || ${#other_packages[@]} -eq 0 ]]; then
+    echo "Expected the multipart package and other packages for race test sharding" >&2
     exit 1
 fi
 
-# Restrict the filter to cmd so same-named tests elsewhere remain in the suite.
+# Restrict the filter to the multipart package so same-named tests elsewhere
+# remain in the suite.
 multipart_test='^TestAPIGetObjectWithMPHandler$'
 if [[ "$shard" == "multipart" ]]; then
-    exec "${test_command[@]}" -run "$multipart_test" "$cmd_package"
+    exec "${test_command[@]}" -run "$multipart_test" "$multipart_package"
 fi
 
-# Keep the results from both invocations even if cmd fails.
+# Keep the results from both invocations even if the multipart package fails.
 status=0
-"${test_command[@]}" -skip "$multipart_test" "$cmd_package" || status=$?
+"${test_command[@]}" -skip "$multipart_test" "$multipart_package" || status=$?
 "${test_command[@]}" "${other_packages[@]}" || status=$?
 exit "$status"
