@@ -643,31 +643,31 @@ const errExtractResponseWritten extractResponseWrittenError = "object extract er
 // based off from AWS Snowball feature to auto extract compressed
 // stream will be extracted in the same directory it is stored in
 // and the folder structures will be built out accordingly.
-func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := api.newContext(r, w, "PutObjectExtract")
-	if sseErr := api.rejectUnsupportedSSERequest(r); sseErr != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(sseErr), r.URL)
+func (s3 *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := s3.newContext(r, w, "PutObjectExtract")
+	if sseErr := s3.rejectUnsupportedSSERequest(r); sseErr != ErrNone {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(sseErr), r.URL)
 		return
 	}
-	defer api.Logger.AuditLog(ctx, w, r, api.mustGetClaimsFromToken(r))
+	defer s3.Logger.AuditLog(ctx, w, r, s3.mustGetClaimsFromToken(r))
 
-	objectAPI := api.ObjectAPI()
+	objectAPI := s3.ObjectAPI()
 	if s3Err := validateObjectWriteLayer(r, objectAPI); s3Err != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
 
-	bucket := api.urlVar(r, "bucket")
-	object, err := api.unescapePath(api.urlVar(r, "object"))
+	bucket := s3.urlVar(r, "bucket")
+	object, err := s3.unescapePath(s3.urlVar(r, "object"))
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
-	r = api.withObjectLockDefaultConditions(r, bucket)
+	r = s3.withObjectLockDefaultConditions(r, bucket)
 
 	// X-Amz-Copy-Source shouldn't be set for this call.
 	if _, ok := r.Header[xhttp.AmzCopySource]; ok {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidCopySource), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidCopySource), r.URL)
 		return
 	}
 
@@ -675,28 +675,28 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 	sc := r.Header.Get(xhttp.AmzStorageClass)
 	if sc != "" {
 		if !storageclass.IsValid(sc) {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidStorageClass), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidStorageClass), r.URL)
 			return
 		}
 	}
 
 	clientETag, err := etag.FromContentMD5(r.Header)
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidDigest), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidDigest), r.URL)
 		return
 	}
 
 	/// if Content-Length is unknown/missing, deny the request
-	size, apiErr := api.decodedContentLength(ctx, r)
+	size, apiErr := s3.decodedContentLength(ctx, r)
 	if apiErr.Code != "" {
-		api.writeErrorResponse(ctx, w, apiErr, r.URL)
+		s3.writeErrorResponse(ctx, w, apiErr, r.URL)
 		return
 	}
-	rAuthType := api.getRequestAuthType(r)
+	rAuthType := s3.getRequestAuthType(r)
 
 	/// maximum Upload size for objects in a single operation
-	if api.isMaxObjectSize(size) {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
+	if s3.isMaxObjectSize(size) {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
 		return
 	}
 
@@ -709,45 +709,45 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 	)
 
 	// Check if put is allowed
-	if s3Err = api.isPutActionAllowed(ctx, rAuthType, bucket, object, r, iampolicy.PutObjectAction); s3Err != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+	if s3Err = s3.isPutActionAllowed(ctx, rAuthType, bucket, object, r, iampolicy.PutObjectAction); s3Err != ErrNone {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
 
 	switch rAuthType {
 	case authTypeStreamingSigned:
 		// Initialize stream signature verifier.
-		reader, s3Err = api.newSignV4ChunkedReader(r)
+		reader, s3Err = s3.newSignV4ChunkedReader(r)
 		if s3Err != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 			return
 		}
 	case authTypePresigned, authTypeSigned:
-		if s3Err = api.reqSignatureV4Verify(r, api.Config.ServerRegion, serviceS3); s3Err != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+		if s3Err = s3.reqSignatureV4Verify(r, s3.Config.ServerRegion, serviceS3); s3Err != ErrNone {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 			return
 		}
-		if !api.skipContentSha256Cksum(r) {
-			sha256hex = api.getContentSha256Cksum(r, serviceS3)
+		if !s3.skipContentSha256Cksum(r) {
+			sha256hex = s3.getContentSha256Cksum(r, serviceS3)
 		}
 	}
 
 	hreader, err := hash.NewReader(reader, size, md5hex, sha256hex, size)
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
 
-	if err := api.enforceBucketQuota(ctx, bucket, size); err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+	if err := s3.enforceBucketQuota(ctx, bucket, size); err != nil {
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
 
 	// Check if bucket encryption is enabled
-	api.applyBucketDefaultSSE(bucket, r.Header)
+	s3.applyBucketDefaultSSE(bucket, r.Header)
 
-	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
-	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
+	retPerms := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
+	holdPerms := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
 
 	getObjectInfo := objectAPI.GetObjectInfo
 
@@ -761,19 +761,19 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		}
 
 		actualSize := size
-		if objectAPI.IsCompressionSupported() && api.isCompressible(r.Header, object) && size > 0 {
+		if objectAPI.IsCompressionSupported() && s3.isCompressible(r.Header, object) && size > 0 {
 			// Storing the compression metadata.
 			metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 			metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(size, 10)
 
 			actualReader, err := hash.NewReader(reader, size, "", "", actualSize)
 			if err != nil {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+				s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 				return errExtractResponseWritten
 			}
 
 			// Set compression metrics.
-			s2c := api.newS2CompressReader(actualReader, actualSize)
+			s2c := s3.newS2CompressReader(actualReader, actualSize)
 			defer s2c.Close()
 			reader = etag.Wrap(s2c, actualReader)
 			size = -1 // Since compressed size is un-predictable.
@@ -781,7 +781,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 
 		hashReader, err := hash.NewReader(reader, size, "", "", actualSize)
 		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return errExtractResponseWritten
 		}
 
@@ -789,31 +789,31 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		pReader := types.NewPutObjReader(rawReader)
 
 		// get encryption options
-		opts, err := api.putOpts(ctx, r, bucket, object, metadata)
+		opts, err := s3.putOpts(ctx, r, bucket, object, metadata)
 		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return errExtractResponseWritten
 		}
 		opts.MTime = info.ModTime()
 
-		if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, &opts, getObjectInfo); overwriteErr != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
+		if overwriteErr := s3.enforceObjectOverwriteProtection(ctx, r, bucket, object, &opts, getObjectInfo); overwriteErr != ErrNone {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(overwriteErr), r.URL)
 			return errExtractResponseWritten
 		}
-		lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms, false)
+		lockResult, s3Err := s3.resolvePutObjectLock(ctx, r, bucket, object, getObjectInfo, retPerms, holdPerms, false)
 		if s3Err != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 			return errExtractResponseWritten
 		}
 		applyLockResultMetadata(metadata, lockResult)
 
-		if ok, _ := api.mustReplicate(ctx, r, bucket, object, metadata, ""); ok {
+		if ok, _ := s3.mustReplicate(ctx, r, bucket, object, metadata, ""); ok {
 			metadata[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 		}
 
 		if r.Header.Get(xhttp.AmzBucketReplicationStatus) == replication.Replica.String() {
-			if s3Err = api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.ReplicateObjectAction); s3Err != ErrNone {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+			if s3Err = s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.ReplicateObjectAction); s3Err != ErrNone {
+				s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 				return errExtractResponseWritten
 			}
 		}
@@ -822,13 +822,13 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		if objectAPI.IsEncryptionSupported() {
 			if _, ok := crypto.IsRequested(r.Header); ok && !types.HasSuffix(object, types.SlashSeparator) { // handle SSE requests
 				if crypto.SSECopy.IsRequested(r.Header) {
-					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, crypto.ErrInvalidEncryptionParameters), r.URL)
+					s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, crypto.ErrInvalidEncryptionParameters), r.URL)
 					return errExtractResponseWritten
 				}
 
-				reader, objectEncryptionKey, err = api.EncryptRequest(hashReader, r, bucket, object, metadata)
+				reader, objectEncryptionKey, err = s3.EncryptRequest(hashReader, r, bucket, object, metadata)
 				if err != nil {
-					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+					s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 					return errExtractResponseWritten
 				}
 
@@ -841,13 +841,13 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 				// do not try to verify encrypted content
 				hashReader, err = hash.NewReader(etag.Wrap(reader, hashReader), wantSize, "", "", actualSize)
 				if err != nil {
-					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+					s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 					return errExtractResponseWritten
 				}
 
 				pReader, err = crypto.WithEncryption(pReader, hashReader, &objectEncryptionKey)
 				if err != nil {
-					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+					s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 					return errExtractResponseWritten
 				}
 			}
@@ -859,26 +859,26 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 		// Create the object..
 		objInfo, err := putObject(ctx, bucket, object, pReader, opts)
 		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return errExtractResponseWritten
 		}
 
-		if replicate, sync := api.mustReplicate(ctx, r, bucket, object, metadata, ""); replicate {
-			api.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
+		if replicate, sync := s3.mustReplicate(ctx, r, bucket, object, metadata, ""); replicate {
+			s3.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
 		}
 		return nil
 	}
 
-	if err := api.untar(hreader, putObjectTar); err != nil {
+	if err := s3.untar(hreader, putObjectTar); err != nil {
 		if errors.Is(err, errExtractResponseWritten) {
 			return
 		}
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
 
 	w.Header()[xhttp.ETag] = []string{`"` + hex.EncodeToString(hreader.MD5Current()) + `"`}
-	api.writeSuccessResponseHeadersOnly(w)
+	s3.writeSuccessResponseHeadersOnly(w)
 }
 
 /// Multipart Handler
@@ -889,50 +889,50 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 // Currently these keys are:
 //   - X-Amz-Server-Side-Encryption-Customer-Key
 //   - X-Amz-Copy-Source-Server-Side-Encryption-Customer-Key
-func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := api.newContext(r, w, "NewMultipartUpload")
-	if sseErr := api.rejectUnsupportedSSERequest(r); sseErr != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(sseErr), r.URL)
+func (s3 *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := s3.newContext(r, w, "NewMultipartUpload")
+	if sseErr := s3.rejectUnsupportedSSERequest(r); sseErr != ErrNone {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(sseErr), r.URL)
 		return
 	}
 
-	defer api.Logger.AuditLog(ctx, w, r, api.mustGetClaimsFromToken(r))
+	defer s3.Logger.AuditLog(ctx, w, r, s3.mustGetClaimsFromToken(r))
 
-	objectAPI := api.ObjectAPI()
+	objectAPI := s3.ObjectAPI()
 	if s3Err := validateObjectWriteLayer(r, objectAPI); s3Err != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
 
-	bucket := api.urlVar(r, "bucket")
-	object, err := api.unescapePath(api.urlVar(r, "object"))
+	bucket := s3.urlVar(r, "bucket")
+	object, err := s3.unescapePath(s3.urlVar(r, "object"))
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
-	r = api.withObjectLockDefaultConditions(r, bucket)
+	r = s3.withObjectLockDefaultConditions(r, bucket)
 
-	if s3Error := api.checkRequestAuthType(ctx, r, policy.PutObjectAction, bucket, object); s3Error != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+	if s3Error := s3.checkRequestAuthType(ctx, r, policy.PutObjectAction, bucket, object); s3Error != ErrNone {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
 		return
 	}
-	if authErr := api.enforceReplicationMutationIAM(ctx, r, bucket, object); authErr != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+	if authErr := s3.enforceReplicationMutationIAM(ctx, r, bucket, object); authErr != nil {
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, authErr), r.URL)
 		return
 	}
-	replicationState, stateCode := api.parseReplicationSourceState(r)
+	replicationState, stateCode := s3.parseReplicationSourceState(r)
 	if stateCode != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(stateCode), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(stateCode), r.URL)
 		return
 	}
 
 	// Check if bucket encryption is enabled
-	api.applyBucketDefaultSSE(bucket, r.Header)
+	s3.applyBucketDefaultSSE(bucket, r.Header)
 
 	// Validate storage class metadata if present
 	if sc := r.Header.Get(xhttp.AmzStorageClass); sc != "" {
 		if !storageclass.IsValid(sc) {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidStorageClass), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidStorageClass), r.URL)
 			return
 		}
 	}
@@ -941,8 +941,8 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 
 	if objectAPI.IsEncryptionSupported() {
 		if _, ok := crypto.IsRequested(r.Header); ok {
-			if err = api.setEncryptionMetadata(r, bucket, object, encMetadata); err != nil {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			if err = s3.setEncryptionMetadata(r, bucket, object, encMetadata); err != nil {
+				s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 				return
 			}
 			// Set this for multipart only operations, we need to differentiate during
@@ -952,25 +952,25 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// Extract metadata that needs to be saved.
-	metadata, err := api.extractMetadata(ctx, r)
+	metadata, err := s3.extractMetadata(ctx, r)
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
-	if authErr := api.enforceReplicationMetadataIAM(ctx, r, bucket, object, metadata); authErr != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+	if authErr := s3.enforceReplicationMetadataIAM(ctx, r, bucket, object, metadata); authErr != nil {
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, authErr), r.URL)
 		return
 	}
 
-	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
-	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
-	lockResult, s3Err := api.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retPerms, holdPerms, false)
+	retPerms := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
+	holdPerms := s3.isPutActionAllowed(ctx, s3.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
+	lockResult, s3Err := s3.resolvePutObjectLock(ctx, r, bucket, object, objectAPI.GetObjectInfo, retPerms, holdPerms, false)
 	if s3Err != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
 	applyLockResultMetadata(metadata, lockResult)
-	if ok, _ := api.mustReplicate(ctx, r, bucket, object, metadata, ""); ok {
+	if ok, _ := s3.mustReplicate(ctx, r, bucket, object, metadata, ""); ok {
 		metadata[xhttp.AmzBucketReplicationStatus] = replication.Pending.String()
 	}
 	// We need to preserve the encryption headers set in EncryptRequest,
@@ -982,38 +982,38 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	// Ensure that metadata does not contain sensitive information
 	crypto.RemoveSensitiveEntries(metadata)
 
-	if objectAPI.IsCompressionSupported() && api.isCompressible(r.Header, object) {
+	if objectAPI.IsCompressionSupported() && s3.isCompressible(r.Header, object) {
 		// Storing the compression metadata.
 		metadata[types.ReservedMetadataPrefix+"compression"] = types.CompressionAlgorithmV2
 	}
 
 	checksumState, includeChecksumState, checksumCode := newReplicationMultipartChecksumState(r, replicationState)
 	if checksumCode != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(checksumCode), r.URL)
 		return
 	}
 	if includeChecksumState {
 		encodedChecksumState, err := checksum.EncodePartState(checksumState)
 		if err != nil {
-			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 			return
 		}
 		metadata[checksum.PartStateMetadataKey] = encodedChecksumState
 	}
-	opts, err := api.putOpts(ctx, r, bucket, object, metadata)
+	opts, err := s3.putOpts(ctx, r, bucket, object, metadata)
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
 	if replicationState.Present {
 		effectiveVersion, versionCode := resolveReplicationDestinationVersion(replicationState, opts.Versioned, opts.VersionSuspended, opts.VersionID)
 		if versionCode != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(versionCode), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(versionCode), r.URL)
 			return
 		}
 		opts.VersionID = effectiveVersion
-		if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, metadata, replicationState, effectiveVersion); code != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+		if code := s3.applyReplicationSourceStateMetadata(ctx, bucket, object, metadata, replicationState, effectiveVersion); code != ErrNone {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(code), r.URL)
 			return
 		}
 	}
@@ -1021,7 +1021,7 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 
 	initiation, err := newMultipartUpload(ctx, bucket, object, opts)
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
 	if initiation.VersionID != "" {
@@ -1032,11 +1032,11 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		w.Header().Set(amzChecksumType, checksumState.Type.String())
 	}
 
-	response := api.generateInitiateMultipartUploadResponse(bucket, object, initiation.UploadID)
-	encodedSuccessResponse := api.encodeResponse(response)
+	response := s3.generateInitiateMultipartUploadResponse(bucket, object, initiation.UploadID)
+	encodedSuccessResponse := s3.encodeResponse(response)
 
 	// Write success response.
-	api.writeSuccessResponseXML(w, encodedSuccessResponse)
+	s3.writeSuccessResponseXML(w, encodedSuccessResponse)
 }
 
 // AbortMultipartUploadHandler - Abort multipart upload

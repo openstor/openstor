@@ -88,7 +88,7 @@ func (api *Handler) PostPolicyBucketHandler(w http.ResponseWriter, r *http.Reque
 	api.commitPostPolicy(ctx, w, state, objectAPI)
 }
 
-func (api *Handler) parsePostPolicyRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer) (*postPolicyState, bool) {
+func (api *Handler) parsePostPolicyRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, _ types.ObjectLayer) (*postPolicyState, bool) {
 	bucket := api.urlVar(r, "bucket")
 	size := r.ContentLength
 	if size < 0 {
@@ -168,7 +168,7 @@ func (api *Handler) parsePostPolicyRequest(ctx context.Context, w http.ResponseW
 	var redirectURL *url.URL
 	if successRedirect != "" {
 		redirectURL, err = url.Parse(successRedirect)
-		if err != nil {
+		if err != nil || !validPostRedirectURL(redirectURL) {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMalformedPOSTRequest), r.URL)
 			return nil, false
 		}
@@ -335,6 +335,18 @@ func (api *Handler) resolvePostPolicyObjectLock(ctx context.Context, w http.Resp
 	}
 	applyLockResultMetadata(state.metadata, lockResult)
 	return true
+}
+
+func validPostRedirectURL(redirectURL *url.URL) bool {
+	if redirectURL == nil || redirectURL.Host == "" {
+		return false
+	}
+	if redirectURL.Scheme != "http" && redirectURL.Scheme != "https" {
+		return false
+	}
+	// Reject backslashes so a browser cannot reinterpret the destination as a
+	// network-path redirect.
+	return !strings.Contains(redirectURL.Path, "\\")
 }
 
 func (api *Handler) buildPostPolicyWrite(ctx context.Context, w http.ResponseWriter, state *postPolicyState, objectAPI types.ObjectLayer) bool {

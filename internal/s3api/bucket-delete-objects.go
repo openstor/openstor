@@ -46,10 +46,11 @@ type deleteObjectOutcome struct {
 }
 
 type deleteObjectsResult struct {
-	outcomes                   []deleteObjectOutcome
-	uniqueErrors               []DeleteError
+	outcomes     []deleteObjectOutcome
+	uniqueErrors []DeleteError
 }
 
+// DeleteMultipleObjectsHandler deletes multiple objects.
 func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := api.newContext(r, w, "DeleteMultipleObjects")
 	defer api.Logger.AuditLog(ctx, w, r, api.mustGetClaimsFromToken(r))

@@ -26,6 +26,7 @@ func ValidateReadIdentity(metadata map[string]string, bucket, object, uploadID, 
 	return identity, nil
 }
 
+// LogicalPartGeometryFunc maps a logical checksum part to its physical object-part geometry.
 type LogicalPartGeometryFunc func(checksum.PartChecksum) types.ObjectPartInfo
 
 // ResolveCompletedPart selects one logical part from completed multipart state,

@@ -473,3 +473,15 @@ func TestEventHoldHeaderDurationScalarValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestEventHoldTotalDaysRejectsInt64Overflow(t *testing.T) {
+	maxInt64 := uint64(^uint64(0) >> 1)
+	days := maxInt64
+	if _, err := (EventHoldDuration{Days: &days}).TotalDays(); err == nil {
+		t.Fatal("uint64 days overflow accepted")
+	}
+	years := maxInt64/365 + 1
+	if _, err := (EventHoldDuration{Years: &years}).TotalDays(); err == nil {
+		t.Fatal("uint64 years overflow accepted")
+	}
+}

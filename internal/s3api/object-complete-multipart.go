@@ -73,110 +73,111 @@ type completeMultipartUploadRequest struct {
 	opts     types.ObjectOptions
 }
 
-func (api *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := api.newContext(r, w, "CompleteMultipartUpload")
-	if sseErr := api.rejectUnsupportedSSERequest(r); sseErr != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(sseErr), r.URL)
+// CompleteMultipartUploadHandler completes a multipart upload.
+func (s3 *Handler) CompleteMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := s3.newContext(r, w, "CompleteMultipartUpload")
+	if sseErr := s3.rejectUnsupportedSSERequest(r); sseErr != ErrNone {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(sseErr), r.URL)
 		return
 	}
-	defer api.Logger.AuditLog(ctx, w, r, api.mustGetClaimsFromToken(r))
+	defer s3.Logger.AuditLog(ctx, w, r, s3.mustGetClaimsFromToken(r))
 
-	bucket := api.urlVar(r, "bucket")
-	object, err := api.unescapePath(api.urlVar(r, "object"))
+	bucket := s3.urlVar(r, "bucket")
+	object, err := s3.unescapePath(s3.urlVar(r, "object"))
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
-	objectAPI := api.ObjectAPI()
+	objectAPI := s3.ObjectAPI()
 	if objectAPI == nil {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrServerNotInitialized), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrServerNotInitialized), r.URL)
 		return
 	}
-	replicationState, ok := api.authorizeCompleteMultipartUpload(ctx, w, r, objectAPI, bucket, object)
+	replicationState, ok := s3.authorizeCompleteMultipartUpload(ctx, w, r, objectAPI, bucket, object)
 	if !ok {
 		return
 	}
-	uploadID, parts, ok := api.parseCompleteMultipartUpload(ctx, w, r)
+	uploadID, parts, ok := s3.parseCompleteMultipartUpload(ctx, w, r)
 	if !ok {
 		return
 	}
-	req, ok := api.prepareCompleteMultipartUpload(ctx, w, r, objectAPI, bucket, object, uploadID, parts, replicationState)
+	req, ok := s3.prepareCompleteMultipartUpload(ctx, w, r, objectAPI, bucket, object, uploadID, parts, replicationState)
 	if !ok {
 		return
 	}
-	api.executeCompleteMultipartUpload(ctx, w, r, objectAPI, req)
+	s3.executeCompleteMultipartUpload(ctx, w, r, objectAPI, req)
 }
 
-func (api *Handler) authorizeCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, bucket, object string) (replicationSourceState, bool) {
+func (s3 *Handler) authorizeCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, bucket, object string) (replicationSourceState, bool) {
 	if len(r.Header.Values(xhttp.IfMatch)) != 0 {
-		if s3Error := api.isReqAuthenticated(ctx, r, api.Config.ServerRegion, serviceS3); s3Error != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+		if s3Error := s3.isReqAuthenticated(ctx, r, s3.Config.ServerRegion, serviceS3); s3Error != ErrNone {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
 			return replicationSourceState{}, false
 		}
-		if s3Error := api.authorizeObjectIfMatchBeforeWrite(ctx, r, bucket, object, objectAPI.GetObjectInfo); s3Error != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+		if s3Error := s3.authorizeObjectIfMatchBeforeWrite(ctx, r, bucket, object, objectAPI.GetObjectInfo); s3Error != ErrNone {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
 			return replicationSourceState{}, false
 		}
 	} else {
-		if s3Error := api.checkRequestAuthType(ctx, r, policy.PutObjectAction, bucket, object); s3Error != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+		if s3Error := s3.checkRequestAuthType(ctx, r, policy.PutObjectAction, bucket, object); s3Error != ErrNone {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
 			return replicationSourceState{}, false
 		}
 	}
-	if authErr := api.enforceReplicationMutationIAM(ctx, r, bucket, object); authErr != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, authErr), r.URL)
+	if authErr := s3.enforceReplicationMutationIAM(ctx, r, bucket, object); authErr != nil {
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, authErr), r.URL)
 		return replicationSourceState{}, false
 	}
-	replicationState, stateCode := api.parseReplicationSourceState(r)
+	replicationState, stateCode := s3.parseReplicationSourceState(r)
 	if stateCode != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(stateCode), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(stateCode), r.URL)
 		return replicationSourceState{}, false
 	}
 	return replicationState, true
 }
 
-func (api *Handler) parseCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request) (string, []types.CompletePart, bool) {
+func (s3 *Handler) parseCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request) (string, []types.CompletePart, bool) {
 	if r.ContentLength <= 0 {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentLength), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrMissingContentLength), r.URL)
 		return "", nil, false
 	}
-	uploadID, _, _, _, s3Error := api.getObjectResources(r.URL.Query())
+	uploadID, _, _, _, s3Error := s3.getObjectResources(r.URL.Query())
 	if s3Error != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Error), r.URL)
 		return "", nil, false
 	}
 	complMultipartUpload := &types.CompleteMultipartUpload{}
-	if err := api.xmlDecoder(r.Body, complMultipartUpload, r.ContentLength); err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+	if err := s3.xmlDecoder(r.Body, complMultipartUpload, r.ContentLength); err != nil {
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return "", nil, false
 	}
 	if len(complMultipartUpload.Parts) == 0 {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMalformedXML), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrMalformedXML), r.URL)
 		return "", nil, false
 	}
 	if len(complMultipartUpload.Parts) > types.MaxPartID {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidMaxParts), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidMaxParts), r.URL)
 		return "", nil, false
 	}
 	if !sort.IsSorted(types.CompletedParts(complMultipartUpload.Parts)) {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidPartOrder), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidPartOrder), r.URL)
 		return "", nil, false
 	}
 	return uploadID, complMultipartUpload.Parts, true
 }
 
-func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, bucket, object, uploadID string, requested []types.CompletePart, replicationState replicationSourceState) (completeMultipartUploadRequest, bool) {
+func (s3 *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, bucket, object, uploadID string, requested []types.CompletePart, replicationState replicationSourceState) (completeMultipartUploadRequest, bool) {
 	if objectlock.IsObjectLockRequested(r.Header) || objectlock.IsObjectLockGovernanceBypassSet(r.Header) {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 		return completeMultipartUploadRequest{}, false
 	}
-	if _, _, _, s3Err := api.checkPutObjectLockAllowed(ctx, r, bucket, object, objectAPI.GetObjectInfo, ErrNone, ErrNone); s3Err != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
+	if _, _, _, s3Err := s3.checkPutObjectLockAllowed(ctx, r, bucket, object, objectAPI.GetObjectInfo, ErrNone, ErrNone); s3Err != ErrNone {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(s3Err), r.URL)
 		return completeMultipartUploadRequest{}, false
 	}
 	mi, err := objectAPI.GetMultipartInfo(ctx, bucket, object, uploadID, types.ObjectOptions{})
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return completeMultipartUploadRequest{}, false
 	}
 	var objectEncryptionKey []byte
@@ -187,9 +188,9 @@ func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.R
 			isEncrypted = true
 			ssec = crypto.SSEC.IsEncrypted(mi.UserDefined)
 			if crypto.S3.IsEncrypted(mi.UserDefined) {
-				objectEncryptionKey, err = api.decryptObjectInfo(key, bucket, object, mi.UserDefined)
+				objectEncryptionKey, err = s3.decryptObjectInfo(key, bucket, object, mi.UserDefined)
 				if err != nil {
-					api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+					s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 					return completeMultipartUploadRequest{}, false
 				}
 			}
@@ -197,7 +198,7 @@ func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.R
 	}
 	listPartsInfo, err := objectAPI.ListObjectParts(ctx, bucket, object, uploadID, 0, types.MaxPartID, types.ObjectOptions{})
 	if err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return completeMultipartUploadRequest{}, false
 	}
 	partsMap := make(map[string]types.PartInfo, len(listPartsInfo.Parts))
@@ -212,13 +213,13 @@ func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.R
 		}
 		partSize := stored.ActualSize
 		if partSize < 0 || partSize > types.MaxMultipartObjectSize-logicalSize {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
 			return completeMultipartUploadRequest{}, false
 		}
 		logicalSize += partSize
 	}
-	if err := api.enforceBucketQuota(ctx, bucket, logicalSize); err != nil {
-		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
+	if err := s3.enforceBucketQuota(ctx, bucket, logicalSize); err != nil {
+		s3.writeErrorResponse(ctx, w, s3.toAPIError(ctx, err), r.URL)
 		return completeMultipartUploadRequest{}, false
 	}
 	completeParts := make([]types.CompletePart, 0, len(requested))
@@ -230,7 +231,7 @@ func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.R
 				bkETag = crypto.TryDecryptETag(objectEncryptionKey, bkPartInfo.ETag, ssec)
 			}
 			if bkETag != part.ETag {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidPart), r.URL)
+				s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidPart), r.URL)
 				return completeMultipartUploadRequest{}, false
 			}
 			if isEncrypted {
@@ -240,12 +241,12 @@ func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.R
 		completeParts = append(completeParts, part)
 	}
 	if checksumCode := validateMultipartCompletion(r, bucket, object, uploadID, mi, completeParts, logicalSize); checksumCode != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(checksumCode), r.URL)
 		return completeMultipartUploadRequest{}, false
 	}
 	completeOpts := types.ObjectOptions{
-		Versioned:        api.Bucket.Versioning.Enabled(bucket),
-		VersionSuspended: api.Bucket.Versioning.Suspended(bucket),
+		Versioned:        s3.Bucket.Versioning.Enabled(bucket),
+		VersionSuspended: s3.Bucket.Versioning.Suspended(bucket),
 	}
 	completeMeta := make(map[string]string, 6)
 	if etag := strings.TrimSpace(r.Header.Get(xhttp.OpenStorSourceETag)); etag != "" {
@@ -253,13 +254,13 @@ func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.R
 	}
 	if replicationState.Present {
 		if code := validateReplicationStateVersion(replicationState, mi.VersionID); code != ErrNone {
-			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(code), r.URL)
 			return completeMultipartUploadRequest{}, false
 		}
 		if replicationState.HasChecksum {
 			state, err := checksum.DecodePartState(mi.UserDefined[checksum.PartStateMetadataKey])
 			if err != nil || state.Algorithm != replicationState.ChecksumAlgorithm || state.Type != replicationState.ChecksumType {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
+				s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInvalidRequest), r.URL)
 				return completeMultipartUploadRequest{}, false
 			}
 		}
@@ -267,8 +268,8 @@ func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.R
 			completeOpts.MTime = replicationState.SourceMTime
 		}
 		if replicationState.HasEventHold || replicationState.HasUploadIdentity {
-			if code := api.applyReplicationSourceStateMetadata(ctx, bucket, object, completeMeta, replicationState, mi.VersionID); code != ErrNone {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(code), r.URL)
+			if code := s3.applyReplicationSourceStateMetadata(ctx, bucket, object, completeMeta, replicationState, mi.VersionID); code != ErrNone {
+				s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(code), r.URL)
 				return completeMultipartUploadRequest{}, false
 			}
 		}
@@ -276,68 +277,66 @@ func (api *Handler) prepareCompleteMultipartUpload(ctx context.Context, w http.R
 	if len(completeMeta) != 0 {
 		completeOpts.UserDefined = completeMeta
 	}
-	if conditionalError := api.setObjectWriteConditions(ctx, r, bucket, object, &completeOpts); conditionalError != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(conditionalError), r.URL)
+	if conditionalError := s3.setObjectWriteConditions(ctx, r, bucket, object, &completeOpts); conditionalError != ErrNone {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(conditionalError), r.URL)
 		return completeMultipartUploadRequest{}, false
 	}
-	if overwriteErr := api.enforceObjectOverwriteProtection(ctx, r, bucket, object, &completeOpts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(overwriteErr), r.URL)
+	if overwriteErr := s3.enforceObjectOverwriteProtection(ctx, r, bucket, object, &completeOpts, objectAPI.GetObjectInfo); overwriteErr != ErrNone {
+		s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(overwriteErr), r.URL)
 		return completeMultipartUploadRequest{}, false
 	}
 	return completeMultipartUploadRequest{bucket: bucket, object: object, uploadID: uploadID, parts: completeParts, opts: completeOpts}, true
 }
 
-func (api *Handler) writeCompleteMultipartError(ctx context.Context, w http.ResponseWriter, headerWritten bool, err APIError, reqURL *url.URL) {
+func (s3 *Handler) writeCompleteMultipartError(ctx context.Context, w http.ResponseWriter, headerWritten bool, err APIError, reqURL *url.URL) {
 	if !headerWritten {
-		api.writeErrorResponse(ctx, w, err, reqURL)
+		s3.writeErrorResponse(ctx, w, err, reqURL)
 		return
 	}
 	switch err.Code {
 	case "SlowDown", "XOpenStorServerNotInitialized", "XOpenStorReadQuorum", "XOpenStorWriteQuorum":
 		w.Header().Set(xhttp.RetryAfter, "120")
 	}
-	errorResponse := api.getAPIErrorResponse(ctx, err, reqURL.Path, w.Header().Get(xhttp.AmzRequestID), api.Config.DeploymentID)
-	encodedErrorResponse, _ := xml.Marshal(errorResponse)
-	api.setCommonHeaders(w)
+	errorResponse := s3.getAPIErrorResponse(ctx, err, reqURL.Path, w.Header().Get(xhttp.AmzRequestID), s3.Config.DeploymentID)
+	_ = xml.NewEncoder(w).Encode(errorResponse)
+	s3.setCommonHeaders(w)
 	w.Header().Set(xhttp.ContentType, string(MimeXML))
-	w.Write(encodedErrorResponse)
 	w.(http.Flusher).Flush()
 }
 
-func (api *Handler) executeCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, req completeMultipartUploadRequest) {
-	api.setEventStreamHeaders(w)
+func (s3 *Handler) executeCompleteMultipartUpload(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, req completeMultipartUploadRequest) {
+	s3.setEventStreamHeaders(w)
 	w = &whiteSpaceWriter{ResponseWriter: w, Flusher: w.(http.Flusher)}
-	completeDoneCh := api.sendWhiteSpace(w)
+	completeDoneCh := s3.sendWhiteSpace(w)
 	objInfo, err := objectAPI.CompleteMultipartUpload(ctx, req.bucket, req.object, req.uploadID, req.parts, req.opts)
 	headerWritten := <-completeDoneCh
 	if err != nil {
-		api.writeCompleteMultipartError(ctx, w, headerWritten, api.toAPIError(ctx, err), r.URL)
+		s3.writeCompleteMultipartError(ctx, w, headerWritten, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
-	location := api.getObjectLocation(r, api.Config.DomainNames, req.bucket, req.object)
-	response := api.generateCompleteMultipartUploadResponse(req.bucket, req.object, location, objInfo.ETag)
+	location := s3.getObjectLocation(r, s3.Config.DomainNames, req.bucket, req.object)
+	response := s3.generateCompleteMultipartUploadResponse(req.bucket, req.object, location, objInfo.ETag)
 	if err = setCompleteMultipartChecksumResponse(&response, objInfo.UserDefined); err != nil {
-		api.writeCompleteMultipartError(ctx, w, headerWritten, api.toAPIError(ctx, err), r.URL)
+		s3.writeCompleteMultipartError(ctx, w, headerWritten, s3.toAPIError(ctx, err), r.URL)
 		return
 	}
 	var encodedSuccessResponse []byte
 	if !headerWritten {
-		encodedSuccessResponse = api.encodeResponse(response)
+		encodedSuccessResponse = s3.encodeResponse(response)
 	} else {
-		encodedSuccessResponse, err = xml.Marshal(response)
-		if err != nil {
-			api.writeCompleteMultipartError(ctx, w, headerWritten, api.toAPIError(ctx, err), r.URL)
+		if err = xml.NewEncoder(w).Encode(response); err != nil {
+			s3.writeCompleteMultipartError(ctx, w, headerWritten, s3.toAPIError(ctx, err), r.URL)
 			return
 		}
 	}
-	api.setPutObjHeaders(w, objInfo, false)
-	if replicate, sync := api.mustReplicate(ctx, r, req.bucket, req.object, objInfo.UserDefined, objInfo.ReplicationStatus.String()); replicate {
-		api.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
+	s3.setPutObjHeaders(w, objInfo, false)
+	if replicate, sync := s3.mustReplicate(ctx, r, req.bucket, req.object, objInfo.UserDefined, objInfo.ReplicationStatus.String()); replicate {
+		s3.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
 	}
-	api.writeSuccessResponseXML(w, encodedSuccessResponse)
-	api.sendEvent(notifypkg.EventArgs{
+	s3.writeSuccessResponseXML(w, encodedSuccessResponse)
+	s3.sendEvent(notifypkg.EventArgs{
 		EventName: event.ObjectCreatedCompleteMultipartUpload, BucketName: req.bucket, Object: objInfo,
-		ReqParams: api.extractReqParams(r), RespElements: api.extractRespElements(w),
+		ReqParams: s3.extractReqParams(r), RespElements: s3.extractRespElements(w),
 		UserAgent: r.UserAgent(), Host: handlers.GetSourceIP(r),
 	})
 }

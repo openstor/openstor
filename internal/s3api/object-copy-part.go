@@ -52,6 +52,7 @@ type copyObjectPartPrepared struct {
 	encrypted           bool
 }
 
+// CopyObjectPartHandler uploads a part by copying data from an existing object as data source.
 func (api *Handler) CopyObjectPartHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := api.newContext(r, w, "CopyObjectPart")
 	if sseErr := api.rejectUnsupportedSSERequest(r); sseErr != ErrNone {

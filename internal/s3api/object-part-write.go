@@ -40,6 +40,7 @@ type putObjectPartPrepared struct {
 	compressor          io.Closer
 }
 
+// PutObjectPartHandler uploads an incoming part for an ongoing multipart operation.
 func (api *Handler) PutObjectPartHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := api.newContext(r, w, "PutObjectPart")
 	if sseErr := api.rejectUnsupportedSSERequest(r); sseErr != ErrNone {
