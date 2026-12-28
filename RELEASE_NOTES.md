@@ -1,59 +1,34 @@
-# OpenStor policy condition hardening
+# OpenStor Server v1.0.0
 
-This release follows
-[RELEASE.2026-12-11T19-27-54Z](https://github.com/openstor/openstor/releases/tag/RELEASE.2026-12-11T19-27-54Z)
-and closes a policy condition-source mismatch in the server
-([#60](https://github.com/openstor/openstor/pull/60)). Storage, configuration
-and S3 wire formats are unchanged.
+This is the first stable OpenStor server release. It provides the canonical
+OpenStor S3 and Admin APIs, native IAM/OIDC identity, and the FS, Erasure, and
+static-endpoint distributed Erasure storage backends.
 
-## What changed
+## Highlights
 
-Condition evaluation now uses the request values that the S3 handler actually
-executes:
+- Standard S3 API with AWS SigV4, versioning, Object Lock/event hold, lifecycle,
+  RestoreObject, conditional writes, modern S3 checksums, and multipart upload
+  integrity validation.
+- Static distributed Erasure and multiple server pools, healing, bucket quota,
+  replication, ILM remote tier, and persistent Webhook notifications.
+- Native IAM, STS, service accounts, OIDC, local master keys, SSE-S3, SSE-C,
+  and local object encryption.
+- Admin APIs, Console backend support, and the canonical `openstor` server
+  binary and container image.
+- Dependency pins use the OpenStor SDK `v8.0.2-0.20261227005821-16355978ebdf`
+  and OpenStor Kits `v1.0.0`.
 
-- Listing handlers use only the first `prefix`, `delimiter`, and `max-keys`
-  query value. Policy evaluation now uses the same first value. A `Prefix`
-  header no longer satisfies an `s3:prefix` condition, and duplicate query
-  values are not combined to satisfy it.
-- Condition lookup resolves exact condition key names before canonical
-  request-header spellings. Server-derived values (`aws:SourceIp`,
-  `aws:SecureTransport`, `aws:CurrentTime`, `aws:username`, ...) retain
-  precedence. Client headers contribute only to header-backed `x-amz-*`
-  condition keys; supported JWT/LDAP claims remain available for their
-  documented keys, and unsupported custom claims no longer populate condition
-  values.
-- Query parameters are no longer accepted as a substitute for object-lock
-  request headers. Object-lock conditions use the headers or request body that
-  the operation actually reads.
-- ListObjects V1, ListObjects V2, ListObjects V2 metadata and
-  ListObjectVersions use the same effective prefix for authorization and
-  listing.
+## Compatibility and upgrade
 
-The lookup-order change aligns with upstream
-openstor/pkg#226.
+OpenStor `v1.0.0` is a greenfield release and does not import legacy MinIO or
+OtterIO configuration, metadata formats, or wire compatibility layers. Use the
+matched `openstor-cli` `v1.0.0` release for the supported CLI and Console
+workflows. Container images are published under immutable release tags, and
+registry aliases are promoted separately after publication.
 
-## Impact
+## Verification
 
-A caller whose `s3:ListBucket` or `s3:ListBucketVersions` permission was limited
-by `s3:prefix` could receive sibling object names and listing metadata outside
-that scope. The listing exposes keys, sizes, ETags, timestamps and, for V2
-metadata, the object's user metadata; it does not expose object contents. The
-same lookup-order issue let a client header shadow a server-derived condition
-value such as `aws:SourceIp`, so policies relying on those conditions must be
-treated as affected until the server is upgraded. The issue was reported
-privately; no OpenStor CVE has been assigned.
-
-## Upgrade and rollback
-
-Upgrade all server nodes. No storage, bucket-metadata or configuration
-migration is required. Review policies that use `s3:prefix`, `s3:delimiter`,
-`s3:max-keys`, `aws:SourceIp`, `aws:SecureTransport`, `aws:CurrentTime`,
-`aws:username`, and supported JWT/LDAP condition keys, and ensure requests
-carry the values the policy expects. Do not add client-side workarounds for the
-affected headers or duplicate query parameters.
-
-Retain the previous exact server/OpenStor CLI programs and images and back up
-configuration before rollout. The [release procedure](https://openstor.dev/topics/releasing/)
-continues to apply. Publication requires acceptance of the exact packaged
-OpenStor pair, immutable images, manifests, release notes and the existing
-native/HTTPS/OIDC, permissions, S3/Range and readiness scope.
+Release candidates require successful main Go, lint, release-checks, and
+four-node S3 E2E workflows on the exact tagged commit. Packaged publication is
+bound to the official paired CLI/server acceptance evidence and unchanged
+draft artifacts and image digests.
