@@ -51,12 +51,13 @@ func (tDate *TransitionDate) UnmarshalXML(d *xml.Decoder, startElement xml.Start
 	// Allow only date timestamp specifying midnight GMT
 	hr, mn, sec := trnDate.Clock()
 	nsec := trnDate.Nanosecond()
-	loc := trnDate.Location()
-	if !(hr == 0 && mn == 0 && sec == 0 && nsec == 0 && loc.String() == time.UTC.String()) {
+	// Zero offset may be written as Z, +00:00 or -00:00
+	_, offset := trnDate.Zone()
+	if !(hr == 0 && mn == 0 && sec == 0 && nsec == 0 && offset == 0) {
 		return errTransitionDateNotMidnight
 	}
 
-	*tDate = TransitionDate{trnDate}
+	*tDate = TransitionDate{trnDate.UTC()}
 	return nil
 }
 

@@ -80,6 +80,12 @@ func TestParseAndValidateLifecycleConfig(t *testing.T) {
 			expectedParsingErr:    nil,
 			expectedValidationErr: errLifecycleDuplicateID,
 		},
+		// Expiration date at midnight GMT with numeric zero offset
+		{
+			inputConfig:           `<LifecycleConfiguration><Rule><ID>zero-offset</ID><Status>Enabled</Status><Filter><Prefix>/a/b</Prefix></Filter><Expiration><Date>2030-01-01T00:00:00+00:00</Date></Expiration></Rule></LifecycleConfiguration>`,
+			expectedParsingErr:    nil,
+			expectedValidationErr: nil,
+		},
 		// Missing <Tag> in <And>
 		{
 			inputConfig:           `<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ID>sample-rule-2</ID><Filter><And><Prefix>/a/b/c</Prefix></And></Filter><Status>Enabled</Status><Expiration><Days>1</Days></Expiration></Rule></LifecycleConfiguration>`,
