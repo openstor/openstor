@@ -48,7 +48,6 @@ type deleteObjectOutcome struct {
 type deleteObjectsResult struct {
 	outcomes                   []deleteObjectOutcome
 	uniqueErrors               []DeleteError
-	backendAuthorizationFailed bool
 }
 
 func (api *Handler) DeleteMultipleObjectsHandler(w http.ResponseWriter, r *http.Request) {
@@ -349,7 +348,7 @@ func (api *Handler) executeDeleteObjectsBatch(ctx context.Context, r *http.Reque
 		apiErr := api.toAPIError(ctx, err)
 		uniqueErrors[u] = DeleteError{Code: apiErr.Code, Message: apiErr.Description, Key: plan.uniqueObjects[u].object.ObjectName, VersionID: plan.uniqueObjects[u].object.VersionID}
 	}
-	return &deleteObjectsResult{outcomes: outcomes, uniqueErrors: uniqueErrors, backendAuthorizationFailed: backendAuthorizationFailed}
+	return &deleteObjectsResult{outcomes: outcomes, uniqueErrors: uniqueErrors}
 }
 
 func (api *Handler) writeDeleteObjectsResult(ctx context.Context, w http.ResponseWriter, r *http.Request, req *deleteObjectsRequest, plan *deleteObjectsPlan, result *deleteObjectsResult, objectAPI types.ObjectLayer) {

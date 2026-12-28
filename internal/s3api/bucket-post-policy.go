@@ -35,12 +35,10 @@ type postPolicyState struct {
 	request        *http.Request
 	form           *multipart.Form
 	fileBody       io.ReadCloser
-	fileName       string
 	fileSize       int64
 	formValues     http.Header
 	bucket         string
 	object         string
-	size           int64
 	redirectURL    *url.URL
 	successStatus  string
 	cred           auth.Credentials
@@ -48,7 +46,6 @@ type postPolicyState struct {
 	owner          bool
 	metadata       map[string]string
 	checksumStream *objectChecksumStream
-	hashReader     *hash.Reader
 	pReader        *types.PutObjReader
 	opts           types.ObjectOptions
 }
@@ -178,8 +175,8 @@ func (api *Handler) parsePostPolicyRequest(ctx context.Context, w http.ResponseW
 	}
 	success = true
 	return &postPolicyState{
-		request: req, form: form, fileBody: fileBody, fileName: fileName, fileSize: fileSize,
-		formValues: formValues, bucket: bucket, object: object, size: size,
+		request: req, form: form, fileBody: fileBody, fileSize: fileSize,
+		formValues: formValues, bucket: bucket, object: object,
 		redirectURL: redirectURL, successStatus: successStatus,
 	}, true
 }
@@ -403,7 +400,6 @@ func (api *Handler) buildPostPolicyWrite(ctx context.Context, w http.ResponseWri
 		}
 	}
 	state.checksumStream = checksumStream
-	state.hashReader = hashReader
 	state.pReader = pReader
 	return true
 }

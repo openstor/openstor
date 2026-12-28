@@ -25,7 +25,6 @@ type copyObjectPartRequest struct {
 	sourceObject       string
 	destinationBucket  string
 	destinationObject  string
-	sourceVersionID    string
 	query              uploadPartQuery
 	sourceOptions      types.ObjectOptions
 	destinationOptions types.ObjectOptions
@@ -39,7 +38,6 @@ type copyObjectPartSource struct {
 	info        types.ObjectInfo
 	startOffset int64
 	length      int64
-	logicalSize int64
 }
 
 type copyObjectPartPrepared struct {
@@ -149,7 +147,7 @@ func (api *Handler) parseCopyObjectPartRequest(ctx context.Context, w http.Respo
 	return copyObjectPartRequest{
 		sourceBucket: srcBucket, sourceObject: srcObject,
 		destinationBucket: destinationBucket, destinationObject: destinationObject,
-		sourceVersionID: vid, query: query,
+		query:         query,
 		sourceOptions: srcOpts, destinationOptions: dstOpts, getOptions: getOpts,
 		rangeSpec: rs, rangeError: parseRangeErr,
 	}, true
@@ -160,7 +158,7 @@ func (api *Handler) openCopyObjectPartSource(ctx context.Context, w http.Respons
 	sourceAuthorizationChecked := false
 	getOpts.AuthorizeReadFn = func(o types.ObjectInfo) bool {
 		sourceAuthorizationChecked = true
-		if s3Error := api.checkCopySourceAuthType(ctx, r, req.sourceBucket, req.sourceObject, req.sourceVersionID, o.UserTags); s3Error != ErrNone {
+		if s3Error := api.checkCopySourceAuthType(ctx, r, req.sourceBucket, req.sourceObject, req.sourceOptions.VersionID, o.UserTags); s3Error != ErrNone {
 			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 			return true
 		}
@@ -193,7 +191,7 @@ func (api *Handler) openCopyObjectPartSource(ctx context.Context, w http.Respons
 		if gr != nil {
 			objectTags = gr.ObjInfo.UserTags
 		}
-		if s3Error := api.checkCopySourceAuthType(ctx, r, req.sourceBucket, req.sourceObject, req.sourceVersionID, objectTags); s3Error != ErrNone {
+		if s3Error := api.checkCopySourceAuthType(ctx, r, req.sourceBucket, req.sourceObject, req.sourceOptions.VersionID, objectTags); s3Error != ErrNone {
 			if gr != nil {
 				gr.Close()
 			}
@@ -244,7 +242,7 @@ func (api *Handler) openCopyObjectPartSource(ctx context.Context, w http.Respons
 		return copyObjectPartSource{}, false
 	}
 	success = true
-	return copyObjectPartSource{reader: gr, info: srcInfo, startOffset: startOffset, length: length, logicalSize: length}, true
+	return copyObjectPartSource{reader: gr, info: srcInfo, startOffset: startOffset, length: length}, true
 }
 
 func (api *Handler) prepareCopyObjectPart(ctx context.Context, w http.ResponseWriter, r *http.Request, objectAPI types.ObjectLayer, req copyObjectPartRequest, source copyObjectPartSource) (copyObjectPartPrepared, bool) {
@@ -255,7 +253,7 @@ func (api *Handler) prepareCopyObjectPart(ctx context.Context, w http.ResponseWr
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return copyObjectPartPrepared{}, false
 	}
-	checksumStream, reader, checksumCode := newMultipartChecksumStream(r, reader, mi.UserDefined, req.query.partNumber, source.logicalSize)
+	checksumStream, reader, checksumCode := newMultipartChecksumStream(r, reader, mi.UserDefined, req.query.partNumber, source.length)
 	if checksumCode != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(checksumCode), r.URL)
 		return copyObjectPartPrepared{}, false
@@ -269,13 +267,13 @@ func (api *Handler) prepareCopyObjectPart(ctx context.Context, w http.ResponseWr
 		}
 	}()
 	if isCompressed {
-		s2c := api.newS2CompressReader(reader, source.logicalSize)
+		s2c := api.newS2CompressReader(reader, source.length)
 		compressor = s2c
 		reader = etag.Wrap(s2c, reader)
 		length = -1
 	}
 	srcInfo := source.info
-	srcInfo.Reader, err = hash.NewReader(reader, length, "", "", source.logicalSize)
+	srcInfo.Reader, err = hash.NewReader(reader, length, "", "", source.length)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return copyObjectPartPrepared{}, false
@@ -324,7 +322,7 @@ func (api *Handler) prepareCopyObjectPart(ctx context.Context, w http.ResponseWr
 			info := types.ObjectInfo{Size: length}
 			wantSize = crypto.EncryptedSize(info)
 		}
-		srcInfo.Reader, err = hash.NewReader(reader, wantSize, "", "", source.logicalSize)
+		srcInfo.Reader, err = hash.NewReader(reader, wantSize, "", "", source.length)
 		if err != nil {
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 			return copyObjectPartPrepared{}, false

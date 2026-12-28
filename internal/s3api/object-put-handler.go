@@ -28,7 +28,6 @@ type putObjectState struct {
 	bucket              string
 	object              string
 	authType            authType
-	clientETag          etag.ETag
 	size                int64
 	actualSize          int64
 	md5hex              string
@@ -36,7 +35,6 @@ type putObjectState struct {
 	metadata            map[string]string
 	reader              io.Reader
 	hashReader          *hash.Reader
-	hashReaderRaw       *hash.Reader
 	pReader             *types.PutObjReader
 	checksumStream      *objectChecksumStream
 	compressor          io.Closer
@@ -142,15 +140,14 @@ func (api *Handler) preparePutObject(ctx context.Context, w http.ResponseWriter,
 	}
 
 	return &putObjectState{
-		request:    req,
-		bucket:     bucket,
-		object:     object,
-		authType:   authType,
-		clientETag: clientETag,
-		size:       size,
-		md5hex:     clientETag.String(),
-		metadata:   metadata,
-		reader:     req.Body,
+		request:  req,
+		bucket:   bucket,
+		object:   object,
+		authType: authType,
+		size:     size,
+		md5hex:   clientETag.String(),
+		metadata: metadata,
+		reader:   req.Body,
 	}, true
 }
 
@@ -248,8 +245,7 @@ func (api *Handler) buildPutObjectReader(ctx context.Context, w http.ResponseWri
 		return false
 	}
 	state.hashReader = hashReader
-	state.hashReaderRaw = hashReader
-	state.pReader = types.NewPutObjReader(state.hashReaderRaw)
+	state.pReader = types.NewPutObjReader(hashReader)
 	state.pReader.FinalizeMetadata = state.checksumStream.finalizeMetadata
 	success = true
 	return true
@@ -331,7 +327,6 @@ func (api *Handler) encryptPutObjectReader(ctx context.Context, w http.ResponseW
 				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 				return false
 			}
-			state.reader = reader
 			state.hashReader = hashReader
 			state.pReader = pReader
 			state.objectEncryptionKey = objectEncryptionKey

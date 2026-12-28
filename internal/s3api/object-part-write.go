@@ -20,15 +20,14 @@ import (
 )
 
 type putObjectPartRequest struct {
-	bucket     string
-	object     string
-	query      uploadPartQuery
-	authType   authType
-	size       int64
-	actualSize int64
-	md5hex     string
-	sha256hex  string
-	reader     io.Reader
+	bucket    string
+	object    string
+	query     uploadPartQuery
+	authType  authType
+	size      int64
+	md5hex    string
+	sha256hex string
+	reader    io.Reader
 }
 
 type putObjectPartPrepared struct {
@@ -104,7 +103,7 @@ func (api *Handler) parsePutObjectPartRequest(ctx context.Context, w http.Respon
 	}
 	return putObjectPartRequest{
 		bucket: bucket, object: object, query: query, authType: authType,
-		size: size, actualSize: size, md5hex: clientETag.String(), reader: r.Body,
+		size: size, md5hex: clientETag.String(), reader: r.Body,
 	}, true
 }
 
@@ -163,8 +162,7 @@ func (api *Handler) preparePutObjectPart(ctx context.Context, w http.ResponseWri
 	size := req.size
 	md5hex := req.md5hex
 	sha256hex := req.sha256hex
-	actualSize := req.actualSize
-	checksumStream, reader, s3Error := newMultipartChecksumStream(r, req.reader, mi.UserDefined, req.query.partNumber, actualSize)
+	checksumStream, reader, s3Error := newMultipartChecksumStream(r, req.reader, mi.UserDefined, req.query.partNumber, req.size)
 	if s3Error != ErrNone {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Error), r.URL)
 		return putObjectPartPrepared{}, false
@@ -178,19 +176,19 @@ func (api *Handler) preparePutObjectPart(ctx context.Context, w http.ResponseWri
 	}()
 	_, isCompressed := mi.UserDefined[types.ReservedMetadataPrefix+"compression"]
 	if objectAPI.IsCompressionSupported() && isCompressed {
-		actualReader, err := hash.NewReader(reader, size, md5hex, sha256hex, actualSize)
+		actualReader, err := hash.NewReader(reader, size, md5hex, sha256hex, req.size)
 		if err != nil {
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 			return putObjectPartPrepared{}, false
 		}
-		s2c := api.newS2CompressReader(actualReader, actualSize)
+		s2c := api.newS2CompressReader(actualReader, req.size)
 		compressor = s2c
 		reader = etag.Wrap(s2c, actualReader)
 		size = -1
 		md5hex = ""
 		sha256hex = ""
 	}
-	hashReader, err := hash.NewReader(reader, size, md5hex, sha256hex, actualSize)
+	hashReader, err := hash.NewReader(reader, size, md5hex, sha256hex, req.size)
 	if err != nil {
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return putObjectPartPrepared{}, false
@@ -238,7 +236,7 @@ func (api *Handler) preparePutObjectPart(ctx context.Context, w http.ResponseWri
 			info := types.ObjectInfo{Size: size}
 			wantSize = crypto.EncryptedSize(info)
 		}
-		hashReader, err = hash.NewReader(etag.Wrap(reader, hashReader), wantSize, "", "", actualSize)
+		hashReader, err = hash.NewReader(etag.Wrap(reader, hashReader), wantSize, "", "", req.size)
 		if err != nil {
 			api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 			return putObjectPartPrepared{}, false

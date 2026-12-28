@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -20,7 +19,6 @@ import (
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -608,8 +606,5 @@ func TestReplicationRetentionSSES3DestinationSuccess(t *testing.T) {
 		if getResp.Code != http.StatusOK || getResp.Body.String() != payload {
 			t.Fatalf("SSE-S3 GET got %d %q", getResp.Code, getResp.Body.String())
 		}
-		_ = json.Valid
 	}, nil)
 }
-
-var _ = xl.ErasureServerPools{}

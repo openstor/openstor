@@ -681,13 +681,12 @@ type objectReplicationExecution struct {
 	core         *openstorgo.Core
 	putOpts      openstorgo.PutObjectOptions
 	sourceReader *types.GetObjectReader
-	sourceClosed bool
 }
 
 func (e *objectReplicationExecution) closeSource() {
-	if !e.sourceClosed && e.sourceReader != nil {
+	if e.sourceReader != nil {
 		_ = e.sourceReader.Close()
-		e.sourceClosed = true
+		e.sourceReader = nil
 	}
 }
 
@@ -815,7 +814,6 @@ func (s *Sys) replicateFullObject(ctx context.Context, execution *objectReplicat
 		return replication.Failed, false
 	}
 	execution.sourceReader = gr
-	execution.sourceClosed = false
 	defer execution.closeSource()
 	execution.sourceInfo = gr.ObjInfo
 	plan, planErr := buildReplicationPlan(execution.sourceInfo)
