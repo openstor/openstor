@@ -575,7 +575,11 @@ func (s3 *Handler) generateListVersionsResponse(bucket, prefix, marker, versionI
 		content.Key = s3.s3EncodeName(object.Name, encodingType)
 		content.LastModified = object.ModTime.UTC().Format(iso8601TimeFormat)
 		if object.ETag != "" {
-			content.ETag = "\"" + object.ETag + "\""
+			formattedETag, formatErr := formatStrongETag(object.ETag)
+			if formatErr != nil {
+				return data, formatErr
+			}
+			content.ETag = formattedETag
 		}
 		content.Size = object.Size
 		if object.StorageClass != "" {
@@ -635,9 +639,6 @@ func (s3 *Handler) generateListObjectsV1Response(bucket, prefix, marker, delimit
 		}
 		content.Key = s3.s3EncodeName(object.Name, encodingType)
 		content.LastModified = object.ModTime.UTC().Format(iso8601TimeFormat)
-		if object.ETag != "" {
-			content.ETag = "\"" + object.ETag + "\""
-		}
 		content.Size = object.Size
 		if object.StorageClass != "" {
 			content.StorageClass = object.StorageClass
@@ -645,6 +646,13 @@ func (s3 *Handler) generateListObjectsV1Response(bucket, prefix, marker, delimit
 			content.StorageClass = globalOpenStorDefaultStorageClass
 		}
 		content.Owner = owner
+		if object.ETag != "" {
+			formattedETag, formatErr := formatStrongETag(object.ETag)
+			if formatErr != nil {
+				return data, formatErr
+			}
+			content.ETag = formattedETag
+		}
 		if err := setListObjectChecksum(&content, object); err != nil {
 			return data, err
 		}
@@ -687,9 +695,6 @@ func (s3 *Handler) generateListObjectsV2Response(bucket, prefix, token, nextToke
 		}
 		content.Key = s3.s3EncodeName(object.Name, encodingType)
 		content.LastModified = object.ModTime.UTC().Format(iso8601TimeFormat)
-		if object.ETag != "" {
-			content.ETag = "\"" + object.ETag + "\""
-		}
 		content.Size = object.Size
 		if object.StorageClass != "" {
 			content.StorageClass = object.StorageClass
@@ -697,6 +702,13 @@ func (s3 *Handler) generateListObjectsV2Response(bucket, prefix, token, nextToke
 			content.StorageClass = globalOpenStorDefaultStorageClass
 		}
 		content.Owner = owner
+		if object.ETag != "" {
+			formattedETag, formatErr := formatStrongETag(object.ETag)
+			if formatErr != nil {
+				return data, formatErr
+			}
+			content.ETag = formattedETag
+		}
 		if err := setListObjectChecksum(&content, object); err != nil {
 			return data, err
 		}
@@ -740,19 +752,27 @@ func (s3 *Handler) generateListObjectsV2Response(bucket, prefix, token, nextToke
 }
 
 // generates CopyObjectResponse from etag and lastModified time.
-func (s3 *Handler) generateCopyObjectResponse(etag string, lastModified time.Time) CopyObjectResponse {
-	return CopyObjectResponse{
-		ETag:         "\"" + etag + "\"",
-		LastModified: lastModified.UTC().Format(iso8601TimeFormat),
+func (s3 *Handler) generateCopyObjectResponse(etag string, lastModified time.Time) (CopyObjectResponse, error) {
+	formattedETag, err := formatResponseETag(etag)
+	if err != nil {
+		return CopyObjectResponse{}, err
 	}
+	return CopyObjectResponse{
+		ETag:         formattedETag,
+		LastModified: lastModified.UTC().Format(iso8601TimeFormat),
+	}, nil
 }
 
 // generates CopyObjectPartResponse from etag and lastModified time.
-func (s3 *Handler) generateCopyObjectPartResponse(etag string, lastModified time.Time) CopyObjectPartResponse {
-	return CopyObjectPartResponse{
-		ETag:         "\"" + etag + "\"",
-		LastModified: lastModified.UTC().Format(iso8601TimeFormat),
+func (s3 *Handler) generateCopyObjectPartResponse(etag string, lastModified time.Time) (CopyObjectPartResponse, error) {
+	formattedETag, err := formatResponseETag(etag)
+	if err != nil {
+		return CopyObjectPartResponse{}, err
 	}
+	return CopyObjectPartResponse{
+		ETag:         formattedETag,
+		LastModified: lastModified.UTC().Format(iso8601TimeFormat),
+	}, nil
 }
 
 // generates InitiateMultipartUploadResponse for given bucket, key and uploadID.
@@ -765,18 +785,22 @@ func (s3 *Handler) generateInitiateMultipartUploadResponse(bucket, key, uploadID
 }
 
 // generates CompleteMultipartUploadResponse for given bucket, key, location and ETag.
-func (s3 *Handler) generateCompleteMultipartUploadResponse(bucket, key, location, etag string) CompleteMultipartUploadResponse {
+func (s3 *Handler) generateCompleteMultipartUploadResponse(bucket, key, location, etag string) (CompleteMultipartUploadResponse, error) {
+	formattedETag, err := formatResponseETag(etag)
+	if err != nil {
+		return CompleteMultipartUploadResponse{}, err
+	}
 	return CompleteMultipartUploadResponse{
 		Location: location,
 		Bucket:   bucket,
 		Key:      key,
 		// AWS S3 quotes the ETag in XML, make sure we are compatible here.
-		ETag: "\"" + etag + "\"",
-	}
+		ETag: formattedETag,
+	}, nil
 }
 
 // generates ListPartsResponse from ListPartsInfo.
-func (s3 *Handler) generateListPartsResponse(partsInfo types.ListPartsInfo, encodingType string) ListPartsResponse {
+func (s3 *Handler) generateListPartsResponse(partsInfo types.ListPartsInfo, encodingType string) (ListPartsResponse, error) {
 	listPartsResponse := ListPartsResponse{}
 	listPartsResponse.Bucket = partsInfo.Bucket
 	listPartsResponse.Key = s3.s3EncodeName(partsInfo.Object, encodingType)
@@ -804,7 +828,11 @@ func (s3 *Handler) generateListPartsResponse(partsInfo types.ListPartsInfo, enco
 	for index, part := range partsInfo.Parts {
 		newPart := Part{}
 		newPart.PartNumber = part.PartNumber
-		newPart.ETag = "\"" + part.ETag + "\""
+		formattedETag, formatErr := formatResponseETag(part.ETag)
+		if formatErr != nil {
+			return listPartsResponse, formatErr
+		}
+		newPart.ETag = formattedETag
 		newPart.Size = part.Size
 		newPart.LastModified = part.LastModified.UTC().Format(time.RFC3339Nano)
 		switch part.ChecksumAlgorithm {
@@ -831,7 +859,7 @@ func (s3 *Handler) generateListPartsResponse(partsInfo types.ListPartsInfo, enco
 		}
 		listPartsResponse.Parts[index] = newPart
 	}
-	return listPartsResponse
+	return listPartsResponse, nil
 }
 
 // generates ListMultipartUploadsResponse for given bucket and ListMultipartsInfo.

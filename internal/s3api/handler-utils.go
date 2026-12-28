@@ -209,12 +209,16 @@ func (s3 *Handler) extractMetadataFromMime(ctx context.Context, v textproto.MIME
 
 // The Query string for the redirect URL the client is
 // redirected on successful upload.
-func (s3 *Handler) getRedirectPostRawQuery(objInfo types.ObjectInfo) string {
+func (s3 *Handler) getRedirectPostRawQuery(objInfo types.ObjectInfo) (string, error) {
+	formattedETag, err := formatResponseETag(objInfo.ETag)
+	if err != nil {
+		return "", err
+	}
 	redirectValues := make(url.Values)
 	redirectValues.Set("bucket", objInfo.Bucket)
 	redirectValues.Set("key", objInfo.Name)
-	redirectValues.Set("etag", "\""+objInfo.ETag+"\"")
-	return redirectValues.Encode()
+	redirectValues.Set("etag", formattedETag)
+	return redirectValues.Encode(), nil
 }
 
 // Returns access credentials in the request Authorization header.

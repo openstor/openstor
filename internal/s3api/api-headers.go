@@ -419,7 +419,11 @@ func (s3 *Handler) setObjectHeaders(w http.ResponseWriter, objInfo types.ObjectI
 
 	// Set Etag if available.
 	if objInfo.ETag != "" {
-		w.Header()[xhttp.ETag] = []string{"\"" + objInfo.ETag + "\""}
+		formattedETag, formatErr := formatStrongETag(objInfo.ETag)
+		if formatErr != nil {
+			return formatErr
+		}
+		w.Header()[xhttp.ETag] = []string{formattedETag}
 	}
 
 	if objInfo.ContentType != "" {

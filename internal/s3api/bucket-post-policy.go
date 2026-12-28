@@ -424,7 +424,12 @@ func (api *Handler) commitPostPolicy(ctx context.Context, w http.ResponseWriter,
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return
 	}
-	w.Header()[xhttp.ETag] = []string{`"` + objInfo.ETag + `"`}
+	formattedETag, formatErr := formatResponseETag(objInfo.ETag)
+	if formatErr != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
+	w.Header()[xhttp.ETag] = []string{formattedETag}
 	if objInfo.VersionID != "" {
 		w.Header()[xhttp.AmzVersionID] = []string{objInfo.VersionID}
 	}
@@ -436,14 +441,19 @@ func (api *Handler) commitPostPolicy(ctx context.Context, w http.ResponseWriter,
 		UserAgent: r.UserAgent(), Host: handlers.GetSourceIP(r),
 	})
 	if state.redirectURL != nil {
-		state.redirectURL.RawQuery = api.getRedirectPostRawQuery(objInfo)
+		rawQuery, queryErr := api.getRedirectPostRawQuery(objInfo)
+		if queryErr != nil {
+			api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+			return
+		}
+		state.redirectURL.RawQuery = rawQuery
 		api.writeRedirectSeeOther(w, state.redirectURL.String())
 		return
 	}
 	switch state.successStatus {
 	case "201":
 		resp := api.encodeResponse(PostResponse{
-			Bucket: objInfo.Bucket, Key: objInfo.Name, ETag: `"` + objInfo.ETag + `"`,
+			Bucket: objInfo.Bucket, Key: objInfo.Name, ETag: formattedETag,
 			Location: w.Header().Get(xhttp.Location),
 		})
 		api.writeResponse(w, http.StatusCreated, resp, MimeXML)

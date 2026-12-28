@@ -311,7 +311,11 @@ func (s3 *Handler) executeCompleteMultipartUpload(ctx context.Context, w http.Re
 		return
 	}
 	location := s3.getObjectLocation(r, s3.Config.DomainNames, req.bucket, req.object)
-	response := s3.generateCompleteMultipartUploadResponse(req.bucket, req.object, location, objInfo.ETag)
+	response, err := s3.generateCompleteMultipartUploadResponse(req.bucket, req.object, location, objInfo.ETag)
+	if err != nil {
+		s3.writeCompleteMultipartError(ctx, w, headerWritten, s3.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 	if err = setCompleteMultipartChecksumResponse(&response, objInfo.UserDefined); err != nil {
 		s3.writeCompleteMultipartError(ctx, w, headerWritten, s3.toAPIError(ctx, err), r.URL)
 		return
@@ -325,7 +329,10 @@ func (s3 *Handler) executeCompleteMultipartUpload(ctx context.Context, w http.Re
 			return
 		}
 	}
-	s3.setPutObjHeaders(w, objInfo, false)
+	if err = s3.setPutObjHeaders(w, objInfo, false); err != nil {
+		s3.writeCompleteMultipartError(ctx, w, headerWritten, s3.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 	if replicate, sync := s3.mustReplicate(ctx, r, req.bucket, req.object, objInfo.UserDefined, objInfo.ReplicationStatus.String()); replicate {
 		s3.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
 	}
