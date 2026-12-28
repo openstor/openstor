@@ -28,21 +28,12 @@ func setConsoleVersionPolicy(t *testing.T, user auth.Credentials, name, document
 	}
 }
 
-func consoleVersionHeaderValue(response *httptest.ResponseRecorder, name string) string {
-	for key, values := range response.Header() {
-		if strings.EqualFold(key, name) {
-			return strings.Join(values, ",")
-		}
-	}
-	return ""
-}
-
 func assertConsoleVersionDenied(t *testing.T, method string, response *httptest.ResponseRecorder) {
 	t.Helper()
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("want 403, got %d: %s", response.Code, response.Body.String())
 	}
-	if consoleVersionHeaderValue(response, xhttp.ETag) != "" || consoleVersionHeaderValue(response, xhttp.AmzVersionID) != "" || consoleVersionHeaderValue(response, xhttp.LastModified) != "" {
+	if testResponseHeaderValues(response.Header(), xhttp.ETag) != "" || testResponseHeaderValues(response.Header(), xhttp.AmzVersionID) != "" || testResponseHeaderValues(response.Header(), xhttp.LastModified) != "" {
 		t.Fatalf("denied read disclosed object headers: %v", response.Header())
 	}
 	if method == http.MethodGet {

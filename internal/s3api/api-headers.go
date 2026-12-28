@@ -118,7 +118,7 @@ func invalidChecksumModeError() APIError {
 }
 
 func readObjectChecksumMetadata(objInfo types.ObjectInfo) (checksum.ChecksumMetadata, bool, error) {
-	encoded := copyMetadataValue(objInfo.UserDefined, checksum.ChecksumMetadataKey)
+	encoded := types.MetadataValueFold(objInfo.UserDefined, checksum.ChecksumMetadataKey)
 	if encoded == "" {
 		return checksum.ChecksumMetadata{}, false, nil
 	}
@@ -130,7 +130,7 @@ func readObjectChecksumMetadata(objInfo types.ObjectInfo) (checksum.ChecksumMeta
 }
 
 func decodeObjectPartState(objInfo types.ObjectInfo) (raw string, state checksum.PartState, has bool, err error) {
-	raw = copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey)
+	raw = types.MetadataValueFold(objInfo.UserDefined, checksum.PartStateMetadataKey)
 	if raw == "" {
 		return "", checksum.PartState{}, false, nil
 	}
@@ -142,7 +142,7 @@ func decodeObjectPartState(objInfo types.ObjectInfo) (raw string, state checksum
 }
 
 func validateLogicalPartStateBinding(objInfo types.ObjectInfo, rawPartState string, state checksum.PartState, hasState bool) error {
-	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if marker == "" {
 		return nil
 	}
@@ -150,7 +150,7 @@ func validateLogicalPartStateBinding(objInfo types.ObjectInfo, rawPartState stri
 		return errObjectAttributesChecksumMismatch
 	}
 	if len(state.Parts) > 1 {
-		encodedIdentity := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
+		encodedIdentity := types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey)
 		if encodedIdentity == "" {
 			return errObjectAttributesChecksumMismatch
 		}
@@ -199,15 +199,21 @@ func validateChecksumStateDigestAndSequence(metadata checksum.ChecksumMetadata, 
 	return nil
 }
 
-func checksumStateTotalSize(state checksum.PartState) (int64, error) {
+func validateChecksumStateLogicalSize(state checksum.PartState, logicalSize int64) error {
+	if logicalSize < 0 {
+		return errObjectAttributesChecksumMismatch
+	}
 	var total int64
 	for _, part := range state.Parts {
-		if part.Size < 0 || part.Size > int64(^uint64(0)>>1)-total {
-			return 0, errObjectAttributesChecksumMismatch
+		if part.Size < 0 || part.Size > logicalSize-total {
+			return errObjectAttributesChecksumMismatch
 		}
 		total += part.Size
 	}
-	return total, nil
+	if total != logicalSize {
+		return errObjectAttributesChecksumMismatch
+	}
+	return nil
 }
 
 // validateListingObjectChecksum validates authoritative stored checksum metadata
@@ -221,7 +227,7 @@ func validateListingObjectChecksum(objInfo types.ObjectInfo) (checksum.ChecksumM
 	if err != nil {
 		return checksum.ChecksumMetadata{}, false, err
 	}
-	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if !hasMetadata {
 		if hasState || marker != "" {
 			return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
@@ -239,21 +245,19 @@ func validateListingObjectChecksum(objInfo types.ObjectInfo) (checksum.ChecksumM
 		if err := validateChecksumStateDigestAndSequence(metadata, state); err != nil {
 			return checksum.ChecksumMetadata{}, false, err
 		}
-		total, err := checksumStateTotalSize(state)
-		if err != nil || total != objInfo.Size {
-			return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
+		if err := validateChecksumStateLogicalSize(state, objInfo.Size); err != nil {
+			return checksum.ChecksumMetadata{}, false, err
 		}
 	case checksum.FULL_OBJECT:
 		if hasState {
 			if err := validateChecksumStateDigestAndSequence(metadata, state); err != nil {
 				return checksum.ChecksumMetadata{}, false, err
 			}
-			total, err := checksumStateTotalSize(state)
-			if err != nil || total != objInfo.Size {
-				return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
+			if err := validateChecksumStateLogicalSize(state, objInfo.Size); err != nil {
+				return checksum.ChecksumMetadata{}, false, err
 			}
 		} else if marker != "" || (metadata.Algorithm.SupportsFullObject() &&
-			copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "") {
+			types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "") {
 			return checksum.ChecksumMetadata{}, false, errObjectAttributesChecksumMismatch
 		}
 	default:
@@ -271,7 +275,7 @@ func validateGetPartChecksumState(objInfo types.ObjectInfo, completed bool) (sta
 	if err != nil {
 		return checksum.PartState{}, false, err
 	}
-	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if !hasMetadata {
 		if marker != "" || (completed && hasState) {
 			return checksum.PartState{}, false, errObjectAttributesChecksumMismatch
@@ -295,7 +299,7 @@ func validateGetPartChecksumState(objInfo types.ObjectInfo, completed bool) (sta
 				return checksum.PartState{}, false, err
 			}
 		} else if metadata.Algorithm.SupportsFullObject() &&
-			copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
+			types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
 			return checksum.PartState{}, false, errObjectAttributesChecksumMismatch
 		}
 	default:
@@ -375,7 +379,7 @@ func readObjectChecksumHeaders(objInfo types.ObjectInfo, rs *types.HTTPRangeSpec
 	if err != nil {
 		return nil, err
 	}
-	marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if !hasMetadata {
 		if hasState || marker != "" {
 			return nil, errObjectAttributesChecksumMismatch

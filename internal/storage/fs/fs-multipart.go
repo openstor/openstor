@@ -948,10 +948,11 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 
 		// Consolidate logical plaintext size with overflow-safe 50 TB
 		// enforcement before any merged data or metadata is committed.
-		if actualSize < 0 || actualSize > types.MaxMultipartObjectSize-objectActualSize {
-			return oi, types.ErrDataTooLarge
+		nextActualSize, sizeErr := multipart.AddLogicalPartSize(objectActualSize, actualSize)
+		if sizeErr != nil {
+			return oi, sizeErr
 		}
-		objectActualSize += actualSize
+		objectActualSize = nextActualSize
 
 		if i == len(parts)-1 {
 			break
@@ -1058,12 +1059,7 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		objectMeta.Meta[key] = value
 	}
 	ledgerIdentity := objectMeta.Meta[checksum.UploadIdentityMetadataKey]
-	multipart.MergeCompletionMetadata(objectMeta.Meta, opts.UserDefined)
-	if override := opts.UserDefined["etag"]; override != "" {
-		objectMeta.Meta["etag"] = override
-	} else if objectMeta.Meta["etag"] == "" {
-		objectMeta.Meta["etag"] = s3MD5
-	}
+	objectMeta.Meta = multipart.ApplyCompletionMetadata(objectMeta.Meta, opts.UserDefined, objectActualSize, s3MD5)
 	if !opts.MTime.IsZero() {
 		updateIdentityTime := func(encoded string) string {
 			if encoded == "" {
@@ -1083,7 +1079,6 @@ func (fs *FSObjects) CompleteMultipartUpload(ctx context.Context, bucket string,
 		objectMeta.Meta[checksum.UploadIdentityMetadataKey] = updateIdentityTime(objectMeta.Meta[checksum.UploadIdentityMetadataKey])
 		ledgerIdentity = updateIdentityTime(ledgerIdentity)
 	}
-	objectMeta.Meta[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 	objectMeta.Parts = objectParts
 	completedUploadMeta := cloneFSMetaV1(objectMeta)
 	if ledgerIdentity != "" {

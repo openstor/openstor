@@ -41,16 +41,7 @@ type listChecksumVersionsWire struct {
 
 func checksumListRequest(t *testing.T, method, target string, credentials auth.Credentials) *http.Request {
 	t.Helper()
-	req, err := newTestRequest(method, target, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if credentials.AccessKey != "" {
-		if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return req
+	return checksumReadRequest(t, method, target, credentials, nil)
 }
 
 func serveChecksumList(t *testing.T, router http.Handler, bucket string, query url.Values, credentials auth.Credentials) *httptest.ResponseRecorder {

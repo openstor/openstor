@@ -1073,10 +1073,11 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 		// Save the consolidated logical plaintext size, rejecting overflow or
 		// excess before upload metadata is rewritten or data is renamed.
 		partActualSize := currentFI.Parts[partIdx].ActualSize
-		if partActualSize < 0 || partActualSize > types.MaxMultipartObjectSize-objectActualSize {
-			return oi, types.ErrDataTooLarge
+		nextActualSize, sizeErr := multipart.AddLogicalPartSize(objectActualSize, partActualSize)
+		if sizeErr != nil {
+			return oi, sizeErr
 		}
-		objectActualSize += partActualSize
+		objectActualSize = nextActualSize
 
 		// Add incoming parts.
 		fi.Parts[i] = types.ObjectPartInfo{
@@ -1107,23 +1108,10 @@ func (er ErasureObjects) CompleteMultipartUpload(ctx context.Context, bucket str
 	if fi.Metadata == nil {
 		fi.Metadata = make(map[string]string)
 	}
-	fi.Metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(objectActualSize, 10)
 	for key, value := range checksumUpdates {
 		fi.Metadata[key] = value
 	}
-	// Completion options in the replication path carry the preserved source
-	// ETag and upload identity. The multipart finalizer already wrote checksum
-	// state from actual destination parts, so only authoritative completion
-	// fields are overlaid.
-	multipart.MergeCompletionMetadata(fi.Metadata, opts.UserDefined)
-
-	// Save successfully calculated md5sum unless an authoritative completion
-	// override or initiation ETag is already present.
-	if override := opts.UserDefined["etag"]; override != "" {
-		fi.Metadata["etag"] = override
-	} else if fi.Metadata["etag"] == "" {
-		fi.Metadata["etag"] = s3MD5
-	}
+	fi.Metadata = multipart.ApplyCompletionMetadata(fi.Metadata, opts.UserDefined, objectActualSize, s3MD5)
 
 	// Evaluate conditions before rewriting upload metadata or removing unused
 	// parts, so a failed condition leaves the upload intact and can be retried.

@@ -102,7 +102,7 @@ func TestReplicationCopyObjectReplicaStatusRequiresReplicateObject(t *testing.T)
 			t.Fatalf("authorized replica CopyObject = %d: %s", resp.Code, resp.Body.String())
 		}
 		info := retStoredObject(t, obj, bucket, "authorized", "")
-		if info.UserDefined[xhttp.AmzBucketReplicationStatus] != "REPLICA" || copyMetadataValue(info.UserDefined, "x-amz-meta-copied") != "yes" {
+		if info.UserDefined[xhttp.AmzBucketReplicationStatus] != "REPLICA" || types.MetadataValueFold(info.UserDefined, "x-amz-meta-copied") != "yes" {
 			t.Fatalf("authorized replica CopyObject metadata = %+v", info)
 		}
 	}, nil)
@@ -166,7 +166,7 @@ func TestReplicationMultipartUnversionedIdentityFSAndXL(t *testing.T) {
 		if err != nil || !ok || checksumMeta.Algorithm != checksum.SHA256 || checksumMeta.Type != checksum.COMPOSITE || checksumMeta.Digest != wantComposite {
 			t.Fatalf("unversioned completion checksum = %+v ok=%v err=%v", checksumMeta, ok, err)
 		}
-		decodedIdentity, err := checksum.DecodeUploadIdentity(copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey))
+		decodedIdentity, err := checksum.DecodeUploadIdentity(types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey))
 		if err != nil {
 			t.Fatalf("decode stored unversioned identity: %v", err)
 		}
@@ -174,7 +174,7 @@ func TestReplicationMultipartUnversionedIdentityFSAndXL(t *testing.T) {
 			t.Fatalf("stored unversioned identity = %+v", decodedIdentity)
 		}
 		fresh := retStoredObject(t, obj, bucket, "unversioned-multipart", "")
-		if fresh.ETag != info.ETag || copyMetadataValue(fresh.UserDefined, checksum.UploadIdentityMetadataKey) != copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey) {
+		if fresh.ETag != info.ETag || types.MetadataValueFold(fresh.UserDefined, checksum.UploadIdentityMetadataKey) != types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey) {
 			t.Fatalf("fresh read changed unversioned completion state")
 		}
 		if backend == FSTestStr {
@@ -195,7 +195,7 @@ func TestReplicationMultipartUnversionedIdentityFSAndXL(t *testing.T) {
 		if headResp.Code != http.StatusOK {
 			t.Fatalf("replication metadata HEAD = %d", headResp.Code)
 		}
-		partStateDecoded, err := checksum.DecodePartState(copyMetadataValue(info.UserDefined, checksum.PartStateMetadataKey))
+		partStateDecoded, err := checksum.DecodePartState(types.MetadataValueFold(info.UserDefined, checksum.PartStateMetadataKey))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -259,19 +259,19 @@ func TestReplicationCopyObjectMetadataRepairsState(t *testing.T) {
 		if info.ETag != seedInfo.ETag {
 			t.Fatalf("metadata repair changed ETag: %q -> %q", seedInfo.ETag, info.ETag)
 		}
-		decodedIdentity, err := checksum.DecodeUploadIdentity(copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey))
+		decodedIdentity, err := checksum.DecodeUploadIdentity(types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey))
 		if err != nil || decodedIdentity.UploadID != newIdentity.UploadID || decodedIdentity.VersionID != "" || decodedIdentity.NullVersion || !decodedIdentity.Completed {
 			t.Fatalf("repaired identity = %+v err=%v", decodedIdentity, err)
 		}
-		partState, err := checksum.DecodePartState(copyMetadataValue(info.UserDefined, checksum.PartStateMetadataKey))
+		partState, err := checksum.DecodePartState(types.MetadataValueFold(info.UserDefined, checksum.PartStateMetadataKey))
 		if err != nil || partState.Algorithm != checksum.CRC64NVME || partState.Type != checksum.FULL_OBJECT || len(partState.Parts) != 1 ||
 			partState.Parts[0].Size != int64(len(body)) || !bytes.Equal(partState.Parts[0].Digest, rawDigest) {
 			t.Fatalf("repaired part state = %+v err=%v", partState, err)
 		}
-		if marker := copyMetadataValue(info.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+		if marker := types.MetadataValueFold(info.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 			t.Fatalf("repaired single-part state kept stale logical marker %q", marker)
 		}
-		if copyMetadataValue(info.UserDefined, "x-amz-meta-repaired") != "yes" {
+		if types.MetadataValueFold(info.UserDefined, "x-amz-meta-repaired") != "yes" {
 			t.Fatalf("repaired user metadata = %#v", info.UserDefined)
 		}
 	}, nil)
@@ -314,7 +314,7 @@ func TestReplicationIdentityVersionBindingRejectsCrossVersion(t *testing.T) {
 			t.Fatalf("valid unversioned identity = %d: %s", resp.Code, resp.Body.String())
 		}
 		info := retStoredObject(t, obj, bucket, "valid-unversioned", "")
-		decoded, err := checksum.DecodeUploadIdentity(copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey))
+		decoded, err := checksum.DecodeUploadIdentity(types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey))
 		if err != nil || decoded.UploadID != validIdentity.UploadID || decoded.VersionID != "" || decoded.NullVersion {
 			t.Fatalf("valid unversioned stored identity = %+v err=%v", decoded, err)
 		}
@@ -342,7 +342,7 @@ func TestReplicationIdentityVersionBindingRejectsCrossVersion(t *testing.T) {
 				t.Fatalf("matching versioned identity = %d: %s", resp.Code, resp.Body.String())
 			}
 			stored := retStoredObject(t, obj, versionedBucket, "version-a", versionA)
-			storedIdentity, err := checksum.DecodeUploadIdentity(copyMetadataValue(stored.UserDefined, checksum.UploadIdentityMetadataKey))
+			storedIdentity, err := checksum.DecodeUploadIdentity(types.MetadataValueFold(stored.UserDefined, checksum.UploadIdentityMetadataKey))
 			if err != nil || storedIdentity.VersionID != versionA || storedIdentity.NullVersion {
 				t.Fatalf("versioned stored identity = %+v err=%v", storedIdentity, err)
 			}
@@ -562,7 +562,7 @@ func TestReplicationRetentionFSPaths(t *testing.T) {
 		if released.HighWater.After(start.Add(2*24*time.Hour+time.Minute)) || released.HighWater.Before(start.Add(2*24*time.Hour-time.Minute)) {
 			t.Fatalf("FS release reused source high-water: %s", released.HighWater)
 		}
-		if releasedInfo.ETag != beforeObj.ETag || !releasedInfo.ModTime.Equal(beforeObj.ModTime) || copyMetadataValue(releasedInfo.UserDefined, "x-amz-meta-keep") != "yes" {
+		if releasedInfo.ETag != beforeObj.ETag || !releasedInfo.ModTime.Equal(beforeObj.ModTime) || types.MetadataValueFold(releasedInfo.UserDefined, "x-amz-meta-keep") != "yes" {
 			t.Fatalf("FS release changed object metadata: before=%+v after=%+v", beforeObj, releasedInfo)
 		}
 		firstHighWater := released.HighWater
@@ -725,7 +725,7 @@ func TestReplicationMultipartSuspendedNullIdentityFSAndXL(t *testing.T) {
 		if info.VersionID != types.NullVersionID || info.ETag != "suspended-source-etag" {
 			t.Fatalf("suspended completion info = version %q etag %q", info.VersionID, info.ETag)
 		}
-		decoded, err := checksum.DecodeUploadIdentity(copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey))
+		decoded, err := checksum.DecodeUploadIdentity(types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey))
 		if err != nil || decoded.UploadID != identity.UploadID || decoded.VersionID != types.NullVersionID || !decoded.NullVersion || !decoded.Completed {
 			t.Fatalf("suspended stored identity = %+v err=%v", decoded, err)
 		}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -20,7 +19,6 @@ import (
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -225,7 +223,7 @@ func TestReplicationRetentionSourceStateAuthorizationAndSpoofing(t *testing.T) {
 			if checksumMeta.Digest != base64.StdEncoding.EncodeToString(wantDigest[:]) {
 				t.Fatalf("stored checksum digest = %q", checksumMeta.Digest)
 			}
-			storedIdentityJSON := copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey)
+			storedIdentityJSON := types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey)
 			storedIdentity, err := checksum.DecodeUploadIdentity(storedIdentityJSON)
 			if err != nil {
 				t.Fatalf("decode stored identity %q: %v", storedIdentityJSON, err)
@@ -323,7 +321,7 @@ func TestReplicationRetentionSourceStateAuthorizationAndSpoofing(t *testing.T) {
 			if !present || state.State != objectlock.EventHoldOn {
 				t.Fatalf("completion lost event hold state: %+v present=%v", state, present)
 			}
-			storedIdentityJSON := copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey)
+			storedIdentityJSON := types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey)
 			storedIdentity, err := checksum.DecodeUploadIdentity(storedIdentityJSON)
 			if err != nil {
 				t.Fatalf("decode completion identity %q: %v", storedIdentityJSON, err)
@@ -552,7 +550,7 @@ func TestReplicationRetentionMultipartCompletionPreservesMTimeVersionAndETag(t *
 		if !present || state.State != objectlock.EventHoldOn || state.Mode != objectlock.RetGovernance {
 			t.Fatalf("completion lost replicated event hold state: %+v present=%v", state, present)
 		}
-		decodedIdentity, err := checksum.DecodeUploadIdentity(copyMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey))
+		decodedIdentity, err := checksum.DecodeUploadIdentity(types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey))
 		if err != nil {
 			t.Fatalf("completion upload identity decode: %v", err)
 		}
@@ -608,8 +606,5 @@ func TestReplicationRetentionSSES3DestinationSuccess(t *testing.T) {
 		if getResp.Code != http.StatusOK || getResp.Body.String() != payload {
 			t.Fatalf("SSE-S3 GET got %d %q", getResp.Code, getResp.Body.String())
 		}
-		_ = json.Valid
 	}, nil)
 }
-
-var _ = xl.ErasureServerPools{}

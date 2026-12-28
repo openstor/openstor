@@ -72,7 +72,7 @@ func TestGetPartCompletedLogicalMarkerSelfCopyRanges(t *testing.T) {
 				t.Fatalf("%s self-copy = %d: %s", backend, response.Code, response.Body.String())
 			}
 			after := requireCopyObjectMetadata(t, obj, bucket, key)
-			marker := copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey)
+			marker := types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey)
 			if marker == "" {
 				t.Fatalf("%s self-copy did not produce logical marker: %#v", backend, after.UserDefined)
 			}
@@ -250,7 +250,7 @@ func TestGetPartCompletedCompressedLogicalMarkerSelfCopyRanges(t *testing.T) {
 		}
 		after := requireCopyObjectMetadata(t, obj, bucket, key)
 		if after.UserDefined[types.ReservedMetadataPrefix+"compression"] == "" ||
-			copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey) == "" {
+			types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey) == "" {
 			t.Fatalf("%s compressed marker self-copy lost state: %#v", backend, after.UserDefined)
 		}
 		versionID := after.VersionID

@@ -35,6 +35,23 @@ func IsStringEqual(s1, s2 string) bool {
 	return s1 == s2
 }
 
+// MetadataValueFold returns a nil-safe metadata value, preferring an exact key
+// match before falling back to a case-insensitive scan.
+func MetadataValueFold(metadata map[string]string, key string) string {
+	if metadata == nil {
+		return ""
+	}
+	if value, ok := metadata[key]; ok {
+		return value
+	}
+	for existing, value := range metadata {
+		if strings.EqualFold(existing, key) {
+			return value
+		}
+	}
+	return ""
+}
+
 // CaseInsensitiveMap looks up metadata keys using canonical variants.
 type CaseInsensitiveMap map[string]string
 

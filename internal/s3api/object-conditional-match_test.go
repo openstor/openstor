@@ -11,7 +11,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -279,15 +278,7 @@ func conditionalMatchRequest(t *testing.T, signature, method, target, data strin
 
 func conditionalMatchStored(t *testing.T, obj types.ObjectLayer, bucket, key, want string) {
 	t.Helper()
-	r, err := obj.GetObjectNInfo(context.Background(), bucket, key, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := io.ReadAll(r)
-	r.Close()
-	if err != nil || string(data) != want {
-		t.Fatalf("stored %q want %q, error=%v", data, want, err)
-	}
+	_ = ifMatchBackendContents(t, obj, bucket, key, want)
 }
 
 func TestConditionalMatchHTTPStorage(t *testing.T) {
@@ -428,14 +419,7 @@ func TestConditionalMatchHTTPStorage(t *testing.T) {
 		t.Run(backend+"/multipart", func(t *testing.T) {
 			const key = "multipart-match"
 			old := put(key, "current destination", "")
-			upload, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			part, err := obj.PutObjectPart(ctx, bucket, key, upload.UploadID, 1, mustGetMultipartPutObjReader(t, 1, strings.NewReader("multipart new"), 13, "", "", nil), types.ObjectOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			upload, part := initiateMultipartWithFirstPart(t, obj, bucket, key, []byte("multipart new"))
 			payload := fmt.Sprintf(`<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"%s"</ETag><ChecksumCRC64NVME>%s</ChecksumCRC64NVME></Part></CompleteMultipartUpload>`, part.ETag, part.Checksum)
 			url := getCompleteMultipartUploadURL("http://openstor.test", bucket, key, upload.UploadID)
 			for _, match := range []string{part.ETag, old.ETag} {

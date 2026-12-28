@@ -27,25 +27,6 @@ func checksumReadDigest(algorithm checksum.Algorithm, payload []byte) string {
 	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }
 
-func checksumReadRequest(t *testing.T, method, target string, credentials auth.Credentials, headers http.Header) *http.Request {
-	t.Helper()
-	req, err := newTestRequest(method, target, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, values := range headers {
-		for _, value := range values {
-			req.Header.Add(name, value)
-		}
-	}
-	if credentials.AccessKey != "" {
-		if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return req
-}
-
 func serveChecksumRead(t *testing.T, router http.Handler, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	response := httptest.NewRecorder()
@@ -416,7 +397,7 @@ func TestChecksumReadCompactedSelfCopyLogicalParts(t *testing.T) {
 			t.Fatalf("%s selected-algorithm self-copy = %d: %s", backend, copyResponse.Code, copyResponse.Body.String())
 		}
 		after := requireCopyObjectMetadata(t, obj, bucket, key)
-		if copyMetadataValue(after.UserDefined, checksum.LogicalPartStateMetadataKey) == "" {
+		if types.MetadataValueFold(after.UserDefined, checksum.LogicalPartStateMetadataKey) == "" {
 			t.Fatalf("%s self-copy did not persist logical part marker: %#v", backend, after.UserDefined)
 		}
 

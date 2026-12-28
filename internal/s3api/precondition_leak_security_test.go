@@ -17,8 +17,6 @@
 package s3api
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -160,12 +158,7 @@ func putTaggedObject(t *testing.T, obj types.ObjectLayer, bucket, object, taggin
 	if tagging != "" {
 		meta[xhttp.AmzObjectTagging] = tagging
 	}
-	oi, err := obj.PutObject(context.Background(), bucket, object,
-		mustGetPutObjReader(t, bytes.NewReader(body), int64(len(body)), "", ""), types.ObjectOptions{UserDefined: meta})
-	if err != nil {
-		t.Fatalf("PutObject: %v", err)
-	}
-	return oi
+	return putTestObjectSuccess(t, obj, bucket, object, body, types.ObjectOptions{UserDefined: meta})
 }
 
 // objectMetadataHeadersAbsent asserts the response carried by rec does not

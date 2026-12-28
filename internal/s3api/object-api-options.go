@@ -353,7 +353,7 @@ func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSour
 		if err != nil || !identity.Completed {
 			return state, ErrInvalidRequest
 		}
-		if identity.VersionID != state.SourceVersionID || identity.NullVersion != (state.SourceVersionID == types.NullVersionID) {
+		if !uploadIdentityMatchesVersion(identity, state.SourceVersionID) {
 			return state, ErrInvalidRequest
 		}
 		state.HasUploadIdentity = true
@@ -364,7 +364,7 @@ func (s3 *Handler) parseReplicationSourceState(r *http.Request) (replicationSour
 }
 
 func rebindReplicationUploadIdentity(source checksum.UploadIdentity, bucket, object, versionID, storageClass string) (string, error) {
-	if source.VersionID != versionID || source.NullVersion != (versionID == types.NullVersionID) {
+	if !uploadIdentityMatchesVersion(source, versionID) {
 		return "", errors.New("replication upload identity version does not match destination version")
 	}
 	identity := source
@@ -411,7 +411,7 @@ func resolveReplicationDestinationVersion(state replicationSourceState, versione
 		return "", ErrInvalidRequest
 	}
 	if state.HasUploadIdentity {
-		if state.UploadIdentity.VersionID != effective || state.UploadIdentity.NullVersion != (effective == types.NullVersionID) {
+		if !uploadIdentityMatchesVersion(state.UploadIdentity, effective) {
 			return "", ErrInvalidRequest
 		}
 	}
@@ -466,11 +466,7 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 			return ErrInvalidRequest
 		}
 		for _, key := range []string{xhttp.AmzObjectLockMode, xhttp.AmzObjectLockRetainUntilDate, objectlock.EventHoldMetadataKey} {
-			for existing := range metadata {
-				if strings.EqualFold(existing, key) {
-					delete(metadata, existing)
-				}
-			}
+			deleteMetadataFold(metadata, key)
 		}
 		metadata[strings.ToLower(xhttp.AmzObjectLockMode)] = string(desired.Mode)
 		metadata[strings.ToLower(xhttp.AmzObjectLockRetainUntilDate)] = desired.HighWater.UTC().Format(time.RFC3339)
@@ -488,11 +484,7 @@ func (s3 *Handler) applyReplicationSourceStateMetadata(ctx context.Context, buck
 		if err != nil {
 			return ErrInvalidRequest
 		}
-		for existing := range metadata {
-			if strings.EqualFold(existing, checksum.UploadIdentityMetadataKey) {
-				delete(metadata, existing)
-			}
-		}
+		deleteMetadataFold(metadata, checksum.UploadIdentityMetadataKey)
 		metadata[checksum.UploadIdentityMetadataKey] = encoded
 	}
 	return ErrNone
@@ -563,11 +555,8 @@ func applyReplicationChecksumState(metadata map[string]string, state replication
 	if err != nil {
 		return ErrInvalidRequest
 	}
-	for existing := range metadata {
-		if strings.EqualFold(existing, checksum.PartStateMetadataKey) || strings.EqualFold(existing, checksum.LogicalPartStateMetadataKey) {
-			delete(metadata, existing)
-		}
-	}
+	deleteMetadataFold(metadata, checksum.PartStateMetadataKey)
+	deleteMetadataFold(metadata, checksum.LogicalPartStateMetadataKey)
 	metadata[checksum.PartStateMetadataKey] = canonical
 	return ErrNone
 }
@@ -593,12 +582,16 @@ func partStateIdentityVersion(metadata map[string]string) string {
 	return identity.VersionID
 }
 
+func uploadIdentityMatchesVersion(identity checksum.UploadIdentity, versionID string) bool {
+	return identity.VersionID == versionID && identity.NullVersion == (versionID == types.NullVersionID)
+}
+
 func validateReplicationStateVersion(state replicationSourceState, destinationVersion string) APIErrorCode {
 	if state.SourceVersionID != "" && state.SourceVersionID != destinationVersion {
 		return ErrInvalidRequest
 	}
 	if state.HasUploadIdentity {
-		if state.UploadIdentity.VersionID != destinationVersion || state.UploadIdentity.NullVersion != (destinationVersion == types.NullVersionID) {
+		if !uploadIdentityMatchesVersion(state.UploadIdentity, destinationVersion) {
 			return ErrInvalidRequest
 		}
 	}
@@ -607,7 +600,7 @@ func validateReplicationStateVersion(state replicationSourceState, destinationVe
 
 func (s3 *Handler) setReplicationMetadataHeaders(header http.Header, objInfo types.ObjectInfo) APIErrorCode {
 	partFingerprint := checksum.ReplicationFingerprintNone
-	if raw := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey); raw != "" {
+	if raw := types.MetadataValueFold(objInfo.UserDefined, checksum.PartStateMetadataKey); raw != "" {
 		state, err := checksum.DecodePartState(raw)
 		if err != nil {
 			return ErrInvalidRequest
@@ -618,7 +611,7 @@ func (s3 *Handler) setReplicationMetadataHeaders(header http.Header, objInfo typ
 		}
 	}
 	identityFingerprint := checksum.ReplicationFingerprintNone
-	if raw := copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey); raw != "" {
+	if raw := types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey); raw != "" {
 		identity, err := checksum.DecodeUploadIdentity(raw)
 		if err != nil {
 			return ErrInvalidRequest

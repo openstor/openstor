@@ -104,9 +104,17 @@ func (d EventHoldDuration) TotalDays() (int64, error) {
 		return 0, err
 	}
 	if d.Days != nil {
-		return int64(*d.Days), nil
+		days := *d.Days
+		if days > maximumRetentionDays {
+			return 0, ErrInvalidEventHold
+		}
+		return int64(days), nil
 	}
-	return int64(*d.Years) * 365, nil
+	years := *d.Years
+	if years > maximumRetentionYears {
+		return 0, ErrInvalidEventHold
+	}
+	return int64(years) * 365, nil
 }
 
 // Copy returns an independent copy of the duration.
@@ -715,6 +723,17 @@ func HasObjectLockRequestHeaders(h http.Header) bool {
 	return false
 }
 
+func parseEventHoldDurationScalar(values []string) (uint64, error) {
+	if len(values) != 1 {
+		return 0, ErrInvalidEventHold
+	}
+	value, err := strconv.ParseUint(strings.TrimSpace(values[0]), 10, 64)
+	if err != nil {
+		return 0, ErrInvalidEventHold
+	}
+	return value, nil
+}
+
 // ParseEventHoldHeaders parses and validates the event-hold header set.
 func ParseEventHoldHeaders(h http.Header) (state EventHoldStatus, duration *EventHoldDuration, present bool, err error) {
 	states, hasState := headerValuesFold(h, AmzObjectLockEventHold)
@@ -742,20 +761,14 @@ func ParseEventHoldHeaders(h http.Header) (state EventHoldStatus, duration *Even
 	}
 	var days, years *uint64
 	if hasDays {
-		if len(dayValues) != 1 {
-			return "", nil, true, ErrInvalidEventHold
-		}
-		value, parseErr := strconv.ParseUint(strings.TrimSpace(dayValues[0]), 10, 64)
+		value, parseErr := parseEventHoldDurationScalar(dayValues)
 		if parseErr != nil {
 			return "", nil, true, ErrInvalidEventHold
 		}
 		days = &value
 	}
 	if hasYears {
-		if len(yearValues) != 1 {
-			return "", nil, true, ErrInvalidEventHold
-		}
-		value, parseErr := strconv.ParseUint(strings.TrimSpace(yearValues[0]), 10, 64)
+		value, parseErr := parseEventHoldDurationScalar(yearValues)
 		if parseErr != nil {
 			return "", nil, true, ErrInvalidEventHold
 		}

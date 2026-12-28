@@ -180,7 +180,7 @@ func TestGetObjectAttributesPaginationDefaultsClampAndWalk(t *testing.T) {
 					t.Fatalf("status/code = %d/%s: %s", response.Code,
 						objectAttributesErrorCode(t, response), response.Body.String())
 				}
-				if got := objectAttributesHeaderValue(response.Header(), "ETag"); got != "" {
+				if got := testResponseHeaderValues(response.Header(), "ETag"); got != "" {
 					t.Fatalf("pagination validation emitted HTTP ETag %q", got)
 				}
 			})
@@ -610,7 +610,7 @@ func TestGetObjectAttributesChecksumStateValidation(t *testing.T) {
 					t.Fatalf("status/code = %d/%s, want 500/InternalError: %s",
 						response.Code, objectAttributesErrorCode(t, response), response.Body.String())
 				}
-				if got := objectAttributesHeaderValue(response.Header(), "ETag"); got != "" {
+				if got := testResponseHeaderValues(response.Header(), "ETag"); got != "" {
 					t.Fatalf("state validation failure emitted HTTP ETag %q", got)
 				}
 				assertObjectAttributesDeniedHeaders(t, response)
@@ -750,7 +750,7 @@ func TestGetObjectAttributesExplicitEmptyPaginationHeaders(t *testing.T) {
 					t.Fatalf("status/code = %d/%s, want 400/InvalidArgument: %s",
 						response.Code, objectAttributesErrorCode(t, response), response.Body.String())
 				}
-				if got := objectAttributesHeaderValue(response.Header(), "ETag"); got != "" {
+				if got := testResponseHeaderValues(response.Header(), "ETag"); got != "" {
 					t.Fatalf("empty pagination header response emitted HTTP ETag %q", got)
 				}
 				if strings.Contains(response.Body.String(), string(payload)) {

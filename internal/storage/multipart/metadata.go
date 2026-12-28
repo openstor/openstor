@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -282,6 +283,15 @@ func CheckStaleNull(identity checksum.UploadIdentity, currentVersion string, cur
 	return nil
 }
 
+// AddLogicalPartSize accumulates a validated logical part size while rejecting
+// negative sizes and overflow above the decimal multipart object ceiling.
+func AddLogicalPartSize(total, partSize int64) (int64, error) {
+	if partSize < 0 || partSize > types.MaxMultipartObjectSize-total {
+		return total, types.ErrDataTooLarge
+	}
+	return total + partSize, nil
+}
+
 // MergeCompletionMetadata overlays validated completion-time metadata (for
 // example preserved ETag, replication identity or Object Lock event-hold
 // state) using case-insensitive key replacement.
@@ -300,6 +310,23 @@ func MergeCompletionMetadata(metadata, updates map[string]string) {
 		}
 		metadata[key] = value
 	}
+}
+
+// ApplyCompletionMetadata overlays validated completion metadata, selects the
+// authoritative ETag and records the logical actual size. All validation and
+// publication ordering remain with the caller.
+func ApplyCompletionMetadata(metadata, updates map[string]string, actualSize int64, calculatedETag string) map[string]string {
+	if metadata == nil {
+		metadata = make(map[string]string)
+	}
+	MergeCompletionMetadata(metadata, updates)
+	if override := updates["etag"]; override != "" {
+		metadata["etag"] = override
+	} else if metadata["etag"] == "" {
+		metadata["etag"] = calculatedETag
+	}
+	metadata[types.ReservedMetadataPrefix+"actual-size"] = strconv.FormatInt(actualSize, 10)
+	return metadata
 }
 
 func completionMetadataKeyAllowed(key string) bool {

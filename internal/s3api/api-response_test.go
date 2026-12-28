@@ -109,6 +109,31 @@ func TestObjectLocation(t *testing.T) {
 	}
 }
 
+func TestObjectLocationKeepsObjectDataInPath(t *testing.T) {
+	req := &http.Request{
+		Host: "storage.example",
+		Header: map[string][]string{
+			"X-Forwarded-Scheme": {httpsScheme},
+		},
+	}
+	testCases := []struct {
+		name   string
+		object string
+		want   string
+	}{
+		{name: "repeated slash", object: "//evil.example/x", want: "https://storage.example/bucket/evil.example/x"},
+		{name: "backslash", object: `\evil.example/x`, want: "https://storage.example/bucket/%5Cevil.example/x"},
+		{name: "encoded separators", object: "%2f%2fevil.example", want: "https://storage.example/bucket/%252f%252fevil.example"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := getObjectLocation(req, nil, "bucket", tc.object); got != tc.want {
+				t.Fatalf("getObjectLocation() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // Tests getURLScheme function behavior.
 func TestGetURLScheme(t *testing.T) {
 	tls := false

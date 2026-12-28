@@ -25,20 +25,7 @@ const (
 // objectAttributesHeaderTokens returns every comma-separated value for a
 // header, preserving duplicate and empty entries so validation can reject them.
 func objectAttributesHeaderTokens(h http.Header, name string) ([]string, bool) {
-	var tokens []string
-	present := false
-	for key, values := range h {
-		if !strings.EqualFold(key, name) {
-			continue
-		}
-		present = true
-		for _, value := range values {
-			for _, token := range strings.Split(value, ",") {
-				tokens = append(tokens, strings.TrimSpace(token))
-			}
-		}
-	}
-	return tokens, present
+	return checksumHeaderValues(h, name), hasHeaderPresenceFold(h, name)
 }
 
 func parseObjectAttributesSelection(h http.Header) (objectAttributesSelection, bool) {
@@ -290,28 +277,11 @@ func objectAttributesChecksumDigest(meta checksum.ChecksumMetadata) string {
 }
 
 func setObjectAttributesChecksumValue(algorithm checksum.Algorithm, digest string, assign func(field string)) {
-	switch algorithm {
-	case checksum.CRC32:
-		assign("CRC32")
-	case checksum.CRC32C:
-		assign("CRC32C")
-	case checksum.CRC64NVME:
-		assign("CRC64NVME")
-	case checksum.SHA1:
-		assign("SHA1")
-	case checksum.SHA256:
-		assign("SHA256")
-	case checksum.SHA512:
-		assign("SHA512")
-	case checksum.MD5:
-		assign("MD5")
-	case checksum.XXHASH3:
-		assign("XXHASH3")
-	case checksum.XXHASH64:
-		assign("XXHASH64")
-	case checksum.XXHASH128:
-		assign("XXHASH128")
+	name := algorithm.String()
+	if name == "" || name == "<invalid>" {
+		return
 	}
+	assign(name)
 }
 
 func objectAttributesChecksumResponse(meta checksum.ChecksumMetadata) *GetObjectAttributesChecksum {
@@ -408,38 +378,18 @@ func validateObjectAttributesPartStateParts(objInfo types.ObjectInfo, stateParts
 }
 
 func validateObjectAttributesPreservedPartState(logicalSize int64, metadata checksum.ChecksumMetadata, state checksum.PartState) ([]types.ObjectPartInfo, error) {
-	if logicalSize < 0 || len(state.Parts) == 0 {
+	if len(state.Parts) == 0 {
 		return nil, errObjectAttributesChecksumMismatch
 	}
-	if state.Algorithm != metadata.Algorithm || state.Type != metadata.Type {
-		return nil, errObjectAttributesChecksumMismatch
+	if err := validateChecksumStateDigestAndSequence(metadata, state); err != nil {
+		return nil, err
+	}
+	if err := validateChecksumStateLogicalSize(state, logicalSize); err != nil {
+		return nil, err
 	}
 	parts := make([]types.ObjectPartInfo, len(state.Parts))
-	var total int64
 	for index, part := range state.Parts {
-		if part.Number != index+1 || part.Size < 0 || part.Size > logicalSize-total {
-			return nil, errObjectAttributesChecksumMismatch
-		}
-		total += part.Size
 		parts[index] = types.ObjectPartInfo{Number: part.Number, Size: part.Size, ActualSize: part.Size}
-	}
-	if total != logicalSize {
-		return nil, errObjectAttributesChecksumMismatch
-	}
-	var (
-		computed string
-		err      error
-	)
-	switch metadata.Type {
-	case checksum.COMPOSITE:
-		computed, err = state.Algorithm.Composite(state.Parts)
-	case checksum.FULL_OBJECT:
-		computed, err = state.Algorithm.FullObject(state.Parts)
-	default:
-		return nil, errObjectAttributesChecksumMismatch
-	}
-	if err != nil || computed != metadata.Digest {
-		return nil, errObjectAttributesChecksumMismatch
 	}
 	return parts, nil
 }
@@ -449,7 +399,7 @@ func objectAttributesChecksumState(objInfo types.ObjectInfo, rawPartState string
 	if err != nil {
 		return nil, nil, err
 	}
-	if marker := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
+	if marker := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey); marker != "" {
 		if err := validateLogicalPartStateBinding(objInfo, rawPartState, state, hasState); err != nil {
 			return nil, nil, err
 		}
@@ -516,7 +466,7 @@ func objectAttributesChecksumState(objInfo types.ObjectInfo, rawPartState string
 		// multipart destination (or a converted single-part copy), so missing
 		// part state fails closed even when the backend persists no boundaries.
 		if metadata.Algorithm.SupportsFullObject() &&
-			copyMetadataValue(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
+			types.MetadataValueFold(objInfo.UserDefined, checksum.UploadIdentityMetadataKey) != "" {
 			return nil, nil, errObjectAttributesChecksumMismatch
 		}
 		if len(objInfo.Parts) == 1 {
@@ -539,7 +489,7 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 	partDigests := map[int]string{}
 	logicalParts := objInfo.Parts
 	if selection.has(objectAttributeChecksum) || selection.has(objectAttributeObjectParts) {
-		if encoded := copyMetadataValue(objInfo.UserDefined, checksum.ChecksumMetadataKey); encoded != "" {
+		if encoded := types.MetadataValueFold(objInfo.UserDefined, checksum.ChecksumMetadataKey); encoded != "" {
 			decoded, err := checksum.DecodeChecksumMetadata(encoded)
 			if err != nil {
 				return response, &objectAttributesInternalError{err: err}
@@ -547,7 +497,7 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 			checksumMeta = decoded
 			hasAdditionalChecksum = true
 		}
-		if encoded := copyMetadataValue(objInfo.UserDefined, checksum.PartStateMetadataKey); encoded != "" {
+		if encoded := types.MetadataValueFold(objInfo.UserDefined, checksum.PartStateMetadataKey); encoded != "" {
 			decoded, err := checksum.DecodePartState(encoded)
 			if err != nil {
 				return response, &objectAttributesInternalError{err: err}
@@ -556,7 +506,7 @@ func (s3 *Handler) buildObjectAttributesResponse(objInfo types.ObjectInfo, selec
 			hasPartState = true
 			rawPartState = encoded
 		}
-		markerPresent := copyMetadataValue(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey) != ""
+		markerPresent := types.MetadataValueFold(objInfo.UserDefined, checksum.LogicalPartStateMetadataKey) != ""
 		if (hasPartState || markerPresent) && !hasAdditionalChecksum {
 			return response, &objectAttributesInternalError{err: errObjectAttributesChecksumMismatch}
 		}

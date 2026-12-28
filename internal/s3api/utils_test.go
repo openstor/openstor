@@ -109,6 +109,31 @@ func TestMaxPartID(t *testing.T) {
 	}
 }
 
+func TestTrimLeadingSlash(t *testing.T) {
+	testCases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "empty", input: "", want: ""},
+		{name: "relative", input: "prefix/../key", want: "prefix/../key"},
+		{name: "root", input: "/", want: ""},
+		{name: "repeated root", input: "//", want: "/"},
+		{name: "clean", input: "/bucket//object/", want: "bucket/object/"},
+		{name: "rooted parent", input: "/a/../../b", want: "b"},
+		{name: "backslash is key data", input: `/\host/key`, want: `\host/key`},
+		{name: "backslash parent segment", input: `/\host/../key`, want: "key"},
+		{name: "escaped separators stay escaped", input: "/bucket/%2f%2fhost", want: "bucket/%2f%2fhost"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (&Handler{}).trimLeadingSlash(tc.input); got != tc.want {
+				t.Fatalf("trimLeadingSlash(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
 // Tests extracting bucket and objectname from various types of paths.
 func TestPath2BucketObjectName(t *testing.T) {
 	testCases := []struct {

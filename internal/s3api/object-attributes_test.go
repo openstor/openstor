@@ -95,21 +95,7 @@ func objectAttributesQuery(key string, versionID string) url.Values {
 
 func objectAttributesRequest(t *testing.T, target string, credentials auth.Credentials, headers http.Header) *http.Request {
 	t.Helper()
-	req, err := newTestRequest(http.MethodGet, target, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, values := range headers {
-		for _, value := range values {
-			req.Header.Add(name, value)
-		}
-	}
-	if credentials.AccessKey != "" {
-		if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return req
+	return checksumReadRequest(t, http.MethodGet, target, credentials, headers)
 }
 
 func objectAttributesHeaders(attributes string) http.Header {
@@ -123,21 +109,12 @@ func serveObjectAttributes(t *testing.T, router http.Handler, req *http.Request)
 	return response
 }
 
-func objectAttributesHeaderValue(header http.Header, name string) string {
-	for key, values := range header {
-		if strings.EqualFold(key, name) {
-			return strings.Join(values, ",")
-		}
-	}
-	return ""
-}
-
 func decodeObjectAttributesWire(t *testing.T, response *httptest.ResponseRecorder) objectAttributesWire {
 	t.Helper()
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
 	}
-	if got := objectAttributesHeaderValue(response.Header(), xhttp.ETag); got != "" {
+	if got := testResponseHeaderValues(response.Header(), xhttp.ETag); got != "" {
 		t.Fatalf("GetObjectAttributes emitted HTTP ETag %q", got)
 	}
 	var wire objectAttributesWire
@@ -162,7 +139,7 @@ func objectAttributesErrorCode(t *testing.T, response *httptest.ResponseRecorder
 func assertObjectAttributesDeniedHeaders(t *testing.T, response *httptest.ResponseRecorder) {
 	t.Helper()
 	for _, header := range []string{xhttp.LastModified, xhttp.ETag, xhttp.AmzVersionID, xhttp.AmzDeleteMarker} {
-		if value := objectAttributesHeaderValue(response.Header(), header); value != "" {
+		if value := testResponseHeaderValues(response.Header(), header); value != "" {
 			t.Fatalf("denied attributes response leaked %s=%q", header, value)
 		}
 	}
@@ -213,19 +190,19 @@ func TestGetObjectAttributesWireAndSDK(t *testing.T) {
 		if wire.ObjectParts == nil || wire.ObjectParts.PartsCount != len(info.Parts) {
 			t.Fatalf("ObjectParts = %+v, want PartsCount %d", wire.ObjectParts, len(info.Parts))
 		}
-		if got, want := objectAttributesHeaderValue(response.Header(), xhttp.LastModified), info.ModTime.UTC().Format(http.TimeFormat); got != want {
+		if got, want := testResponseHeaderValues(response.Header(), xhttp.LastModified), info.ModTime.UTC().Format(http.TimeFormat); got != want {
 			t.Fatalf("Last-Modified = %q, want %q", got, want)
 		}
-		if got := objectAttributesHeaderValue(response.Header(), xhttp.ETag); got != "" {
+		if got := testResponseHeaderValues(response.Header(), xhttp.ETag); got != "" {
 			t.Fatalf("HTTP ETag = %q, must be absent", got)
 		}
-		if got := objectAttributesHeaderValue(response.Header(), xhttp.AmzVersionID); got != "" {
+		if got := testResponseHeaderValues(response.Header(), xhttp.AmzVersionID); got != "" {
 			t.Fatalf("unversioned response returned VersionId %q", got)
 		}
-		if got := objectAttributesHeaderValue(response.Header(), xhttp.AmzDeleteMarker); got != "" {
+		if got := testResponseHeaderValues(response.Header(), xhttp.AmzDeleteMarker); got != "" {
 			t.Fatalf("non-delete-marker response returned delete marker header %q", got)
 		}
-		if got := objectAttributesHeaderValue(response.Header(), xhttp.ContentType); got != string(MimeXML) {
+		if got := testResponseHeaderValues(response.Header(), xhttp.ContentType); got != string(MimeXML) {
 			t.Fatalf("Content-Type = %q, want %q", got, MimeXML)
 		}
 		body := response.Body.String()
@@ -338,7 +315,7 @@ func TestGetObjectAttributesHeaderValidation(t *testing.T) {
 					t.Fatalf("status/code = %d/%s, want 400/InvalidArgument: %s",
 						response.Code, objectAttributesErrorCode(t, response), response.Body.String())
 				}
-				if got := objectAttributesHeaderValue(response.Header(), xhttp.ETag); got != "" {
+				if got := testResponseHeaderValues(response.Header(), xhttp.ETag); got != "" {
 					t.Fatalf("validation failure emitted HTTP ETag %q", got)
 				}
 				if strings.Contains(response.Body.String(), "validation-payload-value") {
@@ -364,9 +341,7 @@ func TestGetObjectAttributesNoAdditionalChecksum(t *testing.T) {
 		ctx := context.Background()
 		key := "attributes-legacy"
 		payload := []byte("legacy-without-checksum")
-		if _, err := obj.PutObject(ctx, bucket, key, mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), types.ObjectOptions{}); err != nil {
-			t.Fatal(err)
-		}
+		_ = putTestObjectSuccess(t, obj, bucket, key, payload, types.ObjectOptions{})
 		info, err := obj.GetObjectInfo(ctx, bucket, key, types.ObjectOptions{})
 		if err != nil {
 			t.Fatal(err)
@@ -639,10 +614,10 @@ func TestGetObjectAttributesVersionAuthorizationAndHeaders(t *testing.T) {
 					if wire.ETag != "versioned-etag" || wire.ObjectSize == nil || *wire.ObjectSize != 9 {
 						t.Fatalf("attributes = %+v", wire)
 					}
-					if got := objectAttributesHeaderValue(response.Header(), xhttp.AmzVersionID); got != tc.wantVersion {
+					if got := testResponseHeaderValues(response.Header(), xhttp.AmzVersionID); got != tc.wantVersion {
 						t.Fatalf("VersionId = %q, want %q", got, tc.wantVersion)
 					}
-					if got, want := objectAttributesHeaderValue(response.Header(), xhttp.LastModified), modified.Format(http.TimeFormat); got != want {
+					if got, want := testResponseHeaderValues(response.Header(), xhttp.LastModified), modified.Format(http.TimeFormat); got != want {
 						t.Fatalf("Last-Modified = %q, want %q", got, want)
 					}
 				})
@@ -684,16 +659,16 @@ func TestGetObjectAttributesDeleteMarkers(t *testing.T) {
 		if current.Code != http.StatusNotFound || objectAttributesErrorCode(t, current) != "NoSuchKey" {
 			t.Fatalf("current delete marker = %d/%s: %s", current.Code, objectAttributesErrorCode(t, current), current.Body.String())
 		}
-		if got := objectAttributesHeaderValue(current.Header(), xhttp.AmzDeleteMarker); got != "true" {
+		if got := testResponseHeaderValues(current.Header(), xhttp.AmzDeleteMarker); got != "true" {
 			t.Fatalf("current delete marker header = %q, want true", got)
 		}
-		if got := objectAttributesHeaderValue(current.Header(), xhttp.AmzVersionID); got != markerVersion {
+		if got := testResponseHeaderValues(current.Header(), xhttp.AmzVersionID); got != markerVersion {
 			t.Fatalf("current delete marker VersionId = %q, want %q", got, markerVersion)
 		}
-		if got, want := objectAttributesHeaderValue(current.Header(), xhttp.LastModified), modified.Format(http.TimeFormat); got != want {
+		if got, want := testResponseHeaderValues(current.Header(), xhttp.LastModified), modified.Format(http.TimeFormat); got != want {
 			t.Fatalf("current delete marker Last-Modified = %q, want %q", got, want)
 		}
-		if got := objectAttributesHeaderValue(current.Header(), xhttp.ETag); got != "" {
+		if got := testResponseHeaderValues(current.Header(), xhttp.ETag); got != "" {
 			t.Fatalf("delete marker emitted HTTP ETag %q", got)
 		}
 
@@ -703,13 +678,13 @@ func TestGetObjectAttributesDeleteMarkers(t *testing.T) {
 		if explicit.Code != http.StatusMethodNotAllowed || objectAttributesErrorCode(t, explicit) != "MethodNotAllowed" {
 			t.Fatalf("explicit delete marker = %d/%s: %s", explicit.Code, objectAttributesErrorCode(t, explicit), explicit.Body.String())
 		}
-		if got := objectAttributesHeaderValue(explicit.Header(), xhttp.AmzDeleteMarker); got != "true" {
+		if got := testResponseHeaderValues(explicit.Header(), xhttp.AmzDeleteMarker); got != "true" {
 			t.Fatalf("explicit delete marker header = %q, want true", got)
 		}
-		if got := objectAttributesHeaderValue(explicit.Header(), xhttp.AmzVersionID); got != markerVersion {
+		if got := testResponseHeaderValues(explicit.Header(), xhttp.AmzVersionID); got != markerVersion {
 			t.Fatalf("explicit delete marker VersionId = %q, want %q", got, markerVersion)
 		}
-		if got := objectAttributesHeaderValue(explicit.Header(), xhttp.ETag); got != "" {
+		if got := testResponseHeaderValues(explicit.Header(), xhttp.ETag); got != "" {
 			t.Fatalf("explicit delete marker emitted HTTP ETag %q", got)
 		}
 
@@ -750,7 +725,7 @@ func TestGetObjectAttributesRealVersionedDeleteMarker(t *testing.T) {
 			objectAttributesTarget(bucket, key, objectAttributesQuery(key, "")),
 			credentials, objectAttributesHeaders("ETag,ObjectSize")))
 		wire := decodeObjectAttributesWire(t, objAttrs)
-		gotVersion := objectAttributesHeaderValue(objAttrs.Header(), xhttp.AmzVersionID)
+		gotVersion := testResponseHeaderValues(objAttrs.Header(), xhttp.AmzVersionID)
 		if wire.ETag != info.ETag || gotVersion != initiation.VersionID {
 			t.Fatalf("versioned attributes = %+v version %q, want %q", wire, gotVersion, initiation.VersionID)
 		}
@@ -765,8 +740,8 @@ func TestGetObjectAttributesRealVersionedDeleteMarker(t *testing.T) {
 		if current.Code != http.StatusNotFound || objectAttributesErrorCode(t, current) != "NoSuchKey" {
 			t.Fatalf("current delete marker = %d/%s: %s", current.Code, objectAttributesErrorCode(t, current), current.Body.String())
 		}
-		if objectAttributesHeaderValue(current.Header(), xhttp.AmzDeleteMarker) != "true" ||
-			objectAttributesHeaderValue(current.Header(), xhttp.AmzVersionID) != marker.VersionID {
+		if testResponseHeaderValues(current.Header(), xhttp.AmzDeleteMarker) != "true" ||
+			testResponseHeaderValues(current.Header(), xhttp.AmzVersionID) != marker.VersionID {
 			t.Fatalf("current delete marker headers = %v", current.Header())
 		}
 		explicitMarker := serveObjectAttributes(t, router, objectAttributesRequest(t,
@@ -775,16 +750,16 @@ func TestGetObjectAttributesRealVersionedDeleteMarker(t *testing.T) {
 		if explicitMarker.Code != http.StatusMethodNotAllowed || objectAttributesErrorCode(t, explicitMarker) != "MethodNotAllowed" {
 			t.Fatalf("explicit delete marker = %d/%s: %s", explicitMarker.Code, objectAttributesErrorCode(t, explicitMarker), explicitMarker.Body.String())
 		}
-		if objectAttributesHeaderValue(explicitMarker.Header(), xhttp.AmzDeleteMarker) != "true" ||
-			objectAttributesHeaderValue(explicitMarker.Header(), xhttp.AmzVersionID) != marker.VersionID {
+		if testResponseHeaderValues(explicitMarker.Header(), xhttp.AmzDeleteMarker) != "true" ||
+			testResponseHeaderValues(explicitMarker.Header(), xhttp.AmzVersionID) != marker.VersionID {
 			t.Fatalf("explicit delete marker headers = %v", explicitMarker.Header())
 		}
 		oldVersion := serveObjectAttributes(t, router, objectAttributesRequest(t,
 			objectAttributesTarget(bucket, key, objectAttributesQuery(key, initiation.VersionID)),
 			credentials, objectAttributesHeaders("ETag,ObjectSize")))
 		oldWire := decodeObjectAttributesWire(t, oldVersion)
-		if oldWire.ETag != info.ETag || objectAttributesHeaderValue(oldVersion.Header(), xhttp.AmzVersionID) != initiation.VersionID {
-			t.Fatalf("historical version attributes = %+v, header %q", oldWire, objectAttributesHeaderValue(oldVersion.Header(), xhttp.AmzVersionID))
+		if oldWire.ETag != info.ETag || testResponseHeaderValues(oldVersion.Header(), xhttp.AmzVersionID) != initiation.VersionID {
+			t.Fatalf("historical version attributes = %+v, header %q", oldWire, testResponseHeaderValues(oldVersion.Header(), xhttp.AmzVersionID))
 		}
 	}, nil)
 }
@@ -1448,7 +1423,7 @@ func TestGetObjectAttributesRealXLNullVersionAuthorization(t *testing.T) {
 						*wire.ObjectSize != int64(len(payload)) {
 						t.Fatalf("null-version attributes = %+v", wire)
 					}
-					if got := objectAttributesHeaderValue(response.Header(), xhttp.AmzVersionID); got != types.NullVersionID {
+					if got := testResponseHeaderValues(response.Header(), xhttp.AmzVersionID); got != types.NullVersionID {
 						t.Fatalf("VersionId = %q, want %q", got, types.NullVersionID)
 					}
 				})
@@ -1492,11 +1467,11 @@ func TestGetObjectAttributesSSEC(t *testing.T) {
 		if wire.Checksum == nil || wire.Checksum.ChecksumCRC64NVME == "" || wire.Checksum.ChecksumType != "FULL_OBJECT" {
 			t.Fatalf("SSE-C checksum = %+v", wire.Checksum)
 		}
-		if worker := objectAttributesHeaderValue(response.Header(), xhttp.AmzServerSideEncryptionCustomerAlgorithm); worker != xhttp.AmzEncryptionAES {
+		if worker := testResponseHeaderValues(response.Header(), xhttp.AmzServerSideEncryptionCustomerAlgorithm); worker != xhttp.AmzEncryptionAES {
 			t.Fatalf("SSE-C response algorithm = %q", worker)
 		}
-		if objectAttributesHeaderValue(response.Header(), xhttp.AmzServerSideEncryptionCustomerKeyMD5) != base64.StdEncoding.EncodeToString(keySum[:]) {
-			t.Fatalf("SSE-C response key MD5 = %q", objectAttributesHeaderValue(response.Header(), xhttp.AmzServerSideEncryptionCustomerKeyMD5))
+		if testResponseHeaderValues(response.Header(), xhttp.AmzServerSideEncryptionCustomerKeyMD5) != base64.StdEncoding.EncodeToString(keySum[:]) {
+			t.Fatalf("SSE-C response key MD5 = %q", testResponseHeaderValues(response.Header(), xhttp.AmzServerSideEncryptionCustomerKeyMD5))
 		}
 
 		t.Run(backend+"/missing-key", func(t *testing.T) {
@@ -1575,4 +1550,50 @@ func TestGetObjectAttributesSSEC(t *testing.T) {
 			assertObjectAttributesDeniedHeaders(t, plain)
 		})
 	}, nil)
+}
+
+func TestObjectAttributesSelectionMapping(t *testing.T) {
+	for _, tc := range []struct {
+		token string
+		bit   objectAttributesSelection
+	}{
+		{"ETag", objectAttributeETag},
+		{"Checksum", objectAttributeChecksum},
+		{"ObjectParts", objectAttributeObjectParts},
+		{"StorageClass", objectAttributeStorageClass},
+		{"ObjectSize", objectAttributeObjectSize},
+	} {
+		selection, ok := parseObjectAttributesSelection(http.Header{amzObjectAttributes: {tc.token}})
+		if !ok || !selection.has(tc.bit) {
+			t.Fatalf("token %q selection=%v ok=%v", tc.token, selection, ok)
+		}
+	}
+	for _, value := range []string{"", "ETag,ETag", "ETag,,Checksum", "etag", "Unknown"} {
+		if _, ok := parseObjectAttributesSelection(http.Header{amzObjectAttributes: {value}}); ok {
+			t.Fatalf("invalid selection %q accepted", value)
+		}
+	}
+	if _, ok := parseObjectAttributesSelection(http.Header{"X-Amz-Object-Attributes": []string{}}); ok {
+		t.Fatal("present empty header accepted")
+	}
+}
+
+func TestSetObjectAttributesChecksumValueAlgorithms(t *testing.T) {
+	for _, algorithm := range []checksum.Algorithm{
+		checksum.CRC32, checksum.CRC32C, checksum.CRC64NVME, checksum.SHA1, checksum.SHA256,
+		checksum.SHA512, checksum.MD5, checksum.XXHASH3, checksum.XXHASH64, checksum.XXHASH128,
+	} {
+		var got string
+		setObjectAttributesChecksumValue(algorithm, "digest", func(field string) { got = field })
+		if got != algorithm.String() {
+			t.Fatalf("algorithm %v assigned %q", algorithm, got)
+		}
+	}
+	for _, algorithm := range []checksum.Algorithm{checksum.AlgorithmNone, checksum.Algorithm(9999)} {
+		called := false
+		setObjectAttributesChecksumValue(algorithm, "digest", func(string) { called = true })
+		if called {
+			t.Fatalf("invalid algorithm %v invoked callback", algorithm)
+		}
+	}
 }

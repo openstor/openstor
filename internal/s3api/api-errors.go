@@ -1820,86 +1820,57 @@ func (s3 *Handler) toAPIErrorCode(ctx context.Context, err error) (apiErr APIErr
 	default:
 	}
 
-	switch err {
-	case types.ErrInvalidArgument:
-		apiErr = ErrAdminInvalidArgument
-	case errAccessDeniedReplicationHeader:
-		apiErr = ErrAccessDeniedReplicationHeader
-	case types.ErrNoSuchUser:
-		apiErr = ErrAdminNoSuchUser
-	case types.ErrNoSuchServiceAccount:
-		apiErr = ErrAdminServiceAccountNotFound
-	case types.ErrNoSuchGroup:
-		apiErr = ErrAdminNoSuchGroup
-	case types.ErrGroupNotEmpty:
-		apiErr = ErrAdminGroupNotEmpty
-	case types.ErrNoSuchPolicy:
-		apiErr = ErrAdminNoSuchPolicy
-	case types.ErrSignatureMismatch:
-		apiErr = ErrSignatureDoesNotMatch
-	case types.ErrInvalidRange:
-		apiErr = ErrInvalidRange
-	case types.ErrDataTooLarge:
-		apiErr = ErrEntityTooLarge
-	case types.ErrDataTooSmall:
-		apiErr = ErrEntityTooSmall
-	case errAuthentication, types.ErrConditionalAuthorizationAborted:
-		apiErr = ErrAccessDenied
-	case auth.ErrInvalidAccessKeyLength:
-		apiErr = ErrAdminInvalidAccessKey
-	case auth.ErrInvalidSecretKeyLength:
-		apiErr = ErrAdminInvalidSecretKey
-	// SSE errors
-	case crypto.ErrInvalidEncryptionParameters:
-		apiErr = ErrInvalidEncryptionParameters
-	case crypto.ErrInvalidEncryptionMethod:
-		apiErr = ErrInvalidEncryptionMethod
-	case crypto.ErrInvalidCustomerAlgorithm:
-		apiErr = ErrInvalidSSECustomerAlgorithm
-	case crypto.ErrMissingCustomerKey:
-		apiErr = ErrMissingSSECustomerKey
-	case crypto.ErrMissingCustomerKeyMD5:
-		apiErr = ErrMissingSSECustomerKeyMD5
-	case crypto.ErrCustomerKeyMD5Mismatch:
-		apiErr = ErrSSECustomerKeyMD5Mismatch
-	case crypto.ErrObjectTampered:
-		apiErr = ErrObjectTampered
-	case crypto.ErrEncryptedObject:
-		apiErr = ErrSSEEncryptedObject
-	case crypto.ErrInvalidSSEParameters:
-		apiErr = ErrInvalidSSECustomerParameters
-	case crypto.ErrInvalidCustomerKey, crypto.ErrSecretKeyMismatch:
-		apiErr = ErrAccessDenied // no access without correct key
-	case crypto.ErrIncompatibleEncryptionMethod:
-		apiErr = ErrIncompatibleEncryptionMethod
-	case crypto.ErrKMSNotConfigured:
-		apiErr = ErrKMSNotConfigured
-	case context.Canceled, context.DeadlineExceeded:
-		apiErr = ErrOperationTimedOut
-	case types.ErrDiskNotFound:
-		apiErr = ErrSlowDown
-	case objectlock.ErrInvalidRetentionDate:
-		apiErr = ErrInvalidRetentionDate
-	case objectlock.ErrPastObjectLockRetainDate:
-		apiErr = ErrPastObjectLockRetainDate
-	case objectlock.ErrUnknownWORMModeDirective:
-		apiErr = ErrUnknownWORMModeDirective
-	case objectlock.ErrObjectLockInvalidHeaders:
-		apiErr = ErrObjectLockInvalidHeaders
-	case objectlock.ErrMalformedXML:
-		apiErr = ErrMalformedXML
-	case objectlock.ErrInvalidEventHold, objectlock.ErrEventHoldInvalidHeaders:
-		apiErr = ErrInvalidRequest
-	case objectlock.ErrObjectLocked:
-		apiErr = ErrObjectLocked
-	case multipart.ErrLegacyChecksumUnverifiable:
-		apiErr = ErrInvalidRequest
+	sentinelMappings := [...]struct {
+		err  error
+		code APIErrorCode
+	}{
+		{types.ErrInvalidArgument, ErrAdminInvalidArgument},
+		{errAccessDeniedReplicationHeader, ErrAccessDeniedReplicationHeader},
+		{types.ErrNoSuchUser, ErrAdminNoSuchUser},
+		{types.ErrNoSuchServiceAccount, ErrAdminServiceAccountNotFound},
+		{types.ErrNoSuchGroup, ErrAdminNoSuchGroup},
+		{types.ErrGroupNotEmpty, ErrAdminGroupNotEmpty},
+		{types.ErrNoSuchPolicy, ErrAdminNoSuchPolicy},
+		{types.ErrSignatureMismatch, ErrSignatureDoesNotMatch},
+		{types.ErrInvalidRange, ErrInvalidRange},
+		{types.ErrDataTooLarge, ErrEntityTooLarge},
+		{types.ErrDataTooSmall, ErrEntityTooSmall},
+		{errAuthentication, ErrAccessDenied},
+		{types.ErrConditionalAuthorizationAborted, ErrAccessDenied},
+		{auth.ErrInvalidAccessKeyLength, ErrAdminInvalidAccessKey},
+		{auth.ErrInvalidSecretKeyLength, ErrAdminInvalidSecretKey},
+		{crypto.ErrInvalidEncryptionParameters, ErrInvalidEncryptionParameters},
+		{crypto.ErrInvalidEncryptionMethod, ErrInvalidEncryptionMethod},
+		{crypto.ErrInvalidCustomerAlgorithm, ErrInvalidSSECustomerAlgorithm},
+		{crypto.ErrMissingCustomerKey, ErrMissingSSECustomerKey},
+		{crypto.ErrMissingCustomerKeyMD5, ErrMissingSSECustomerKeyMD5},
+		{crypto.ErrCustomerKeyMD5Mismatch, ErrSSECustomerKeyMD5Mismatch},
+		{crypto.ErrObjectTampered, ErrObjectTampered},
+		{crypto.ErrEncryptedObject, ErrSSEEncryptedObject},
+		{crypto.ErrInvalidSSEParameters, ErrInvalidSSECustomerParameters},
+		{crypto.ErrInvalidCustomerKey, ErrAccessDenied},
+		{crypto.ErrSecretKeyMismatch, ErrAccessDenied},
+		{crypto.ErrIncompatibleEncryptionMethod, ErrIncompatibleEncryptionMethod},
+		{crypto.ErrKMSNotConfigured, ErrKMSNotConfigured},
+		{context.Canceled, ErrOperationTimedOut},
+		{context.DeadlineExceeded, ErrOperationTimedOut},
+		{types.ErrDiskNotFound, ErrSlowDown},
+		{objectlock.ErrInvalidRetentionDate, ErrInvalidRetentionDate},
+		{objectlock.ErrPastObjectLockRetainDate, ErrPastObjectLockRetainDate},
+		{objectlock.ErrUnknownWORMModeDirective, ErrUnknownWORMModeDirective},
+		{objectlock.ErrObjectLockInvalidHeaders, ErrObjectLockInvalidHeaders},
+		{objectlock.ErrMalformedXML, ErrMalformedXML},
+		{objectlock.ErrInvalidEventHold, ErrInvalidRequest},
+		{objectlock.ErrEventHoldInvalidHeaders, ErrInvalidRequest},
+		{objectlock.ErrObjectLocked, ErrObjectLocked},
+		{multipart.ErrLegacyChecksumUnverifiable, ErrInvalidRequest},
+		{crypto.ErrInvalidDecompressedSize, ErrInvalidDecompressedSize},
 	}
-
-	// Compression errors
-	switch err {
-	case crypto.ErrInvalidDecompressedSize:
-		apiErr = ErrInvalidDecompressedSize
+	for _, mapping := range sentinelMappings {
+		if err == mapping.err {
+			apiErr = mapping.code
+			break
+		}
 	}
 
 	if apiErr != ErrNone {

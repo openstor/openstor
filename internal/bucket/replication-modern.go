@@ -49,14 +49,14 @@ func buildReplicationPlan(info types.ObjectInfo) (*replicationPlan, error) {
 		return nil, errors.New("invalid replication source size")
 	}
 	plan := &replicationPlan{info: info, actualSize: actualSize}
-	if encoded := lookupMetadataValue(info.UserDefined, checksum.ChecksumMetadataKey); encoded != "" {
+	if encoded := types.MetadataValueFold(info.UserDefined, checksum.ChecksumMetadataKey); encoded != "" {
 		decoded, err := checksum.DecodeChecksumMetadata(encoded)
 		if err != nil {
 			return nil, fmt.Errorf("invalid source checksum state: %w", err)
 		}
 		plan.checksumMetadata = &decoded
 	}
-	rawPartState := lookupMetadataValue(info.UserDefined, checksum.PartStateMetadataKey)
+	rawPartState := types.MetadataValueFold(info.UserDefined, checksum.PartStateMetadataKey)
 	if rawPartState != "" {
 		decoded, err := checksum.DecodePartState(rawPartState)
 		if err != nil {
@@ -64,7 +64,7 @@ func buildReplicationPlan(info types.ObjectInfo) (*replicationPlan, error) {
 		}
 		plan.partState = &decoded
 	}
-	marker := lookupMetadataValue(info.UserDefined, checksum.LogicalPartStateMetadataKey)
+	marker := types.MetadataValueFold(info.UserDefined, checksum.LogicalPartStateMetadataKey)
 	if marker != "" {
 		if rawPartState == "" || marker != checksum.LogicalPartStateMarker(rawPartState) {
 			return nil, errors.New("source logical part state marker does not match part state")
@@ -102,7 +102,7 @@ func buildReplicationPlan(info types.ObjectInfo) (*replicationPlan, error) {
 			plan.checksumMetadata = &final
 		}
 	}
-	if encoded := lookupMetadataValue(info.UserDefined, checksum.UploadIdentityMetadataKey); encoded != "" {
+	if encoded := types.MetadataValueFold(info.UserDefined, checksum.UploadIdentityMetadataKey); encoded != "" {
 		decoded, err := checksum.DecodeUploadIdentity(encoded)
 		if err != nil || !decoded.Completed || decoded.Bucket != info.Bucket || decoded.Object != info.Name ||
 			decoded.VersionID != info.VersionID || decoded.NullVersion != (decoded.VersionID == types.NullVersionID) ||
@@ -137,21 +137,6 @@ func buildReplicationPlan(info types.ObjectInfo) (*replicationPlan, error) {
 		}
 	}
 	return plan, nil
-}
-
-func lookupMetadataValue(metadata map[string]string, key string) string {
-	if metadata == nil {
-		return ""
-	}
-	if value, ok := metadata[key]; ok {
-		return value
-	}
-	for existing, value := range metadata {
-		if strings.EqualFold(existing, key) {
-			return value
-		}
-	}
-	return ""
 }
 
 func splitReplicationPartSizes(info types.ObjectInfo, actualSize int64) ([]int64, error) {

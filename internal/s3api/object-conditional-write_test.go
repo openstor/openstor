@@ -105,20 +105,13 @@ func testConditionalCreateDestinationLock(obj types.ObjectLayer, instance string
 	checkContents("empty", nil)
 	// A key created after the parts were uploaded must survive completion.
 	for _, key := range []string{"multipart-conflict", "multipart-created"} {
-		id, err := obj.NewMultipartUpload(ctx, bucket, key, types.ObjectOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		part, err := obj.PutObjectPart(ctx, bucket, key, id.UploadID, 1, mustGetMultipartPutObjReader(t, 1, reader([]byte("multipart")), int64(len("multipart")), "", "", nil), types.ObjectOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		id, part := initiateMultipartWithFirstPart(t, obj, bucket, key, []byte("multipart"))
 		if key == "multipart-conflict" {
 			if _, err := obj.PutObject(ctx, bucket, key, reader([]byte("new-current")), types.ObjectOptions{}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		_, err = obj.CompleteMultipartUpload(ctx, bucket, key, id.UploadID, []types.CompletePart{{PartNumber: 1, ETag: part.ETag, ChecksumCRC64NVME: part.Checksum}}, types.ObjectOptions{RequireNewObject: true})
+		_, err := obj.CompleteMultipartUpload(ctx, bucket, key, id.UploadID, []types.CompletePart{{PartNumber: 1, ETag: part.ETag, ChecksumCRC64NVME: part.Checksum}}, types.ObjectOptions{RequireNewObject: true})
 		if key == "multipart-conflict" {
 			if !types.IsErrPreconditionFailed(err) {
 				t.Fatalf("%s: multipart conflict: %v", instance, err)

@@ -186,12 +186,62 @@ func calculateSignedChunkLength(chunkDataSize int64) int64 {
 		2 // CRLF
 }
 
+func checksumReadRequest(t *testing.T, method, target string, credentials auth.Credentials, headers http.Header) *http.Request {
+	t.Helper()
+	req, err := newTestRequest(method, target, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	if credentials.AccessKey != "" {
+		if err := signRequestV4(req, credentials.AccessKey, credentials.SecretKey); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return req
+}
+
+func testResponseHeaderValues(header http.Header, name string) string {
+	for key, values := range header {
+		if strings.EqualFold(key, name) {
+			return strings.Join(values, ",")
+		}
+	}
+	return ""
+}
+
 func mustGetPutObjReader(t TestErrHandler, data io.Reader, size int64, md5hex, sha256hex string) *types.PutObjReader {
 	hr, err := hash.NewReader(data, size, md5hex, sha256hex, size)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return types.NewPutObjReader(hr)
+}
+
+func initiateMultipartWithFirstPart(t testing.TB, obj types.ObjectLayer, bucket, object string, payload []byte) (types.MultipartInitiation, types.PartInfo) {
+	t.Helper()
+	initiation, err := obj.NewMultipartUpload(context.Background(), bucket, object, types.ObjectOptions{})
+	if err != nil {
+		t.Fatalf("NewMultipartUpload %s/%s: %v", bucket, object, err)
+	}
+	part, err := obj.PutObjectPart(context.Background(), bucket, object, initiation.UploadID, 1, mustGetMultipartPutObjReader(t, 1, bytes.NewReader(payload), int64(len(payload)), "", "", nil), types.ObjectOptions{})
+	if err != nil {
+		t.Fatalf("PutObjectPart %s/%s: %v", bucket, object, err)
+	}
+	return initiation, part
+}
+
+func putTestObjectSuccess(t testing.TB, obj types.ObjectLayer, bucket, key string, payload []byte, opts types.ObjectOptions) types.ObjectInfo {
+	t.Helper()
+	info, err := obj.PutObject(context.Background(), bucket, key, mustGetPutObjReader(t, bytes.NewReader(payload), int64(len(payload)), "", ""), opts)
+	if err != nil {
+		t.Fatalf("PutObject %s/%s: %v", bucket, key, err)
+	}
+	return info
 }
 
 func mustGetMultipartPutObjReader(t TestErrHandler, partNumber int, data io.Reader, size int64, md5hex, sha256hex string, extraFinalize func(map[string]string) error) *types.PutObjReader {
@@ -2289,3 +2339,27 @@ func uploadTestObject(t *testing.T, apiRouter http.Handler, creds auth.Credentia
 
 // volume is the fixed test volume name shared by storage tests.
 const volume = "testvolume"
+
+func TestTestResponseHeaderValues(t *testing.T) {
+	header := http.Header{
+		"ETag":     {`"abc"`},
+		"X-Multi":  {"one", "two"},
+		"X-Empty":  {},
+		"X-String": {""},
+	}
+	if got := testResponseHeaderValues(header, "etag"); got != `"abc"` {
+		t.Fatalf("noncanonical lookup = %q", got)
+	}
+	if got := testResponseHeaderValues(header, "X-Multi"); got != "one,two" {
+		t.Fatalf("multi lookup = %q", got)
+	}
+	if got := testResponseHeaderValues(header, "X-Empty"); got != "" {
+		t.Fatalf("empty slice lookup = %q", got)
+	}
+	if got := testResponseHeaderValues(header, "X-String"); got != "" {
+		t.Fatalf("empty string lookup = %q", got)
+	}
+	if got := testResponseHeaderValues(header, "Missing"); got != "" {
+		t.Fatalf("missing lookup = %q", got)
+	}
+}
