@@ -104,15 +104,17 @@ func (d EventHoldDuration) TotalDays() (int64, error) {
 		return 0, err
 	}
 	if d.Days != nil {
-		if *d.Days > maximumRetentionDays {
+		days := *d.Days
+		if days > maximumRetentionDays {
 			return 0, ErrInvalidEventHold
 		}
-		return int64(*d.Days), nil
+		return int64(days), nil
 	}
-	if *d.Years > maximumRetentionYears {
+	years := *d.Years
+	if years > maximumRetentionYears {
 		return 0, ErrInvalidEventHold
 	}
-	return int64(*d.Years) * 365, nil
+	return int64(years) * 365, nil
 }
 
 // Copy returns an independent copy of the duration.
