@@ -62,15 +62,8 @@ func (s3 *Handler) parseObjectIfMatch(values []string) (*types.ObjectIfMatchCond
 	} else if strings.ContainsAny(value, ",*") {
 		return nil, ErrNotImplemented
 	}
-	if value == "" {
+	if !validETagOpaque(value) {
 		return nil, ErrInvalidRequest
-	}
-	for i := 0; i < len(value); i++ {
-		// etagc: %x21 / %x23-7E / obs-text. ETags are opaque and
-		// case-sensitive; do not unescape or normalize their contents.
-		if value[i] < 0x21 || value[i] == '"' || value[i] == 0x7f {
-			return nil, ErrInvalidRequest
-		}
 	}
 	return &types.ObjectIfMatchCondition{ETag: value}, ErrNone
 }

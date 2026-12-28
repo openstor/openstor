@@ -2601,7 +2601,10 @@ func testAPICompleteMultipartHandler(obj types.ObjectLayer, instanceType, bucket
 	s3MD5 := types.CompleteMultipartMD5(inputParts[3].parts)
 
 	// generating the response body content for the success case.
-	successResponse := generateCompleteMultipartUploadResponse(bucketName, objectName, getGetObjectURL("", bucketName, objectName), s3MD5)
+	successResponse, responseErr := generateCompleteMultipartUploadResponse(bucketName, objectName, getGetObjectURL("", bucketName, objectName), s3MD5)
+	if responseErr != nil {
+		t.Fatal(responseErr)
+	}
 	wholeObjectHash := checksum.CRC64NVME.New()
 	_, _ = wholeObjectHash.Write(validPart)
 	_, _ = wholeObjectHash.Write(validPart)

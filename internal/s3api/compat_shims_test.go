@@ -184,7 +184,7 @@ func filterReservedMetadataFiber(c fiber.Ctx) error {
 	return currentHandler().filterReservedMetadataFiber(c)
 }
 
-func generateCompleteMultipartUploadResponse(bucket string, key string, location string, etag string) CompleteMultipartUploadResponse {
+func generateCompleteMultipartUploadResponse(bucket string, key string, location string, etag string) (CompleteMultipartUploadResponse, error) {
 	return currentHandler().generateCompleteMultipartUploadResponse(bucket, key, location, etag)
 }
 
@@ -262,7 +262,7 @@ func getOpts(ctx context.Context, r *http.Request, bucket string, object string)
 	return currentHandler().getOpts(ctx, r, bucket, object)
 }
 
-func getRedirectPostRawQuery(objInfo types.ObjectInfo) string {
+func getRedirectPostRawQuery(objInfo types.ObjectInfo) (string, error) {
 	return currentHandler().getRedirectPostRawQuery(objInfo)
 }
 
@@ -522,8 +522,8 @@ func setPathVars(c fiber.Ctx, bucket string, object string) {
 	currentHandler().setPathVars(c, bucket, object)
 }
 
-func setPutObjHeaders(w http.ResponseWriter, objInfo types.ObjectInfo, isDelete bool) {
-	currentHandler().setPutObjHeaders(w, objInfo, isDelete)
+func setPutObjHeaders(w http.ResponseWriter, objInfo types.ObjectInfo, isDelete bool) error {
+	return currentHandler().setPutObjHeaders(w, objInfo, isDelete)
 }
 
 func setRequestValidityHandlerFiber(c fiber.Ctx) error {

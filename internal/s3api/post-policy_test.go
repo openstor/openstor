@@ -447,7 +447,11 @@ func testPostPolicyBucketHandlerRedirect(obj types.ObjectLayer, instanceType str
 		t.Error("Unexpected error: ", err)
 	}
 
-	redirectURL.RawQuery = getRedirectPostRawQuery(info)
+	rawQuery, queryErr := getRedirectPostRawQuery(info)
+	if queryErr != nil {
+		t.Fatal(queryErr)
+	}
+	redirectURL.RawQuery = rawQuery
 	expectedLocation := redirectURL.String()
 
 	// Check the new location url

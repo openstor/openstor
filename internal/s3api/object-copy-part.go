@@ -357,7 +357,11 @@ func (api *Handler) executeCopyObjectPart(ctx context.Context, w http.ResponseWr
 	if partInfo.VersionID != "" {
 		w.Header().Set(xhttp.AmzVersionID, partInfo.VersionID)
 	}
-	response := api.generateCopyObjectPartResponse(partInfo.ETag, partInfo.LastModified)
+	response, err := api.generateCopyObjectPartResponse(partInfo.ETag, partInfo.LastModified)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 	prepared.checksumStream.setCopyPartResponse(&response)
 	encodedSuccessResponse := api.encodeResponse(response)
 	api.writeSuccessResponseXML(w, encodedSuccessResponse)

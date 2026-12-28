@@ -661,12 +661,19 @@ func (api *Handler) commitCopyObject(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	objInfo.ETag = crypto.GetDecryptedETag(r.Header, objInfo, false, api.kms())
-	response := api.generateCopyObjectResponse(objInfo.ETag, objInfo.ModTime)
+	response, err := api.generateCopyObjectResponse(objInfo.ETag, objInfo.ModTime)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 	encodedSuccessResponse := api.encodeResponse(response)
 	if replicate, sync := api.mustReplicate(ctx, r, state.dstBucket, state.dstObject, objInfo.UserDefined, objInfo.ReplicationStatus.String()); replicate {
 		api.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
 	}
-	api.setPutObjHeaders(w, objInfo, false)
+	if err = api.setPutObjHeaders(w, objInfo, false); err != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 	setCopyChecksumResponseHeaders(w, objInfo.UserDefined)
 	if state.srcOpts.VersionID != "" {
 		w.Header()[strings.ToLower(xhttp.AmzCopySourceVersionID)] = []string{state.srcOpts.VersionID}

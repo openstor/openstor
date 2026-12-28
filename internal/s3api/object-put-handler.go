@@ -362,10 +362,17 @@ func (api *Handler) commitPutObject(ctx context.Context, w http.ResponseWriter, 
 			objInfo.ETag = objInfo.ETag + "-1"
 		}
 	}
+	if _, err = formatResponseETag(objInfo.ETag); err != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 	if replicate, sync := api.mustReplicate(ctx, r, state.bucket, state.object, state.metadata, ""); replicate {
 		api.scheduleReplication(ctx, objInfo.Clone(), objectAPI, sync, replication.ObjectReplicationType)
 	}
-	api.setPutObjHeaders(w, objInfo, false)
+	if err = api.setPutObjHeaders(w, objInfo, false); err != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 	state.checksumStream.setResponseHeaders(w)
 
 	api.writeSuccessResponseHeadersOnly(w)

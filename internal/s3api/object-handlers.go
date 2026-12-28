@@ -1158,7 +1158,11 @@ func (api *Handler) ListObjectPartsHandler(w http.ResponseWriter, r *http.Reques
 	if listPartsInfo.VersionID != "" {
 		w.Header().Set(xhttp.AmzVersionID, listPartsInfo.VersionID)
 	}
-	response := api.generateListPartsResponse(listPartsInfo, encodingType)
+	response, err := api.generateListPartsResponse(listPartsInfo, encodingType)
+	if err != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
 	encodedSuccessResponse := api.encodeResponse(response)
 
 	// Write success response.
@@ -1308,7 +1312,7 @@ func (api *Handler) DeleteObjectHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	api.setPutObjHeaders(w, objInfo, true)
+	_ = api.setPutObjHeaders(w, objInfo, true)
 	api.writeSuccessNoContent(w)
 
 	eventName := event.ObjectRemovedDelete

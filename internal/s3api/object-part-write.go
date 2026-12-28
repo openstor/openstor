@@ -276,7 +276,12 @@ func (api *Handler) executePutObjectPart(ctx context.Context, w http.ResponseWri
 			}
 		}
 	}
-	w.Header()[xhttp.ETag] = []string{"\"" + etagValue + "\""}
+	formattedETag, formatErr := formatResponseETag(etagValue)
+	if formatErr != nil {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+		return
+	}
+	w.Header()[xhttp.ETag] = []string{formattedETag}
 	if partInfo.VersionID != "" {
 		w.Header().Set(xhttp.AmzVersionID, partInfo.VersionID)
 	}

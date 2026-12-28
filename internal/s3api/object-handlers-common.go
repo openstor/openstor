@@ -59,6 +59,16 @@ func (s3 *Handler) checkCopyObjectPreconditions(ctx context.Context, w http.Resp
 		return false
 	}
 
+	formattedETag := ""
+	if objInfo.ETag != "" {
+		var err error
+		formattedETag, err = formatStrongETag(objInfo.ETag)
+		if err != nil {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+			return true
+		}
+	}
+
 	// Headers to be set of object content is not going to be written to the client.
 	writeHeaders := func() {
 		// set common headers
@@ -67,8 +77,8 @@ func (s3 *Handler) checkCopyObjectPreconditions(ctx context.Context, w http.Resp
 		// set object-related metadata headers
 		w.Header().Set(xhttp.LastModified, objInfo.ModTime.UTC().Format(http.TimeFormat))
 
-		if objInfo.ETag != "" {
-			w.Header()[xhttp.ETag] = []string{"\"" + objInfo.ETag + "\""}
+		if formattedETag != "" {
+			w.Header()[xhttp.ETag] = []string{formattedETag}
 		}
 	}
 	// x-amz-copy-source-if-modified-since: Return the object only if it has been modified
@@ -145,6 +155,16 @@ func (s3 *Handler) checkPreconditions(ctx context.Context, w http.ResponseWriter
 		return false
 	}
 
+	formattedETag := ""
+	if objInfo.ETag != "" {
+		var err error
+		formattedETag, err = formatStrongETag(objInfo.ETag)
+		if err != nil {
+			s3.writeErrorResponse(ctx, w, s3.errorCodes().ToAPIErr(ErrInternalError), r.URL)
+			return true
+		}
+	}
+
 	// Headers to be set of object content is not going to be written to the client.
 	writeHeaders := func() {
 		// set common headers
@@ -153,8 +173,8 @@ func (s3 *Handler) checkPreconditions(ctx context.Context, w http.ResponseWriter
 		// set object-related metadata headers
 		w.Header().Set(xhttp.LastModified, objInfo.ModTime.UTC().Format(http.TimeFormat))
 
-		if objInfo.ETag != "" {
-			w.Header()[xhttp.ETag] = []string{"\"" + objInfo.ETag + "\""}
+		if formattedETag != "" {
+			w.Header()[xhttp.ETag] = []string{formattedETag}
 		}
 	}
 
@@ -230,12 +250,16 @@ func (s3 *Handler) ifModifiedSince(objTime time.Time, givenTime time.Time) bool 
 // setPutObjHeaders sets all the necessary headers returned back
 // upon a success Put/Copy/CompleteMultipart/Delete requests
 // to activate delete only headers set delete as true
-func (s3 *Handler) setPutObjHeaders(w http.ResponseWriter, objInfo types.ObjectInfo, isDelete bool) {
+func (s3 *Handler) setPutObjHeaders(w http.ResponseWriter, objInfo types.ObjectInfo, isDelete bool) error {
 	// We must not use the http.Header().Set method here because some (broken)
 	// clients expect the ETag header key to be literally "ETag" - not "Etag" (case-sensitive).
 	// Therefore, we have to set the ETag directly as map entry.
 	if objInfo.ETag != "" && !isDelete {
-		w.Header()[xhttp.ETag] = []string{`"` + objInfo.ETag + `"`}
+		etag, err := formatStrongETag(objInfo.ETag)
+		if err != nil {
+			return err
+		}
+		w.Header()[xhttp.ETag] = []string{etag}
 	}
 
 	// Set the relevant version ID as part of the response header.
@@ -255,13 +279,13 @@ func (s3 *Handler) setPutObjHeaders(w http.ResponseWriter, objInfo types.ObjectI
 				// a missing successor is not evidence that it is noncurrent.
 				objAPI := s3.newObjectLayerFn()
 				if objAPI == nil {
-					return
+					return nil
 				}
 				ctx, cancel := context.WithTimeout(s3.Context, 5*time.Second)
 				fresh, err := objAPI.GetObjectInfo(ctx, objInfo.Bucket, objInfo.Name, types.ObjectOptions{VersionID: objInfo.VersionID})
 				cancel()
 				if err != nil || !types.SameTransitionSource(fresh, &objInfo) {
-					return
+					return nil
 				}
 				objInfo.IsLatest, objInfo.NumVersions, objInfo.SuccessorModTime = fresh.IsLatest, fresh.NumVersions, fresh.SuccessorModTime
 			}
@@ -282,4 +306,5 @@ func (s3 *Handler) setPutObjHeaders(w http.ResponseWriter, objInfo types.ObjectI
 			}
 		}
 	}
+	return nil
 }
