@@ -652,13 +652,8 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 	defer api.Logger.AuditLog(ctx, w, r, api.mustGetClaimsFromToken(r))
 
 	objectAPI := api.ObjectAPI()
-	if objectAPI == nil {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrServerNotInitialized), r.URL)
-		return
-	}
-
-	if _, ok := crypto.IsRequested(r.Header); ok && !objectAPI.IsEncryptionSupported() {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrNotImplemented), r.URL)
+	if s3Err := validateObjectWriteLayer(r, objectAPI); s3Err != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
 
@@ -692,26 +687,12 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	/// if Content-Length is unknown/missing, deny the request
-	size := r.ContentLength
-	rAuthType := api.getRequestAuthType(r)
-	if rAuthType == authTypeStreamingSigned {
-		if sizeStr, ok := r.Header[xhttp.AmzDecodedContentLength]; ok {
-			if sizeStr[0] == "" {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentLength), r.URL)
-				return
-			}
-			size, err = strconv.ParseInt(sizeStr[0], 10, 64)
-			if err != nil {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-				return
-			}
-		}
-	}
-
-	if size == -1 {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentLength), r.URL)
+	size, apiErr := api.decodedContentLength(ctx, r)
+	if apiErr.Code != "" {
+		api.writeErrorResponse(ctx, w, apiErr, r.URL)
 		return
 	}
+	rAuthType := api.getRequestAuthType(r)
 
 	/// maximum Upload size for objects in a single operation
 	if api.isMaxObjectSize(size) {
@@ -763,11 +744,7 @@ func (api *Handler) PutObjectExtractHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Check if bucket encryption is enabled
-	_, err = api.Bucket.SSEConfig.Get(bucket)
-	// This request header needs to be set prior to setting ObjectOptions
-	if err == nil && !crypto.SSEC.IsRequested(r.Header) {
-		r.Header.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
-	}
+	api.applyBucketDefaultSSE(bucket, r.Header)
 
 	retPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectRetentionAction)
 	holdPerms := api.isPutActionAllowed(ctx, api.getRequestAuthType(r), bucket, object, r, iampolicy.PutObjectLegalHoldAction)
@@ -922,13 +899,8 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	defer api.Logger.AuditLog(ctx, w, r, api.mustGetClaimsFromToken(r))
 
 	objectAPI := api.ObjectAPI()
-	if objectAPI == nil {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrServerNotInitialized), r.URL)
-		return
-	}
-
-	if _, ok := crypto.IsRequested(r.Header); ok && !objectAPI.IsEncryptionSupported() {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrNotImplemented), r.URL)
+	if s3Err := validateObjectWriteLayer(r, objectAPI); s3Err != ErrNone {
+		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(s3Err), r.URL)
 		return
 	}
 
@@ -955,11 +927,7 @@ func (api *Handler) NewMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// Check if bucket encryption is enabled
-	_, err = api.Bucket.SSEConfig.Get(bucket)
-	// This request header needs to be set prior to setting ObjectOptions
-	if err == nil && !crypto.SSEC.IsRequested(r.Header) {
-		r.Header.Set(xhttp.AmzServerSideEncryption, xhttp.AmzEncryptionAES)
-	}
+	api.applyBucketDefaultSSE(bucket, r.Header)
 
 	// Validate storage class metadata if present
 	if sc := r.Header.Get(xhttp.AmzStorageClass); sc != "" {

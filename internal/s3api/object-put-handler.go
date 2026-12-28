@@ -109,25 +109,12 @@ func (api *Handler) preparePutObject(ctx context.Context, w http.ResponseWriter,
 		return nil, false
 	}
 
-	size := req.ContentLength
-	authType := api.getRequestAuthType(req)
-	if authType == authTypeStreamingSigned {
-		if sizeStr, ok := req.Header[xhttp.AmzDecodedContentLength]; ok {
-			if sizeStr[0] == "" {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentLength), r.URL)
-				return nil, false
-			}
-			size, err = strconv.ParseInt(sizeStr[0], 10, 64)
-			if err != nil {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-				return nil, false
-			}
-		}
-	}
-	if size == -1 {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentLength), r.URL)
+	size, apiErr := api.decodedContentLength(ctx, req)
+	if apiErr.Code != "" {
+		api.writeErrorResponse(ctx, w, apiErr, r.URL)
 		return nil, false
 	}
+	authType := api.getRequestAuthType(req)
 	if api.isMaxObjectSize(size) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
 		return nil, false

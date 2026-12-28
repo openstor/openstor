@@ -7,7 +7,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/openstor/openstor-kits/sio"
@@ -88,25 +87,12 @@ func (api *Handler) parsePutObjectPartRequest(ctx context.Context, w http.Respon
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrInvalidDigest), r.URL)
 		return putObjectPartRequest{}, false
 	}
-	size := r.ContentLength
-	authType := api.getRequestAuthType(r)
-	if authType == authTypeStreamingSigned {
-		if sizeStr, ok := r.Header[xhttp.AmzDecodedContentLength]; ok {
-			if sizeStr[0] == "" {
-				api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentLength), r.URL)
-				return putObjectPartRequest{}, false
-			}
-			size, err = strconv.ParseInt(sizeStr[0], 10, 64)
-			if err != nil {
-				api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
-				return putObjectPartRequest{}, false
-			}
-		}
-	}
-	if size == -1 {
-		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrMissingContentLength), r.URL)
+	size, apiErr := api.decodedContentLength(ctx, r)
+	if apiErr.Code != "" {
+		api.writeErrorResponse(ctx, w, apiErr, r.URL)
 		return putObjectPartRequest{}, false
 	}
+	authType := api.getRequestAuthType(r)
 	if api.isMaxAllowedPartSize(size) {
 		api.writeErrorResponse(ctx, w, api.errorCodes().ToAPIErr(ErrEntityTooLarge), r.URL)
 		return putObjectPartRequest{}, false
