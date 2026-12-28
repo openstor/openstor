@@ -5,6 +5,7 @@ Date: 2026-12-27
 Plan: `docs/plans/2026-12-27-openstor-post-s3-quality-refactor.md`
 Execution branch: `post-s3-quality-refactor` (base repository `main` at `c63a380`; plan/review docs commit `6188414`)
 Integrated product/test HEAD after compression cleanup: `7bc7d62` (`7bc7d62cdc4fa2d5bed964e566951fcb5c09f383`)
+Current product/test HEAD after PR CodeQL remediation: `480ac4b` (`480ac4b03bb82e76a5600ac8720959692fbc7d74`).
 Compression cleanup addendum: `docs/reviews/2026-12-27-openstor-quality-refactor-compression-cleanup.md` (commits `4130f5f`, `7bc7d62`).
 The verification report and compression cleanup addendum are docs-only commits.
 
@@ -19,6 +20,7 @@ All 22 plan tasks completed:
 - Phase 4: `6c6ed1b`, `e4f7c04`, `3730592`, `048aa51`; evidence `a969fd7`.
 - Final independent-review fixes: `895f5df` (CopyObject source reader rollback close + regression assertion), `55b6c94` (scenario comparator rejects empty captures and reports package failures).
 - Compression cleanup follow-up: `4130f5f` (reuse write preflight/decoded-length parsing), `7bc7d62` (remove redundant state and fixture keep-alives). See `docs/reviews/2026-12-27-openstor-quality-refactor-compression-cleanup.md` for cleanup-specific verification and metrics.
+- PR CI/CodeQL remediation: `941ed3d` (XML encoding, POST redirect validation, retention bounds and lint), `f707264` (keepalive writer separation, behavior-preserving path normalization, and focused URL tests), `480ac4b` (validate and convert the same local duration value).
 - Phase evidence: `docs/reviews/2026-12-27-openstor-post-s3-quality-refactor-{baseline,phase-1,phase-2,phase-3,phase-4}.md`.
 
 ## Implemented scope
@@ -82,6 +84,24 @@ Fresh-context independent review of `c63a380..a969fd7` returned **REVISE** with 
 - Critical: `openCopyObjectSource` leaked an opened source reader/read lock on post-open validation failures. Fixed in `895f5df` with an explicit rollback-close guard and regression assertion in `TestObjectSizeDirectCopyUsesLogicalActualSize` (cleanup count exactly 1).
 - Minor: scenario comparator accepted empty captures and ignored package-level failures. Fixed in `55b6c94` with terminal-event presence validation and package-failure findings; 4 comparator unit tests pass.
 - Follow-up review of the fixes returned **APPROVE (fix scope)** with no remaining Critical/Important findings. A separate independent review of compression cleanup commits `4130f5f`/`7bc7d62` also returned **APPROVE** with no new findings. Residual note: semantic unnamed table rows remain manual ledger evidence, not mechanically cross-referenced.
+
+## PR CI and CodeQL remediation addendum
+
+GitHub CodeQL initially reported four new PR alerts at `941ed3d`: reflected XSS in the complete-multipart keepalive writer, an incomplete leading-slash check in shared object-key normalization, and two `uint64` to `int64` event-hold duration conversions. SARIF data-flow inspection drove three bounded fixes:
+
+- The custom `whiteSpaceWriter.Write` override was removed. Keepalive writes now explicitly mark the writer state, while final XML uses the embedded response writer; the existing duplicate-`WriteHeader` guard remains. This removes the new sink that combined all XML response data flows without changing the response lifecycle.
+- `trimLeadingSlash` now uses `strings.TrimPrefix` while preserving rooted `path.Clean` and trailing-slash behavior. A standalone differential check compared old and new implementations for 97,656 inputs over `/`, `\\`, `a`, `.`, and `%` with zero mismatches. `TestTrimLeadingSlash` and `TestObjectLocationKeepsObjectDataInPath` cover repeated separators, backslashes, parent segments, and encoded separators. The separate `success_action_redirect` hardening remains: only absolute HTTP(S) URLs with a host and no backslash in the parsed path are accepted.
+- `EventHoldDuration.TotalDays` copies each pointer-referenced duration into a local variable, checks the existing protocol bounds (36,500 days or 100 years), and converts that same local value. This addresses both overflow safety and CodeQL's inability to equate repeated pointer dereferences.
+
+Executed remediation gates:
+
+- Patch-scoped `golangci-lint`: **PASS**, 0 issues.
+- `go test ./internal/s3api ./pkg/bucket/object/lock -count=1`: **PASS** (`internal/s3api` 281.445s).
+- `go test -race ./internal/s3api ./pkg/bucket/object/lock -count=1`: **PASS** (`internal/s3api` 561.910s).
+- Focused event-hold/Object Lock/bucket-policy tests after the final local-value change: **PASS** (34.790s); lock package normal/race: **PASS**.
+- GitHub CodeQL workflow `52207628008`: **PASS** for Go, JavaScript/TypeScript, Python, and Actions. PR CodeQL check-run `161443967824`: **PASS**. The API query for open CodeQL alerts on PR #16 returned **0** at `480ac4b`.
+
+The main branch still lists eight baseline alerts until this PR merges. Alerts 41/42 are the duration conversions fixed here. Alerts 43-48 are generic `go/unsafe-quoting` findings around required ETag quotes. Their SARIF paths over-approximate entire metadata maps into `ObjectInfo.ETag`; the actual sinks are XML-encoded responses, `url.Values.Encode`, or HTTP ETag formatting, not SQL/shell interpreters. They were neither suppressed nor changed with protocol-invalid backslash escaping in this PR. A separate ETag trust-boundary review is required before altering that baseline behavior.
 
 ## Explicitly not verified / residual limitations
 
