@@ -106,6 +106,20 @@ def inventory(directory, repository, tag, require_images=True):
                 all(r.get('sha256') == actual.get(r.get('name')) and r.get('name') ==
                     f'openstor-cli-{tag}-' + r['target'].replace('/', '-') + ('.zip' if r['target'].startswith('windows/') else '.tar.gz')
                     for r in rows), 'archive manifest mismatch')
+    if cli:
+        sdk = manifest.get('storage_sdk')
+        kits = manifest.get('openstor_kits')
+        dependencies = {
+            'sdk': {'module': sdk.get('module') if isinstance(sdk, dict) else None,
+                    'version': sdk.get('version') if isinstance(sdk, dict) else None,
+                    'commit': sdk.get('source') if isinstance(sdk, dict) else None},
+            'kits': {'module': kits.get('module') if isinstance(kits, dict) else None,
+                     'version': kits.get('version') if isinstance(kits, dict) else None,
+                     'commit': kits.get('source') if isinstance(kits, dict) else None},
+        }
+    else:
+        dependencies = manifest.get('tested_dependencies')
+    dependencies = VALIDATOR.validate_dependencies(dependencies)
     images = manifest.get('images', [])
     require(isinstance(images, list) and (len(images) == 1 or (not require_images and not images)),
             'candidate image identity must contain exactly one GHCR image')
@@ -114,7 +128,8 @@ def inventory(directory, repository, tag, require_images=True):
         require(isinstance(row, dict), 'invalid candidate image')
         name, digest = row.get('repository'), row.get('digest')
         require(name == 'ghcr.io/' + repository and isinstance(digest, str) and re.fullmatch(r'sha256:[0-9a-f]{64}', digest), 'invalid candidate image')
-    return {'repository': repository, 'tag': tag, 'sourceSHA': source, 'assets': actual, 'images': images}
+    return {'repository': repository, 'tag': tag, 'sourceSHA': source, 'assets': actual,
+            'dependencies': dependencies, 'images': images}
 
 
 def command(args, binary=False, write=False):

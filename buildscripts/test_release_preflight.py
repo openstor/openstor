@@ -49,6 +49,11 @@ class RepositoryTests(unittest.TestCase):
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "tag.gpgsign", "false")
         (self.root / "RELEASE_NOTES.md").write_text("# Reviewed release notes\n")
+        (self.root / "go.mod").write_text(
+            "module releasefixture\n\ngo 1.27.5\n\nrequire (\n"
+            "\tgithub.com/openstor/openstor-kits v1.0.0\n"
+            "\tgithub.com/openstor/openstor-sdk/v8 v8.0.2-0.20261227005821-16355978ebdf\n)\n"
+        )
         self.commit()
         self.head = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/remotes/origin/main", self.head)
@@ -66,9 +71,28 @@ class RepositoryTests(unittest.TestCase):
         return preflight.check_release(TAG, self.root, existing)
 
     def test_new_tag_check_is_read_only(self):
-        self.assertEqual(self.check()["sha"], self.head)
+        metadata = self.check()
+        self.assertEqual(metadata["sha"], self.head)
+        self.assertEqual(metadata["sdk_commit"], "16355978ebdf6dc246b4b45ba6206b07b2634b2d")
+        self.assertEqual(metadata["kits_commit"], "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f")
         self.assertEqual(self.git("tag", "--list"), "")
         self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_library_pins_are_required_and_must_be_concrete(self):
+        path = self.root / "go.mod"
+        original = path.read_text()
+        for text, message in (
+            ("module releasefixture\n", "pin"),
+            (original.replace("github.com/openstor/openstor-kits v1.0.0\n", ""), "pin"),
+            (original.replace("v1.0.0", "main"), "invalid Go module pin"),
+            (original.replace("v8.0.2-0.20261227005821-16355978ebdf", "unknown"), "invalid Go module pin"),
+            (original + "\nreplace github.com/openstor/openstor-kits => ../kits\n", "replace"),
+        ):
+            with self.subTest(message=message):
+                path.write_text(text)
+                with self.assertRaisesRegex(preflight.PreflightError, message):
+                    preflight.library_pins(self.root)
+        path.write_text(original)
 
     def test_untracked_file_rejected(self):
         (self.root / "unexpected").write_text("uncommitted")

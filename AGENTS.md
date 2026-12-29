@@ -21,11 +21,11 @@ When a change alters user-visible behavior, configuration, compatibility, limits
 Before adding, changing, or removing a feature, perform an explicit impact analysis for every affected project and artifact, not only the file being edited. At minimum inspect:
 
 - `openstor/openstor`: S3 and Admin protocols, IAM/STS, storage and metadata formats, FS/Erasure/Server Pool behavior, replication/ILM, healing, notifications, local encryption, startup, and release assets.
-- `openstor/openstor-cli`: commands, help, data operations, Admin client, capability discovery, and the Console backend in the same repository.
-- Console and Console UI (`openstor/openstor-cli/internal/console*`): JavaScript/HTML/CSS, UI APIs, i18n, permission and capability checks, upload/download/rename/sharing flows, and browser acceptance tests. Console does not have a separate repository.
-- `openstor/openstor-sdk`: public client APIs, request/response models, signing and streaming behavior, checksum and upload limits, replication metadata transport, examples, tests, and module version consumers.
-- `openstor/openstor-kits`: checksum/crypto primitives, supported architectures, cgo/assembly behavior, licenses, and release versioning.
-- `openstor/migrator`: source and target metadata schemas, semantic conversion and validation, fail-closed handling of new fields, transaction/recovery behavior, and real-source E2E. Do not assume an unknown metadata key can be copied or ignored safely.
+- `openstor/openstor-cli`: commands, help, data operations, Admin/IAM/Replication/ILM flows, capability discovery, and CLI release assets. The browser management UI is not part of this repository.
+- `openstor/dashboard`: the independent browser management service (`github.com/openstor/dashboard`) and UI, including JavaScript/HTML/CSS, UI APIs, i18n, permission and capability checks, native/OIDC HTTPS authentication, upload/download/rename/sharing flows, and browser acceptance tests. Dashboard depends only on the OpenStor SDK `/v8` plus transitive kits primitives and third-party modules; it never imports server or CLI modules and has no local CLI alias mode.
+- `openstor/openstor-sdk`: an internal library consumed only by OpenStor application repositories (`openstor`, `openstor-cli`, `dashboard`, and migrator E2E). It has public client APIs, request/response models, signing and streaming behavior, checksum and upload limits, replication metadata transport, examples, tests, and module version consumers. It has no independent release flow, release tags, release artifacts, release images, or release notes; CI on `main` is its quality gate. Applications pin it by Go commit pseudo-version in `go.mod`; the `/v8` module path remains and breaking changes follow Go module path rules.
+- `openstor/openstor-kits`: an internal library with one root module containing checksum/crypto primitives, supported architectures, cgo/assembly behavior, and licenses. It has no independent release flow, release tags, release artifacts, release images, or release notes; CI on `main` is its quality gate. Applications pin it by Go commit pseudo-version in `go.mod`.
+- `openstor/migrator`: source and target metadata schemas, semantic conversion and validation, fail-closed handling of new fields, transaction/recovery behavior, and real-source E2E. Do not assume an unknown metadata key can be copied or ignored safely. It pins the SDK and kits libraries by Go commit pseudo-version and records the tested commits in its release manifest/evidence.
 - `openstor/website`: user guides, compatibility/limits documentation, deployment/migration guidance, navigation, examples, and generated documentation links.
 - `openstor/charts`: values, topology/storage limits, secrets, upgrade behavior, documentation, and chart tests when the change affects deployment.
 
@@ -41,7 +41,7 @@ OpenStor is a **greenfield** object storage project. It borrows code from OtterI
 
 - Standard `openstor server`, FS, Erasure, static-endpoint Distributed Erasure, and multiple Server Pools
 - Standard S3 API, AWS SigV4, versioning, Object Lock, basic lifecycle, and RestoreObject
-- Admin, native IAM, service accounts, OIDC, Console, and Console UI
+- Admin, native IAM, service accounts, OIDC, Dashboard, and browser UI
 - Replication and ILM remote tier, including their legitimate shared remote-target abstractions
 - Persistent bucket notifications with Webhook as the only target type, plus the ephemeral `listen-notification` stream (including `BucketCreated:*`/`BucketRemoved:*`) as an OpenStor extension
 - Local master keys, SSE-S3, SSE-C, and local encryption
@@ -110,19 +110,22 @@ AWS/S3 standard names, SigV4, `X-Amz-*`, and standard `arn:aws:*` are protocol i
 - Preserve original copyright and attribution. Describe modifications through current implementation documentation and provenance, not invented authors or legal entities.
 - Do not abstract merely to remove duplication. Abstract only when the shared meaning is stable and at least two real consumers exist.
 
-## 7. Console and UI
+## 7. Dashboard and UI
 
-Console and Console UI must use the same capability model as the server:
+Dashboard and its UI live in the independent `openstor/dashboard` repository and must use the same capability model as the server:
 
 - Removed features must not leave menus, buttons, forms, status text, hidden routes, or entries that fail only after a user selects them.
-- Keep policy/versioning/lifecycle settings, native/OIDC account and IAM flows, version history, and object/ZIP/sharing operations working. Replication and ILM management live in `openstor-cli` and Server Admin APIs; do not invent Console pages for them during cleanup.
+- Keep policy/versioning/lifecycle settings, native/OIDC account and IAM flows, version history, and object/ZIP/sharing operations working. Replication and ILM management live in `openstor-cli` and Server Admin APIs; do not invent Dashboard pages for them during cleanup.
 - Capability discovery must describe FS, single-pool, multi-pool, and direct-backend behavior precisely. Never replace it with "allow everything".
-- Update UI APIs, i18n, help documentation, and browser acceptance tests in the same change as the backend.
+- Dashboard supports native IAM and OIDC over HTTPS only, with no CLI alias mode or shared CLI configuration-file contract. Update its UI APIs, i18n, help documentation, and browser acceptance tests in the same change as the backend.
 
 ## 8. Dependencies, licensing, and history
 
 - Direct OpenStor requirements, replacements, imports, CI `uses:`, builds, and release downloads must not point to the soulteary or minio organizations.
-- Go dependency checksums (`go.sum`) must be regenerated or verified against the public module proxy with a fresh empty `GOMODCACHE` before committing; never derive or hand-edit checksums from a warm local cache, workspace checkout, or another repository. Module proxies omit symlinks and other non-module files, so local cache archives can disagree with proxy output.
+- `github.com/openstor/openstor-sdk/v8` and `github.com/openstor/openstor-kits` are internal libraries without independent release/tag flows, release artifacts, or release images; their `main` CI is the quality gate.
+- Application repositories pin both libraries in `go.mod` with Go commit pseudo-versions generated by `go get <module>@<commit-sha>`. Never write a bare commit SHA or fabricate a pseudo-version. Keep the SDK `/v8` path; breaking major changes follow Go module path rules.
+- At each application release, update the pins to the selected validated SDK and kits commits, run the application test suite, commit `go.mod` and `go.sum`, and record the tested SDK commit and kits commit in the release manifest/evidence.
+- Go dependency checksums (`go.sum`) must be regenerated or verified against the public module proxy with `GOWORK=off` and a fresh empty `GOMODCACHE` before committing; never derive or hand-edit checksums from a warm local cache, workspace checkout, or another repository. Module proxies omit symlinks and other non-module files, so local cache archives can disagree with proxy output.
 - Allowed third-party packages and their transitive dependencies remain unchanged. A transitive soulteary/minio module does not by itself violate this rule.
 - Preserve Git history, branches, tags, LICENSE, NOTICE, CREDITS, copyright headers, authors, and provenance.
 - Release identity uses immutable UTC timestamp tags (`RELEASE.YYYY-MM-DDTHH-MM-SSZ`) for tags, GitHub release titles, and release-note version references. The GitHub release title is exactly the tag. Do not label OpenStor server releases with SemVer or product versions such as `v1.0.0`; generate the tag at release time instead of asking for a version number.
@@ -134,9 +137,10 @@ Console and Console UI must use the same capability model as the server:
 
 Every change requires evidence proportional to its risk:
 
-- Unit tests, real S3/Admin/Console integration, applicable race/cgo tests, and native platform checks
+- Unit tests, real S3/Admin/Dashboard integration, applicable race/cgo tests, and native platform checks
 - FS, Erasure, static Server Pool, Webhook, Replication/ILM, RestoreObject, and local SSE regressions
 - Negative tests proving removed routes, commands, providers, configuration, and UI entries are absent or explicitly rejected
+- Release verification proving `go.mod` and `go.sum` pin both internal libraries and that release manifests/evidence record the tested SDK and kits commits
 - Permission denials, conflicts, timeouts, cancellation, restarts, partial completion, and fail-closed behavior
 - Do not use legacy repository downloads or legacy data migration as acceptance prerequisites for the greenfield project
 

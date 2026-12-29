@@ -22,6 +22,14 @@ SPEC.loader.exec_module(promotion)
 TAG = "RELEASE.2026-10-04T18-48-37Z"
 SHA = "a" * 40
 DIGEST = "sha256:" + "b" * 64
+TESTED = {
+    "sdk": {"module": "github.com/openstor/openstor-sdk/v8",
+            "version": "v8.0.2-0.20261227005821-16355978ebdf",
+            "commit": "16355978ebdf6dc246b4b45ba6206b07b2634b2d"},
+    "kits": {"module": "github.com/openstor/openstor-kits",
+             "version": "v1.0.0",
+             "commit": "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f"},
+}
 
 
 def step_script(name):
@@ -40,15 +48,25 @@ def step_script(name):
 
 class ManifestTests(unittest.TestCase):
     def build(self, **kwargs):
-        args = dict(tag=TAG, source_sha=SHA, repository="openstor/openstor", digest=DIGEST)
+        args = dict(tag=TAG, source_sha=SHA, repository="openstor/openstor",
+                    digest=DIGEST, tested_dependencies=TESTED)
         args.update(kwargs)
         return promotion.build_manifest(**args)
 
     def test_ghcr_only(self):
         self.assertEqual(self.build(), {
             "schema_version": 1, "tag": TAG, "source_sha": SHA,
+            "tested_dependencies": TESTED,
             "images": [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}],
         })
+
+    def test_tested_library_commits_are_required_and_validated(self):
+        for value in (None, {}, {"sdk": TESTED["sdk"]},
+                      {"sdk": dict(TESTED["sdk"], commit="short"), "kits": TESTED["kits"]},
+                      {"sdk": dict(TESTED["sdk"], module="bad"), "kits": TESTED["kits"]},
+                      {"sdk": dict(TESTED["sdk"], commit="b" * 40), "kits": TESTED["kits"]}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.build(tested_dependencies=value)
 
     def test_repository_is_lowercase_ghcr_identity(self):
         manifest = self.build(repository="GitHub-Owner/OpenStor")
@@ -91,6 +109,7 @@ class ManifestTests(unittest.TestCase):
     def test_cli_writes_only_after_validation_and_preserves_schema(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "release-manifest.json"
+            output.write_text(json.dumps({"tested_dependencies": TESTED}))
             command = [sys.executable, str(SCRIPT), TAG, "--write-manifest", str(output),
                        "--source-sha", SHA, "--repository", "openstor/openstor", "--digest"]
             result = subprocess.run(command + [DIGEST], capture_output=True, text=True, timeout=10)
@@ -125,6 +144,10 @@ class WorkflowManifestTests(unittest.TestCase):
                  "openstor-darwin-arm64", "openstor-windows-amd64.exe")
         for name in names:
             (dist / name).write_bytes(("offline release fixture: " + name + "\n").encode())
+        (dist / "release-manifest.json").write_text(json.dumps({
+            "schema_version": 1, "tag": TAG, "source_sha": SHA,
+            "tested_dependencies": TESTED, "images": [],
+        }))
         (dist / ("openstor-" + TAG + "-checksums.txt")).write_text("".join(
             hashlib.sha256((dist / name).read_bytes()).hexdigest() + "  " + name + "\n"
             for name in names
@@ -158,8 +181,11 @@ class WorkflowManifestTests(unittest.TestCase):
         manifest = json.loads((self.root / "dist/release-manifest.json").read_text())
         self.assertEqual(manifest["images"],
                          [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}])
+        self.assertEqual(manifest["tested_dependencies"], TESTED)
 
     def test_missing_build_outputs_abort_before_an_asset_is_created(self):
+        self.select_tags()
+        (self.root / "dist/release-manifest.json").unlink()
         self.env["IMAGE_DIGEST"] = ""
         result = self.write_manifest()
         self.assertNotEqual(result.returncode, 0)

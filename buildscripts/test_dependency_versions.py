@@ -31,11 +31,26 @@ class DependencyVersionTests(unittest.TestCase):
         self.assertRegex(make, r"(?m)^STRINGER_VERSION \?= v\d+\.\d+\.\d+$")
         self.assertIn("go install golang.org/x/tools/cmd/stringer@$(STRINGER_VERSION)", make)
 
-    def test_mint_sdk_pin_matches_server(self):
-        sdk = "github.com/openstor/openstor-sdk/v8"
-        server = re.search(re.escape(sdk) + r" (v\S+)", self.mod)[1]
+    def test_server_library_pins_are_concrete_and_unreplaced(self):
+        self.assertIsNone(re.search(r"(?m)^\s*replace\b", self.mod))
+        for module in ("github.com/openstor/openstor-sdk/v8",
+                       "github.com/openstor/openstor-kits"):
+            with self.subTest(module=module):
+                matches = re.findall(r"(?m)^\s*" + re.escape(module) + r"\s+(\S+)\s*(?://.*)?$", self.mod)
+                self.assertEqual(len(matches), 1)
+                self.assertRegex(matches[0], r"^v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$")
+                self.assertNotRegex(matches[0], r"^(?:main|master|latest|unknown|[0-9a-f]{7,40})$")
+
+    def test_mint_library_pins_match_server(self):
         mint = (ROOT / "mint/run/core/openstor-sdk/go.mod").read_text(encoding="utf-8")
-        self.assertEqual(re.search(re.escape(sdk) + r" (v\S+)", mint)[1], server)
+        for module in ("github.com/openstor/openstor-sdk/v8",
+                       "github.com/openstor/openstor-kits"):
+            with self.subTest(module=module):
+                server_matches = re.findall(r"(?m)^\s*" + re.escape(module) + r"\s+(\S+)\s*(?://.*)?$", self.mod)
+                mint_matches = re.findall(r"(?m)^\s*" + re.escape(module) + r"\s+(\S+)\s*(?://.*)?$", mint)
+                self.assertEqual(len(server_matches), 1)
+                self.assertEqual(len(mint_matches), 1)
+                self.assertEqual(mint_matches[0], server_matches[0])
 
 
 def validate_go_workflow(text):

@@ -8,6 +8,33 @@ import re
 import sys
 
 
+PSEUDO_VERSION = re.compile(
+    r'^v[0-9]+\.[0-9]+\.[0-9]+-(?:[0-9A-Za-z.-]+\.)?[0-9]{14}-[0-9a-f]{12}$')
+LIBRARY_MODULES = {
+    'sdk': 'github.com/openstor/openstor-sdk/v8',
+    'kits': 'github.com/openstor/openstor-kits',
+}
+
+
+def validate_dependencies(dependencies):
+    if not isinstance(dependencies, dict) or set(dependencies) != {'sdk', 'kits'}:
+        raise ValueError('release manifest has no tested SDK and kits dependencies')
+    normalized = {}
+    for name, module in LIBRARY_MODULES.items():
+        row = dependencies.get(name)
+        if not isinstance(row, dict) or row.get('module') != module:
+            raise ValueError('invalid ' + name + ' dependency module')
+        version, commit = row.get('version'), row.get('commit')
+        if not isinstance(version, str) or not version.strip():
+            raise ValueError('missing ' + name + ' dependency version')
+        if not isinstance(commit, str) or not re.fullmatch(r'(?:[0-9a-f]{12}|[0-9a-f]{40})', commit):
+            raise ValueError('invalid ' + name + ' dependency commit')
+        if PSEUDO_VERSION.fullmatch(version) and not commit.startswith(version[-12:]):
+            raise ValueError(name + ' dependency commit does not match pseudo-version')
+        normalized[name] = {'module': module, 'version': version, 'commit': commit}
+    return normalized
+
+
 def release_time(tag):
     if not isinstance(tag, str) or not re.fullmatch(r"RELEASE\.[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z", tag):
         raise ValueError("invalid release tag")
@@ -31,6 +58,7 @@ def validate_manifest(tag, manifest, source_sha, repository):
         raise ValueError("unsupported release manifest")
     if manifest.get("tag") != tag or manifest.get("source_sha") != source_sha:
         raise ValueError("release manifest does not match the current tag commit")
+    validate_dependencies(manifest.get("tested_dependencies"))
     images = manifest.get("images")
     if not isinstance(images, list) or len(images) != 1:
         raise ValueError("release manifest must contain exactly one GHCR image")
@@ -45,12 +73,14 @@ def validate_manifest(tag, manifest, source_sha, repository):
     return images
 
 
-def build_manifest(tag, source_sha, repository, digest):
-    """Record the single canonical GHCR image identity."""
+def build_manifest(tag, source_sha, repository, digest, tested_dependencies=None):
+    """Record tested library commits and the single canonical GHCR image identity."""
+    dependencies = validate_dependencies(tested_dependencies)
     manifest = {
         "schema_version": 1,
         "tag": tag,
         "source_sha": source_sha,
+        "tested_dependencies": dependencies,
         "images": [{"repository": image_repository(repository), "digest": digest}],
     }
     validate_manifest(tag, manifest, source_sha, repository)
@@ -105,8 +135,13 @@ def main():
         if args.validate_tag:
             return 0
         if args.write_manifest:
+            existing = (json.loads(args.write_manifest.read_text(encoding="utf-8"))
+                        if args.write_manifest.is_file() else None)
+            dependencies = (existing.get("tested_dependencies")
+                            if isinstance(existing, dict) else None)
             manifest = build_manifest(
                 args.tag, args.source_sha, args.repository, args.digest,
+                tested_dependencies=dependencies,
             )
             # Do not open/truncate the destination until every field is valid.
             args.write_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

@@ -17,6 +17,45 @@ class PreflightError(Exception):
     """A release prerequisite is not satisfied."""
 
 
+LIBRARY_MODULES = {
+    'sdk': 'github.com/openstor/openstor-sdk/v8',
+    'kits': 'github.com/openstor/openstor-kits',
+}
+REVIEWED_LIBRARY_COMMITS = {
+    ('github.com/openstor/openstor-sdk/v8', 'v8.0.2-0.20261227005821-16355978ebdf'):
+        '16355978ebdf6dc246b4b45ba6206b07b2634b2d',
+    ('github.com/openstor/openstor-kits', 'v1.0.0'):
+        '7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f',
+}
+PSEUDO_VERSION = re.compile(
+    r'^v[0-9]+\.[0-9]+\.[0-9]+-(?:[0-9A-Za-z.-]+\.)?[0-9]{14}-[0-9a-f]{12}$')
+
+
+def library_pins(root: Path) -> dict:
+    """Read pinned internal library commits recorded for the release."""
+    path = Path(root) / 'go.mod'
+    if not path.is_file():
+        raise PreflightError('go.mod is required to record tested library commits')
+    mod = path.read_text(encoding='utf-8')
+    if re.search(r'(?m)^\s*replace\b', mod):
+        raise PreflightError('go.mod must not contain replace directives')
+    pins = {}
+    for name, module in LIBRARY_MODULES.items():
+        matches = re.findall(r'^\s*' + re.escape(module) + r'\s+(\S+)\s*(?://.*)?$', mod, re.M)
+        if len(matches) != 1:
+            raise PreflightError('go.mod must pin ' + module + ' once')
+        version = matches[0]
+        if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?', version):
+            raise PreflightError('invalid Go module pin for ' + module)
+        commit = REVIEWED_LIBRARY_COMMITS.get((module, version))
+        if commit is None and PSEUDO_VERSION.fullmatch(version):
+            commit = version[-12:]
+        if commit is None:
+            raise PreflightError('no reviewed commit for ' + module + ' ' + version)
+        pins[name] = {'module': module, 'version': version, 'commit': commit}
+    return pins
+
+
 def release_version(tag: str) -> str:
     if not re.fullmatch(
         r"RELEASE\.[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z", tag
@@ -60,7 +99,12 @@ def check_release(tag: str, root: Path, existing: bool = False) -> dict:
     notes = root / "RELEASE_NOTES.md"
     if not notes.is_file() or not notes.read_text(encoding="utf-8").strip():
         raise PreflightError("RELEASE_NOTES.md must exist and contain reviewed notes")
-    return {"tag": tag, "version": version, "sha": head}
+    pins = library_pins(root)
+    return {
+        "tag": tag, "version": version, "sha": head,
+        "sdk_version": pins["sdk"]["version"], "sdk_commit": pins["sdk"]["commit"],
+        "kits_version": pins["kits"]["version"], "kits_commit": pins["kits"]["commit"],
+    }
 
 
 def main() -> int:

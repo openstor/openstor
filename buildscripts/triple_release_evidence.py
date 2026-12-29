@@ -18,6 +18,10 @@ PROGRAMS = {
     'cli': 'openstor/openstor-cli',
     'server': 'openstor/openstor',
 }
+SDK_MODULE = 'github.com/openstor/openstor-sdk/v8'
+KITS_MODULE = 'github.com/openstor/openstor-kits'
+PSEUDO_VERSION = re.compile(
+    r'^v[0-9]+\.[0-9]+\.[0-9]+-(?:[0-9A-Za-z.-]+\.)?[0-9]{14}-[0-9a-f]{12}$')
 PROFILES = ['storage', 'settings', 'features-version-copy', 'native', 'relationship-iam', 'real-protocol']
 PLATFORMS = ('linux/amd64', 'linux/arm64')
 SCENARIOS = ['single-tls', 'dual-tls']
@@ -50,6 +54,27 @@ def hash_valid(value):
 def tag_valid(tag):
     return isinstance(tag, str) and re.fullmatch(
         r'RELEASE\.[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z', tag) is not None
+
+
+def validate_dependencies(dependencies):
+    require(isinstance(dependencies, dict) and set(dependencies) == {'sdk', 'kits'},
+            'release library dependencies missing')
+    normalized = {}
+    for name, module in (('sdk', SDK_MODULE), ('kits', KITS_MODULE)):
+        row = dependencies.get(name)
+        require(isinstance(row, dict) and row.get('module') == module,
+                'invalid ' + name + ' dependency module')
+        version, commit = row.get('version'), row.get('commit')
+        require(isinstance(version, str) and bool(version.strip()),
+                'missing ' + name + ' dependency version')
+        require(isinstance(commit, str)
+                and re.fullmatch(r'(?:[0-9a-f]{12}|[0-9a-f]{40})', commit) is not None,
+                'invalid ' + name + ' dependency commit')
+        if PSEUDO_VERSION.fullmatch(version):
+            require(commit.startswith(version[-12:]),
+                    name + ' dependency commit does not match pseudo-version')
+        normalized[name] = {'module': module, 'version': version, 'commit': commit}
+    return normalized
 
 
 def publication_draft_states(repository):
@@ -238,6 +263,7 @@ def validate_release(repository, release, tag):
     require(isinstance(release, dict), 'invalid release record')
     require(release.get('repository') == repository, 'release repository mismatch')
     require(release.get('tag') == tag, 'release tag mismatch')
+    validate_dependencies(release.get('dependencies'))
     source = release.get('sourceSHA')
     require(isinstance(source, str) and re.fullmatch(r'[0-9a-f]{40}', source),
             'invalid release source SHA')
@@ -291,6 +317,10 @@ def validate_evidence(document, reports):
             'triple acceptance releases missing')
     for repository in REPOSITORIES:
         validate_release(repository, releases.get(repository), tag)
+    dependencies = validate_dependencies(releases[REPOSITORIES[0]].get('dependencies'))
+    for repository in REPOSITORIES[1:]:
+        require(validate_dependencies(releases[repository].get('dependencies')) == dependencies,
+                'release library pins differ across repositories')
     report_files = document.get('reportFiles')
     require(isinstance(report_files, dict) and 'images.json' in report_files,
             'acceptance raw reports missing')
@@ -304,7 +334,11 @@ def validate_evidence(document, reports):
     require(isinstance(programs, dict) and set(programs) == set(PROGRAMS),
             'triple program identities missing')
     sdk_pin = document.get('sdkPin')
+    kits_pin = document.get('kitsPin')
     require(isinstance(sdk_pin, str) and bool(sdk_pin.strip()), 'sdk pin missing')
+    require(isinstance(kits_pin, str) and bool(kits_pin.strip()), 'kits pin missing')
+    require(sdk_pin == dependencies['sdk']['version'], 'sdk pin differs from release dependency')
+    require(kits_pin == dependencies['kits']['version'], 'kits pin differs from release dependency')
     packaged = document.get('packagedPrograms')
     require(isinstance(packaged, dict) and set(packaged) == set(PROGRAMS)
             and all(hash_valid(value) for value in packaged.values()),
@@ -319,7 +353,8 @@ def validate_evidence(document, reports):
                 and row.get('binaryVCSModified') is False
                 and row.get('platform') == 'linux/amd64'
                 and row.get('binarySHA256') == packaged[key]
-                and row.get('sdkPin') == sdk_pin,
+                and row.get('sdkPin') == sdk_pin
+                and row.get('kitsPin') == kits_pin,
                 'program evidence mismatch')
     checks = document.get('checks')
     require(isinstance(checks, list) and len(checks) == len(PROFILES)

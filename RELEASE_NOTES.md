@@ -16,7 +16,8 @@ Erasure, and static-endpoint distributed Erasure storage backends.
 - Admin APIs, Console backend support, and the canonical `openstor` server
   binary and container image.
 - Dependency pins use the recorded OpenStor SDK and OpenStor Kits module
-  versions.
+  pseudo-versions and tested commits; both libraries are internal and have no
+  independent release tags or artifacts.
 
 ## Compatibility and upgrade
 

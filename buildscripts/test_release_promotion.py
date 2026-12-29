@@ -15,6 +15,14 @@ OLDER = "RELEASE.2026-10-03T07-00-00Z"
 NEWER = "RELEASE.2026-10-05T07-00-00Z"
 SHA = "a" * 40
 DIGEST = "sha256:" + "b" * 64
+TESTED = {
+    "sdk": {"module": "github.com/openstor/openstor-sdk/v8",
+            "version": "v8.0.2-0.20261227005821-16355978ebdf",
+            "commit": "16355978ebdf6dc246b4b45ba6206b07b2634b2d"},
+    "kits": {"module": "github.com/openstor/openstor-kits",
+             "version": "v1.0.0",
+             "commit": "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f"},
+}
 
 
 def published(tag, **kwargs):
@@ -23,7 +31,9 @@ def published(tag, **kwargs):
 
 class PromotionTests(unittest.TestCase):
     def setUp(self):
-        self.manifest = {"schema_version": 1, "tag": TAG, "source_sha": SHA, "images": [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}]}
+        self.manifest = {"schema_version": 1, "tag": TAG, "source_sha": SHA,
+                         "tested_dependencies": TESTED,
+                         "images": [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}]}
 
     def plan(self, releases=None):
         return promotion.promotion_plan(TAG, self.manifest, releases if releases is not None else [[published(TAG)]], SHA, "openstor/openstor")

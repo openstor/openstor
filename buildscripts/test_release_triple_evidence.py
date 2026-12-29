@@ -13,6 +13,9 @@ SPEC.loader.exec_module(evidence)
 
 TAG = 'RELEASE.2026-12-28T08-34-26Z'
 SDK_PIN = 'v8.0.2-0.20261227005821-16355978ebdf'
+SDK_COMMIT = '16355978ebdf6dc246b4b45ba6206b07b2634b2d'
+KITS_PIN = 'v1.0.0'
+KITS_COMMIT = '7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f'
 SOURCES = {
     'openstor/dashboard': 'a' * 40,
     'openstor/openstor-cli': 'b' * 40,
@@ -183,12 +186,17 @@ def fixture():
     report_files = {name: digest(data) for name, data in encoded.items()}
     for row in checks:
         row['reportSHA256'] = report_files[row['report']]
+    dependencies = {
+        'sdk': {'module': evidence.SDK_MODULE, 'version': SDK_PIN, 'commit': SDK_COMMIT},
+        'kits': {'module': evidence.KITS_MODULE, 'version': KITS_PIN, 'commit': KITS_COMMIT},
+    }
     releases = {
         repository: {
             'repository': repository,
             'tag': TAG,
             'sourceSHA': SOURCES[repository],
             'assets': {'candidate-asset': '9' * 64},
+            'dependencies': copy.deepcopy(dependencies),
             'images': [{'repository': 'ghcr.io/' + repository, 'digest': DIGESTS[repository]}],
             'releaseID': index + 1,
             'releaseNotesSHA256': 'a' * 64,
@@ -204,6 +212,7 @@ def fixture():
             'platform': 'linux/amd64',
             'binarySHA256': HASHES[key],
             'sdkPin': SDK_PIN,
+            'kitsPin': KITS_PIN,
         }
         for key, repository in evidence.PROGRAMS.items()
     }
@@ -214,6 +223,7 @@ def fixture():
         'publishable': True,
         'tag': TAG,
         'sdkPin': SDK_PIN,
+        'kitsPin': KITS_PIN,
         'releases': releases,
         'programs': programs,
         'packagedPrograms': dict(HASHES),
@@ -263,7 +273,13 @@ class TripleEvidenceTests(unittest.TestCase):
             lambda d, r: r['images.json']['checks'].pop(),
             lambda d, r: r['images.json']['checks'][0].update(digest='sha256:' + '0' * 64),
             lambda d, r: d['programs']['cli'].update(sdkPin='v8.0.0'),
+            lambda d, r: d['programs']['cli'].update(kitsPin='v1.0.1'),
             lambda d, r: d.update(sdkPin='v8.0.0'),
+            lambda d, r: d.update(kitsPin='v1.0.1'),
+            lambda d, r: d['releases']['openstor/openstor'].pop('dependencies'),
+            lambda d, r: d['releases']['openstor/openstor']['dependencies']['sdk'].update(module='bad'),
+            lambda d, r: d['releases']['openstor/openstor']['dependencies']['kits'].update(commit='short'),
+            lambda d, r: d['releases']['openstor/openstor']['dependencies']['sdk'].update(commit='b' * 40),
             lambda d, r: d['releases']['openstor/openstor'].update(tag='RELEASE.2026-12-29T08-34-26Z'),
             lambda d, r: d['checks'][0].update(status='failed'),
             lambda d, r: d['checks'][0].update(reportSHA256='0' * 64),

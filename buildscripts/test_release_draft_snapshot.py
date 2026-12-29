@@ -73,6 +73,14 @@ def asset_fixture():
                 if name not in {'release-manifest.json', f'openstor-{TAG}-checksums.txt'}}
     programs['release-manifest.json'] = (json.dumps({
         'schema_version': 1, 'tag': TAG, 'source_sha': SOURCE_SHA,
+        'tested_dependencies': {
+            'sdk': {'module': 'github.com/openstor/openstor-sdk/v8',
+                    'version': 'v8.0.2-0.20261227005821-16355978ebdf',
+                    'commit': '16355978ebdf6dc246b4b45ba6206b07b2634b2d'},
+            'kits': {'module': 'github.com/openstor/openstor-kits',
+                     'version': 'v1.0.0',
+                     'commit': '7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f'},
+        },
         'images': [{'repository': 'ghcr.io/' + REPOSITORY,
                     'digest': 'sha256:' + 'a' * 64}],
     }, sort_keys=True) + '\n').encode()

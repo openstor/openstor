@@ -89,7 +89,7 @@ else:
         return [json.loads(line) for line in self.commands.read_text().splitlines()]
 
     def test_uses_verified_fork_source_and_manifest_pin(self):
-        for version in ("v8.0.0", "v8.8.9"):
+        for version in ("v8.0.0", "v8.8.9", "v8.0.2-0.20261227005821-16355978ebdf"):
             with self.subTest(version=version):
                 self.commands.unlink(missing_ok=True)
                 self.mod.write_text(f"module github.com/openstor/openstor/mint/run/core/openstor-sdk\n\ngo 1.27.1\n\nrequire {SDK} {version}\n")

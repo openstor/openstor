@@ -44,7 +44,11 @@ class ReleaseBuildTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.source = self.root / "source"
         self.source.mkdir()
-        (self.source / "go.mod").write_text("module releasefixture\n")
+        (self.source / "go.mod").write_text(
+            "module releasefixture\n\ngo 1.27.5\n\nrequire (\n"
+            "\tgithub.com/openstor/openstor-kits v1.0.0\n"
+            "\tgithub.com/openstor/openstor-sdk/v8 v8.0.2-0.20261227005821-16355978ebdf\n)\n"
+        )
         (self.source / "main.go").write_text("package main\nfunc main() {}\n")
         for args in (("init", "-q"), ("config", "user.email", "fixture@example.invalid"),
                      ("config", "user.name", "Release fixture"), ("add", "."),
@@ -86,7 +90,18 @@ class ReleaseBuildTests(unittest.TestCase):
         for name, digest in entries.items():
             self.assertEqual(hashlib.sha256((self.output / name).read_bytes()).hexdigest(), digest)
         manifest = json.loads((self.output / "release-manifest.json").read_text())
-        self.assertEqual(manifest, dict(schema_version=1, tag=TAG, source_sha=self.sha, images=[]))
+        self.assertEqual(manifest, {
+            "schema_version": 1, "tag": TAG, "source_sha": self.sha,
+            "tested_dependencies": {
+                "sdk": {"module": "github.com/openstor/openstor-sdk/v8",
+                        "version": "v8.0.2-0.20261227005821-16355978ebdf",
+                        "commit": "16355978ebdf6dc246b4b45ba6206b07b2634b2d"},
+                "kits": {"module": "github.com/openstor/openstor-kits",
+                         "version": "v1.0.0",
+                         "commit": "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f"},
+            },
+            "images": [],
+        })
         calls = self.calls()
         self.assertEqual(len(calls), 5)
         self.assertEqual(calls[0]["args"], ["run", "buildscripts/gen-ldflags.go", "2026-10-13T01:00:00Z"])
