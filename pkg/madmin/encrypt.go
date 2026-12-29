@@ -26,15 +26,17 @@ import (
 	"io"
 	"math"
 
-	"github.com/openstor/openstor/pkg/argon2"
 	"github.com/secure-io/sio-go"
 	"github.com/secure-io/sio-go/sioutil"
+	"golang.org/x/crypto/argon2"
 )
 
 var idKey func([]byte, []byte, []byte, []byte, uint32) []byte
 
 func init() {
-	idKey = argon2.NewIDKey(1, 64*1024, 4)
+	idKey = func(password, salt, secret, data []byte, keyLen uint32) []byte {
+		return argon2.IDKey(password, salt, 1, 64*1024, 4, keyLen)
+	}
 }
 
 // SetIDKeyForTesting overrides the package-level Argon2id key derivation
