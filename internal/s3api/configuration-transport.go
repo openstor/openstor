@@ -3,10 +3,11 @@
 package s3api
 
 import (
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"net/http"
 	"net/url"
 	"time"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"

@@ -2,13 +2,14 @@ package s3api
 
 import (
 	"context"
-	"github.com/openstor/openstor/internal/policyeval"
 	"io"
 	"net"
 	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/openstor/openstor/internal/policyeval"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"

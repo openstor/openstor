@@ -16,13 +16,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/dustin/go-humanize"
-	authz "github.com/openstor/openstor/internal/iamauthz"
 	"io"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/dustin/go-humanize"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
@@ -1435,6 +1436,7 @@ func (sys *Sys) CaptureNativeServiceParent(proof ServiceCreationProof, parent st
 	return proof, nil
 }
 
+// CreateNativeServiceAccount implements the exported API.
 func (sys *Sys) CreateNativeServiceAccount(ctx context.Context, proof ServiceCreationProof, groups []string, opts NewServiceAccountOpts, guard MutationGuard, callerArgs authz.Args) (auth.Credentials, error) {
 	var policyBuf []byte
 	if opts.SessionPolicy != nil {

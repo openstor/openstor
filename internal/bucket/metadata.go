@@ -508,8 +508,10 @@ func (s *Sys) LoadBucketMetadata(ctx context.Context, objectAPI types.ObjectLaye
 	return s.loadBucketMetadata(ctx, objectAPI, bucket)
 }
 
-func (b BucketMetadata) GetLifecycleConfig() *lifecycle.Lifecycle       { return b.lifecycleConfig }
-func (b BucketMetadata) GetVersioningConfig() *versioning.Versioning    { return b.versioningConfig }
-func (b BucketMetadata) GetNotificationConfig() *event.Config           { return b.notificationConfig }
+func (b BucketMetadata) GetLifecycleConfig() *lifecycle.Lifecycle    { return b.lifecycleConfig }
+func (b BucketMetadata) GetVersioningConfig() *versioning.Versioning { return b.versioningConfig }
+func (b BucketMetadata) GetNotificationConfig() *event.Config        { return b.notificationConfig }
+
+// GetBucketTargetsConfig implements the exported API.
 func (b BucketMetadata) GetBucketTargetsConfig() *admin.BucketTargets   { return b.bucketTargetConfig }
 func (b BucketMetadata) GetReplicationConfigValue() *replication.Config { return b.replicationConfig }

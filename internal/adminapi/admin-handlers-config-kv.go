@@ -21,11 +21,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/openstor/openstor/internal/s3api"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/openstor/openstor/internal/s3api"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"

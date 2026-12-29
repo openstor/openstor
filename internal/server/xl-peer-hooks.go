@@ -8,9 +8,10 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http"
+
 	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"github.com/openstor/openstor/internal/s3api"
-	"net/http"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/iam"

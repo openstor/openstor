@@ -9,8 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"github.com/openstor/openstor/internal/adminapi"
-	"github.com/openstor/openstor/pkg/ellipses"
 	"io"
 	"log"
 	"net"
@@ -24,6 +22,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/adminapi"
+	"github.com/openstor/openstor/pkg/ellipses"
 
 	"github.com/gofiber/fiber/v3"
 	openstorgo "github.com/openstor/openstor-sdk/v8"

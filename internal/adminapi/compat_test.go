@@ -6,8 +6,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
-	"github.com/openstor/openstor/internal/crypto"
 	"io"
 	"net/http"
 	"runtime/debug"
@@ -16,7 +14,14 @@ import (
 	"testing"
 	"time"
 
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
+	"github.com/openstor/openstor/internal/crypto"
+
 	"errors"
+	"log"
+	"net"
+	"net/url"
+
 	"github.com/gofiber/fiber/v3"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
@@ -47,9 +52,6 @@ import (
 	"github.com/openstor/openstor/pkg/s3/checksum"
 	"github.com/openstor/openstor/pkg/sys"
 	"github.com/valyala/fasthttp"
-	"log"
-	"net"
-	"net/url"
 )
 
 const (
@@ -97,7 +99,6 @@ var (
 	globalOpenStorHost        string
 	globalOpenStorAddr        string
 	globalOpenStorEndpoint    string
-	globalOpenStorAdminAddr   string
 	globalCLIContext          = struct{ StrictS3Compat bool }{StrictS3Compat: true}
 	globalConfigDir           = &ConfigDir{}
 	globalIsTLS               bool

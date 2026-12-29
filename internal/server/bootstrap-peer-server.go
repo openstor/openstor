@@ -21,13 +21,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/openstor/openstor/internal/s3api"
-	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
 	"net/url"
 	"runtime"
 	"time"
+
+	"github.com/openstor/openstor/internal/s3api"
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/rest"

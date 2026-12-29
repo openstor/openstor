@@ -24,16 +24,18 @@ package adminapi
 import (
 	"context"
 	"fmt"
-	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
-	"github.com/openstor/openstor/internal/healthconvert"
 	"net/http"
 	"strings"
+
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
+	"github.com/openstor/openstor/internal/healthconvert"
 
 	"github.com/openstor/openstor/pkg/smart"
 	diskhw "github.com/shirou/gopsutil/v3/disk"
 	"github.com/shirou/gopsutil/v3/host"
 )
 
+// GetLocalOsInfo implements the exported API.
 func (a *Handler) GetLocalOsInfo(ctx context.Context, r *http.Request) health.ServerOsInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
@@ -68,6 +70,7 @@ func (a *Handler) GetLocalOsInfo(ctx context.Context, r *http.Request) health.Se
 	return srvrOsInfo
 }
 
+// GetLocalDiskHwInfo implements the exported API.
 func (a *Handler) GetLocalDiskHwInfo(ctx context.Context, r *http.Request) health.ServerDiskHwInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {

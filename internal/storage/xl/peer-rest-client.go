@@ -22,8 +22,6 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
-	"github.com/openstor/openstor/internal/healthconvert"
 	"io"
 	"math"
 	"net"
@@ -35,6 +33,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
+	"github.com/openstor/openstor/internal/healthconvert"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 
@@ -639,6 +640,7 @@ func (client *PeerRESTClient) SignalService(sig int) error {
 	return nil
 }
 
+// BackgroundHealStatus implements the exported API.
 func (client *PeerRESTClient) BackgroundHealStatus() (admin.BgHealState, error) {
 	respBody, err := client.call(PeerRESTMethodBackgroundHealStatus, nil, nil, -1)
 	if err != nil {

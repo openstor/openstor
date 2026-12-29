@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/openstor/openstor/internal/iam"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/iam"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"

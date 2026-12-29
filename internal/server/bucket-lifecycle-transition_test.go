@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"

@@ -24,11 +24,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	authz "github.com/openstor/openstor/internal/iamauthz"
 	"math/rand"
 	"strings"
 	"sync"
 	"time"
+
+	authz "github.com/openstor/openstor/internal/iamauthz"
 
 	"github.com/openstor/openstor/internal/config/identity/openid"
 	"github.com/openstor/openstor/internal/logger"

@@ -19,12 +19,13 @@ package adminapi
 import (
 	"context"
 	"fmt"
-	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/openstor/openstor/internal/s3api"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/prometheus/client_golang/prometheus"

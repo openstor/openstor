@@ -22,14 +22,15 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
-	authz "github.com/openstor/openstor/internal/iamauthz"
-	notifypkg "github.com/openstor/openstor/internal/notify"
 	"io"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	authz "github.com/openstor/openstor/internal/iamauthz"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"

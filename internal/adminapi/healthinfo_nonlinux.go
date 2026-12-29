@@ -23,11 +23,10 @@ package adminapi
 
 import (
 	"context"
-	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"net/http"
 	"runtime"
 
-	"github.com/openstor/openstor-sdk/v8/pkg/admin"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 )
 
 func (a *Handler) GetLocalDiskHwInfo(_ context.Context, r *http.Request) health.ServerDiskHwInfo {

@@ -3,9 +3,10 @@ package iam
 
 import (
 	"encoding/json"
-	authz "github.com/openstor/openstor/internal/iamauthz"
 	"testing"
 	"time"
+
+	authz "github.com/openstor/openstor/internal/iamauthz"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"

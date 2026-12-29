@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"

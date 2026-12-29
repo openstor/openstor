@@ -23,8 +23,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
-	notifypkg "github.com/openstor/openstor/internal/notify"
 	"io"
 	"math"
 	"net/http"
@@ -33,6 +31,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"

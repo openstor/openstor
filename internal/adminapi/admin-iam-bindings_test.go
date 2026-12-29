@@ -6,11 +6,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/openstor/openstor/internal/iam"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+
+	"github.com/openstor/openstor/internal/iam"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )

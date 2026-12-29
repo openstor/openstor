@@ -5,11 +5,12 @@ package s3api
 import (
 	"context"
 	"fmt"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"

@@ -199,6 +199,7 @@ func (s3 *Handler) ProxyRequestByToken(ctx context.Context, w http.ResponseWrite
 	return s3.proxyRequestByToken(ctx, w, r, token)
 }
 
+// ParseBucketQuota implements the exported API.
 func (s3 *Handler) ParseBucketQuota(bucket string, data []byte) (*admin.BucketQuota, error) {
 	return s3.parseBucketQuota(bucket, data)
 }

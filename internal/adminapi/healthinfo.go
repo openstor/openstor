@@ -20,12 +20,13 @@ package adminapi
 import (
 	"context"
 	"fmt"
-	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
-	"github.com/openstor/openstor/internal/healthconvert"
 	"net/http"
 	"os"
 	"sync"
 	"syscall"
+
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
+	"github.com/openstor/openstor/internal/healthconvert"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/disk"
@@ -34,6 +35,7 @@ import (
 	"github.com/shirou/gopsutil/v3/process"
 )
 
+// GetLocalCPUInfo implements the exported API.
 func (a *Handler) GetLocalCPUInfo(ctx context.Context, r *http.Request) health.ServerCPUInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
@@ -64,6 +66,7 @@ func (a *Handler) GetLocalCPUInfo(ctx context.Context, r *http.Request) health.S
 
 }
 
+// GetLocalDrives implements the exported API.
 func (a *Handler) GetLocalDrives(ctx context.Context, parallel bool, endpointServerPools types.EndpointServerPools, r *http.Request) health.ServerDrivesInfo {
 	var drivesPerfInfo []health.DrivePerfInfo
 	var wg sync.WaitGroup
@@ -122,6 +125,7 @@ func (a *Handler) GetLocalDrives(ctx context.Context, parallel bool, endpointSer
 	}
 }
 
+// GetLocalMemInfo implements the exported API.
 func (a *Handler) GetLocalMemInfo(ctx context.Context, r *http.Request) health.ServerMemInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
@@ -151,6 +155,7 @@ func (a *Handler) GetLocalMemInfo(ctx context.Context, r *http.Request) health.S
 	}
 }
 
+// GetLocalProcInfo implements the exported API.
 func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) health.ServerProcInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {

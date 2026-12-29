@@ -5,12 +5,13 @@ package server
 import (
 	"context"
 	"errors"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"

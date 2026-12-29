@@ -18,8 +18,9 @@
 package adminapi
 
 import (
-	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
+
+	"github.com/openstor/openstor/internal/s3api"
 
 	"github.com/gofiber/fiber/v3"
 )

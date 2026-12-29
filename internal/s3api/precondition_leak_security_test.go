@@ -18,10 +18,11 @@ package s3api
 
 import (
 	"encoding/json"
-	"github.com/openstor/openstor/internal/policyeval"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/openstor/openstor/internal/policyeval"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"

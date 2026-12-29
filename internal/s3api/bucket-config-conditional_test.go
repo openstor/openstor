@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/openstor/openstor/internal/iam"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/iam"
 
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"

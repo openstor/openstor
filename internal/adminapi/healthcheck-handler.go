@@ -18,9 +18,10 @@ package adminapi
 
 import (
 	"context"
-	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
 	"strconv"
+
+	"github.com/openstor/openstor/internal/s3api"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"

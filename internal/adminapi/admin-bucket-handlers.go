@@ -19,9 +19,10 @@ package adminapi
 
 import (
 	"encoding/json"
-	"github.com/openstor/openstor/internal/s3api"
 	"io"
 	"net/http"
+
+	"github.com/openstor/openstor/internal/s3api"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"

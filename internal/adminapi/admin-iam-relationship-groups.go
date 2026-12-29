@@ -7,11 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/openstor/openstor/internal/s3api"
 
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"

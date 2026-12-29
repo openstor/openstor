@@ -5,13 +5,14 @@ package adminapi
 import (
 	"bytes"
 	"context"
-	"github.com/openstor/openstor/internal/iam"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/iam"
 )
 
 func TestConsoleIAMRelationshipGroupsSignedHandlerAndBodyValidation(t *testing.T) {

@@ -8,10 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	authz "github.com/openstor/openstor/internal/iamauthz"
-	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
 	"time"
+
+	authz "github.com/openstor/openstor/internal/iamauthz"
+	"github.com/openstor/openstor/internal/s3api"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"

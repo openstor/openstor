@@ -23,7 +23,6 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
-	authz "github.com/openstor/openstor/internal/iamauthz"
 	"io"
 	"mime"
 	"net/http"
@@ -31,6 +30,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	authz "github.com/openstor/openstor/internal/iamauthz"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"

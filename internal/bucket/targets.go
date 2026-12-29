@@ -312,6 +312,7 @@ func (sys *BucketTargetSys) RemoveTarget(ctx context.Context, bucket, arnStr str
 	return nil
 }
 
+// CloneBucketTarget implements the exported bucket target helper.
 func CloneBucketTarget(target admin.BucketTarget) admin.BucketTarget {
 	if target.Credentials != nil {
 		credentials := *target.Credentials
@@ -320,6 +321,7 @@ func CloneBucketTarget(target admin.BucketTarget) admin.BucketTarget {
 	return target
 }
 
+// PublicBucketTarget implements the exported bucket target helper.
 func PublicBucketTarget(target admin.BucketTarget) admin.BucketTarget {
 	result := CloneBucketTarget(target)
 	if result.Credentials != nil {
@@ -328,6 +330,7 @@ func PublicBucketTarget(target admin.BucketTarget) admin.BucketTarget {
 	return result
 }
 
+// TargetConfigured implements the exported bucket target helper.
 func TargetConfigured(meta BucketMetadata, target admin.BucketTarget) bool {
 	if target.Type == admin.ReplicationService {
 		return meta.replicationConfig != nil && meta.replicationConfig.RoleArn == target.Arn
@@ -581,6 +584,7 @@ func targetClientIdentity(t admin.BucketTarget) string {
 	return targetDestinationIdentity(t) + "\x00" + creds + fmt.Sprint(t.ReplicationSync, t.HealthCheckDuration)
 }
 
+// GenerateARN implements the exported bucket target helper.
 func GenerateARN(t *admin.BucketTarget) string {
 	if t == nil || !t.Type.IsValid() {
 		return ""

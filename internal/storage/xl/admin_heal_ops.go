@@ -769,6 +769,7 @@ func (h *HealSequence) healSequenceStart(objAPI types.ObjectLayer) {
 	}
 }
 
+// LogHeal implements the exported API.
 func (h *HealSequence) LogHeal(healType admin.HealItemType) {
 	h.mutex.Lock()
 	h.scannedItemsMap[healType]++

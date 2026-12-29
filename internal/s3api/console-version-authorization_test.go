@@ -5,12 +5,13 @@ package s3api
 import (
 	"bytes"
 	"context"
-	"github.com/openstor/openstor/internal/iam"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/openstor/openstor/internal/iam"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"

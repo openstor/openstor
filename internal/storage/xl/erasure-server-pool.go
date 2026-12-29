@@ -429,6 +429,7 @@ func (z *ErasureServerPools) Shutdown(ctx context.Context) error {
 	return nil
 }
 
+// BackendInfo implements the exported API.
 func (z *ErasureServerPools) BackendInfo() (b admin.BackendInfo) {
 	b.Type = admin.Erasure
 
@@ -507,6 +508,7 @@ func (z *ErasureServerPools) StorageInfo(ctx context.Context) (types.StorageInfo
 	return storageInfo, errs
 }
 
+// NSScanner implements the exported API.
 func (z *ErasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilter, updates chan<- admin.DataUsageInfo) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -1542,6 +1544,7 @@ func (z *ErasureServerPools) ListBuckets(ctx context.Context) (buckets []types.B
 	return buckets, nil
 }
 
+// HealFormat implements the exported API.
 func (z *ErasureServerPools) HealFormat(ctx context.Context, dryRun bool) (admin.HealResultItem, error) {
 	var err error
 	// Acquire lock on format.json
@@ -1583,6 +1586,7 @@ func (z *ErasureServerPools) HealFormat(ctx context.Context, dryRun bool) (admin
 	return r, nil
 }
 
+// HealBucket implements the exported API.
 func (z *ErasureServerPools) HealBucket(ctx context.Context, bucket string, opts admin.HealOpts) (admin.HealResultItem, error) {
 	var r = admin.HealResultItem{
 		Type:   admin.HealItemBucket,
@@ -1675,6 +1679,7 @@ func (z *ErasureServerPools) Walk(ctx context.Context, bucket, prefix string, re
 
 // HealObjectFn closure function heals the object.
 
+// HealObjects implements the exported API.
 func (z *ErasureServerPools) HealObjects(ctx context.Context, bucket, prefix string, _ admin.HealOpts, healObject types.HealObjectFn) error {
 	errCh := make(chan error)
 	ctx, cancel := context.WithCancel(ctx)
@@ -1774,6 +1779,7 @@ func (z *ErasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 	return <-errCh
 }
 
+// HealObject implements the exported API.
 func (z *ErasureServerPools) HealObject(ctx context.Context, bucket, object, versionID string, opts admin.HealOpts) (admin.HealResultItem, error) {
 	object = types.EncodeDirObject(object)
 

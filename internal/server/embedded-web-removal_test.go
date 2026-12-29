@@ -6,7 +6,6 @@
 package server
 
 import (
-	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	jwtgo "github.com/golang-jwt/jwt/v5"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"

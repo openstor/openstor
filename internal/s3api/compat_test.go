@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"github.com/openstor/openstor/internal/crypto"
 	"io"
 	"net"
 	"net/http"
@@ -18,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openstor/openstor/internal/crypto"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
@@ -81,7 +82,6 @@ var (
 	globalOpenStorHost                string
 	globalOpenStorAddr                string
 	globalOpenStorEndpoint            string
-	globalOpenStorAdminAddr           string
 	globalCLIContext                  = struct{ StrictS3Compat bool }{StrictS3Compat: true}
 	globalConfigDir                   = &ConfigDir{}
 	globalIsTLS                       bool

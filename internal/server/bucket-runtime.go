@@ -8,8 +8,9 @@ package server
 import (
 	"context"
 	"fmt"
-	notifypkg "github.com/openstor/openstor/internal/notify"
 	"net/http"
+
+	notifypkg "github.com/openstor/openstor/internal/notify"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"

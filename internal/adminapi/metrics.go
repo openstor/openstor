@@ -18,11 +18,12 @@
 package adminapi
 
 import (
-	"github.com/openstor/openstor/internal/s3api"
-	"github.com/openstor/openstor/internal/storage/types"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/openstor/openstor/internal/s3api"
+	"github.com/openstor/openstor/internal/storage/types"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/prometheus/client_golang/prometheus"

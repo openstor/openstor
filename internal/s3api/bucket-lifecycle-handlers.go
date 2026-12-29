@@ -20,8 +20,9 @@ package s3api
 import (
 	"bytes"
 	"encoding/xml"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"net/http"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/policy"

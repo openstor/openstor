@@ -7,13 +7,14 @@ package s3api
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"time"
+
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/pkg/bucket/policy"
-	"io"
-	"net/http"
-	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
@@ -47,9 +48,6 @@ func (s3 *Handler) parseBucketQuota(bucket string, data []byte) (*admin.BucketQu
 }
 func (s3 *Handler) enforceBucketQuota(ctx context.Context, bucket string, size int64) error {
 	return s3.Bucket.EnforceBucketQuota(ctx, bucket, size)
-}
-func (s3 *Handler) enforceFIFOQuotaBucket(ctx context.Context, api types.ObjectLayer, bucket string, bui admin.BucketUsageInfo) {
-	s3.Bucket.EnforceFIFOQuotaBucket(ctx, api, bucket, bui)
 }
 func (s3 *Handler) enforceRetentionForDeletion(ctx context.Context, oi types.ObjectInfo) bool {
 	return s3.Bucket.EnforceRetentionForDeletion(ctx, oi)
@@ -154,14 +152,8 @@ func (s3 *Handler) initBackgroundExpiryLegacy() {}
 func (s3 *Handler) bucketConfigRevision(file string, data []byte) string {
 	return bucketpkg.ConfigRevision(file, data)
 }
-func (s3 *Handler) freshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucketName string) (bucketpkg.BucketMetadata, *admin.BucketTargets, error) {
-	return s3.Bucket.FreshBucketTargets(ctx, obj, bucketName)
-}
 func (s3 *Handler) pinLifecycleTarget(ctx context.Context, obj types.ObjectLayer, bucketName string, oi types.ObjectInfo, ref *types.TransitionedObject) error {
 	return s3.Bucket.PinLifecycleTarget(ctx, obj, bucketName, oi, ref)
-}
-func (s3 *Handler) readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucketName string, targets *admin.BucketTargets) (bucketpkg.LifecycleTargetRegistry, bool, error) {
-	return bucketpkg.ReadLifecycleTargetRegistry(ctx, obj, bucketName, targets)
 }
 func (s3 *Handler) saveLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucketName string, registry bucketpkg.LifecycleTargetRegistry) error {
 	return bucketpkg.SaveLifecycleTargetRegistry(ctx, obj, bucketName, registry)
@@ -175,17 +167,9 @@ func (s3 *Handler) lifecycleTargetReferenced(ctx context.Context, obj types.Obje
 func (s3 *Handler) lifecycleTargetMutationContext(ctx context.Context, obj types.ObjectLayer, bucketName string) (context.Context, func(), error) {
 	return bucketpkg.LifecycleTargetMutationContext(ctx, obj, bucketName)
 }
-func (s3 *Handler) generateARN(t *admin.BucketTarget) string { return bucketpkg.GenerateARN(t) }
-func (s3 *Handler) cloneBucketTarget(t admin.BucketTarget) admin.BucketTarget {
-	return bucketpkg.CloneBucketTarget(t)
-}
 func (s3 *Handler) publicBucketTarget(t admin.BucketTarget) admin.BucketTarget {
 	return bucketpkg.PublicBucketTarget(t)
 }
-func (s3 *Handler) parseBucketTargetConfig(bucketName string, cdata, cmetadata []byte) (*admin.BucketTargets, error) {
-	return bucketpkg.ParseBucketTargetConfig(s3.kms(), bucketName, cdata, cmetadata)
-}
-
 func (s3 *Handler) putTransitionOpts(oi types.ObjectInfo) (openstorgo.PutObjectOptions, error) {
 	return bucketpkg.PutTransitionOpts(oi)
 }
@@ -201,15 +185,22 @@ func (s3 *Handler) BucketAccessPolicyToPolicy(p *openstorgopolicy.BucketAccessPo
 	return bucketpkg.BucketAccessPolicyToPolicy(p)
 }
 
+// GetTotalCapacity implements the exported API.
 func (s3 *Handler) GetTotalCapacity(diskInfo []admin.Disk) uint64 {
 	return notifypkg.GetTotalCapacity(diskInfo)
 }
+
+// GetTotalUsableCapacity implements the exported API.
 func (s3 *Handler) GetTotalUsableCapacity(diskInfo []admin.Disk, s types.StorageInfo) float64 {
 	return notifypkg.GetTotalUsableCapacity(diskInfo, s)
 }
+
+// GetTotalCapacityFree implements the exported API.
 func (s3 *Handler) GetTotalCapacityFree(diskInfo []admin.Disk) uint64 {
 	return notifypkg.GetTotalCapacityFree(diskInfo)
 }
+
+// GetTotalUsableCapacityFree implements the exported API.
 func (s3 *Handler) GetTotalUsableCapacityFree(diskInfo []admin.Disk, s types.StorageInfo) float64 {
 	return notifypkg.GetTotalUsableCapacityFree(diskInfo, s)
 }

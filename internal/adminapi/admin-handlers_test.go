@@ -21,7 +21,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/openstor/openstor/internal/storage/xl"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +28,8 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+
+	"github.com/openstor/openstor/internal/storage/xl"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"

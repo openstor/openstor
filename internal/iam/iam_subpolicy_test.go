@@ -11,9 +11,10 @@
 package iam
 
 import (
-	authz "github.com/openstor/openstor/internal/iamauthz"
 	"strings"
 	"testing"
+
+	authz "github.com/openstor/openstor/internal/iamauthz"
 
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 )

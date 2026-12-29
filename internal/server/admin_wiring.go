@@ -7,10 +7,11 @@ package server
 
 import (
 	"context"
-	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"io"
 	"net/http"
 	"time"
+
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/adminapi"
@@ -131,6 +132,7 @@ func (rt *App) Current() config.Config {
 	return rt.serverConfig
 }
 
+// ListHistory implements the exported API.
 func (rt *App) ListHistory(ctx context.Context, objAPI types.ObjectLayer, withData bool, count int) ([]admin.ConfigHistoryEntry, error) {
 	return rt.listServerConfigHistory(ctx, objAPI, withData, count)
 }
@@ -187,6 +189,7 @@ func (rt *App) Launch(ctx context.Context, req adminapi.HealRequest, objAPI type
 	return rt.launchNewHealSequence(nh, objAPI)
 }
 
+// BackgroundStatus implements the exported API.
 func (rt *App) BackgroundStatus(ctx context.Context, objAPI types.ObjectLayer) (admin.BgHealState, bool) {
 	return rt.cmdGetBackgroundHealStatus(ctx, objAPI)
 }
@@ -205,6 +208,7 @@ func (rt *App) BackgroundSequence(token string) (adminapi.HealSequenceMetrics, b
 
 // ---- adminapi.XLBridge ----
 
+// LoadDataUsage implements the exported API.
 func (rt *App) LoadDataUsage(ctx context.Context, objAPI types.ObjectLayer) (admin.DataUsageInfo, error) {
 	return rt.cmdXLRuntime().LoadDataUsageFromBackend(ctx, objAPI)
 }

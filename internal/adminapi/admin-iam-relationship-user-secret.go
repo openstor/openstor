@@ -8,10 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/openstor/openstor/internal/s3api"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"

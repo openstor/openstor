@@ -8,12 +8,13 @@ package server
 import (
 	"context"
 	"errors"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
-	notifypkg "github.com/openstor/openstor/internal/notify"
 	"os"
 	"path"
 	"strings"
 	"time"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	notifypkg "github.com/openstor/openstor/internal/notify"
 
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"

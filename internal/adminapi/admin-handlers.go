@@ -23,8 +23,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
-	"github.com/openstor/openstor/internal/s3api"
 	"io"
 	"math/rand"
 	"net/http"
@@ -34,6 +32,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
+	"github.com/openstor/openstor/internal/s3api"
 
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"

@@ -6,8 +6,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"testing"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/replication"

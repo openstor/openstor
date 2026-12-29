@@ -22,6 +22,12 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"github.com/openstor/openstor/internal/metacache"
@@ -29,11 +35,6 @@ import (
 	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/tinylib/msgp/msgp"
-	"io"
-	"net/http"
-	"strconv"
-	"strings"
-	"time"
 )
 
 // PeerRESTServer abstracts a node over the network.

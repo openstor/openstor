@@ -19,9 +19,10 @@ package s3api
 
 import (
 	"encoding/xml"
-	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"io"
 	"net/http"
+
+	bucketpkg "github.com/openstor/openstor/internal/bucket"
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor/pkg/bucket/policy"

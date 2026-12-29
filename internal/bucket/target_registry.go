@@ -141,6 +141,7 @@ func SaveLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 	return types.SaveConfig(ctx, obj, LifecycleRegistryKey(bucket), data)
 }
 
+// FreshBucketTargets implements the exported API.
 func (s *Sys) FreshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucket string) (BucketMetadata, *admin.BucketTargets, error) {
 	meta, err := s.loadBucketMetadata(ctx, obj, bucket)
 	if err != nil {

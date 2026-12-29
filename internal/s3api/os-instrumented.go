@@ -17,12 +17,13 @@
 package s3api
 
 import (
-	"github.com/openstor/openstor-sdk/v8/pkg/admin"
-	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/disk"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/disk"
 )
 
 //go:generate stringer -type=osMetric -trimprefix=osMetric $GOFILE

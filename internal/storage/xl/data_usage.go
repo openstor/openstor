@@ -54,6 +54,7 @@ func (rt *Runtime) StoreDataUsageInBackend(ctx context.Context, objAPI types.Obj
 	}
 }
 
+// LoadDataUsageFromBackend implements the exported API.
 func (rt *Runtime) LoadDataUsageFromBackend(ctx context.Context, objAPI types.ObjectLayer) (admin.DataUsageInfo, error) {
 	r, err := objAPI.GetObjectNInfo(ctx, types.DataUsageBucket, dataUsageObjName, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {

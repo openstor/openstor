@@ -17,9 +17,10 @@ import (
 	"strings"
 	"testing"
 
+	"time"
+
 	jwtgo "github.com/golang-jwt/jwt/v5"
 	jwtreq "github.com/golang-jwt/jwt/v5/request"
-	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	xjwt "github.com/openstor/openstor/internal/jwt"
