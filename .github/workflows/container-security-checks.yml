@@ -48,7 +48,7 @@ jobs:
           docker compose -f docker-compose.secure.yml config --quiet
       - name: Boot the actual secure Compose profile and check both listeners
         env:
-          OPENSTOR_IMAGE: openstor-secure-smoke:local
+          OPENSTOR_IMAGE: localhost/openstor-secure-smoke:local
           OPENSTOR_ROOT_USER: test-only-admin
           OPENSTOR_UID: '10001'
           OPENSTOR_GID: '10001'

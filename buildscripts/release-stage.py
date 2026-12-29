@@ -90,19 +90,13 @@ def inventory(directory, repository, tag, require_images=True):
                     f'openstor-cli-{tag}-' + r['target'].replace('/', '-') + ('.zip' if r['target'].startswith('windows/') else '.tar.gz')
                     for r in rows), 'archive manifest mismatch')
     images = manifest.get('images', [])
-    require(isinstance(images, list) and len(images) <= 2 and (not require_images or images), 'candidate image identity missing')
-    seen = set()
-    for row in images:
-        name, digest = row.get('repository'), row.get('digest')
-        require(isinstance(name, str) and (name == 'ghcr.io/' + repository or
-                re.fullmatch(r'[a-z0-9][a-z0-9_-]*/' + repository.split('/')[1], name)) and
-                name not in seen and isinstance(digest, str) and re.fullmatch(r'sha256:[0-9a-f]{64}', digest), 'invalid candidate image')
-        seen.add(name)
-    require(not require_images or 'ghcr.io/' + repository in seen, 'primary image identity missing')
+    require(isinstance(images, list) and (len(images) == 1 or (not require_images and not images)),
+            'candidate image identity must contain exactly one GHCR image')
     if images:
-        require(images[0]['repository'] == 'ghcr.io/' + repository and
-                all(row['digest'] == images[0]['digest'] for row in images),
-                'registry mirror differs from the exercised primary image')
+        row = images[0]
+        require(isinstance(row, dict), 'invalid candidate image')
+        name, digest = row.get('repository'), row.get('digest')
+        require(name == 'ghcr.io/' + repository and isinstance(digest, str) and re.fullmatch(r'sha256:[0-9a-f]{64}', digest), 'invalid candidate image')
     return {'repository': repository, 'tag': tag, 'sourceSHA': source, 'assets': actual, 'images': images}
 
 
@@ -184,9 +178,8 @@ def snapshot(repository, tag, destination, draft=True):
 
 def verify_images(release):
     images = release.get('images', [])
-    require(images and all(row.get('digest') == images[0].get('digest') for row in images),
-            'registry mirror differs from the exercised primary image')
-    for row in release['images']:
+    require(len(images) == 1, 'candidate must contain exactly one GHCR image')
+    for row in images:
         actual = json.loads(command(['docker', 'buildx', 'imagetools', 'inspect',
                                     row['repository'] + ':' + release['tag'], '--format', '{{json .Manifest}}']))
         require(actual.get('digest') == row['digest'], 'candidate image version tag changed')
@@ -264,8 +257,7 @@ def validate_evidence(document, directory, validator=None):
             validator.validate_integration(child, row['name'], programs)
     for release in releases.values():
         images = release.get('images', [])
-        require(images and all(row.get('digest') == images[0].get('digest') for row in images),
-                'registry mirror differs from the exercised primary image')
+        require(len(images) == 1, 'candidate must contain exactly one GHCR image')
     images = json.loads((Path(directory) / 'images.json').read_text())
     require(images.get('passed') is True and images.get('mode') == 'registry-digest', 'registry image acceptance missing')
     rows = images.get('checks', [])

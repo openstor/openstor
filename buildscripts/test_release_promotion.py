@@ -25,8 +25,8 @@ class PromotionTests(unittest.TestCase):
     def setUp(self):
         self.manifest = {"schema_version": 1, "tag": TAG, "source_sha": SHA, "images": [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}]}
 
-    def plan(self, releases=None, **kwargs):
-        return promotion.promotion_plan(TAG, self.manifest, releases if releases is not None else [[published(TAG)]], SHA, "openstor/openstor", **kwargs)
+    def plan(self, releases=None):
+        return promotion.promotion_plan(TAG, self.manifest, releases if releases is not None else [[published(TAG)]], SHA, "openstor/openstor")
 
     def test_newest_release_promotes(self):
         self.assertTrue(self.plan([[published(OLDER), published(TAG)]])["promote"])
@@ -73,16 +73,13 @@ class PromotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected"):
             self.plan()
 
-    def test_duplicate_repository_is_rejected(self):
+    def test_multiple_or_dockerhub_images_are_rejected(self):
         self.manifest["images"].append(dict(self.manifest["images"][0]))
-        with self.assertRaisesRegex(ValueError, "duplicate"):
+        with self.assertRaisesRegex(ValueError, "exactly one GHCR image"):
             self.plan()
-
-    def test_dockerhub_requires_configured_identity(self):
-        self.manifest["images"].append({"repository": "openstor/openstor", "digest": DIGEST})
-        with self.assertRaises(ValueError):
+        self.manifest["images"] = [{"repository": "openstor/openstor", "digest": DIGEST}]
+        with self.assertRaisesRegex(ValueError, "unexpected"):
             self.plan()
-        self.assertTrue(self.plan(dockerhub_user="openstor")["has_dockerhub"])
 
     def test_invalid_tags(self):
         for value in ("main", "v1.2.3", TAG + "\n", "RELEASE.2026-02-29T00-00-00Z", "RELEASE.$(touch injected)"):

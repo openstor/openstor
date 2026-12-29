@@ -6,7 +6,7 @@ GOARCH := $(shell go env GOARCH)
 GOOS := $(shell go env GOOS)
 
 VERSION ?= $(shell git describe --tags)
-TAG ?= "openstor/openstor:$(VERSION)"
+TAG ?= "ghcr.io/openstor/openstor:$(VERSION)"
 
 # Versions of code generation / lint tools.
 # IMPORTANT: keep MSGP_VERSION in sync with the github.com/tinylib/msgp version
@@ -75,7 +75,7 @@ build: checks
 hotfix-vars:
 	$(eval LDFLAGS := $(shell OPENSTOR_RELEASE="RELEASE" OPENSTOR_HOTFIX="hotfix.$(shell git rev-parse --short HEAD)" go run buildscripts/gen-ldflags.go $(shell git describe --tags --abbrev=0 | \
     sed 's#RELEASE\.\([0-9]\+\)-\([0-9]\+\)-\([0-9]\+\)T\([0-9]\+\)-\([0-9]\+\)-\([0-9]\+\)Z#\1-\2-\3T\4:\5:\6Z#')))
-	$(eval TAG := "openstor/openstor:$(shell git describe --tags --abbrev=0).hotfix.$(shell git rev-parse --short HEAD)")
+	$(eval TAG := "ghcr.io/openstor/openstor:$(shell git describe --tags --abbrev=0).hotfix.$(shell git rev-parse --short HEAD)")
 hotfix: hotfix-vars install
 
 docker-hotfix: hotfix checks

@@ -34,7 +34,7 @@ docker run --rm \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
   -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   -v /mnt/data:/data \
-  openstor/openstor:latest server --console-address ":9001" /data
+  ghcr.io/openstor/openstor:latest server --console-address ":9001" /data
 ```
 
 Port `9000` serves the S3 API and port `9001` serves the Admin API in split-listener mode. The S3 API accepts AWS SigV4 only.
@@ -43,7 +43,7 @@ Port `9000` serves the S3 API and port `9001` serves the Admin API in split-list
 
 ### Docker
 
-The server container image is published as `openstor/openstor` and `ghcr.io/openstor/openstor`.
+The server container image is published as `ghcr.io/openstor/openstor`.
 
 ```sh
 docker pull ghcr.io/openstor/openstor:latest
@@ -56,7 +56,7 @@ docker run --rm \
   -p 127.0.0.1:9000:9000 \
   -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   -v /mnt/data:/data \
-  openstor/openstor:latest server /data
+  ghcr.io/openstor/openstor:latest server /data
 ```
 
 Set `OPENSTOR_ROOT_USER` and `OPENSTOR_ROOT_PASSWORD` from your saved deployment credentials before starting. For secret files, a non-root Compose profile, and container security details, see [Docker security](./README_DOCKER_SECURITY.md).

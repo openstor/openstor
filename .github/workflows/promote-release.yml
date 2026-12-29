@@ -25,8 +25,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ inputs.tag }}
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,14 +44,8 @@ jobs:
           python3 buildscripts/release-promotion.py "$RELEASE_TAG" \
             --manifest "$manifest_dir/release-manifest.json" \
             --published "$RUNNER_TEMP/published-releases.json" \
-            --source-sha "$source_sha" --repository "$GITHUB_REPOSITORY" \
-            --dockerhub-user "$DOCKERHUB_USERNAME" > "$RUNNER_TEMP/promotion-plan.json"
+            --source-sha "$source_sha" --repository "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/promotion-plan.json"
           echo "promote=$(jq -r .promote "$RUNNER_TEMP/promotion-plan.json")" >> "$GITHUB_OUTPUT"
-          if jq -e '.has_dockerhub and .promote' "$RUNNER_TEMP/promotion-plan.json" >/dev/null; then
-            test -n "$DOCKERHUB_USERNAME" && test -n "$DOCKERHUB_TOKEN" || {
-              echo '::error::Docker Hub credentials are required for this release.'; exit 1;
-            }
-          fi
           jq -r .reason "$RUNNER_TEMP/promotion-plan.json" >> "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.plan.outputs.promote == 'true'
@@ -64,12 +56,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Login to Docker Hub
-        if: steps.plan.outputs.promote == 'true' && env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN }}
       - name: Verify all immutable version tags before changing any aliases
         if: steps.plan.outputs.promote == 'true'
         run: |

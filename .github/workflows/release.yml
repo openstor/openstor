@@ -101,12 +101,6 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.image.outputs.digest }}
-      # Repository names can contain DOCKERHUB_USERNAME and be dropped as secrets.
-      # Keep names within this job; pass only the successful build's selection.
-      dockerhub_published: ${{ steps.tags.outputs.dockerhub_published }}
-    env:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,12 +131,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Login to Docker Hub
-        if: ${{ env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != '' }}
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN }}
       - name: Compute immutable image tags
         id: tags
         env:
@@ -152,16 +140,9 @@ jobs:
           GHCR_REPO="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
           TAGS="${GHCR_REPO}:${RELEASE_TAG}"
           echo "ghcr_repository=$GHCR_REPO" >> "$GITHUB_OUTPUT"
-          dockerhub_published=false
-          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            DH_REPO="openstor/openstor"
-            TAGS="${TAGS},${DH_REPO}:${RELEASE_TAG}"
-            dockerhub_published=true
-          fi
           IFS=',' read -ra references <<< "$TAGS"
           bash buildscripts/check-new-image-tags.sh "${references[@]}"
           echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
-          echo "dockerhub_published=$dockerhub_published" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: image
         with:
@@ -217,16 +198,13 @@ jobs:
       - name: Verify release assets and record immutable image identities
         env:
           IMAGE_DIGEST: ${{ needs.docker.outputs.digest }}
-          DOCKERHUB_PUBLISHED: ${{ needs.docker.outputs.dockerhub_published }}
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c "openstor-${RELEASE_TAG}-checksums.txt")
           python3 buildscripts/release-promotion.py "$RELEASE_TAG" \
             --write-manifest dist/release-manifest.json \
             --source-sha "$RELEASE_SHA" --repository "$GITHUB_REPOSITORY" \
-            --digest "$IMAGE_DIGEST" --dockerhub-published "$DOCKERHUB_PUBLISHED" \
-            --dockerhub-user "$DOCKERHUB_USERNAME"
+            --digest "$IMAGE_DIGEST"
           # The new candidate checksum binds the actual manifest, not its local placeholder.
           (cd dist && sha256sum \
             openstor-linux-amd64 openstor-linux-arm64 \

@@ -40,8 +40,7 @@ def step_script(name):
 
 class ManifestTests(unittest.TestCase):
     def build(self, **kwargs):
-        args = dict(tag=TAG, source_sha=SHA, repository="openstor/openstor",
-                    digest=DIGEST, dockerhub_published="false", dockerhub_user="")
+        args = dict(tag=TAG, source_sha=SHA, repository="openstor/openstor", digest=DIGEST)
         args.update(kwargs)
         return promotion.build_manifest(**args)
 
@@ -51,30 +50,10 @@ class ManifestTests(unittest.TestCase):
             "images": [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}],
         })
 
-    def test_same_username_as_owner_records_both_registries(self):
-        manifest = self.build(dockerhub_published="true", dockerhub_user="openstor")
+    def test_repository_is_lowercase_ghcr_identity(self):
+        manifest = self.build(repository="GitHub-Owner/OpenStor")
         self.assertEqual([image["repository"] for image in manifest["images"]],
-                         ["ghcr.io/openstor/openstor", "openstor/openstor"])
-        self.assertTrue(all(image["digest"] == DIGEST for image in manifest["images"]))
-
-    def test_dockerhub_identity_is_not_assumed_to_be_the_github_owner(self):
-        manifest = self.build(repository="GitHub-Owner/OpenStor",
-                              dockerhub_published="true", dockerhub_user="docker-owner")
-        self.assertEqual([image["repository"] for image in manifest["images"]],
-                         ["ghcr.io/github-owner/openstor", "openstor/openstor"])
-
-    def test_configured_username_without_a_push_does_not_add_dockerhub(self):
-        self.assertEqual(len(self.build(dockerhub_user="openstor")["images"]), 1)
-
-    def test_missing_or_invalid_publication_status_fails_closed(self):
-        for value in (None, "", "TRUE", "0", True, False, "false\n"):
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "publication status"):
-                self.build(dockerhub_published=value)
-
-    def test_published_dockerhub_requires_a_valid_local_identity(self):
-        for value in ("", "SoulTeary", "owner/other", " owner", "owner\n", "***", None):
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Docker Hub username"):
-                self.build(dockerhub_published="true", dockerhub_user=value)
+                         ["ghcr.io/github-owner/openstor"])
 
     def test_missing_or_malformed_build_digest_is_rejected(self):
         for value in (None, "", "latest", "sha256:abc", DIGEST + "\n", "sha256:" + "z" * 64):
@@ -92,17 +71,15 @@ class ManifestTests(unittest.TestCase):
                     self.build(**{key: value})
 
     def test_generated_manifests_pass_unchanged_promotion_policy(self):
-        for status, user in (("false", ""), ("true", "openstor"), ("true", "docker-owner")):
-            with self.subTest(status=status, user=user):
-                manifest = self.build(dockerhub_published=status, dockerhub_user=user)
-                before = copy.deepcopy(manifest)
-                plan = promotion.promotion_plan(
-                    TAG, manifest, [[dict(tag_name=TAG, draft=False, prerelease=False)]],
-                    SHA, "openstor/openstor", user,
-                )
-                self.assertTrue(plan["promote"])
-                self.assertEqual(plan["has_dockerhub"], status == "true")
-                self.assertEqual(manifest, before)
+        manifest = self.build()
+        before = copy.deepcopy(manifest)
+        plan = promotion.promotion_plan(
+            TAG, manifest, [[dict(tag_name=TAG, draft=False, prerelease=False)]],
+            SHA, "openstor/openstor",
+        )
+        self.assertTrue(plan["promote"])
+        self.assertEqual(plan["images"], manifest["images"])
+        self.assertEqual(manifest, before)
 
     def test_empty_or_masked_legacy_repository_is_still_rejected(self):
         for value in ("", "ghcr.io/***/openstor", None):
@@ -115,8 +92,7 @@ class ManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "release-manifest.json"
             command = [sys.executable, str(SCRIPT), TAG, "--write-manifest", str(output),
-                       "--source-sha", SHA, "--repository", "openstor/openstor",
-                       "--dockerhub-published", "false", "--digest"]
+                       "--source-sha", SHA, "--repository", "openstor/openstor", "--digest"]
             result = subprocess.run(command + [DIGEST], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(output.read_text()), self.build())
@@ -156,10 +132,7 @@ class WorkflowManifestTests(unittest.TestCase):
         self.output = self.root / "outputs"
         self.env = dict(os.environ, GITHUB_REPOSITORY="openstor/openstor",
                         RELEASE_TAG=TAG, RELEASE_SHA=SHA, IMAGE_DIGEST=DIGEST,
-                        DOCKERHUB_USERNAME="openstor", DOCKERHUB_TOKEN="offline-fixture-token",
-                        GITHUB_OUTPUT=str(self.output), MOCK_REFERENCES=str(self.root / "references"),
-                        # Simulate both legacy cross-job outputs being omitted.
-                        GHCR_REPOSITORY="", DOCKERHUB_REPOSITORY="")
+                        GITHUB_OUTPUT=str(self.output), MOCK_REFERENCES=str(self.root / "references"))
 
     def run_step(self, name):
         return subprocess.run(["bash", "-e", "-c", step_script(name)], cwd=self.root,
@@ -173,45 +146,27 @@ class WorkflowManifestTests(unittest.TestCase):
     def write_manifest(self):
         return self.run_step("Verify release assets and record immutable image identities")
 
-    def test_secret_overlap_does_not_drop_either_repository(self):
-        for user in ("openstor", "docker-owner"):
-            with self.subTest(user=user):
-                self.env["DOCKERHUB_USERNAME"] = user
-                outputs = self.select_tags()
-                self.env["DOCKERHUB_PUBLISHED"] = outputs["dockerhub_published"]
-                result = self.write_manifest()
-                self.assertEqual(result.returncode, 0, result.stderr)
-                manifest = json.loads((self.root / "dist/release-manifest.json").read_text())
-                expected = ["ghcr.io/openstor/openstor", "openstor/openstor"]
-                self.assertEqual([item["repository"] for item in manifest["images"]], expected)
-                self.assertEqual((self.root / "references").read_text().splitlines(),
-                                 [name + ":" + TAG for name in expected])
-                self.assertEqual(outputs["tags"], ",".join(name + ":" + TAG for name in expected))
-
-    def test_optional_dockerhub_tracks_actual_build_selection(self):
-        for user, token in (("", ""), ("openstor", ""), ("", "offline-fixture-token")):
-            with self.subTest(user=user, token_present=bool(token)):
-                self.env.update(DOCKERHUB_USERNAME=user, DOCKERHUB_TOKEN=token)
-                outputs = self.select_tags()
-                self.assertEqual(outputs["dockerhub_published"], "false")
-                self.env["DOCKERHUB_PUBLISHED"] = outputs["dockerhub_published"]
-                result = self.write_manifest()
-                self.assertEqual(result.returncode, 0, result.stderr)
-                manifest = json.loads((self.root / "dist/release-manifest.json").read_text())
-                self.assertEqual(manifest["images"],
-                                 [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}])
+    def test_tags_and_manifest_are_ghcr_only(self):
+        outputs = self.select_tags()
+        expected = "ghcr.io/openstor/openstor:" + TAG
+        self.assertEqual(outputs["tags"], expected)
+        self.assertEqual(outputs["ghcr_repository"], "ghcr.io/openstor/openstor")
+        self.assertEqual((self.root / "references").read_text().splitlines(), [expected])
+        self.assertNotIn("dockerhub_published", outputs)
+        result = self.write_manifest()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads((self.root / "dist/release-manifest.json").read_text())
+        self.assertEqual(manifest["images"],
+                         [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}])
 
     def test_missing_build_outputs_abort_before_an_asset_is_created(self):
-        for key in ("DOCKERHUB_PUBLISHED", "IMAGE_DIGEST"):
-            with self.subTest(key=key):
-                self.env.update(DOCKERHUB_PUBLISHED="true", IMAGE_DIGEST=DIGEST)
-                self.env[key] = ""
-                result = self.write_manifest()
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse((self.root / "dist/release-manifest.json").exists())
+        self.env["IMAGE_DIGEST"] = ""
+        result = self.write_manifest()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "dist/release-manifest.json").exists())
 
-    def test_candidate_checksum_binds_all_six_binaries_and_the_final_manifest(self):
-        self.env["DOCKERHUB_PUBLISHED"] = "false"
+    def test_candidate_checksum_binds_all_binaries_and_the_final_manifest(self):
+        self.select_tags()
         result = self.write_manifest()
         self.assertEqual(result.returncode, 0, result.stderr)
         dist = self.root / "dist"
@@ -229,16 +184,12 @@ class WorkflowManifestTests(unittest.TestCase):
     def test_cross_job_wiring_does_not_transport_repository_names(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         docker = re.search(r"(?ms)^  docker:\n(.*?)(?=^  [\w-]+:\n)", workflow)[1]
-        outputs = re.search(r"(?ms)^    outputs:\n(.*?)(?=^    env:\n)", docker)[1]
+        outputs = re.search(r"(?ms)^    outputs:\n(.*?)(?=^    steps:\n)", docker)[1]
         self.assertNotIn("ghcr_repository:", outputs)
-        self.assertNotIn("dockerhub_repository:", outputs)
+        self.assertNotIn("dockerhub", workflow.lower())
         self.assertIn("digest: ${{ steps.image.outputs.digest }}", outputs)
-        self.assertIn("dockerhub_published: ${{ steps.tags.outputs.dockerhub_published }}", outputs)
         self.assertNotIn("needs.docker.outputs.ghcr_repository", workflow)
-        self.assertNotIn("needs.docker.outputs.dockerhub_repository", workflow)
-        self.assertIn("DOCKERHUB_PUBLISHED: ${{ needs.docker.outputs.dockerhub_published }}", workflow)
         consumer = workflow[workflow.index("      - name: Verify release assets and record immutable image identities"):]
-        self.assertIn("DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}", consumer)
         self.assertLess(consumer.index("--write-manifest"), consumer.index("gh release upload"))
 
 

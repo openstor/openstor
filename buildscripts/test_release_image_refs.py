@@ -35,17 +35,17 @@ class ImageReferenceTests(unittest.TestCase):
             return result
 
     def test_dockerhub_short_reference(self):
-        ref = "openstor/openstor:" + TAG
+        ref = "example/app:" + TAG
         self.assertEqual(self.probe(ref, "docker.io/" + ref).returncode, 0)
 
     def test_dockerhub_qualified_reference(self):
-        ref = "docker.io/openstor/openstor:" + TAG
+        ref = "docker.io/example/app:" + TAG
         self.assertEqual(self.probe(ref, ref).returncode, 0)
 
     def test_legacy_dockerhub_domain(self):
         self.assertEqual(self.probe(
-            "index.docker.io/openstor/openstor:" + TAG,
-            "docker.io/openstor/openstor:" + TAG,
+            "index.docker.io/example/app:" + TAG,
+            "docker.io/example/app:" + TAG,
         ).returncode, 0)
 
     def test_dockerhub_library_names(self):
@@ -55,21 +55,21 @@ class ImageReferenceTests(unittest.TestCase):
 
     def test_explicit_registries_are_unchanged(self):
         for registry in ("ghcr.io", "localhost:5000", "registry:5000", "registry.example.com:5443"):
-            ref = registry + "/openstor/openstor:" + TAG
+            ref = registry + "/example/app:" + TAG
             with self.subTest(reference=ref):
                 self.assertEqual(self.probe(ref, ref).returncode, 0)
 
     def test_existing_tag_is_rejected(self):
-        ref = "docker.io/openstor/openstor:" + TAG
+        ref = "docker.io/example/app:" + TAG
         result = self.probe(ref, ref, error="", exit_code=0)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Refusing to overwrite", result.stderr)
 
     def test_unrelated_not_found_is_rejected(self):
-        ref = "docker.io/openstor/openstor:" + TAG
+        ref = "docker.io/example/app:" + TAG
         for error in (
             "proxy hostname: not found",
-            "ERROR: docker.io/other/openstor:" + TAG + ": not found",
+            "ERROR: docker.io/other/app:" + TAG + ": not found",
             "ERROR: " + ref + "-other: not found",
             "ERROR: " + ref + ": not found (proxy failure)",
         ):
@@ -77,13 +77,13 @@ class ImageReferenceTests(unittest.TestCase):
                 self.assertNotEqual(self.probe(ref, ref, error).returncode, 0)
 
     def test_auth_network_and_rate_limit_fail_closed(self):
-        ref = "docker.io/openstor/openstor:" + TAG
+        ref = "docker.io/example/app:" + TAG
         for error in ("401 Unauthorized", "403 Forbidden", "429 Too Many Requests", "TLS handshake timeout", "no such host"):
             with self.subTest(error=error):
                 self.assertNotEqual(self.probe(ref, ref, error).returncode, 0)
 
     def test_manifest_unknown_remains_supported(self):
-        ref = "docker.io/openstor/openstor:" + TAG
+        ref = "docker.io/example/app:" + TAG
         for error in ("ERROR: manifest unknown", "MANIFEST_UNKNOWN"):
             with self.subTest(error=error):
                 self.assertEqual(self.probe(ref, ref, error).returncode, 0)

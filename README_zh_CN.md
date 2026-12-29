@@ -31,7 +31,7 @@ docker run --rm \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
   -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   -v /mnt/data:/data \
-  openstor/openstor:latest server --console-address ":9001" /data
+  ghcr.io/openstor/openstor:latest server --console-address ":9001" /data
 ```
 
 端口 `9000` 提供 S3 API，拆分监听时端口 `9001` 提供 Admin API。S3 API 只接受 AWS SigV4。
@@ -40,7 +40,7 @@ docker run --rm \
 
 ### Docker
 
-服务端容器镜像发布为 `openstor/openstor` 与 `ghcr.io/openstor/openstor`。
+服务端容器镜像发布为 `ghcr.io/openstor/openstor`。
 
 ```sh
 docker pull ghcr.io/openstor/openstor:latest
@@ -53,7 +53,7 @@ docker run --rm \
   -p 127.0.0.1:9000:9000 \
   -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   -v /mnt/data:/data \
-  openstor/openstor:latest server /data
+  ghcr.io/openstor/openstor:latest server /data
 ```
 
 启动前请设置已保存的 `OPENSTOR_ROOT_USER` 与 `OPENSTOR_ROOT_PASSWORD`。密钥文件、非 root Compose 配置和容器安全说明见 [Docker 安全说明](./README_DOCKER_SECURITY.md)。

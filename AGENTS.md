@@ -126,6 +126,7 @@ Console and Console UI must use the same capability model as the server:
 - Allowed third-party packages and their transitive dependencies remain unchanged. A transitive soulteary/minio module does not by itself violate this rule.
 - Preserve Git history, branches, tags, LICENSE, NOTICE, CREDITS, copyright headers, authors, and provenance.
 - Release identity uses immutable UTC timestamp tags (`RELEASE.YYYY-MM-DDTHH-MM-SSZ`) for tags, GitHub release titles, and release-note version references. The GitHub release title is exactly the tag. Do not label OpenStor server releases with SemVer or product versions such as `v1.0.0`; generate the tag at release time instead of asking for a version number.
+- All container image references must include the explicit registry host: `ghcr.io/openstor/openstor:<tag>`. Never use hostless names such as `openstor/openstor:<tag>` (Docker treats them as Docker Hub) and never publish OpenStor images to Docker Hub; GHCR is the only container registry.
 - Historical soulteary/minio names are attribution, not runtime dependencies.
 - Release artifacts must include applicable licenses, NOTICE, CREDITS, SBOM, and provenance.
 

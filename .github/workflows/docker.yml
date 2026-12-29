@@ -8,8 +8,6 @@ name: Docker (canary)
 #
 # Pushed to:
 #   - ghcr.io/<owner>/openstor   (always; uses GITHUB_TOKEN)
-#   - docker.io/openstor/openstor  (only if DOCKERHUB_USERNAME / DOCKERHUB_TOKEN
-#                                secrets are configured)
 #
 # This is intentionally separate from release.yml: release.yml is tag-driven
 # and produces immutable versioned images, while this workflow is branch-driven
@@ -87,9 +85,6 @@ jobs:
     name: Build and push canary image
     runs-on: ubuntu-latest
     needs: binaries
-    env:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -126,12 +121,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Login to Docker Hub
-        if: ${{ env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != '' }}
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN }}
 
       - name: Compute image tags
         id: tags
@@ -142,10 +131,6 @@ jobs:
           OWNER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
           GHCR_REPO="ghcr.io/${OWNER}/${IMAGE_NAME}"
           TAGS="${GHCR_REPO}:canary,${GHCR_REPO}:sha-${SHORT_SHA}"
-          if [ -n "${DOCKERHUB_USERNAME}" ]; then
-            DH_REPO="openstor/${IMAGE_NAME}"
-            TAGS="${TAGS},${DH_REPO}:canary,${DH_REPO}:sha-${SHORT_SHA}"
-          fi
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
           echo "Image tags: ${TAGS}"
 
