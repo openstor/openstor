@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind candidate bytes to acceptance; publish an existing draft without rebuilding."""
+"""Verify triple draft release acceptance and publish unchanged releases in order."""
 import argparse
 import base64
 import datetime
@@ -15,13 +15,21 @@ import tarfile
 import tempfile
 import zipfile
 
+
+def load_validator():
+    path = Path(__file__).with_name('triple_release_evidence.py')
+    spec = importlib.util.spec_from_file_location('local_triple_validator', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+VALIDATOR = load_validator()
 CLI_REPOSITORY = 'openstor/openstor-cli'
-REPOSITORIES = (CLI_REPOSITORY, 'openstor/openstor')
-ACCEPTANCE_REPOSITORY = CLI_REPOSITORY
-ACCEPTANCE_WORKFLOW = '.github/workflows/console-release-acceptance.yml'
-PROFILES = ['storage', 'settings', 'features-version-copy', 'native', 'relationship-iam', 'real-protocol']
-CLI_TARGETS = ['linux-amd64', 'linux-arm64', 'darwin-arm64', 'windows-amd64']
-OT_TARGETS = ['linux-amd64', 'linux-arm64', 'darwin-arm64', 'windows-amd64']
+DASHBOARD_REPOSITORY = 'openstor/dashboard'
+SERVER_REPOSITORY = 'openstor/openstor'
+REPOSITORIES = VALIDATOR.REPOSITORIES
+TARGETS = ['linux-amd64', 'linux-arm64', 'darwin-arm64', 'windows-amd64']
 
 
 def is_cli_repository(repository):
@@ -48,14 +56,22 @@ def hash_valid(value):
     return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
 
 
+def repository_prefix(repository):
+    if repository == DASHBOARD_REPOSITORY:
+        return 'dashboard'
+    require(repository == SERVER_REPOSITORY, 'unsupported repository')
+    return 'openstor'
+
+
 def asset_names(repository, tag):
     tag_valid(tag)
     require(repository in REPOSITORIES, 'unsupported repository')
     if is_cli_repository(repository):
         return {f'openstor-cli-{tag}-{target}.' + ('zip' if target.startswith('windows') else 'tar.gz')
-                for target in CLI_TARGETS} | {'checksums.txt', 'release-manifest.json'}
-    return {'openstor-' + target + ('.exe' if target.startswith('windows') else '')
-            for target in OT_TARGETS} | {f'openstor-{tag}-checksums.txt', 'release-manifest.json'}
+                for target in TARGETS} | {'checksums.txt', 'release-manifest.json'}
+    prefix = repository_prefix(repository)
+    return {prefix + '-' + target + ('.exe' if target.startswith('windows') else '')
+            for target in TARGETS} | {f'{prefix}-{tag}-checksums.txt', 'release-manifest.json'}
 
 
 def inventory(directory, repository, tag, require_images=True):
@@ -65,7 +81,9 @@ def inventory(directory, repository, tag, require_images=True):
     files = list(directory.iterdir())
     require({p.name for p in files} == expected and
             all(p.is_file() and not p.is_symlink() for p in files), 'incomplete or unexpected candidate assets')
-    checksum = 'checksums.txt' if is_cli_repository(repository) else f'openstor-{tag}-checksums.txt'
+    cli = is_cli_repository(repository)
+    prefix = 'openstor' if cli else repository_prefix(repository)
+    checksum = 'checksums.txt' if cli else f'{prefix}-{tag}-checksums.txt'
     values = {}
     for line in (directory / checksum).read_text().splitlines():
         parts = line.split(maxsplit=1)
@@ -77,15 +95,14 @@ def inventory(directory, repository, tag, require_images=True):
     actual = {name: sha256(directory / name) for name in sorted(expected)}
     require(all(actual[name] == value for name, value in values.items()), 'candidate checksum mismatch')
     manifest = json.loads((directory / 'release-manifest.json').read_text())
-    cli = is_cli_repository(repository)
     source = manifest.get('source_commit' if cli else 'source_sha')
     require(type(manifest.get('schema_version')) is int and manifest['schema_version'] == 1 and
             manifest.get('release_tag' if cli else 'tag') == tag and
             isinstance(source, str) and re.fullmatch('[0-9a-f]{40}', source), 'candidate manifest identity mismatch')
     if cli:
         rows = manifest.get('assets', [])
-        require(len(rows) == len(CLI_TARGETS) and {r.get('name') for r in rows} == expected - {checksum, 'release-manifest.json'} and
-                {r.get('target') for r in rows} == {t.replace('-', '/', 1) for t in CLI_TARGETS} and
+        require(len(rows) == len(TARGETS) and {r.get('name') for r in rows} == expected - {checksum, 'release-manifest.json'} and
+                {r.get('target') for r in rows} == {t.replace('-', '/', 1) for t in TARGETS} and
                 all(r.get('sha256') == actual.get(r.get('name')) and r.get('name') ==
                     f'openstor-cli-{tag}-' + r['target'].replace('/', '-') + ('.zip' if r['target'].startswith('windows/') else '.tar.gz')
                     for r in rows), 'archive manifest mismatch')
@@ -102,7 +119,7 @@ def inventory(directory, repository, tag, require_images=True):
 
 def command(args, binary=False, write=False):
     env = dict(os.environ)
-    reader = env.pop('CONSOLE_RELEASE_TOKEN', '')
+    reader = env.pop('RELEASE_ACCEPTANCE_TOKEN', '')
     if args[0] == 'gh' and not write and reader:
         env['GH_TOKEN'] = reader
     if args[0] != 'gh':
@@ -135,7 +152,7 @@ def release_metadata(repository, tag, draft=True):
             if len(rows) < 100:
                 break
             page += 1
-        require(len(matches) == 1, 'expected one official release for tag; verify that the stable draft exists and CONSOLE_RELEASE_TOKEN can read draft metadata in both repositories')
+        require(len(matches) == 1, 'expected one official release for tag; verify that the stable draft exists and RELEASE_ACCEPTANCE_TOKEN can read draft metadata in all three repositories')
         selected = matches[0]
         release_id = selected.get('id')
         require(type(release_id) is int and release_id > 0, 'invalid official release ID')
@@ -188,18 +205,24 @@ def verify_images(release):
 def packaged_hashes(directory, repository, tag):
     """Publication checks actual archived program bytes, not report labels."""
     directory = Path(directory)
-    if not is_cli_repository(repository):
-        return {'server': sha256(directory / 'openstor-linux-amd64')}
-    result = {}
+    if repository == DASHBOARD_REPOSITORY:
+        path = directory / 'dashboard-linux-amd64'
+        require(path.is_file() and not path.is_symlink() and
+                0 < path.stat().st_size < 256_000_000, 'unsafe or missing packaged program')
+        return {'dashboard': sha256(path)}
+    if repository == SERVER_REPOSITORY:
+        path = directory / 'openstor-linux-amd64'
+        require(path.is_file() and not path.is_symlink() and
+                0 < path.stat().st_size < 256_000_000, 'unsafe or missing packaged program')
+        return {'server': sha256(path)}
+    require(repository == CLI_REPOSITORY, 'unsupported repository')
     stem = f'openstor-cli-{tag}-linux-amd64'
     with tarfile.open(directory / (stem + '.tar.gz'), 'r:gz') as data:
         rows = data.getmembers()
-        for key, name in [('oc', 'openstor-cli'), ('console', 'openstor-console')]:
-            found = [r for r in rows if r.name == stem + '/' + name]
-            require(len(found) == 1 and found[0].isfile() and 0 < found[0].size < 256_000_000, 'unsafe or missing packaged program')
-            with data.extractfile(found[0]) as stream:
-                result[key] = hashlib.file_digest(stream, 'sha256').hexdigest()
-    return result
+        found = [r for r in rows if r.name == stem + '/openstor-cli']
+        require(len(found) == 1 and found[0].isfile() and 0 < found[0].size < 256_000_000, 'unsafe or missing packaged program')
+        with data.extractfile(found[0]) as stream:
+            return {'cli': hashlib.file_digest(stream, 'sha256').hexdigest()}
 
 
 def extract_attestation(archive, destination):
@@ -214,92 +237,59 @@ def extract_attestation(archive, destination):
             (Path(destination) / row.filename).write_bytes(data.read(row))
 
 
-def load_pair_validator():
-    # Only sibling code reviewed with this dispatched publication commit executes.
-    path = Path(__file__).with_name('console_pair_evidence.py')
-    spec = importlib.util.spec_from_file_location('local_pair_validator', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def validate_evidence(document, directory, validator=None):
-    require(type(document.get('schemaVersion')) is int and document['schemaVersion'] == 1 and document.get('evidenceKind') == 'draft-release-pair' and
+    validator = validator or VALIDATOR
+    require(isinstance(document, dict) and type(document.get('schemaVersion')) is int and
+            document['schemaVersion'] == 1 and document.get('evidenceKind') == 'triple-draft-release' and
             document.get('passed') is True and document.get('publishable') is True, 'nonpublishable acceptance evidence')
-    require(set(document.get('releases', {})) == set(REPOSITORIES), 'acceptance pair missing')
     reports = document.get('reportFiles', {})
     require(isinstance(reports, dict) and 'images.json' in reports, 'acceptance raw reports missing')
     for name, digest in reports.items():
         require(PurePosixPath(name).name == name and name.endswith('.json') and hash_valid(digest) and
                 (Path(directory) / name).is_file() and sha256(Path(directory) / name) == digest, 'acceptance report digest mismatch')
     require({p.name for p in Path(directory).glob('*.json')} == set(reports) | {'acceptance.json'}, 'unexpected evidence report inventory')
-    programs = document.get('programs', {})
-    require(set(programs) == {'oc', 'console', 'server'}, 'packaged program identities missing')
-    releases = document['releases']
-    require(releases['openstor/openstor-cli'].get('sourceSHA') == programs['oc'].get('source') == programs['console'].get('source') and
-            releases['openstor/openstor'].get('sourceSHA') == programs['server'].get('source'), 'packaged source differs from release')
-    for key, repository in [('oc', 'openstor/openstor-cli'), ('console', 'openstor/openstor-cli'), ('server', 'openstor/openstor')]:
-        row = programs[key]
-        require(row.get('binaryVCSModified') is False and row.get('binaryVCSRevision') == row.get('source') and
-                row.get('platform') == 'linux/amd64' and row.get('binarySHA256') == document.get('packagedPrograms', {}).get(key),
-                'packaged program evidence mismatch')
-    require(set(document.get('packagedPrograms', {})) == {'oc', 'console', 'server'}, 'packaged program hashes missing')
-    checks = document.get('checks', [])
-    require(isinstance(checks, list) and [row.get('name') for row in checks] == PROFILES and
-            all(row.get('status') == 'passed' and row.get('exitCode') == 0 and reports.get(row.get('report')) == row.get('reportSHA256')
-                for row in checks), 'required profile not passed')
-    validator = validator or load_pair_validator()
-    for row in checks:
-        child = json.loads((Path(directory) / row['report']).read_text())
-        if row['name'] == 'real-protocol':
-            validator.validate_protocol(child, programs)
-        else:
-            validator.validate_integration(child, row['name'], programs)
-    for release in releases.values():
-        images = release.get('images', [])
-        require(len(images) == 1, 'candidate must contain exactly one GHCR image')
-    images = json.loads((Path(directory) / 'images.json').read_text())
-    require(images.get('passed') is True and images.get('mode') == 'registry-digest', 'registry image acceptance missing')
-    rows = images.get('checks', [])
-    require(len(rows) == 4 and {(r.get('repository'), r.get('platform')) for r in rows} ==
-            {(repo, arch) for repo in REPOSITORIES for arch in ('linux/amd64', 'linux/arm64')} and
-            all(r.get('passed') is True and r.get('binaryBytesMatched') is True and r.get('runtimePassed') is True and
-                r.get('cleanup', {}).get('status') == 'passed' and r['cleanup'].get('errors') == [] and
-                r.get('digest') == releases[r['repository']]['images'][0]['digest'] for r in rows), 'image architecture or runtime not accepted')
+    report_docs = {name: json.loads((Path(directory) / name).read_text()) for name in reports}
+    validator.validate_evidence(document, report_docs)
+    return document
 
 
 def verified_attestation(run_id, expected, directory):
+    validator = VALIDATOR
     require(str(run_id).isdigit() and int(run_id) > 0 and hash_valid(expected), 'invalid acceptance identifier or digest')
-    run = api(f'repos/{ACCEPTANCE_REPOSITORY}/actions/runs/{run_id}')
+    run = api(f'repos/{validator.ACCEPTANCE_REPOSITORY}/actions/runs/{run_id}')
     require(run.get('status') == 'completed' and run.get('conclusion') == 'success' and
             run.get('event') == 'workflow_dispatch' and run.get('head_branch') == 'main' and
-            run.get('path') == ACCEPTANCE_WORKFLOW and run.get('repository', {}).get('full_name') == ACCEPTANCE_REPOSITORY,
+            run.get('path') == validator.ACCEPTANCE_WORKFLOW and
+            run.get('repository', {}).get('full_name') == validator.ACCEPTANCE_REPOSITORY,
             'acceptance is not a successful trusted main workflow')
-    listing = api(f'repos/{ACCEPTANCE_REPOSITORY}/actions/runs/{run_id}/artifacts?per_page=100')
-    rows = [r for r in listing.get('artifacts', []) if r.get('name') == 'console-release-acceptance']
+    listing = api(f'repos/{validator.ACCEPTANCE_REPOSITORY}/actions/runs/{run_id}/artifacts?per_page=100')
+    artifacts = listing.get('artifacts', [])
+    require(isinstance(artifacts, list), 'invalid acceptance artifact listing')
+    rows = [r for r in artifacts if isinstance(r, dict) and r.get('name') == validator.ACCEPTANCE_ARTIFACT]
     require(len(rows) == 1 and rows[0].get('expired') is False and
             re.fullmatch(r'sha256:[0-9a-f]{64}', rows[0].get('digest', '')), 'official acceptance artifact missing or expired')
     row = rows[0]
     archive = Path(directory) / 'official-artifact.zip'
-    archive.write_bytes(command(['gh', 'api', f'repos/{ACCEPTANCE_REPOSITORY}/actions/artifacts/{row["id"]}/zip'], binary=True))
+    archive.write_bytes(command(['gh', 'api', f'repos/{validator.ACCEPTANCE_REPOSITORY}/actions/artifacts/{row["id"]}/zip'], binary=True))
     require('sha256:' + sha256(archive) == row['digest'], 'official acceptance archive digest mismatch')
     extract_attestation(archive, directory)
     path = Path(directory) / 'acceptance.json'
     require(path.is_file() and sha256(path) == expected, 'acceptance expectation mismatch')
     doc = json.loads(path.read_text())
     provenance = doc.get('provenance', {})
-    require(provenance == {'repository': ACCEPTANCE_REPOSITORY, 'workflowPath': ACCEPTANCE_WORKFLOW,
-                          'runID': int(run_id), 'runAttempt': run['run_attempt'], 'headSHA': run['head_sha'],
-                          'event': 'workflow_dispatch', 'ref': 'refs/heads/main'}, 'acceptance workflow identity mismatch')
-    for filename in ('buildscripts/console_release_acceptance.py', 'buildscripts/console_pair_evidence.py'):
-        source = api(f'repos/{ACCEPTANCE_REPOSITORY}/contents/{filename}?ref={run["head_sha"]}')
+    require(provenance == {'repository': validator.ACCEPTANCE_REPOSITORY,
+                           'workflowPath': validator.ACCEPTANCE_WORKFLOW,
+                           'runID': int(run_id), 'runAttempt': run['run_attempt'], 'headSHA': run['head_sha'],
+                           'event': 'workflow_dispatch', 'ref': 'refs/heads/main'}, 'acceptance workflow identity mismatch')
+    for filename in (validator.HARNESS_PATH, validator.VALIDATOR_PATH):
+        source = api(f'repos/{validator.ACCEPTANCE_REPOSITORY}/contents/{filename}?ref={run["head_sha"]}')
         require(source.get('encoding') == 'base64', 'trusted verifier source missing')
         digest = hashlib.sha256(base64.b64decode(source['content'], validate=False)).hexdigest()
         require(doc.get('harnesses', {}).get(filename) == digest, 'acceptance verifier does not match trusted workflow source')
-        if filename.endswith('/console_pair_evidence.py'):
-            require(digest == sha256(Path(__file__).with_name('console_pair_evidence.py')),
+        if filename == validator.VALIDATOR_PATH:
+            require(digest == sha256(Path(__file__).with_name('triple_release_evidence.py')),
                     'acceptance schema differs from locally reviewed validator')
-    validate_evidence(doc, directory)
+    validate_evidence(doc, directory, validator)
     return doc
 
 
@@ -311,24 +301,23 @@ def publish(repository, tag, run_id, expected):
     with tempfile.TemporaryDirectory(prefix='verified-release-publication-') as temp:
         root = Path(temp)
         evidence = verified_attestation(run_id, expected, root)
-        candidate = evidence['releases'][repository]
-        require(candidate.get('tag') == tag, 'requested tag differs from acceptance')
-        current = snapshot(repository, tag, root / 'current')
-        require(current == candidate, 'draft bytes or release notes changed after acceptance')
-        verify_images(current)
-        partner_repo = 'openstor/openstor-cli' if repository == 'openstor/openstor' else 'openstor/openstor'
-        partner = evidence['releases'][partner_repo]
-        partner_current = snapshot(partner_repo, partner['tag'], root / 'partner', draft=repository != 'openstor/openstor')
-        require(partner_current == partner, 'accepted partner changed or CLI publication order changed')
-        verify_images(partner_current)
-        bytes_hashes = packaged_hashes(root / 'current', repository, tag)
-        bytes_hashes.update(packaged_hashes(root / 'partner', partner_repo, partner['tag']))
-        require(bytes_hashes == evidence['packagedPrograms'], 'accepted program hashes differ from actual draft archives')
-        # Fail closed if the tag/body/assets changed while image checks ran.
-        final = snapshot(repository, tag, root / 'rechecked')
-        require(final == current, 'draft changed during publication verification')
-        partner_final = snapshot(partner_repo, partner['tag'], root / 'partner-rechecked', draft=repository != 'openstor/openstor')
-        require(partner_final == partner_current, 'partner changed during publication verification')
+        require(evidence.get('tag') == tag, 'requested tag differs from acceptance')
+        states = VALIDATOR.publication_draft_states(repository)
+        snapshots = {}
+        bytes_hashes = {}
+        for name in VALIDATOR.PUBLICATION_ORDER:
+            directory = root / ('snapshot-' + name.split('/', 1)[1])
+            current = snapshot(name, tag, directory, draft=states[name])
+            require(current == evidence['releases'][name], 'release changed after acceptance: ' + name)
+            verify_images(current)
+            snapshots[name] = current
+            bytes_hashes.update(packaged_hashes(directory, name, tag))
+        require(bytes_hashes == evidence['packagedPrograms'],
+                'accepted program hashes differ from actual draft archives')
+        # Fail closed if any tag/body/assets changed while verification ran.
+        for name in VALIDATOR.PUBLICATION_ORDER:
+            final = snapshot(name, tag, root / ('rechecked-' + name.split('/', 1)[1]), draft=states[name])
+            require(final == snapshots[name], 'release changed during publication verification: ' + name)
         command(['gh', 'release', 'edit', tag, '--repo', repository, '--draft=false', '--latest=false'], write=True)
 
 

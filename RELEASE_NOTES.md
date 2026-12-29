@@ -23,13 +23,14 @@ Erasure, and static-endpoint distributed Erasure storage backends.
 OpenStor Server RELEASE.2026-12-28T08-34-26Z is a greenfield release and does
 not import legacy MinIO or OtterIO configuration, metadata formats, or wire
 compatibility layers. Use the matched `openstor-cli` release
-RELEASE.2026-12-28T08-34-26Z for the supported CLI and Console workflows.
+RELEASE.2026-12-28T08-34-26Z for command-line workflows and the independent
+`openstor/dashboard` release for browser management.
 Container images are published under immutable release tags, and registry
 aliases are promoted separately after publication.
 
 ## Verification
 
 Release candidates require successful main Go, lint, release-checks, and
-four-node S3 E2E workflows on the exact tagged commit. Packaged publication is
-bound to the official paired CLI/server acceptance evidence and unchanged
-draft artifacts and image digests.
+four-node S3 E2E workflows on the exact tagged commit. Publication is bound to the official
+triple draft acceptance evidence for dashboard, CLI and server, including
+unchanged draft artifacts, platform image digests and identical SDK pins.

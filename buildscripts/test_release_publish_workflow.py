@@ -61,7 +61,7 @@ class PublishWorkflowTests(unittest.TestCase):
         self.assertIn("  contents: write", self.text)
         self.assertNotIn("packages: write", self.text)
         self.assertIn("          GH_TOKEN: ${{ github.token }}", self.text)
-        self.assertIn("          CONSOLE_RELEASE_TOKEN: ${{ secrets.CONSOLE_RELEASE_TOKEN }}", self.text)
+        self.assertIn("          RELEASE_ACCEPTANCE_TOKEN: ${{ secrets.RELEASE_ACCEPTANCE_TOKEN }}", self.text)
 
     def test_exact_helper_inputs_are_quoted_and_failure_propagates(self):
         block = re.search(r"(?m)^        run: \|\n((?:^          .*\n|^\n)+)", self.text)[1]
