@@ -54,8 +54,8 @@ class BoundaryGraphTests(unittest.TestCase):
 
     def test_transitive_upward_import_path_rejected(self):
         graph = {
-            "internal/storage/types": {"pkg/madmin"},
-            "pkg/madmin": {"pkg/auth"},
+            "internal/storage/types": {"pkg/bucket/replication"},
+            "pkg/bucket/replication": {"pkg/auth"},
             "pkg/auth": {"cmd/jwt"},
             "cmd/jwt": set(),
         }
@@ -86,11 +86,11 @@ class BoundaryGraphTests(unittest.TestCase):
         ledger = copy.deepcopy(self.ledger)
         ledger["baseline"]["knownViolations"] = [
             {"key": "direct:pkg/auth->cmd/jwt"},
-            {"key": "transitive:pkg/madmin=>cmd/jwt"},
+            {"key": "transitive:pkg/bucket/replication=>cmd/jwt"},
         ]
         ledger["dag"]["phases"]["baseline"]["allowBaselineKnownViolations"] = True
         graph = {
-            "pkg/madmin": {"pkg/auth"},
+            "pkg/bucket/replication": {"pkg/auth"},
             "pkg/auth": {"cmd/jwt"},
             "cmd/jwt": set(),
         }
@@ -98,13 +98,13 @@ class BoundaryGraphTests(unittest.TestCase):
         self.assertEqual(result["unexpected"], [])
 
         added = copy.deepcopy(graph)
-        added["pkg/madmin"].add("internal/crypto")
+        added["pkg/bucket/replication"].add("internal/crypto")
         added["internal/crypto"] = set()
         result = self.evaluate(added, mode="baseline", ledger=ledger)
         keys = {item["key"] for item in result["unexpected"]}
-        self.assertIn("direct:pkg/madmin->internal/crypto", keys)
+        self.assertIn("direct:pkg/bucket/replication->internal/crypto", keys)
 
-        reduced = {"pkg/madmin": set(), "pkg/auth": set(), "cmd/jwt": set()}
+        reduced = {"pkg/bucket/replication": set(), "pkg/auth": set(), "cmd/jwt": set()}
         self.assertEqual(self.evaluate(reduced, mode="baseline", ledger=ledger)["unexpected"], [])
 
     def test_phase_scoped_cmd_edges_and_phase5_cleanup(self):
@@ -117,6 +117,27 @@ class BoundaryGraphTests(unittest.TestCase):
         self.assertEqual(self.evaluate(osxl_graph, mode="1")["unexpected"], [])
         keys = {item["key"] for item in self.evaluate(osxl_graph, mode="target")["unexpected"]}
         self.assertIn("direct:cmd->pkg/osxl", keys)
+
+    def test_server_only_internal_package_boundaries(self):
+        graph = {
+            "internal/iamauthz": {"internal/policyeval"},
+            "internal/policyeval": set(),
+            "internal/healthconvert": set(),
+            "internal/iam": {"internal/iamauthz"},
+            "internal/adminapi": {"internal/iamauthz", "internal/healthconvert"},
+            "internal/s3api": {"internal/iamauthz", "internal/policyeval"},
+            "internal/storage/xl": {"internal/healthconvert"},
+            "pkg/bucket/policy": {"internal/policyeval"},
+        }
+        self.assertEqual(self.evaluate(graph)["unexpected"], [])
+
+        upward = {"internal/iamauthz": {"internal/server"}, "internal/server": set()}
+        keys = {item["key"] for item in self.evaluate(upward)["unexpected"]}
+        self.assertIn("direct:internal/iamauthz->internal/server", keys)
+
+        public = {"pkg/bucket/policy": {"internal/iamauthz"}, "internal/iamauthz": set()}
+        keys = {item["key"] for item in self.evaluate(public)["unexpected"]}
+        self.assertIn("direct:pkg/bucket/policy->internal/iamauthz", keys)
 
 
 class Phase0LedgerTests(unittest.TestCase):
@@ -156,19 +177,34 @@ class Phase0LedgerTests(unittest.TestCase):
     def test_phase_scoped_dag_and_cli_contract_are_pinned(self):
         known = {item["key"] for item in self.ledger["baseline"]["knownViolations"]}
         self.assertIn("direct:pkg/auth->cmd/jwt", known)
-        self.assertIn("transitive:pkg/madmin=>cmd/jwt", known)
+        for removed in (
+            "direct:cmd->pkg/bandwidth",
+            "direct:cmd->pkg/bucket/policy/condition",
+            "direct:cmd->pkg/iam/policy",
+            "direct:cmd->pkg/madmin",
+            "direct:cmd->pkg/trace",
+            "transitive:pkg/madmin=>cmd/jwt",
+        ):
+            self.assertNotIn(removed, known)
+        rules = {rule["sourcePrefix"]: rule for rule in self.ledger["dag"]["targetRules"]}
+        for package in ("internal/iamauthz", "internal/policyeval", "internal/healthconvert"):
+            self.assertIn(package, rules)
+        self.assertIn("internal/policyeval", rules["internal/iamauthz"]["allowedProjectPrefixes"])
+        self.assertNotIn("pkg/madmin", rules["internal/storage/types"]["allowedProjectPrefixes"])
         phases = self.ledger["dag"]["phases"]
         self.assertIn({"sourcePrefix": "cmd", "targetPrefix": "pkg/osxl"}, phases["1"]["extraEdges"])
         self.assertIn({"sourcePrefix": "cmd", "targetPrefix": "internal/"}, phases["4"]["extraEdges"])
         self.assertEqual(phases["5"]["extraEdges"], [])
         self.assertFalse(phases["5"]["allowBaselineKnownViolations"])
-        self.assertEqual(self.contract["directPublicPackages"], [
-            "pkg/auth", "pkg/certs", "pkg/console", "pkg/iam/policy", "pkg/madmin",
-            "pkg/mimedb", "pkg/safe", "pkg/trie", "pkg/wildcard", "pkg/words",
+        self.assertEqual(self.contract["directPublicPackages"], [])
+        self.assertEqual(self.contract["serverOnlyInternalPackages"], [
+            "internal/iamauthz", "internal/policyeval", "internal/healthconvert",
         ])
         self.assertEqual(self.contract["futurePublicPackages"][0]["path"], "pkg/osxl")
-        self.assertIn("cmd/jwt", self.contract["cliGate"]["transitiveCmdAllowedByMode"]["baseline"])
-        self.assertEqual(self.contract["cliGate"]["transitiveCmdAllowedByMode"]["2"], [])
+        for mode in ("baseline", "0", "1", "2", "3", "4", "5", "target"):
+            self.assertEqual(self.contract["cliGate"]["transitiveCmdAllowedByMode"][mode], [])
+        self.assertEqual(self.contract["cliGate"]["approvedInternalFoundation"], [])
+        self.assertTrue(self.contract["cliGate"]["forbidServerModuleDependency"])
 
 
 class MutableStateTests(unittest.TestCase):
@@ -269,30 +305,41 @@ class PublicPackageContractTests(unittest.TestCase):
     def test_missing_public_package_is_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for pkg in self.contract["directPublicPackages"]:
-                if pkg != "pkg/safe":
-                    self.make_package(root, pkg)
-            errors = self.ck.validate_server_public_packages(root, self.contract, "baseline")
-            self.assertTrue(any("pkg/safe" in error for error in errors), errors)
-
-            self.make_package(root, "pkg/safe")
-            self.assertEqual(self.ck.validate_server_public_packages(root, self.contract, "baseline"), [])
+            for future in self.contract["futurePublicPackages"]:
+                if future["path"] != "pkg/osxl":
+                    self.make_package(root, future["path"])
+            for pkg in self.contract["serverOnlyInternalPackages"]:
+                self.make_package(root, pkg)
             errors = self.ck.validate_server_public_packages(root, self.contract, "1")
             self.assertTrue(any("pkg/osxl" in error for error in errors), errors)
 
-    def test_cli_direct_import_contract_requires_exact_11_and_zero_cmd(self):
+            self.make_package(root, "pkg/osxl")
+            self.assertEqual(self.ck.validate_server_public_packages(root, self.contract, "1"), [])
+
+            internal = root / "internal/iamauthz/doc.go"
+            internal.unlink()
+            internal.parent.rmdir()
+            errors = self.ck.validate_server_public_packages(root, self.contract, "1")
+            self.assertTrue(any("internal/iamauthz" in error for error in errors), errors)
+
+    def test_public_internal_edges_are_restricted(self):
+        graph = {
+            "pkg/bucket/policy": {"internal/policyeval"},
+            "internal/policyeval": set(),
+            "pkg/auth": {"internal/logger"},
+            "internal/logger": set(),
+        }
+        errors = self.ck.validate_public_internal_edges(graph, self.contract)
+        self.assertTrue(any("pkg/auth -> internal/logger" in error for error in errors), errors)
+        self.assertFalse(any("pkg/bucket/policy" in error for error in errors), errors)
+
+    def test_cli_direct_import_contract_requires_zero_server_imports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            imports = "".join(
-                f'    _ "github.com/openstor/openstor/{pkg}"\n'
-                for pkg in self.contract["directPublicPackages"]
-            )
-            (root / "main.go").write_text(
-                f"package main\n\nimport (\n{imports})\n\nfunc main() {{}}\n",
-                encoding="utf-8",
-            )
+            (root / "main.go").write_text("package main\n\nfunc main() {}\n",
+                                          encoding="utf-8")
             direct = self.ck.scan_cli_direct_imports(root, self.contract["module"])
-            self.assertEqual(direct, set(self.contract["directPublicPackages"]))
+            self.assertEqual(direct, set())
             self.assertEqual(self.ck.validate_cli_direct_imports(direct, self.contract), [])
 
             (root / "cmd_import.go").write_text(
@@ -301,7 +348,7 @@ class PublicPackageContractTests(unittest.TestCase):
             )
             direct = self.ck.scan_cli_direct_imports(root, self.contract["module"])
             errors = self.ck.validate_cli_direct_imports(direct, self.contract)
-            self.assertTrue(any("cmd/config" in error for error in errors), errors)
+            self.assertTrue(any("forbidden direct CLI imports from cmd/" in error for error in errors), errors)
 
             (root / "cmd_import.go").unlink()
             (root / "main.go").write_text(
@@ -310,24 +357,27 @@ class PublicPackageContractTests(unittest.TestCase):
             )
             direct = self.ck.scan_cli_direct_imports(root, self.contract["module"])
             errors = self.ck.validate_cli_direct_imports(direct, self.contract)
-            self.assertTrue(any("missing" in error.lower() and "pkg/auth" in error for error in errors), errors)
+            self.assertTrue(any("unexpected CLI direct server imports" in error for error in errors), errors)
 
-    def test_cli_transitive_contract_phase_behavior(self):
-        baseline_deps = ["pkg/auth", "pkg/madmin", "cmd/jwt"]
+    def test_cli_transitive_contract_requires_zero_server_dependencies(self):
         self.assertEqual(self.ck.evaluate_cli_transitive_dependencies(
-            baseline_deps, self.contract, "baseline"), [])
-        errors = self.ck.evaluate_cli_transitive_dependencies(
-            baseline_deps, self.contract, "2")
-        self.assertTrue(any("cmd/jwt" in error for error in errors), errors)
+            [], self.contract, "target"), [])
+        for mode in ("baseline", "2", "target"):
+            for dep in ("pkg/auth", "pkg/bucket/policy", "cmd/jwt", "internal/jwt", "internal/iamauthz"):
+                with self.subTest(mode=mode, dep=dep):
+                    errors = self.ck.evaluate_cli_transitive_dependencies([dep], self.contract, mode)
+                    self.assertTrue(any(dep in error for error in errors), errors)
 
-        relocated = ["pkg/auth", "pkg/madmin", "internal/jwt"]
-        self.assertEqual(self.ck.evaluate_cli_transitive_dependencies(
-            relocated, self.contract, "2"), [])
-
-        unexpected = ["pkg/auth", "internal/logger"]
-        errors = self.ck.evaluate_cli_transitive_dependencies(
-            unexpected, self.contract, "2")
-        self.assertTrue(any("internal/logger" in error for error in errors), errors)
+    def test_cli_go_mod_rejects_server_module_dependency(self):
+        module = self.contract["module"]
+        self.assertTrue(self.ck.go_mod_references_module(
+            "module x\nrequire github.com/openstor/openstor v0.0.1\n", module))
+        self.assertTrue(self.ck.go_mod_references_module(
+            "module x\nreplace github.com/openstor/openstor => ../openstor\n", module))
+        self.assertFalse(self.ck.go_mod_references_module(
+            "module x\nrequire github.com/openstor/openstor-sdk/v8 v8.0.1\n", module))
+        self.assertFalse(self.ck.go_mod_references_module(
+            "module x\nrequire github.com/openstor/openstor-kits v1.0.0\n", module))
 
     def test_missing_cli_checkout_is_a_gate_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

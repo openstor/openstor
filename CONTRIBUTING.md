@@ -7,15 +7,18 @@ upstream OpenStor instructions may refer to different commands, APIs or dependen
 
 ## Repository layout
 
-- `main.go` enters `cmd.Main`; `cmd/` implements the CLI, HTTP routing,
-  authentication, administration, storage backends and background workers.
-- `cmd/gateway/` registers the remaining NAS and S3 gateways.
-- `pkg/` contains policy, lifecycle, notification, encryption and other
-  supporting packages; `internal/clisupport/` maintains CLI compatibility helpers.
-- The standalone Web Console is maintained in [OpenStor CLI](https://github.com/openstor/openstor-cli),
-  outside this server repository. See the [OpenStor Console guide](https://github.com/openstor/openstor-cli/blob/main/docs/console.md).
-- `buildscripts/`, `.github/workflows/` and `testdata/cli/` define checks, release
-  tooling and the CLI compatibility contract.
+- `main.go` enters the thin server command in `cmd/`; `internal/` contains the
+  server modules for HTTP routing, authentication, administration, storage
+  backends and background workers.
+- `pkg/` contains lifecycle, notification, encryption and other supporting
+  packages, plus public storage and migration contracts such as `pkg/osxl`,
+  `pkg/migration` and `pkg/s3/checksum`.
+- The standalone Dashboard is maintained in [OpenStor Dashboard](https://github.com/openstor/dashboard),
+  the CLI in [OpenStor CLI](https://github.com/openstor/openstor-cli), and the Go
+  client in [OpenStor SDK](https://github.com/openstor/openstor-sdk), all outside
+  this server repository.
+- `buildscripts/` and `.github/workflows/` define checks, release tooling and the
+  package-boundary contracts.
 - User-facing operational guides and translations live in the sibling
   [OpenStor Website](https://github.com/openstor/website) repository
   (`content/topics/`).
@@ -23,7 +26,7 @@ upstream OpenStor instructions may refer to different commands, APIs or dependen
 
 ## Toolchain and local build
 
-Use Go **1.27.3 or newer**, Git, Make and Bash. For race tests install a working C
+Use Go **1.27.5 or newer**, Git, Make and Bash. For race tests install a working C
 compiler; ordinary server builds use `CGO_ENABLED=0`. The pinned versions in
 [go.mod](go.mod), [Makefile](Makefile) and CI are the source of truth.
 
@@ -33,7 +36,9 @@ make build
 ./openstor server --help
 ```
 
-`make build` builds the server binary. Build and run `openstor-console` separately for browser access.
+`make build` builds the server binary. Build and run the independent `dashboard` application from
+[OpenStor Dashboard](https://github.com/openstor/dashboard) separately for browser access; the
+server does not embed a web UI.
 Configure your own root credentials before starting a manual deployment. Follow
 [Quick Start](README.md#quick-start) for the credential and listener setup.
 
@@ -81,8 +86,8 @@ For CLI behavior changes, use the archived contract and fixture checks in
 [CLI migration notes](https://openstor.dev/topics/). Do not regenerate a baseline merely
 to hide a compatibility failure.
 
-For Web Console changes, follow the contribution and test instructions in
-[OpenStor CLI](https://github.com/openstor/openstor-cli). Server integration changes should preserve
+For Dashboard changes, follow the contribution and test instructions in
+[OpenStor Dashboard](https://github.com/openstor/dashboard). Server integration changes should preserve
 the S3, Admin and STS protocols, authentication, separate listener addresses and
 independent S3/Admin CA configuration. Verify the affected operations using
 the actual backend identity and permissions.

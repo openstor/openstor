@@ -85,7 +85,7 @@ By default the S3 API and Admin API share the listener bound to `--address`. To 
 openstor server --address ":9000" --admin-address ":9001" /data
 ```
 
-The management listener serves `/openstor/admin/v3/...`. Browser access is provided by the independent `openstor-console` application in the OpenStor CLI repository; the server does not embed a web UI.
+The management listener serves `/openstor/admin/v3/...`. Browser access is provided by the independent `dashboard` application in the [OpenStor Dashboard](https://github.com/openstor/dashboard) repository; the server does not embed a web UI.
 
 ### Dedicated TLS certificates for the Admin listener
 
@@ -98,7 +98,7 @@ openstor server \
   --address ":9000" \
   --admin-address ":9001" \
   --certs-dir /etc/openstor/certs/s3 \
-  --admin-certs-dir /etc/openstor/certs/console \
+  --admin-certs-dir /etc/openstor/certs/admin \
   /data
 ```
 
@@ -112,7 +112,8 @@ openstor server \
 
 Use the root credentials configured at startup. Other S3 clients and the OpenStor CLI/SDK can target the S3 endpoint with SigV4; Admin operations use `/openstor/admin/v3/...`.
 
-- [OpenStor CLI and Console](https://github.com/openstor/openstor-cli)
+- [OpenStor CLI](https://github.com/openstor/openstor-cli)
+- [OpenStor Dashboard](https://github.com/openstor/dashboard)
 - [OpenStor Go SDK](https://github.com/openstor/openstor-sdk)
 
 ## Documentation

@@ -320,6 +320,9 @@ def validate_server_public_packages(root: Path, contract: dict, mode: str) -> li
     for package in contract.get("directPublicPackages", []):
         if not package_present(root, package):
             errors.append(f"missing required public package: {package}")
+    for package in contract.get("serverOnlyInternalPackages", []):
+        if not package_present(root, package):
+            errors.append(f"missing server-only internal package: {package}")
     phase = phase_number(mode)
     for future in contract.get("futurePublicPackages", []):
         if phase >= int(future.get("requiredFromPhase", 1)):
@@ -327,6 +330,34 @@ def validate_server_public_packages(root: Path, contract: dict, mode: str) -> li
             if not package_present(root, package):
                 errors.append(f"missing future required public package: {package}")
     return errors
+
+
+def validate_public_internal_edges(graph: dict[str, set[str]], contract: dict) -> list[str]:
+    approved = {
+        (edge["source"], edge["target"])
+        for edge in contract.get("approvedPublicInternalEdges", [])
+    }
+    errors: list[str] = []
+    for source in sorted(graph):
+        if not source.startswith("pkg/"):
+            continue
+        for target in sorted(graph.get(source, set())):
+            if target.startswith("internal/") and (source, target) not in approved:
+                errors.append(
+                    f"unapproved public package internal import: {source} -> {target}"
+                )
+    return errors
+
+
+def go_mod_references_module(text: str, module: str) -> bool:
+    pattern = re.compile(r'(?:^|\s)"?' + re.escape(module) + r'"?\s')
+    for line in text.splitlines():
+        stripped = line.split("//", 1)[0].strip()
+        if not stripped:
+            continue
+        if pattern.search(stripped + " "):
+            return True
+    return False
 
 
 def scan_cli_direct_imports(cli_root: Path, module: str = MODULE) -> set[str]:
@@ -373,12 +404,14 @@ def validate_cli_direct_imports(direct: set[str], contract: dict) -> list[str]:
 
 def evaluate_cli_transitive_dependencies(deps: list[str] | set[str], contract: dict, mode: str) -> list[str]:
     errors: list[str] = []
-    allowed_cmd = set(
-        contract.get("cliGate", {}).get("transitiveCmdAllowedByMode", {}).get(mode, [])
-    )
-    approved_internal = set(contract.get("cliGate", {}).get("approvedInternalFoundation", []))
+    cli_gate = contract.get("cliGate", {})
+    forbid_server = bool(cli_gate.get("forbidServerModuleDependency", False))
+    allowed_cmd = set(cli_gate.get("transitiveCmdAllowedByMode", {}).get(mode, []))
+    approved_internal = set(cli_gate.get("approvedInternalFoundation", []))
     for dep in sorted(set(deps)):
-        if dep == "cmd" or dep.startswith("cmd/"):
+        if forbid_server:
+            errors.append(f"forbidden CLI server package dependency: {dep}")
+        elif dep == "cmd" or dep.startswith("cmd/"):
             if dep not in allowed_cmd:
                 errors.append(f"forbidden transitive CLI command dependency: {dep}")
         elif dep.startswith("internal/") and dep not in approved_internal:
@@ -392,6 +425,11 @@ def run_cli_gate(root: Path, cli_root: Path, contract: dict, mode: str) -> list[
     errors: list[str] = []
     direct = scan_cli_direct_imports(cli_root, contract.get("module", MODULE))
     errors.extend(validate_cli_direct_imports(direct, contract))
+    if contract.get("cliGate", {}).get("forbidServerModuleDependency", False):
+        go_mod = (cli_root / "go.mod").read_text(encoding="utf-8")
+        module = contract.get("module", MODULE)
+        if go_mod_references_module(go_mod, module):
+            errors.append(f"CLI go.mod must not require or replace the server module: {module}")
 
     environment = dict(os.environ, GOWORK="off")
     with tempfile.TemporaryDirectory(prefix="openstor-cli-contract-") as temp:
@@ -486,6 +524,10 @@ def main(argv: list[str] | None = None) -> int:
         f"({len(graph_result['allowed'])} baseline-allowed, "
         f"{len(graph_result['unexpected'])} unexpected)"
     )
+
+    public_edge_errors = validate_public_internal_edges(graph, contract)
+    errors.extend(f"public-contract: {error}" for error in public_edge_errors)
+    print(f"public package internal edges: {len(public_edge_errors)} errors")
 
     mutable_dirs = ["cmd", "pkg", "internal"] if args.mode in ("baseline", "0") else ["pkg/osxl", "internal"]
     try:

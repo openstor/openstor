@@ -12,7 +12,7 @@ Only an isolated local demo may set `OPENSTOR_ALLOW_DEFAULT_CREDENTIALS=1` to al
 
 ## Secure Compose profile
 
-The profile runs as a fixed numeric non-root user, drops capabilities, prevents privilege escalation, uses a read-only root filesystem plus a bounded temporary filesystem, and binds S3/Admin to loopback only. A host reverse proxy can use `127.0.0.1:9000`. A containerized proxy should share a private Docker network with OpenStor; its own loopback is not the host. Do not publish the Admin endpoint to the public Internet. Use the independently delivered [OpenStor Console](https://github.com/openstor/openstor-cli/blob/main/docs/console.md) for browser access; the server does not embed a Web UI.
+The profile runs as a fixed numeric non-root user, drops capabilities, prevents privilege escalation, uses a read-only root filesystem plus a bounded temporary filesystem, and binds S3/Admin to loopback only. A host reverse proxy can use `127.0.0.1:9000`. A containerized proxy should share a private Docker network with OpenStor; its own loopback is not the host. Do not publish the Admin endpoint to the public Internet. Use the independently delivered [OpenStor Dashboard](https://github.com/openstor/dashboard) for browser access; the server does not embed a Web UI.
 
 ```sh
 export OPENSTOR_IMAGE='ghcr.io/openstor/openstor:YOUR_REVIEWED_RELEASE'

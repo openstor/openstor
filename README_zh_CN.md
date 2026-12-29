@@ -82,7 +82,7 @@ mkdir -p "$HOME/openstor-data"
 openstor server --address ":9000" --admin-address ":9001" /data
 ```
 
-管理监听器提供 `/openstor/admin/v3/...`。浏览器访问由 OpenStor CLI 仓库中的独立 `openstor-console` 提供；服务端不内嵌 Web UI。
+管理监听器提供 `/openstor/admin/v3/...`。浏览器访问由独立的 [OpenStor Dashboard](https://github.com/openstor/dashboard) 仓库中的 `dashboard` 应用提供；服务端不内嵌 Web UI。
 
 ### 为 Admin 监听器使用独立 TLS 证书
 
@@ -95,7 +95,7 @@ openstor server \
   --address ":9000" \
   --admin-address ":9001" \
   --certs-dir /etc/openstor/certs/s3 \
-  --admin-certs-dir /etc/openstor/certs/console \
+  --admin-certs-dir /etc/openstor/certs/admin \
   /data
 ```
 
@@ -109,7 +109,8 @@ openstor server \
 
 使用启动时配置的 root 凭据。其他 S3 客户端以及 OpenStor CLI/SDK 可通过 SigV4 访问 S3 端点；Admin 操作使用 `/openstor/admin/v3/...`。
 
-- [OpenStor CLI 与 Console](https://github.com/openstor/openstor-cli)
+- [OpenStor CLI](https://github.com/openstor/openstor-cli)
+- [OpenStor Dashboard](https://github.com/openstor/dashboard)
 - [OpenStor Go SDK](https://github.com/openstor/openstor-sdk)
 
 ## 文档

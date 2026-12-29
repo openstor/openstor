@@ -2036,11 +2036,6 @@
         "name": "booleanUsageError"
       },
       {
-        "package": "pkg/argon2",
-        "file": "pkg/argon2/blamka_generic.go",
-        "name": "useSSE4"
-      },
-      {
         "package": "pkg/auth",
         "file": "pkg/auth/credentials.go",
         "name": "ErrInvalidAccessKeyLength"
@@ -2239,41 +2234,6 @@
         "package": "pkg/bucket/policy",
         "file": "pkg/bucket/policy/action.go",
         "name": "actionConditionKeyMap"
-      },
-      {
-        "package": "pkg/bucket/policy/condition",
-        "file": "pkg/bucket/policy/condition/func.go",
-        "name": "conditionFuncMap"
-      },
-      {
-        "package": "pkg/bucket/policy/condition",
-        "file": "pkg/bucket/policy/condition/jwt.go",
-        "name": "JWTKeys"
-      },
-      {
-        "package": "pkg/bucket/policy/condition",
-        "file": "pkg/bucket/policy/condition/key.go",
-        "name": "AllSupportedKeys"
-      },
-      {
-        "package": "pkg/bucket/policy/condition",
-        "file": "pkg/bucket/policy/condition/key.go",
-        "name": "CommonKeys"
-      },
-      {
-        "package": "pkg/bucket/policy/condition",
-        "file": "pkg/bucket/policy/condition/key.go",
-        "name": "tagConditionKeyPrefixes"
-      },
-      {
-        "package": "pkg/bucket/policy/condition",
-        "file": "pkg/bucket/policy/condition/key.go",
-        "name": "AllSupportedAdminKeys"
-      },
-      {
-        "package": "pkg/bucket/policy/condition",
-        "file": "pkg/bucket/policy/condition/name.go",
-        "name": "supportedConditions"
       },
       {
         "package": "pkg/bucket/replication",
@@ -2751,61 +2711,6 @@
         "name": "protoRegex"
       },
       {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/action.go",
-        "name": "supportedActions"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/action.go",
-        "name": "supportedObjectActions"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/action.go",
-        "name": "iamObjectTagConditionKeys"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/action.go",
-        "name": "iamActionConditionKeyMap"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/admin-action.go",
-        "name": "supportedAdminActions"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/admin-action.go",
-        "name": "adminActionConditionKeyMap"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/constants.go",
-        "name": "ReadWrite"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/constants.go",
-        "name": "ReadOnly"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/constants.go",
-        "name": "WriteOnly"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/constants.go",
-        "name": "AdminDiagnostics"
-      },
-      {
-        "package": "pkg/iam/policy",
-        "file": "pkg/iam/policy/constants.go",
-        "name": "Admin"
-      },
-      {
         "package": "pkg/ioutil",
         "file": "pkg/ioutil/read_file_noatime_notsupported.go",
         "name": "readMode"
@@ -2839,51 +2744,6 @@
         "package": "pkg/lock",
         "file": "pkg/lock/lock_windows.go",
         "name": "procLockFileEx"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/api.go",
-        "name": "successStatus"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/encrypt.go",
-        "name": "idKey"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/encrypt.go",
-        "name": "ErrMaliciousData"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/health.go",
-        "name": "HealthDataTypesMap"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/health.go",
-        "name": "HealthDataTypesList"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/retry.go",
-        "name": "MaxRetry"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/retry.go",
-        "name": "retryableS3Codes"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/retry.go",
-        "name": "retryableHTTPStatusCodes"
-      },
-      {
-        "package": "pkg/madmin",
-        "file": "pkg/madmin/transport.go",
-        "name": "DefaultTransport"
       },
       {
         "package": "pkg/mimedb",
@@ -3125,16 +2985,6 @@
         ]
       },
       {
-        "key": "direct:cmd->pkg/bandwidth",
-        "kind": "direct",
-        "source": "cmd",
-        "target": "pkg/bandwidth",
-        "path": [
-          "cmd",
-          "pkg/bandwidth"
-        ]
-      },
-      {
         "key": "direct:cmd->pkg/bpool",
         "kind": "direct",
         "source": "cmd",
@@ -3192,16 +3042,6 @@
         "path": [
           "cmd",
           "pkg/bucket/policy"
-        ]
-      },
-      {
-        "key": "direct:cmd->pkg/bucket/policy/condition",
-        "kind": "direct",
-        "source": "cmd",
-        "target": "pkg/bucket/policy/condition",
-        "path": [
-          "cmd",
-          "pkg/bucket/policy/condition"
         ]
       },
       {
@@ -3295,16 +3135,6 @@
         ]
       },
       {
-        "key": "direct:cmd->pkg/iam/policy",
-        "kind": "direct",
-        "source": "cmd",
-        "target": "pkg/iam/policy",
-        "path": [
-          "cmd",
-          "pkg/iam/policy"
-        ]
-      },
-      {
         "key": "direct:cmd->pkg/ioutil",
         "kind": "direct",
         "source": "cmd",
@@ -3342,16 +3172,6 @@
         "path": [
           "cmd",
           "pkg/lsync"
-        ]
-      },
-      {
-        "key": "direct:cmd->pkg/madmin",
-        "kind": "direct",
-        "source": "cmd",
-        "target": "pkg/madmin",
-        "path": [
-          "cmd",
-          "pkg/madmin"
         ]
       },
       {
@@ -3425,16 +3245,6 @@
         ]
       },
       {
-        "key": "direct:cmd->pkg/trace",
-        "kind": "direct",
-        "source": "cmd",
-        "target": "pkg/trace",
-        "path": [
-          "cmd",
-          "pkg/trace"
-        ]
-      },
-      {
         "key": "direct:cmd->pkg/wildcard",
         "kind": "direct",
         "source": "cmd",
@@ -3452,16 +3262,6 @@
         "path": [
           "cmd/config",
           "pkg/auth"
-        ]
-      },
-      {
-        "key": "direct:cmd/config->pkg/madmin",
-        "kind": "direct",
-        "source": "cmd/config",
-        "target": "pkg/madmin",
-        "path": [
-          "cmd/config",
-          "pkg/madmin"
         ]
       },
       {
@@ -3512,16 +3312,6 @@
         "path": [
           "cmd/config/identity/openid",
           "pkg/auth"
-        ]
-      },
-      {
-        "key": "direct:cmd/config/identity/openid->pkg/iam/policy",
-        "kind": "direct",
-        "source": "cmd/config/identity/openid",
-        "target": "pkg/iam/policy",
-        "path": [
-          "cmd/config/identity/openid",
-          "pkg/iam/policy"
         ]
       },
       {
@@ -3811,29 +3601,6 @@
         "target": "cmd/jwt",
         "path": [
           "cmd/config",
-          "pkg/auth",
-          "cmd/jwt"
-        ]
-      },
-      {
-        "key": "transitive:pkg/madmin/examples=>cmd/jwt",
-        "kind": "transitive",
-        "source": "pkg/madmin/examples",
-        "target": "cmd/jwt",
-        "path": [
-          "pkg/madmin/examples",
-          "pkg/madmin",
-          "pkg/auth",
-          "cmd/jwt"
-        ]
-      },
-      {
-        "key": "transitive:pkg/madmin=>cmd/jwt",
-        "kind": "transitive",
-        "source": "pkg/madmin",
-        "target": "cmd/jwt",
-        "path": [
-          "pkg/madmin",
           "pkg/auth",
           "cmd/jwt"
         ]
@@ -4957,6 +4724,12 @@
         "file": "internal/server/xl-peer-hooks.go",
         "name": "errUnsupportedSignal",
         "reason": "static error sentinel returned for unsupported service signals"
+      },
+      {
+        "package": "internal/s3api",
+        "file": "internal/s3api/etag.go",
+        "name": "errInvalidStrongETag",
+        "reason": "static protocol error sentinel returned for invalid ETag opaque values"
       }
     ],
     "serviceLocatorAllowlist": []
@@ -5011,6 +4784,16 @@
           "internal/storage/types",
           "internal/storage/xl",
           "internal/storage/xlmeta"
+        ],
+        "forbiddenTransitivePrefixes": [
+          "cmd/"
+        ]
+      },
+      {
+        "sourcePrefix": "pkg/bucket/policy",
+        "allowedProjectPrefixes": [
+          "pkg/",
+          "internal/policyeval"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/"
@@ -5073,7 +4856,6 @@
         "allowedProjectPrefixes": [
           "internal/storage/lock",
           "pkg/hash",
-          "pkg/madmin",
           "pkg/bucket/replication",
           "pkg/bucket/lifecycle",
           "pkg/disk",
@@ -5126,8 +4908,7 @@
           "internal/storage/types",
           "internal/xhttp",
           "pkg/bucket/lifecycle",
-          "pkg/bucket/replication",
-          "pkg/madmin"
+          "pkg/bucket/replication"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/",
@@ -5179,7 +4960,8 @@
           "internal/logger",
           "internal/xhttp",
           "internal/rest",
-          "internal/crypto"
+          "internal/crypto",
+          "internal/healthconvert"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/",
@@ -5369,7 +5151,8 @@
           "internal/config",
           "internal/logger",
           "internal/xhttp",
-          "internal/rest"
+          "internal/rest",
+          "internal/iamauthz"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/",
@@ -5441,7 +5224,9 @@
           "internal/xhttp",
           "internal/rest",
           "internal/jwt",
-          "internal/storage/lock"
+          "internal/storage/lock",
+          "internal/iamauthz",
+          "internal/policyeval"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/",
@@ -5467,7 +5252,9 @@
           "internal/rest",
           "internal/jwt",
           "internal/s3api",
-          "internal/storage/lock"
+          "internal/storage/lock",
+          "internal/iamauthz",
+          "internal/healthconvert"
         ],
         "forbiddenTransitivePrefixes": [
           "cmd/",
@@ -5492,6 +5279,41 @@
         "allowedProjectPrefixes": [
           "pkg/"
         ],
+        "forbiddenTransitivePrefixes": [
+          "cmd/"
+        ]
+      },
+      {
+        "sourcePrefix": "internal/iamauthz",
+        "allowedProjectPrefixes": [
+          "internal/policyeval"
+        ],
+        "forbiddenTransitivePrefixes": [
+          "cmd/",
+          "internal/storage/fs",
+          "internal/storage/xl",
+          "internal/metacache",
+          "internal/s3api",
+          "internal/adminapi",
+          "internal/server"
+        ]
+      },
+      {
+        "sourcePrefix": "internal/policyeval",
+        "allowedProjectPrefixes": [],
+        "forbiddenTransitivePrefixes": [
+          "cmd/",
+          "internal/storage/fs",
+          "internal/storage/xl",
+          "internal/metacache",
+          "internal/s3api",
+          "internal/adminapi",
+          "internal/server"
+        ]
+      },
+      {
+        "sourcePrefix": "internal/healthconvert",
+        "allowedProjectPrefixes": [],
         "forbiddenTransitivePrefixes": [
           "cmd/"
         ]

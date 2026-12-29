@@ -2,20 +2,14 @@
   "schemaVersion": 1,
   "module": "github.com/openstor/openstor",
   "cliModule": "github.com/openstor/openstor-cli",
-  "directPublicPackages": [
-    "pkg/auth",
-    "pkg/certs",
-    "pkg/console",
-    "pkg/iam/policy",
-    "pkg/madmin",
-    "pkg/mimedb",
-    "pkg/safe",
-    "pkg/trie",
-    "pkg/wildcard",
-    "pkg/words"
-  ],
+  "directPublicPackages": [],
   "forbiddenDirectPrefixes": [
     "cmd/"
+  ],
+  "serverOnlyInternalPackages": [
+    "internal/iamauthz",
+    "internal/policyeval",
+    "internal/healthconvert"
   ],
   "futurePublicPackages": [
     {
@@ -47,31 +41,94 @@
       "source": "pkg/bucket/object/lock",
       "target": "internal/logger",
       "phase": 2
+    },
+    {
+      "source": "pkg/bucket/policy",
+      "target": "internal/policyeval",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/bucket",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/config",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/config/api",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/config/compress",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/config/heal",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/config/identity/openid",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/config/notify",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/config/scanner",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/config/storageclass",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/logger",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/storage/types",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/storage/xl",
+      "phase": 2
+    },
+    {
+      "source": "pkg/migration",
+      "target": "internal/storage/xlmeta",
+      "phase": 2
     }
   ],
   "cliGate": {
     "requireExactDirectPublicPackages": true,
     "requireZeroDirectServerCmdImports": true,
     "requireAllRequiredPackagesPresent": true,
+    "forbidServerModuleDependency": true,
     "transitiveCmdAllowedByMode": {
-      "baseline": [
-        "cmd/jwt"
-      ],
-      "0": [
-        "cmd/jwt"
-      ],
-      "1": [
-        "cmd/jwt"
-      ],
+      "baseline": [],
+      "0": [],
+      "1": [],
       "2": [],
       "3": [],
       "4": [],
       "5": [],
       "target": []
     },
-    "approvedInternalFoundation": [
-      "internal/jwt"
-    ],
+    "approvedInternalFoundation": [],
     "requiredCommands": [
       "go list -deps ./...",
       "go build ./...",
