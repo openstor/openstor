@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	sdkauth "github.com/openstor/openstor-sdk/v8/pkg/auth"
 )
 
 func TestExpToInt64(t *testing.T) {
@@ -43,7 +45,7 @@ func TestExpToInt64(t *testing.T) {
 	for _, testCase := range testCases {
 		testCase := testCase
 		t.Run("", func(t *testing.T) {
-			_, err := ExpToInt64(testCase.exp)
+			_, err := sdkauth.ExpToInt64(testCase.exp)
 			if err != nil && !testCase.expectedFailure {
 				t.Errorf("Expected success but got failure %s", err)
 			}
@@ -59,13 +61,13 @@ func TestIsAccessKeyValid(t *testing.T) {
 		accessKey      string
 		expectedResult bool
 	}{
-		{alphaNumericTable[:accessKeyMinLen], true},
-		{alphaNumericTable[:accessKeyMinLen+1], true},
-		{alphaNumericTable[:accessKeyMinLen-1], false},
+		{"abc", true},
+		{"abcd", true},
+		{"ab", false},
 	}
 
 	for i, testCase := range testCases {
-		result := IsAccessKeyValid(testCase.accessKey)
+		result := sdkauth.IsAccessKeyValid(testCase.accessKey)
 		if result != testCase.expectedResult {
 			t.Fatalf("test %v: expected: %v, got: %v", i+1, testCase.expectedResult, result)
 		}
@@ -77,13 +79,13 @@ func TestIsSecretKeyValid(t *testing.T) {
 		secretKey      string
 		expectedResult bool
 	}{
-		{alphaNumericTable[:secretKeyMinLen], true},
-		{alphaNumericTable[:secretKeyMinLen+1], true},
-		{alphaNumericTable[:secretKeyMinLen-1], false},
+		{"abcdefgh", true},
+		{"abcdefghi", true},
+		{"abcdefg", false},
 	}
 
 	for i, testCase := range testCases {
-		result := IsSecretKeyValid(testCase.secretKey)
+		result := sdkauth.IsSecretKeyValid(testCase.secretKey)
 		if result != testCase.expectedResult {
 			t.Fatalf("test %v: expected: %v, got: %v", i+1, testCase.expectedResult, result)
 		}
@@ -114,13 +116,13 @@ func TestCreateCredentials(t *testing.T) {
 		expectedErr error
 	}{
 		// Valid access and secret keys with minimum length.
-		{alphaNumericTable[:accessKeyMinLen], alphaNumericTable[:secretKeyMinLen], true, nil},
+		{"abc", "abcdefgh", true, nil},
 		// Valid access and/or secret keys are longer than minimum length.
-		{alphaNumericTable[:accessKeyMinLen+1], alphaNumericTable[:secretKeyMinLen+1], true, nil},
+		{"abcd", "abcdefghi", true, nil},
 		// Smaller access key.
-		{alphaNumericTable[:accessKeyMinLen-1], alphaNumericTable[:secretKeyMinLen], false, ErrInvalidAccessKeyLength},
+		{"ab", "abcdefgh", false, sdkauth.ErrInvalidAccessKeyLength},
 		// Smaller secret key.
-		{alphaNumericTable[:accessKeyMinLen], alphaNumericTable[:secretKeyMinLen-1], false, ErrInvalidSecretKeyLength},
+		{"abc", "abcdefg", false, sdkauth.ErrInvalidSecretKeyLength},
 	}
 
 	for i, testCase := range testCases {
@@ -154,22 +156,22 @@ func TestCredentialsEqual(t *testing.T) {
 		t.Fatalf("Failed to get a new credential")
 	}
 	testCases := []struct {
-		cred           Credentials
-		ccred          Credentials
+		cred           sdkauth.Credentials
+		ccred          sdkauth.Credentials
 		expectedResult bool
 	}{
-		// Same Credentialss.
+		// Same Credentials.
 		{cred, cred, true},
 		// Empty credentials to compare.
-		{cred, Credentials{}, false},
+		{cred, sdkauth.Credentials{}, false},
 		// Empty credentials.
-		{Credentials{}, cred, false},
+		{sdkauth.Credentials{}, cred, false},
 		// Two different credentialss
 		{cred, cred2, false},
 		// Access key is different in credentials to compare.
-		{cred, Credentials{AccessKey: "myuser", SecretKey: cred.SecretKey}, false},
+		{cred, sdkauth.Credentials{AccessKey: "myuser", SecretKey: cred.SecretKey}, false},
 		// Secret key is different in credentials to compare.
-		{cred, Credentials{AccessKey: cred.AccessKey, SecretKey: "mypassword"}, false},
+		{cred, sdkauth.Credentials{AccessKey: cred.AccessKey, SecretKey: "mypassword"}, false},
 	}
 
 	for i, testCase := range testCases {

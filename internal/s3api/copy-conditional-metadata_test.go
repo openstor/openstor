@@ -18,11 +18,11 @@ import (
 	"time"
 
 	"github.com/klauspost/crc32"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/s3/checksum"

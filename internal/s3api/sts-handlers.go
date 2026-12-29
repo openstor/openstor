@@ -25,10 +25,11 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/config/identity/openid"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -171,7 +172,7 @@ func (sts *Handler) AssumeRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	secret := sts.ActiveCred.SecretKey
-	cred, err := auth.GetNewCredentialsWithMetadata(m, secret)
+	cred, err := serverauth.GetNewCredentialsWithMetadata(m, secret)
 	if err != nil {
 		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
 		return
@@ -307,7 +308,7 @@ func (sts *Handler) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Request) {
 	}
 
 	secret := sts.ActiveCred.SecretKey
-	cred, err := auth.GetNewCredentialsWithMetadata(m, secret)
+	cred, err := serverauth.GetNewCredentialsWithMetadata(m, secret)
 	if err != nil {
 		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
 		return

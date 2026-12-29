@@ -30,10 +30,10 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/handlers"
 	"github.com/openstor/openstor/pkg/madmin"
 )

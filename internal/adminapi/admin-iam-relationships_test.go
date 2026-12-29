@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )

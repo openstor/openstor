@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 

@@ -31,10 +31,10 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 

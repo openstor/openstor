@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/adminapi"
 	"github.com/openstor/openstor/internal/config"
@@ -43,7 +44,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/certs"
 	"github.com/openstor/openstor/pkg/color"

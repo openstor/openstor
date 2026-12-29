@@ -38,7 +38,7 @@ import (
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/certs"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/env"
@@ -135,7 +135,7 @@ func (rt *App) handleCommonEnvVars() error {
 	}
 
 	if env.IsSet(config.EnvRootUser) || env.IsSet(config.EnvRootPassword) {
-		cred, err := auth.CreateCredentials(env.Get(config.EnvRootUser, ""), env.Get(config.EnvRootPassword, ""))
+		cred, err := serverauth.CreateCredentials(env.Get(config.EnvRootUser, ""), env.Get(config.EnvRootPassword, ""))
 		if err != nil {
 			return config.ErrInvalidCredentials(err)
 		}

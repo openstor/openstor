@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -38,7 +38,7 @@ func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
 	if err = serverState.iam.PolicyDBSet(parent, "signed-sts-policy", false); err != nil {
 		t.Fatal(err)
 	}
-	child, err := auth.GetNewCredentialsWithMetadata(map[string]interface{}{iamPolicyClaimNameOpenID(): "signed-sts-policy", expClaim: time.Now().Add(time.Hour).Unix()}, serverState.activeCred.SecretKey)
+	child, err := serverauth.GetNewCredentialsWithMetadata(map[string]interface{}{iamPolicyClaimNameOpenID(): "signed-sts-policy", expClaim: time.Now().Add(time.Hour).Unix()}, serverState.activeCred.SecretKey)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,9 +21,9 @@ import (
 	jwtreq "github.com/golang-jwt/jwt/v5/request"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	xjwt "github.com/openstor/openstor/internal/jwt"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/auth"
 )
 
 var securityTestCred = auth.Credentials{AccessKey: "security-root", SecretKey: "security-secret"}

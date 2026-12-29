@@ -26,7 +26,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -41,7 +41,7 @@ func main() {
 		log.Fatalln(err)
 	}
 	ctx := context.Background()
-	creds, err := auth.CreateCredentials("access-key", "secret-key")
+	creds, err := serverauth.CreateCredentials("access-key", "secret-key")
 	if err != nil {
 		log.Fatalln(err)
 	}
@@ -63,7 +63,7 @@ func main() {
 		log.Fatalln(err)
 	}
 	// update credentials for target
-	creds, err := auth.CreateCredentials("access-key2", "secret-key2")
+	creds, err := serverauth.CreateCredentials("access-key2", "secret-key2")
 	if err != nil {
 		log.Fatalln(err)
 	}

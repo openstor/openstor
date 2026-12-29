@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/madmin"

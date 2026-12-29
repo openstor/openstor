@@ -30,10 +30,10 @@ import (
 
 	openstor "github.com/openstor/openstor-sdk/v8"
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/versioning"
 	"github.com/openstor/openstor/pkg/kms"
 	"github.com/openstor/openstor/pkg/madmin"

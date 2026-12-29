@@ -23,9 +23,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -1170,7 +1171,7 @@ func (sys *Sys) serviceInfoFromCredential(credential auth.Credentials) (Relation
 	// Existing inherited/embedded restriction must remain visible and unmodified
 	// for status/secret changes; reject malformed tokens instead of implying full
 	// inherited permissions. Neither token nor secret is returned.
-	claims, err := auth.ExtractClaims(credential.SessionToken, sys.rootCreds.SecretKey)
+	claims, err := serverauth.ExtractClaims(credential.SessionToken, sys.rootCreds.SecretKey)
 	if err != nil {
 		return result, types.ErrIAMActionNotAllowed
 	}
@@ -1281,7 +1282,7 @@ func (sys *Sys) MutateNativeRelationshipServiceAccount(ctx context.Context, args
 			return result, types.ErrInvalidArgument
 		}
 		metadata := map[string]interface{}{ParentClaim: credential.ParentUser, sys.claimNameSA(): "embedded-policy", iampolicy.SessionPolicyName: base64.StdEncoding.EncodeToString(policyBytes)}
-		credential.SessionToken, err = auth.JWTSignWithAccessKey(args.Target, metadata, sys.rootCreds.SecretKey)
+		credential.SessionToken, err = serverauth.JWTSignWithAccessKey(args.Target, metadata, sys.rootCreds.SecretKey)
 		if err != nil {
 			return result, err
 		}

@@ -8,10 +8,10 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/logger"
-	"github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 

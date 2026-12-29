@@ -30,10 +30,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	s3signer "github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/hash"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"

@@ -32,6 +32,7 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/valyala/fasthttp"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/config"
@@ -45,7 +46,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/hash"

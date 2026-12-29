@@ -34,8 +34,9 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -1111,9 +1112,9 @@ func (sys *Sys) newServiceAccountLocked(parentUser string, groups []string, opts
 		if _, exists := sys.iamUsersMap[opts.AccessKey]; exists {
 			return auth.Credentials{}, ErrCreateExists
 		}
-		cred, err = auth.CreateNewCredentialsWithMetadata(opts.AccessKey, opts.SecretKey, m, sys.rootCreds.SecretKey)
+		cred, err = serverauth.CreateNewCredentialsWithMetadata(opts.AccessKey, opts.SecretKey, m, sys.rootCreds.SecretKey)
 	} else {
-		cred, err = auth.GetNewCredentialsWithMetadata(m, sys.rootCreds.SecretKey)
+		cred, err = serverauth.GetNewCredentialsWithMetadata(m, sys.rootCreds.SecretKey)
 	}
 	if err != nil {
 		return auth.Credentials{}, err
@@ -1184,7 +1185,7 @@ func (sys *Sys) UpdateServiceAccount(_ context.Context, accessKey string, opts U
 		m[iampolicy.SessionPolicyName] = base64.StdEncoding.EncodeToString(policyBuf)
 		m[sys.claimNameSA()] = "embedded-policy"
 		m[ParentClaim] = cr.ParentUser
-		cr.SessionToken, err = auth.JWTSignWithAccessKey(accessKey, m, sys.rootCreds.SecretKey)
+		cr.SessionToken, err = serverauth.JWTSignWithAccessKey(accessKey, m, sys.rootCreds.SecretKey)
 		if err != nil {
 			return err
 		}
@@ -1240,7 +1241,7 @@ func (sys *Sys) GetServiceAccount(_ context.Context, accessKey string) (auth.Cre
 
 	var embeddedPolicy *iampolicy.Policy
 
-	jwtClaims, err := auth.ExtractClaims(sa.SessionToken, sys.rootCreds.SecretKey)
+	jwtClaims, err := serverauth.ExtractClaims(sa.SessionToken, sys.rootCreds.SecretKey)
 	if err == nil {
 		pt, ptok := jwtClaims.Lookup(sys.claimNameSA())
 		sp, spok := jwtClaims.Lookup(iampolicy.SessionPolicyName)

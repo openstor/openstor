@@ -17,6 +17,7 @@ import (
 
 	"errors"
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/config"
@@ -35,7 +36,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bandwidth"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"

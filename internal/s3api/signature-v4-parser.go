@@ -23,9 +23,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 )
 
 // credentialHeader data type represents structured form of Credential

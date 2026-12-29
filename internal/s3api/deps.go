@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/config/compress"
 	"github.com/openstor/openstor/internal/config/identity/openid"
@@ -25,7 +26,6 @@ import (
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/event"

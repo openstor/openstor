@@ -25,8 +25,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -376,7 +377,7 @@ func LookupCreds(kv KVS) (auth.Credentials, error) {
 		accessKey = auth.DefaultAccessKey
 		secretKey = auth.DefaultSecretKey
 	}
-	return auth.CreateCredentials(accessKey, secretKey)
+	return serverauth.CreateCredentials(accessKey, secretKey)
 }
 
 var validRegionRegex = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9-_-]+$")

@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 )
 
 func TestAdminRemovedPathsReturn404(t *testing.T) {

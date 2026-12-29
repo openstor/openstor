@@ -27,8 +27,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
 )
 
 // http Header "x-amz-content-sha256" == "UNSIGNED-PAYLOAD" indicates that the

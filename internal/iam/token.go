@@ -9,7 +9,7 @@ import (
 	"encoding/base64"
 
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -23,7 +23,7 @@ func (sys *Sys) ClaimsFromToken(token string) (map[string]interface{}, error) {
 		return map[string]interface{}{}, nil
 	}
 
-	claims, err := auth.ExtractClaims(token, sys.rootCreds.SecretKey)
+	claims, err := serverauth.ExtractClaims(token, sys.rootCreds.SecretKey)
 	if err != nil {
 		return nil, ErrAuthentication
 	}

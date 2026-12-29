@@ -9,11 +9,11 @@ import (
 	"time"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/lifecycle"
 	"github.com/openstor/openstor-sdk/v8/pkg/notification"
 	"github.com/openstor/openstor-sdk/v8/pkg/sse"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
-	"github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 

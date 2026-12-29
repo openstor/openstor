@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
@@ -201,7 +201,7 @@ func TestIsReqAuthenticated(t *testing.T) {
 		t.Fatalf("unable initialize config file, %s", err)
 	}
 
-	creds, err := auth.CreateCredentials("myuser", "mypassword")
+	creds, err := serverauth.CreateCredentials("myuser", "mypassword")
 	if err != nil {
 		t.Fatalf("unable create credential, %s", err)
 	}
@@ -248,7 +248,7 @@ func TestCheckAdminRequestAuthType(t *testing.T) {
 		t.Fatalf("unable initialize config file, %s", err)
 	}
 
-	creds, err := auth.CreateCredentials("myuser", "mypassword")
+	creds, err := serverauth.CreateCredentials("myuser", "mypassword")
 	if err != nil {
 		t.Fatalf("unable create credential, %s", err)
 	}
@@ -284,7 +284,7 @@ func TestValidateAdminSignature(t *testing.T) {
 		t.Fatalf("unable initialize config file, %s", err)
 	}
 
-	creds, err := auth.CreateCredentials("admin", "mypassword")
+	creds, err := serverauth.CreateCredentials("admin", "mypassword")
 	if err != nil {
 		t.Fatalf("unable create credential, %s", err)
 	}

@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
-	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 

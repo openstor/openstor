@@ -19,7 +19,7 @@ package s3api
 import (
 	"encoding/xml"
 
-	"github.com/openstor/openstor/pkg/auth"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 )
 
 // AssumedRoleUser - The identifiers for the temporary security credentials that

@@ -15,9 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
@@ -177,7 +178,7 @@ func TestSelfCredentialsIdentityClasses(t *testing.T) {
 			claims[expClaim] = time.Now().Add(time.Hour).Unix()
 			claims[iamPolicyClaimNameOpenID()] = "self-readonly"
 		}
-		cred, err := auth.GetNewCredentialsWithMetadata(claims, serverState.activeCred.SecretKey)
+		cred, err := serverauth.GetNewCredentialsWithMetadata(claims, serverState.activeCred.SecretKey)
 		if err != nil {
 			t.Fatal(err)
 		}

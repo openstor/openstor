@@ -15,9 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/auth"
+	serverauth "github.com/openstor/openstor/pkg/auth"
 )
 
 type configurationChecksumFixture struct {
@@ -252,7 +253,7 @@ func TestConfigurationChecksumDeleteObjectsValidatesSessionBeforeIntegrityAndXML
 			t.Fatal(err)
 		}
 
-		expiredToken, err := auth.JWTSignWithAccessKey("delete-expired-token", map[string]interface{}{
+		expiredToken, err := serverauth.JWTSignWithAccessKey("delete-expired-token", map[string]interface{}{
 			"exp":       time.Now().Add(-time.Hour).Unix(),
 			"sa-policy": "inherited-policy",
 		}, serverState.activeCred.SecretKey)
