@@ -249,7 +249,7 @@ jobs:
               --notes-file "$RUNNER_TEMP/release-notes.md"
           else
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --target "$RELEASE_SHA" --title "Version $RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --latest=false
+              --target "$RELEASE_SHA" --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --latest=false
           fi
           gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           verify_dir="$(mktemp -d)"

@@ -1,8 +1,8 @@
-# OpenStor Server v1.0.0
+# RELEASE.2026-12-28T08-34-26Z
 
-This is the first stable OpenStor server release. It provides the canonical
-OpenStor S3 and Admin APIs, native IAM/OIDC identity, and the FS, Erasure, and
-static-endpoint distributed Erasure storage backends.
+This is the OpenStor Server release RELEASE.2026-12-28T08-34-26Z. It provides
+the canonical OpenStor S3 and Admin APIs, native IAM/OIDC identity, and the FS,
+Erasure, and static-endpoint distributed Erasure storage backends.
 
 ## Highlights
 
@@ -15,16 +15,17 @@ static-endpoint distributed Erasure storage backends.
   and local object encryption.
 - Admin APIs, Console backend support, and the canonical `openstor` server
   binary and container image.
-- Dependency pins use the OpenStor SDK `v8.0.2-0.20261227005821-16355978ebdf`
-  and OpenStor Kits `v1.0.0`.
+- Dependency pins use the recorded OpenStor SDK and OpenStor Kits module
+  versions.
 
 ## Compatibility and upgrade
 
-OpenStor `v1.0.0` is a greenfield release and does not import legacy MinIO or
-OtterIO configuration, metadata formats, or wire compatibility layers. Use the
-matched `openstor-cli` `v1.0.0` release for the supported CLI and Console
-workflows. Container images are published under immutable release tags, and
-registry aliases are promoted separately after publication.
+OpenStor Server RELEASE.2026-12-28T08-34-26Z is a greenfield release and does
+not import legacy MinIO or OtterIO configuration, metadata formats, or wire
+compatibility layers. Use the matched `openstor-cli` release
+RELEASE.2026-12-28T08-34-26Z for the supported CLI and Console workflows.
+Container images are published under immutable release tags, and registry
+aliases are promoted separately after publication.
 
 ## Verification
 

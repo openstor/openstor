@@ -125,6 +125,7 @@ Console and Console UI must use the same capability model as the server:
 - Go dependency checksums (`go.sum`) must be regenerated or verified against the public module proxy with a fresh empty `GOMODCACHE` before committing; never derive or hand-edit checksums from a warm local cache, workspace checkout, or another repository. Module proxies omit symlinks and other non-module files, so local cache archives can disagree with proxy output.
 - Allowed third-party packages and their transitive dependencies remain unchanged. A transitive soulteary/minio module does not by itself violate this rule.
 - Preserve Git history, branches, tags, LICENSE, NOTICE, CREDITS, copyright headers, authors, and provenance.
+- Release identity uses immutable UTC timestamp tags (`RELEASE.YYYY-MM-DDTHH-MM-SSZ`) for tags, GitHub release titles, and release-note version references. The GitHub release title is exactly the tag. Do not label OpenStor server releases with SemVer or product versions such as `v1.0.0`; generate the tag at release time instead of asking for a version number.
 - Historical soulteary/minio names are attribution, not runtime dependencies.
 - Release artifacts must include applicable licenses, NOTICE, CREDITS, SBOM, and provenance.
 
