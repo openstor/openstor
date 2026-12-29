@@ -26,15 +26,14 @@ require (
 	github.com/miekg/dns v1.1.74
 	github.com/montanaflynn/stats v0.16.2
 	github.com/ncw/directio v1.0.5
-	github.com/openstor/openstor-kits v1.0.0
-	github.com/openstor/openstor-sdk/v8 v8.0.2-0.20261227005821-16355978ebdf
+	github.com/openstor/openstor-kits v0.0.0-20261229100925-93b7a7183354
+	github.com/openstor/openstor-sdk/v8 v8.0.0-20261229104359-d9dda230e307
 	github.com/philhofer/fwd v1.2.1
 	github.com/pierrec/lz4/v4 v4.2.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/prometheus/procfs v0.23.0
 	github.com/rjeczalik/notify v0.9.3
-	github.com/secure-io/sio-go v0.3.1
 	github.com/shirou/gopsutil/v3 v3.24.5
 	github.com/tinylib/msgp v1.6.5
 	github.com/urfave/cli/v3 v3.16.3
@@ -43,7 +42,6 @@ require (
 	github.com/zeebo/xxh3 v1.2.1
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
-	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 )
 
@@ -64,11 +62,13 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/prometheus/common v0.75.0 // indirect
 	github.com/rs/xid v1.6.0 // indirect
+	github.com/secure-io/sio-go v0.3.1 // indirect
 	github.com/shoenig/go-m1cpu v0.2.4 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/ini.v1 v1.68.0 // indirect
