@@ -18,12 +18,12 @@ import (
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -74,9 +74,9 @@ func (i *scannerItem) applyHealing(ctx context.Context, o types.ObjectLayer, met
 			console.Debugf(applyActionsLogPrefix()+" heal checking: %v/%v\n", i.bucket, i.objectPath())
 		}
 	}
-	healOpts := madmin.HealOpts{Remove: healDeleteDangling}
+	healOpts := admin.HealOpts{Remove: healDeleteDangling}
 	if meta.bitRotScan {
-		healOpts.ScanMode = madmin.HealDeepScan
+		healOpts.ScanMode = admin.HealDeepScan
 	}
 	res, err := o.HealObject(ctx, i.bucket, i.objectPath(), meta.oi.VersionID, healOpts)
 	if types.IsErrObjectNotFound(err) || types.IsErrVersionNotFound(err) {

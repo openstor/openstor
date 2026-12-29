@@ -23,9 +23,9 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -144,12 +144,12 @@ func (a *Handler) SetRemoteTargetHandler(w http.ResponseWriter, r *http.Request)
 	}
 	password := cred.SecretKey
 
-	reqBytes, err := madmin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
+	reqBytes, err := admin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorWithErr(s3api.ErrAdminConfigBadJSON, err), r.URL)
 		return
 	}
-	var target madmin.BucketTarget
+	var target admin.BucketTarget
 	if err = json.Unmarshal(reqBytes, &target); err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorWithErr(s3api.ErrAdminConfigBadJSON, err), r.URL)
 		return

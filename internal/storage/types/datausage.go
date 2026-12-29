@@ -29,9 +29,9 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/compress/zstd"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/tinylib/msgp/msgp"
 )
 
@@ -275,16 +275,16 @@ func (d *DataUsageCache) KeepRootChildren(list map[DataUsageHash]struct{}) {
 	}
 }
 
-// dui converts the flattened version of the path to madmin.DataUsageInfo.
+// dui converts the flattened version of the path to admin.DataUsageInfo.
 // As a side effect d will be flattened, use a clone if this is not ok.
-func (d *DataUsageCache) DUI(path string, buckets []BucketInfo) madmin.DataUsageInfo {
+func (d *DataUsageCache) DUI(path string, buckets []BucketInfo) admin.DataUsageInfo {
 	e := d.Find(path)
 	if e == nil {
 		// No entry found, return empty.
-		return madmin.DataUsageInfo{}
+		return admin.DataUsageInfo{}
 	}
 	flat := d.Flatten(*e)
-	return madmin.DataUsageInfo{
+	return admin.DataUsageInfo{
 		LastUpdate:              d.Info.LastUpdate,
 		ObjectsTotalCount:       flat.Objects,
 		ObjectsTotalSize:        uint64(flat.Size),
@@ -411,15 +411,15 @@ func (h *SizeHistogram) ToMap() map[string]uint64 {
 
 // bucketsUsageInfo returns the buckets usage info as a map, with
 // key as bucket name
-func (d *DataUsageCache) BucketsUsageInfo(buckets []BucketInfo) map[string]madmin.BucketUsageInfo {
-	var dst = make(map[string]madmin.BucketUsageInfo, len(buckets))
+func (d *DataUsageCache) BucketsUsageInfo(buckets []BucketInfo) map[string]admin.BucketUsageInfo {
+	var dst = make(map[string]admin.BucketUsageInfo, len(buckets))
 	for _, bucket := range buckets {
 		e := d.Find(bucket.Name)
 		if e == nil {
 			continue
 		}
 		flat := d.Flatten(*e)
-		dst[bucket.Name] = madmin.BucketUsageInfo{
+		dst[bucket.Name] = admin.BucketUsageInfo{
 			Size:                    uint64(flat.Size),
 			ObjectsCount:            flat.Objects,
 			ReplicationPendingSize:  flat.ReplicationStats.PendingSize,
@@ -436,13 +436,13 @@ func (d *DataUsageCache) BucketsUsageInfo(buckets []BucketInfo) map[string]madmi
 
 // bucketUsageInfo returns the buckets usage info.
 // If not found all values returned are zero values.
-func (d *DataUsageCache) BucketUsageInfo(bucket string) madmin.BucketUsageInfo {
+func (d *DataUsageCache) BucketUsageInfo(bucket string) admin.BucketUsageInfo {
 	e := d.Find(bucket)
 	if e == nil {
-		return madmin.BucketUsageInfo{}
+		return admin.BucketUsageInfo{}
 	}
 	flat := d.Flatten(*e)
-	return madmin.BucketUsageInfo{
+	return admin.BucketUsageInfo{
 		Size:                    uint64(flat.Size),
 		ObjectsCount:            flat.Objects,
 		ReplicationPendingSize:  flat.ReplicationStats.PendingSize,

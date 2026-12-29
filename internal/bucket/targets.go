@@ -30,13 +30,13 @@ import (
 
 	openstor "github.com/openstor/openstor-sdk/v8"
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/versioning"
 	"github.com/openstor/openstor/pkg/kms"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -47,7 +47,7 @@ const (
 type BucketTargetSys struct {
 	sync.RWMutex
 	arnRemotesMap map[string]*TargetClient
-	targetsMap    map[string][]madmin.BucketTarget
+	targetsMap    map[string][]admin.BucketTarget
 	bucketRemotes map[string]map[string]*TargetClient
 	owner         *Sys
 	transportOnce sync.Once
@@ -56,7 +56,7 @@ type BucketTargetSys struct {
 
 // ListTargets lists bucket targets across tenant or for individual bucket, and returns
 // results filtered by arnType
-func (sys *BucketTargetSys) ListTargets(ctx context.Context, bucket, arnType string) (targets []madmin.BucketTarget) {
+func (sys *BucketTargetSys) ListTargets(ctx context.Context, bucket, arnType string) (targets []admin.BucketTarget) {
 	if bucket != "" {
 		if ts, err := sys.ListBucketTargets(ctx, bucket); err == nil {
 			for _, t := range ts.Targets {
@@ -80,13 +80,13 @@ func (sys *BucketTargetSys) ListTargets(ctx context.Context, bucket, arnType str
 }
 
 // ListBucketTargets - gets list of bucket targets for this bucket.
-func (sys *BucketTargetSys) ListBucketTargets(_ context.Context, bucket string) (*madmin.BucketTargets, error) {
+func (sys *BucketTargetSys) ListBucketTargets(_ context.Context, bucket string) (*admin.BucketTargets, error) {
 	sys.RLock()
 	defer sys.RUnlock()
 
 	tgts, ok := sys.targetsMap[bucket]
 	if ok {
-		result := &madmin.BucketTargets{Targets: make([]madmin.BucketTarget, len(tgts))}
+		result := &admin.BucketTargets{Targets: make([]admin.BucketTarget, len(tgts))}
 		for i, target := range tgts {
 			result.Targets[i] = CloneBucketTarget(target)
 		}
@@ -96,7 +96,7 @@ func (sys *BucketTargetSys) ListBucketTargets(_ context.Context, bucket string) 
 }
 
 // SetTarget validates and persists a target before publishing its client.
-func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *madmin.BucketTarget, update bool) error {
+func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *admin.BucketTarget, update bool) error {
 	if tgt == nil || !tgt.Type.IsValid() || tgt.Credentials == nil {
 		return types.BucketRemoteArnTypeInvalid{Bucket: bucket}
 	}
@@ -104,7 +104,7 @@ func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *m
 	if obj == nil {
 		return types.ErrServerNotInitialized
 	}
-	if tgt.Type == madmin.ILMService && !sys.owner.lifecycleTransitionSupported(obj) {
+	if tgt.Type == admin.ILMService && !sys.owner.lifecycleTransitionSupported(obj) {
 		return types.NotImplemented{Message: "Lifecycle transition requires native single-pool local erasure storage"}
 	}
 	ctx, release, err := LifecycleTargetMutationContext(ctx, obj, bucket)
@@ -118,13 +118,13 @@ func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *m
 	}
 	candidate := CloneBucketTarget(*tgt)
 	candidate.SourceBucket = bucket
-	if candidate.Type == madmin.ILMService && strings.TrimSpace(candidate.Label) == "" {
+	if candidate.Type == admin.ILMService && strings.TrimSpace(candidate.Label) == "" {
 		return types.ErrInvalidArgument
 	}
 	if !update {
 		candidate.Arn = remoteARNFromTargets(bucket, &candidate, targets)
 	}
-	parsedARN, arnErr := madmin.ParseARN(candidate.Arn)
+	parsedARN, arnErr := admin.ParseARN(candidate.Arn)
 	if arnErr != nil || parsedARN.Type != candidate.Type || parsedARN.Bucket != candidate.TargetBucket {
 		return types.BucketRemoteArnInvalid{Bucket: bucket}
 	}
@@ -175,7 +175,7 @@ func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *m
 			if TargetConfigured(meta, previous) {
 				return types.BucketRemoteRemoveDisallowed{Bucket: bucket}
 			}
-			if previous.Type == madmin.ILMService {
+			if previous.Type == admin.ILMService {
 				used, err := LifecycleTargetReferenced(ctx, obj, bucket, previous.Arn, &registry)
 				if err != nil {
 					return err
@@ -212,7 +212,7 @@ func (sys *BucketTargetSys) SetTarget(ctx context.Context, bucket string, tgt *m
 	return nil
 }
 
-func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, tgt *madmin.BucketTarget) error {
+func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, tgt *admin.BucketTarget) error {
 	clnt, err := sys.getRemoteTargetClient(tgt)
 	if err != nil {
 		return types.BucketRemoteTargetNotFound{Bucket: tgt.TargetBucket}
@@ -223,13 +223,13 @@ func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, t
 		}
 		return types.BucketRemoteConnectionErr{Bucket: tgt.TargetBucket, Err: err}
 	}
-	if tgt.Type == madmin.ReplicationService && !sys.owner.deps.IsErasure {
+	if tgt.Type == admin.ReplicationService && !sys.owner.deps.IsErasure {
 		return types.NotImplemented{Message: "Replication requires erasure storage"}
 	}
-	if tgt.Type == madmin.ReplicationService && !sys.owner.Versioning.Enabled(bucket) {
+	if tgt.Type == admin.ReplicationService && !sys.owner.Versioning.Enabled(bucket) {
 		return types.BucketReplicationSourceNotVersioned{Bucket: bucket}
 	}
-	if tgt.Type == madmin.ReplicationService || sys.owner.Versioning.Enabled(bucket) {
+	if tgt.Type == admin.ReplicationService || sys.owner.Versioning.Enabled(bucket) {
 		vcfg, err := clnt.GetBucketVersioning(ctx, tgt.TargetBucket)
 		if err != nil {
 			return types.BucketRemoteConnectionErr{Bucket: tgt.TargetBucket, Err: err}
@@ -238,7 +238,7 @@ func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, t
 			return types.BucketRemoteTargetNotVersioned{Bucket: tgt.TargetBucket}
 		}
 	}
-	if tgt.Type == madmin.ReplicationService && tgt.ReplicationSync && tgt.BandwidthLimit > 0 {
+	if tgt.Type == admin.ReplicationService && tgt.ReplicationSync && tgt.BandwidthLimit > 0 {
 		return types.NotImplemented{Message: "Synchronous replication does not support bandwidth limits"}
 	}
 	return nil
@@ -246,7 +246,7 @@ func (sys *BucketTargetSys) validateTarget(ctx context.Context, bucket string, t
 
 // RemoveTarget keeps destinations referenced by durable pending/completed jobs.
 func (sys *BucketTargetSys) RemoveTarget(ctx context.Context, bucket, arnStr string) error {
-	arn, err := madmin.ParseARN(arnStr)
+	arn, err := admin.ParseARN(arnStr)
 	if err != nil || !arn.Type.IsValid() {
 		return types.BucketRemoteArnInvalid{Bucket: bucket}
 	}
@@ -288,7 +288,7 @@ func (sys *BucketTargetSys) RemoveTarget(ctx context.Context, bucket, arnStr str
 			return err
 		}
 	}
-	if previous.Type == madmin.ILMService {
+	if previous.Type == admin.ILMService {
 		used, err := LifecycleTargetReferenced(ctx, obj, bucket, arnStr, &registry)
 		if err != nil {
 			return err
@@ -312,7 +312,7 @@ func (sys *BucketTargetSys) RemoveTarget(ctx context.Context, bucket, arnStr str
 	return nil
 }
 
-func CloneBucketTarget(target madmin.BucketTarget) madmin.BucketTarget {
+func CloneBucketTarget(target admin.BucketTarget) admin.BucketTarget {
 	if target.Credentials != nil {
 		credentials := *target.Credentials
 		target.Credentials = &credentials
@@ -320,7 +320,7 @@ func CloneBucketTarget(target madmin.BucketTarget) madmin.BucketTarget {
 	return target
 }
 
-func PublicBucketTarget(target madmin.BucketTarget) madmin.BucketTarget {
+func PublicBucketTarget(target admin.BucketTarget) admin.BucketTarget {
 	result := CloneBucketTarget(target)
 	if result.Credentials != nil {
 		result.Credentials = &auth.Credentials{AccessKey: result.Credentials.AccessKey}
@@ -328,8 +328,8 @@ func PublicBucketTarget(target madmin.BucketTarget) madmin.BucketTarget {
 	return result
 }
 
-func TargetConfigured(meta BucketMetadata, target madmin.BucketTarget) bool {
-	if target.Type == madmin.ReplicationService {
+func TargetConfigured(meta BucketMetadata, target admin.BucketTarget) bool {
+	if target.Type == admin.ReplicationService {
 		return meta.replicationConfig != nil && meta.replicationConfig.RoleArn == target.Arn
 	}
 	if meta.lifecycleConfig == nil {
@@ -354,7 +354,7 @@ func (sys *BucketTargetSys) GetRemoteTargetClient(_ context.Context, arn string)
 }
 
 // GetRemoteTargetWithLabel returns bucket target given a target label
-func (sys *BucketTargetSys) GetRemoteTargetWithLabel(ctx context.Context, bucket, targetLabel string) *madmin.BucketTarget {
+func (sys *BucketTargetSys) GetRemoteTargetWithLabel(ctx context.Context, bucket, targetLabel string) *admin.BucketTarget {
 	if sys == nil {
 		return nil
 	}
@@ -366,7 +366,7 @@ func (sys *BucketTargetSys) GetRemoteTargetWithLabel(ctx context.Context, bucket
 	if err != nil {
 		return nil
 	}
-	var result *madmin.BucketTarget
+	var result *admin.BucketTarget
 	for _, target := range targets.Targets {
 		if strings.EqualFold(target.Label, targetLabel) {
 			if result != nil {
@@ -380,12 +380,12 @@ func (sys *BucketTargetSys) GetRemoteTargetWithLabel(ctx context.Context, bucket
 }
 
 // GetRemoteArnWithLabel returns bucket target's ARN given its target label
-func (sys *BucketTargetSys) GetRemoteArnWithLabel(ctx context.Context, bucket, tgtLabel string) *madmin.ARN {
+func (sys *BucketTargetSys) GetRemoteArnWithLabel(ctx context.Context, bucket, tgtLabel string) *admin.ARN {
 	tgt := sys.GetRemoteTargetWithLabel(ctx, bucket, tgtLabel)
 	if tgt == nil {
 		return nil
 	}
-	arn, err := madmin.ParseARN(tgt.Arn)
+	arn, err := admin.ParseARN(tgt.Arn)
 	if err != nil {
 		return nil
 	}
@@ -417,11 +417,11 @@ func (sys *BucketTargetSys) Init(ctx context.Context, buckets []types.BucketInfo
 
 // UpdateAllTargets publishes immutable clients. Replaced clients remain usable by
 // operations that already own a snapshot; only their background health work stops.
-func (sys *BucketTargetSys) UpdateAllTargets(bucket string, tgts *madmin.BucketTargets) {
+func (sys *BucketTargetSys) UpdateAllTargets(bucket string, tgts *admin.BucketTargets) {
 	if sys == nil {
 		return
 	}
-	targets := make([]madmin.BucketTarget, 0)
+	targets := make([]admin.BucketTarget, 0)
 	clients := make(map[string]*TargetClient)
 	if tgts != nil {
 		for _, target := range tgts.Targets {
@@ -469,7 +469,7 @@ func (sys *BucketTargetSys) GetRemoteTargetClientForBucket(ctx context.Context, 
 	if err != nil {
 		return nil
 	}
-	var target *madmin.BucketTarget
+	var target *admin.BucketTarget
 	for i := range targets.Targets {
 		if targets.Targets[i].Arn == arn {
 			if target != nil {
@@ -509,7 +509,7 @@ func (sys *BucketTargetSys) load(ctx context.Context, buckets []types.BucketInfo
 }
 
 // Returns a openstor-go Client configured to access remote host described in replication target config.
-func (sys *BucketTargetSys) getRemoteTargetClient(tcfg *madmin.BucketTarget) (*TargetClient, error) {
+func (sys *BucketTargetSys) getRemoteTargetClient(tcfg *admin.BucketTarget) (*TargetClient, error) {
 	if tcfg == nil || tcfg.Credentials == nil {
 		return nil, types.ErrInvalidArgument
 	}
@@ -547,7 +547,7 @@ func (sys *BucketTargetSys) getRemoteTargetClient(tcfg *madmin.BucketTarget) (*T
 	return tc, nil
 }
 
-func remoteARNFromTargets(bucket string, target *madmin.BucketTarget, targets *madmin.BucketTargets) string {
+func remoteARNFromTargets(bucket string, target *admin.BucketTarget, targets *admin.BucketTargets) string {
 	if target == nil || !target.Type.IsValid() {
 		return ""
 	}
@@ -561,11 +561,11 @@ func remoteARNFromTargets(bucket string, target *madmin.BucketTarget, targets *m
 	return GenerateARN(&candidate)
 }
 
-func targetDestinationIdentity(t madmin.BucketTarget) string {
+func targetDestinationIdentity(t admin.BucketTarget) string {
 	identity := struct {
 		Endpoint, TargetBucket, Path, API, Region string
 		Secure                                    bool
-		Type                                      madmin.ServiceType
+		Type                                      admin.ServiceType
 	}{
 		strings.ToLower(t.Endpoint), t.TargetBucket, t.Path, t.API, t.Region, t.Secure, t.Type,
 	}
@@ -573,7 +573,7 @@ func targetDestinationIdentity(t madmin.BucketTarget) string {
 	return string(data)
 }
 
-func targetClientIdentity(t madmin.BucketTarget) string {
+func targetClientIdentity(t admin.BucketTarget) string {
 	creds := ""
 	if t.Credentials != nil {
 		creds = t.Credentials.AccessKey + "\x00" + t.Credentials.SecretKey + "\x00" + t.Credentials.SessionToken
@@ -581,20 +581,20 @@ func targetClientIdentity(t madmin.BucketTarget) string {
 	return targetDestinationIdentity(t) + "\x00" + creds + fmt.Sprint(t.ReplicationSync, t.HealthCheckDuration)
 }
 
-func GenerateARN(t *madmin.BucketTarget) string {
+func GenerateARN(t *admin.BucketTarget) string {
 	if t == nil || !t.Type.IsValid() {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(t.SourceBucket + "\x00" + targetDestinationIdentity(*t)))
-	return (madmin.ARN{Type: t.Type, ID: hex.EncodeToString(sum[:]), Region: t.Region, Bucket: t.TargetBucket}).String()
+	return (admin.ARN{Type: t.Type, ID: hex.EncodeToString(sum[:]), Region: t.Region, Bucket: t.TargetBucket}).String()
 }
 
 // Returns parsed target config. If KMS is configured, remote target is decrypted
-func ParseBucketTargetConfig(kmsConfig kms.KMS, bucket string, cdata, cmetadata []byte) (*madmin.BucketTargets, error) {
+func ParseBucketTargetConfig(kmsConfig kms.KMS, bucket string, cdata, cmetadata []byte) (*admin.BucketTargets, error) {
 	var (
 		data []byte
 		err  error
-		t    madmin.BucketTargets
+		t    admin.BucketTargets
 		meta map[string]string
 	)
 	if len(cdata) == 0 {
@@ -625,7 +625,7 @@ type TargetClient struct {
 	healthCheckDuration time.Duration
 	bucket              string // remote bucket target
 	replicateSync       bool
-	config              madmin.BucketTarget
+	config              admin.BucketTarget
 	healthCancel        context.CancelFunc
 	ctx                 context.Context
 }
@@ -681,9 +681,9 @@ func (sys *BucketTargetSys) StopHealthChecks() {
 }
 
 // Config returns a copy of the immutable target configuration.
-func (tc *TargetClient) Config() madmin.BucketTarget {
+func (tc *TargetClient) Config() admin.BucketTarget {
 	if tc == nil {
-		return madmin.BucketTarget{}
+		return admin.BucketTarget{}
 	}
 	return CloneBucketTarget(tc.config)
 }

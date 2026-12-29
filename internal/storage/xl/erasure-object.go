@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/storage/multipart"
 	"github.com/openstor/openstor/internal/storage/types"
@@ -34,7 +35,6 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/replication"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/mimedb"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
@@ -397,13 +397,13 @@ func (er ErasureObjects) getObjectWithFileInfo(ctx context.Context, bucket, obje
 			// that we have some parts or data blocks missing or corrupted
 			// - attempt a heal to successfully heal them for future calls.
 			if written == partLength {
-				var scan madmin.HealScanMode
+				var scan admin.HealScanMode
 				if errors.Is(err, types.ErrFileNotFound) {
-					scan = madmin.HealNormalScan
+					scan = admin.HealNormalScan
 				} else if errors.Is(err, types.ErrFileCorrupt) {
-					scan = madmin.HealDeepScan
+					scan = admin.HealDeepScan
 				}
-				if scan != madmin.HealUnknownScan {
+				if scan != admin.HealUnknownScan {
 					healOnce.Do(func() {
 						if _, healing := er.getOnlineDisksWithHealing(); !healing {
 							go er.rt.QueueObjectHeal(bucket, object, fi.VersionID, scan)
@@ -519,7 +519,7 @@ func (er ErasureObjects) getObjectFileInfo(ctx context.Context, bucket, object s
 	// if missing metadata can be reconstructed, attempt to reconstruct.
 	if missingBlocks > 0 && missingBlocks < readQuorum {
 		if _, healing := er.getOnlineDisksWithHealing(); !healing {
-			go er.rt.QueueObjectHeal(bucket, object, fi.VersionID, madmin.HealNormalScan)
+			go er.rt.QueueObjectHeal(bucket, object, fi.VersionID, admin.HealNormalScan)
 		}
 	}
 

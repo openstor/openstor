@@ -42,7 +42,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/xl"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
@@ -244,9 +243,9 @@ func (sys *NotificationSys) LoadServiceAccount(accessKey string) []NotificationP
 }
 
 // BackgroundHealStatus - returns background heal status of all peers
-func (sys *NotificationSys) BackgroundHealStatus() ([]madmin.BgHealState, []NotificationPeerErr) {
+func (sys *NotificationSys) BackgroundHealStatus() ([]admin.BgHealState, []NotificationPeerErr) {
 	ng := sys.app.withNPeers(len(sys.peerClients))
-	states := make([]madmin.BgHealState, len(sys.peerClients))
+	states := make([]admin.BgHealState, len(sys.peerClients))
 	for idx, client := range sys.peerClients {
 		if client == nil {
 			continue
@@ -1073,14 +1072,14 @@ func (sys *NotificationSys) ProcInfo(ctx context.Context) []health.ServerProcInf
 	return reply
 }
 
-func getOfflineDisks(offlineHost string, endpoints types.EndpointServerPools) []madmin.Disk {
-	var offlineDisks []madmin.Disk
+func getOfflineDisks(offlineHost string, endpoints types.EndpointServerPools) []admin.Disk {
+	var offlineDisks []admin.Disk
 	for _, pool := range endpoints {
 		for _, ep := range pool.Endpoints {
 			if offlineHost == ep.Host {
-				offlineDisks = append(offlineDisks, madmin.Disk{
+				offlineDisks = append(offlineDisks, admin.Disk{
 					Endpoint: ep.String(),
-					State:    string(madmin.ItemOffline),
+					State:    string(admin.ItemOffline),
 				})
 			}
 		}
@@ -1089,8 +1088,8 @@ func getOfflineDisks(offlineHost string, endpoints types.EndpointServerPools) []
 }
 
 // ServerInfo - calls ServerInfo RPC call on all peers.
-func (sys *NotificationSys) ServerInfo() []madmin.ServerProperties {
-	reply := make([]madmin.ServerProperties, len(sys.peerClients))
+func (sys *NotificationSys) ServerInfo() []admin.ServerProperties {
+	reply := make([]admin.ServerProperties, len(sys.peerClients))
 	var wg sync.WaitGroup
 	for i, client := range sys.peerClients {
 		if client == nil {
@@ -1102,10 +1101,10 @@ func (sys *NotificationSys) ServerInfo() []madmin.ServerProperties {
 			info, err := client.ServerInfo()
 			if err != nil {
 				info.Endpoint = client.Host.String()
-				info.State = string(madmin.ItemOffline)
+				info.State = string(admin.ItemOffline)
 				info.Disks = getOfflineDisks(info.Endpoint, sys.app.endpoints)
 			} else {
-				info.State = string(madmin.ItemOnline)
+				info.State = string(admin.ItemOnline)
 			}
 			reply[idx] = info
 		}(client, i)
@@ -1205,7 +1204,7 @@ func (rt *App) GetPeerOnlineCount() (nodesOnline, nodesOffline int) {
 	nodesOffline = 0
 	servers := rt.notify.ServerInfo()
 	for _, s := range servers {
-		if s.State == string(madmin.ItemOnline) {
+		if s.State == string(admin.ItemOnline) {
 			nodesOnline++
 			continue
 		}

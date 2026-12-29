@@ -25,8 +25,8 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // compiledQueryRegex memoizes anchored query-value patterns on the handler.
@@ -306,11 +306,11 @@ func (s3 *Handler) methodNotAllowedHandlerFiber(_ string) OpenStorHandler {
 		case strings.HasPrefix(c.Path(), adminPathPrefix):
 			var desc string
 			if version == "v1" {
-				desc = fmt.Sprintf("Server expects client requests with 'admin' API version '%s', found '%s', please upgrade the client to latest releases", madmin.AdminAPIVersion, version)
-			} else if version == madmin.AdminAPIVersion {
+				desc = fmt.Sprintf("Server expects client requests with 'admin' API version '%s', found '%s', please upgrade the client to latest releases", admin.AdminAPIVersion, version)
+			} else if version == admin.AdminAPIVersion {
 				desc = fmt.Sprintf("This 'admin' API is not supported by server in '%s'", s3.getOpenStorMode())
 			} else {
-				desc = fmt.Sprintf("Unexpected client 'admin' API version found '%s', expected '%s', please downgrade the client to older releases", version, madmin.AdminAPIVersion)
+				desc = fmt.Sprintf("Unexpected client 'admin' API version found '%s', expected '%s', please downgrade the client to older releases", version, admin.AdminAPIVersion)
 			}
 			s3.writeErrorResponseJSONFiber(c.Context(), c, APIError{
 				Code:           "XOpenStorAdminVersionMismatch",

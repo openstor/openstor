@@ -12,13 +12,13 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/kms"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 type Deps struct {
@@ -44,7 +44,7 @@ type Deps struct {
 	NewGetObjectReader                 func(*types.HTTPRangeSpec, types.ObjectInfo, types.ObjectOptions, ...func()) (types.ObjReaderFn, int64, int64, error)
 	LifecycleTransitionSupported       func(types.ObjectLayer) bool
 	UpdateReplicationMetadata          func(ctx context.Context, api types.ObjectLayer, bucket, object string, oi types.ObjectInfo, isObjectReplication bool) error
-	LoadDataUsage                      func(ctx context.Context, api types.ObjectLayer) (madmin.DataUsageInfo, error)
+	LoadDataUsage                      func(ctx context.Context, api types.ObjectLayer) (admin.DataUsageInfo, error)
 	NewRemoteTargetHTTPTransport       func() http.RoundTripper
 	IsLocalHost                        func(host, port, localPort string) (bool, error)
 	TotalNodes                         func() int
@@ -123,7 +123,7 @@ func NewSys(ctx context.Context, deps Deps) (*Sys, error) {
 	s.ObjectLock = &BucketObjectLockSys{owner: s}
 	s.SSEConfig = &BucketSSEConfigSys{owner: s}
 	s.Quota = &BucketQuotaSys{owner: s}
-	s.Targets = &BucketTargetSys{owner: s, arnRemotesMap: make(map[string]*TargetClient), targetsMap: make(map[string][]madmin.BucketTarget), bucketRemotes: make(map[string]map[string]*TargetClient)}
+	s.Targets = &BucketTargetSys{owner: s, arnRemotesMap: make(map[string]*TargetClient), targetsMap: make(map[string][]admin.BucketTarget), bucketRemotes: make(map[string]map[string]*TargetClient)}
 	s.Lifecycle = &LifecycleSys{owner: s}
 	s.ReplicationStats = newReplicationStats(deps)
 	s.Expiry = newExpiryState(s)

@@ -23,9 +23,9 @@ import (
 	"net/http"
 
 	jsoniter "github.com/json-iterator/go"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -34,7 +34,7 @@ const (
 )
 
 // storeDataUsageInBackend will store all objects sent on the gui channel until closed.
-func (rt *Runtime) StoreDataUsageInBackend(ctx context.Context, objAPI types.ObjectLayer, dui <-chan madmin.DataUsageInfo) {
+func (rt *Runtime) StoreDataUsageInBackend(ctx context.Context, objAPI types.ObjectLayer, dui <-chan admin.DataUsageInfo) {
 	for dataUsageInfo := range dui {
 		dataUsageJSON, err := json.Marshal(dataUsageInfo)
 		if err != nil {
@@ -54,27 +54,27 @@ func (rt *Runtime) StoreDataUsageInBackend(ctx context.Context, objAPI types.Obj
 	}
 }
 
-func (rt *Runtime) LoadDataUsageFromBackend(ctx context.Context, objAPI types.ObjectLayer) (madmin.DataUsageInfo, error) {
+func (rt *Runtime) LoadDataUsageFromBackend(ctx context.Context, objAPI types.ObjectLayer) (admin.DataUsageInfo, error) {
 	r, err := objAPI.GetObjectNInfo(ctx, types.DataUsageBucket, dataUsageObjName, nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
 		if types.IsErrObjectNotFound(err) || types.IsErrBucketNotFound(err) {
-			return madmin.DataUsageInfo{}, nil
+			return admin.DataUsageInfo{}, nil
 		}
-		return madmin.DataUsageInfo{}, types.ToObjectErr(err, types.DataUsageBucket, dataUsageObjName)
+		return admin.DataUsageInfo{}, types.ToObjectErr(err, types.DataUsageBucket, dataUsageObjName)
 	}
 	defer r.Close()
 
-	var dataUsageInfo madmin.DataUsageInfo
+	var dataUsageInfo admin.DataUsageInfo
 	var json = jsoniter.ConfigCompatibleWithStandardLibrary
 	if err = json.NewDecoder(r).Decode(&dataUsageInfo); err != nil {
-		return madmin.DataUsageInfo{}, err
+		return admin.DataUsageInfo{}, err
 	}
 
 	// For forward compatibility reasons, we need to add this code.
 	if len(dataUsageInfo.BucketsUsage) == 0 {
-		dataUsageInfo.BucketsUsage = make(map[string]madmin.BucketUsageInfo, len(dataUsageInfo.BucketSizes))
+		dataUsageInfo.BucketsUsage = make(map[string]admin.BucketUsageInfo, len(dataUsageInfo.BucketSizes))
 		for bucket, size := range dataUsageInfo.BucketSizes {
-			dataUsageInfo.BucketsUsage[bucket] = madmin.BucketUsageInfo{Size: size}
+			dataUsageInfo.BucketsUsage[bucket] = admin.BucketUsageInfo{Size: size}
 		}
 	}
 

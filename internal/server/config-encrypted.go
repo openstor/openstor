@@ -22,10 +22,10 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func (rt *App) handleEncryptedConfigBackend(objAPI types.ObjectLayer) error {
@@ -74,9 +74,9 @@ func decryptData(edata []byte, creds ...auth.Credentials) ([]byte, error) {
 	var err error
 	var data []byte
 	for _, cred := range creds {
-		data, err = madmin.DecryptData(cred.String(), bytes.NewReader(edata))
+		data, err = admin.DecryptData(cred.String(), bytes.NewReader(edata))
 		if err != nil {
-			if err == madmin.ErrMaliciousData {
+			if err == admin.ErrMaliciousData {
 				continue
 			}
 			return nil, err

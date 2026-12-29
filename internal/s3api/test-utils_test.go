@@ -54,6 +54,7 @@ import (
 	"github.com/fatih/color"
 
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor/internal/config"
@@ -64,7 +65,6 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -81,7 +81,7 @@ func TestMain(m *testing.M) {
 	// minutes and was the primary cause of the 20-minute test-suite timeout.
 	// Using a cheap KDF here is acceptable because tests never read the
 	// encrypted on-disk config back through a different process.
-	madmin.SetCheapTestIDKey()
+	admin.SetCheapTestIDKey()
 
 	serverState.activeCred = auth.Credentials{
 		AccessKey: auth.DefaultAccessKey,

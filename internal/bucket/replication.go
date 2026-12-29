@@ -15,6 +15,7 @@ import (
 
 	openstor "github.com/openstor/openstor-sdk/v8"
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
@@ -24,7 +25,6 @@ import (
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -36,11 +36,11 @@ func (s *Sys) GetReplicationConfig(ctx context.Context, bucketName string) (rc *
 // validateReplicationDestination returns error if replication destination bucket missing or not configured
 // It also returns true if replication destination is same as this server.
 func (s *Sys) ValidateReplicationDestination(ctx context.Context, bucket string, rCfg *replication.Config) (bool, error) {
-	arn, err := madmin.ParseARN(rCfg.RoleArn)
+	arn, err := admin.ParseARN(rCfg.RoleArn)
 	if err != nil {
 		return false, types.BucketRemoteArnInvalid{}
 	}
-	if arn.Type != madmin.ReplicationService {
+	if arn.Type != admin.ReplicationService {
 		return false, types.BucketRemoteArnTypeInvalid{}
 	}
 	clnt := s.Targets.GetRemoteTargetClient(ctx, rCfg.RoleArn)
@@ -673,7 +673,7 @@ type objectReplicationExecution struct {
 	cfg          *replication.Config
 	tgt          *TargetClient
 	destination  replication.Destination
-	target       madmin.BucketTarget
+	target       admin.BucketTarget
 	sourceInfo   types.ObjectInfo
 	plan         *replicationPlan
 	destInfo     openstorgo.ObjectInfo

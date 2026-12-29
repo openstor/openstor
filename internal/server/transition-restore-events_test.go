@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/pubsub"
 )
 
@@ -108,7 +108,7 @@ func TestTransitionRestoreCompletionEvents(t *testing.T) {
 		w.Write(data)
 	}))
 	t.Cleanup(server.Close)
-	target := madmin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: "Restore", Type: madmin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: testApp.activeCred.AccessKey, SecretKey: testApp.activeCred.SecretKey}}
+	target := admin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: "Restore", Type: admin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: testApp.activeCred.AccessKey, SecretKey: testApp.activeCred.SecretKey}}
 	if err := targets.SetTarget(ctx, bucket, &target, false); err != nil {
 		t.Fatal(err)
 	}

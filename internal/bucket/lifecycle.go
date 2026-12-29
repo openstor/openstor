@@ -28,12 +28,12 @@ import (
 	"time"
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -186,11 +186,11 @@ func (s *Sys) validateTransitionDestination(ctx context.Context, bucket string, 
 	if tgt == nil {
 		return false, "", types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
-	arn, err := madmin.ParseARN(tgt.Arn)
+	arn, err := admin.ParseARN(tgt.Arn)
 	if err != nil {
 		return false, "", types.BucketRemoteTargetNotFound{Bucket: bucket}
 	}
-	if arn.Type != madmin.ILMService {
+	if arn.Type != admin.ILMService {
 		return false, "", types.BucketRemoteArnTypeInvalid{}
 	}
 	clnt := s.Targets.GetRemoteTargetClientForBucket(ctx, bucket, tgt.Arn)
@@ -376,7 +376,7 @@ func (s *Sys) PrepareTransitionLocked(ctx context.Context, objectAPI types.Objec
 		return types.ObjectInfo{}, types.NotImplemented{Message: "Lifecycle transition requires native single-pool local erasure storage"}
 	}
 	arn := s.Targets.GetRemoteArnWithLabel(ctx, oi.Bucket, selection.StorageClass)
-	if arn == nil || arn.Type != madmin.ILMService {
+	if arn == nil || arn.Type != admin.ILMService {
 		return types.ObjectInfo{}, types.BucketRemoteTargetNotFound{Bucket: oi.Bucket}
 	}
 	ref := &types.TransitionedObject{ARN: arn.String(), Key: "openstor-tier/" + types.MustGetUUID(), StorageClass: selection.StorageClass}

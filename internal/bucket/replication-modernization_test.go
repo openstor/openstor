@@ -19,6 +19,7 @@ import (
 	"time"
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor/internal/crypto"
@@ -29,7 +30,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/bandwidth"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/replication"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -988,8 +988,8 @@ func newReplicationTestFixture(t *testing.T, target *replicationFakeTarget) *rep
 	if err := meta.parseAllConfigs(nil); err != nil {
 		t.Fatal(err)
 	}
-	meta.bucketTargetConfig = &madmin.BucketTargets{Targets: []madmin.BucketTarget{{
-		Arn: roleARN, Type: madmin.ReplicationService, SourceBucket: f.bucket, TargetBucket: f.dest,
+	meta.bucketTargetConfig = &admin.BucketTargets{Targets: []admin.BucketTarget{{
+		Arn: roleARN, Type: admin.ReplicationService, SourceBucket: f.bucket, TargetBucket: f.dest,
 		Endpoint: server.URL, Credentials: &auth.Credentials{AccessKey: "target", SecretKey: "targetsecret"},
 	}}}
 	sys.Metadata.Set(f.bucket, meta)

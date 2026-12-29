@@ -14,6 +14,7 @@ import (
 	"time"
 
 	jwtgo "github.com/golang-jwt/jwt/v5"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	xjwt "github.com/openstor/openstor/internal/jwt"
 	notifypkg "github.com/openstor/openstor/internal/notify"
@@ -21,7 +22,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -264,7 +264,7 @@ func (rt *App) toAdminAPIErrCode(ctx context.Context, err error) s3api.APIErrorC
 	return s3api.ErrNone
 }
 
-func (rt *App) mustTrace(entry interface{}, opts madmin.ServiceTraceOpts) bool {
+func (rt *App) mustTrace(entry interface{}, opts admin.ServiceTraceOpts) bool {
 	if rt.admin != nil {
 		return rt.admin.MustTrace(entry, opts)
 	}

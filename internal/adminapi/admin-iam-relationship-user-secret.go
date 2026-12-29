@@ -13,9 +13,9 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/iam"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func (a *Handler) IAMRelationshipUserSecret(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +65,7 @@ func (a *Handler) IAMRelationshipUserSecret(w http.ResponseWriter, r *http.Reque
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrInvalidRequest), r.URL)
 		return
 	}
-	body, err := madmin.DecryptData(credential.SecretKey, bytes.NewReader(encrypted))
+	body, err := admin.DecryptData(credential.SecretKey, bytes.NewReader(encrypted))
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminConfigBadJSON), r.URL)
 		return

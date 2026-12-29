@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -252,7 +252,7 @@ func (a *Handler) networkMetricsPrometheus(ch chan<- prometheus.Metric) {
 }
 
 // get the most current of in-memory replication stats  and data usage info from crawler.
-func (a *Handler) getLatestReplicationStats(bucket string, u madmin.BucketUsageInfo) (s s3api.BucketReplicationStats) {
+func (a *Handler) getLatestReplicationStats(bucket string, u admin.BucketUsageInfo) (s s3api.BucketReplicationStats) {
 	bucketStats := a.Peer.GetClusterBucketStats(a.proto.Context, bucket)
 
 	replStats := s3api.BucketReplicationStats{}

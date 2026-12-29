@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"os"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func runIAMPolicyCommand(ctx context.Context, args []string) error {
@@ -27,7 +27,7 @@ func runIAMPolicyCommand(ctx context.Context, args []string) error {
 		return fmt.Errorf("invalid endpoint %q", endpoint)
 	}
 	secure := parsed.Scheme == "https"
-	admin, err := madmin.New(parsed.Host, rootUser, rootPassword, secure)
+	admin, err := admin.New(parsed.Host, rootUser, rootPassword, secure)
 	if err != nil {
 		return fmt.Errorf("create admin client: %w", err)
 	}

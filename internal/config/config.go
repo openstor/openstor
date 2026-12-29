@@ -25,11 +25,11 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	serverauth "github.com/openstor/openstor/pkg/auth"
 	"github.com/openstor/openstor/pkg/env"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Error config error type
@@ -49,13 +49,13 @@ func (e Error) Error() string {
 
 // Default keys
 const (
-	Default = madmin.Default
-	Enable  = madmin.EnableKey
-	Comment = madmin.CommentKey
+	Default = admin.Default
+	Enable  = admin.EnableKey
+	Comment = admin.CommentKey
 
 	// Enable values
-	EnableOn  = madmin.EnableOn
-	EnableOff = madmin.EnableOff
+	EnableOn  = admin.EnableOn
+	EnableOff = admin.EnableOff
 
 	RegionName = "name"
 	AccessKey  = "access_key"
@@ -123,13 +123,13 @@ var SubSystemsSingleTargets = set.CreateStringSet([]string{
 
 // Constant separators
 const (
-	SubSystemSeparator = madmin.SubSystemSeparator
-	KvSeparator        = madmin.KvSeparator
-	KvSpaceSeparator   = madmin.KvSpaceSeparator
-	KvComment          = madmin.KvComment
-	KvNewline          = madmin.KvNewline
-	KvDoubleQuote      = madmin.KvDoubleQuote
-	KvSingleQuote      = madmin.KvSingleQuote
+	SubSystemSeparator = admin.SubSystemSeparator
+	KvSeparator        = admin.KvSeparator
+	KvSpaceSeparator   = admin.KvSpaceSeparator
+	KvComment          = admin.KvComment
+	KvNewline          = admin.KvNewline
+	KvDoubleQuote      = admin.KvDoubleQuote
+	KvSingleQuote      = admin.KvSingleQuote
 
 	// Env prefix used for all envs in OpenStor
 	EnvPrefix        = "OPENSTOR_"
@@ -185,14 +185,14 @@ func (kvs KVS) Keys() []string {
 	var keys = make([]string, len(kvs))
 	var foundComment bool
 	for i := range kvs {
-		if kvs[i].Key == madmin.CommentKey {
+		if kvs[i].Key == admin.CommentKey {
 			foundComment = true
 		}
 		keys[i] = kvs[i].Key
 	}
 	// Comment KV not found, add it explicitly.
 	if !foundComment {
-		keys = append(keys, madmin.CommentKey)
+		keys = append(keys, admin.CommentKey)
 	}
 	return keys
 }
@@ -206,7 +206,7 @@ func (kvs KVS) String() string {
 		}
 		s.WriteString(kv.Key)
 		s.WriteString(KvSeparator)
-		spc := madmin.HasSpace(kv.Value)
+		spc := admin.HasSpace(kv.Value)
 		if spc {
 			s.WriteString(KvDoubleQuote)
 		}
@@ -623,7 +623,7 @@ func (c Config) SetKVS(s string, defaultKVS map[string]KVS) (dynamic bool, err e
 		tgt = subSystemValue[1]
 	}
 
-	fields := madmin.KvFields(inputs[1], defaultKVS[subSys].Keys())
+	fields := admin.KvFields(inputs[1], defaultKVS[subSys].Keys())
 	if len(fields) == 0 {
 		return false, Errorf("sub-system '%s' cannot have empty keys", subSys)
 	}
@@ -638,14 +638,14 @@ func (c Config) SetKVS(s string, defaultKVS map[string]KVS) (dynamic bool, err e
 		if len(kv) == 1 && prevK != "" {
 			value := strings.Join([]string{
 				kvs.Get(prevK),
-				madmin.SanitizeValue(kv[0]),
+				admin.SanitizeValue(kv[0]),
 			}, KvSpaceSeparator)
 			kvs.Set(prevK, value)
 			continue
 		}
 		if len(kv) == 2 {
 			prevK = kv[0]
-			kvs.Set(prevK, madmin.SanitizeValue(kv[1]))
+			kvs.Set(prevK, admin.SanitizeValue(kv[1]))
 			continue
 		}
 		return false, Errorf("key '%s', cannot have empty value", kv[0])

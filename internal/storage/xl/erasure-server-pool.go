@@ -34,13 +34,13 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/pkg/dsync"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 	"github.com/openstor/openstor/pkg/wildcard"
 )
@@ -429,8 +429,8 @@ func (z *ErasureServerPools) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-func (z *ErasureServerPools) BackendInfo() (b madmin.BackendInfo) {
-	b.Type = madmin.Erasure
+func (z *ErasureServerPools) BackendInfo() (b admin.BackendInfo) {
+	b.Type = admin.Erasure
 
 	scParity := z.rt.storageClass().GetParityForSC(storageclass.STANDARD)
 	if scParity <= 0 {
@@ -507,7 +507,7 @@ func (z *ErasureServerPools) StorageInfo(ctx context.Context) (types.StorageInfo
 	return storageInfo, errs
 }
 
-func (z *ErasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilter, updates chan<- madmin.DataUsageInfo) error {
+func (z *ErasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilter, updates chan<- admin.DataUsageInfo) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -522,7 +522,7 @@ func (z *ErasureServerPools) NSScanner(ctx context.Context, bf *types.BloomFilte
 	}
 
 	if len(allBuckets) == 0 {
-		updates <- madmin.DataUsageInfo{} // no buckets found update data usage to reflect latest state
+		updates <- admin.DataUsageInfo{} // no buckets found update data usage to reflect latest state
 		return nil
 	}
 
@@ -1542,18 +1542,18 @@ func (z *ErasureServerPools) ListBuckets(ctx context.Context) (buckets []types.B
 	return buckets, nil
 }
 
-func (z *ErasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmin.HealResultItem, error) {
+func (z *ErasureServerPools) HealFormat(ctx context.Context, dryRun bool) (admin.HealResultItem, error) {
 	var err error
 	// Acquire lock on format.json
 	formatLock := z.NewNSLock(types.OpenStorMetaBucket, types.FormatConfigFile)
 	ctx, err = formatLock.GetLock(ctx, z.rt.operationTimeout())
 	if err != nil {
-		return madmin.HealResultItem{}, err
+		return admin.HealResultItem{}, err
 	}
 	defer formatLock.Unlock()
 
-	var r = madmin.HealResultItem{
-		Type:   madmin.HealItemMetadata,
+	var r = admin.HealResultItem{
+		Type:   admin.HealItemMetadata,
 		Detail: "disk-format",
 	}
 
@@ -1583,9 +1583,9 @@ func (z *ErasureServerPools) HealFormat(ctx context.Context, dryRun bool) (madmi
 	return r, nil
 }
 
-func (z *ErasureServerPools) HealBucket(ctx context.Context, bucket string, opts madmin.HealOpts) (madmin.HealResultItem, error) {
-	var r = madmin.HealResultItem{
-		Type:   madmin.HealItemBucket,
+func (z *ErasureServerPools) HealBucket(ctx context.Context, bucket string, opts admin.HealOpts) (admin.HealResultItem, error) {
+	var r = admin.HealResultItem{
+		Type:   admin.HealItemBucket,
 		Bucket: bucket,
 	}
 
@@ -1675,7 +1675,7 @@ func (z *ErasureServerPools) Walk(ctx context.Context, bucket, prefix string, re
 
 // HealObjectFn closure function heals the object.
 
-func (z *ErasureServerPools) HealObjects(ctx context.Context, bucket, prefix string, _ madmin.HealOpts, healObject types.HealObjectFn) error {
+func (z *ErasureServerPools) HealObjects(ctx context.Context, bucket, prefix string, _ admin.HealOpts, healObject types.HealObjectFn) error {
 	errCh := make(chan error)
 	ctx, cancel := context.WithCancel(ctx)
 	go func() {
@@ -1774,7 +1774,7 @@ func (z *ErasureServerPools) HealObjects(ctx context.Context, bucket, prefix str
 	return <-errCh
 }
 
-func (z *ErasureServerPools) HealObject(ctx context.Context, bucket, object, versionID string, opts madmin.HealOpts) (madmin.HealResultItem, error) {
+func (z *ErasureServerPools) HealObject(ctx context.Context, bucket, object, versionID string, opts admin.HealOpts) (admin.HealResultItem, error) {
 	object = types.EncodeDirObject(object)
 
 	for _, pool := range z.ServerPools {
@@ -1789,13 +1789,13 @@ func (z *ErasureServerPools) HealObject(ctx context.Context, bucket, object, ver
 		return result, nil
 	}
 	if versionID != "" {
-		return madmin.HealResultItem{}, types.VersionNotFound{
+		return admin.HealResultItem{}, types.VersionNotFound{
 			Bucket:    bucket,
 			Object:    object,
 			VersionID: versionID,
 		}
 	}
-	return madmin.HealResultItem{}, types.ObjectNotFound{
+	return admin.HealResultItem{}, types.ObjectNotFound{
 		Bucket: bucket,
 		Object: object,
 	}
@@ -1895,7 +1895,7 @@ func (z *ErasureServerPools) Health(ctx context.Context, opts types.HealthOption
 		writeQuorum++
 	}
 
-	var aggHealStateResult madmin.BgHealState
+	var aggHealStateResult admin.BgHealState
 	if opts.Maintenance {
 		// check if local disks are being healed, if they are being healed
 		// we need to tell healthy status as 'false' so that this server

@@ -10,8 +10,8 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // transitionDeletionPending binds an irreversible delete to the exact durable
@@ -70,7 +70,7 @@ func (s *Sys) transitionReference(ctx context.Context, bucket, object string, oi
 			continue
 		}
 		arn := s.Targets.GetRemoteArnWithLabel(ctx, bucket, rule.Transition.StorageClass)
-		if arn == nil || arn.Type != madmin.ILMService {
+		if arn == nil || arn.Type != admin.ILMService {
 			return nil, types.BucketRemoteTargetNotFound{Bucket: bucket}
 		}
 		if ref != nil && ref.ARN != arn.String() {
@@ -88,7 +88,7 @@ func (s *Sys) transitionClient(ctx context.Context, sourceBucket string, ref *ty
 	if !ref.Validate() {
 		return nil, "", fmt.Errorf("invalid transition reference")
 	}
-	arn, _ := madmin.ParseARN(ref.ARN)
+	arn, _ := admin.ParseARN(ref.ARN)
 	clnt := s.Targets.GetRemoteTargetClientForBucket(ctx, sourceBucket, ref.ARN)
 	if clnt == nil {
 		return nil, "", types.BucketRemoteTargetNotFound{Bucket: arn.Bucket}

@@ -43,7 +43,6 @@ import (
 	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/kms"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/pubsub"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 	"github.com/openstor/openstor/pkg/sys"
@@ -260,7 +259,7 @@ type testFSRuntimeHooks struct{}
 func (testFSRuntimeHooks) ScanBucket(ctx context.Context, api types.ObjectLayer, fsPath, bucket string, cache types.DataUsageCache) (types.DataUsageCache, error) {
 	return cache, nil
 }
-func (testFSRuntimeHooks) EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage madmin.BucketUsageInfo) {
+func (testFSRuntimeHooks) EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage admin.BucketUsageInfo) {
 	if serverState.bucket != nil {
 		serverState.bucket.EnforceFIFOQuotaBucket(ctx, api, bucket, usage)
 	}
@@ -382,7 +381,7 @@ func newBucketSys() (*bucketpkg.Sys, error) {
 		UpdateReplicationMetadata: func(ctx context.Context, api types.ObjectLayer, b, object string, objInfo types.ObjectInfo, isObjectReplication bool) error {
 			return nil
 		},
-		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (madmin.DataUsageInfo, error) {
+		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (admin.DataUsageInfo, error) {
 			return cmdXLRuntime().LoadDataUsageFromBackend(ctx, api)
 		},
 		NewRemoteTargetHTTPTransport: func() http.RoundTripper { return xhttp.NewRemoteTargetHTTPTransport(nil) },
@@ -478,7 +477,7 @@ func saveServerConfig(ctx context.Context, obj types.ObjectLayer, cfg interface{
 		return err
 	}
 	if serverState.configEncrypted {
-		data, err = madmin.EncryptData(serverState.activeCred.String(), data)
+		data, err = admin.EncryptData(serverState.activeCred.String(), data)
 		if err != nil {
 			return err
 		}
@@ -494,7 +493,7 @@ func readServerConfig(ctx context.Context, obj types.ObjectLayer) (config.Config
 		return nil, err
 	}
 	if serverState.configEncrypted {
-		data, err = madmin.DecryptData(serverState.activeCred.String(), bytes.NewReader(data))
+		data, err = admin.DecryptData(serverState.activeCred.String(), bytes.NewReader(data))
 		if err != nil {
 			return nil, err
 		}
@@ -691,7 +690,7 @@ func cmdXLDeps() xl.Deps {
 			return nil
 		},
 		BucketCreatedTime: func(bucket string) (time.Time, bool) { return time.Time{}, false },
-		EnforceFIFOQuota: func(ctx context.Context, api types.ObjectLayer, bucket string, bui madmin.BucketUsageInfo) {
+		EnforceFIFOQuota: func(ctx context.Context, api types.ObjectLayer, bucket string, bui admin.BucketUsageInfo) {
 			if serverState.bucket != nil {
 				serverState.bucket.EnforceFIFOQuotaBucket(ctx, api, bucket, bui)
 			}
@@ -726,7 +725,7 @@ func cmdXLDeps() xl.Deps {
 		RequireNewObject: func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 			return testS3Handler().CheckObjectWritePreconditions(ctx, bucket, object, opts, get)
 		},
-		QueueObjectHeal: func(string, string, string, madmin.HealScanMode) {},
+		QueueObjectHeal: func(string, string, string, admin.HealScanMode) {},
 		CheckListMultipartArgs: func(ctx context.Context, bucket, prefix, keyMarker, uploadIDMarker, delimiter string, obj types.ObjectLayer) error {
 			return testS3Handler().CheckListMultipartArgs(ctx, bucket, prefix, keyMarker, uploadIDMarker, delimiter, obj)
 		},
@@ -745,9 +744,9 @@ func cmdXLDeps() xl.Deps {
 		CheckCompleteMultipartArgs: func(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
 			return testS3Handler().CheckCompleteMultipartArgs(ctx, bucket, object, obj)
 		},
-		GetAggregatedHealState: func(context.Context, types.ObjectLayer) (madmin.BgHealState, error) { return madmin.BgHealState{}, nil },
+		GetAggregatedHealState: func(context.Context, types.ObjectLayer) (admin.BgHealState, error) { return admin.BgHealState{}, nil },
 		PushHealLocalDisks:     func(...types.Endpoint) {},
-		GetLocalHealingDisks:   func() map[string]madmin.HealingDisk { return nil },
+		GetLocalHealingDisks:   func() map[string]admin.HealingDisk { return nil },
 		GetLocalDisksToHeal:    func() types.Endpoints { return nil },
 		CheckListArgs: func(ctx context.Context, bucket, prefix, marker string, obj interface {
 			GetBucketInfo(context.Context, string) (types.BucketInfo, error)
@@ -855,10 +854,10 @@ func (adminPeerStub) LoadPolicyMapping(string, bool) []NotificationPeerErr  { re
 func (adminPeerStub) StartProfiling(string) []NotificationPeerErr           { return nil }
 func (adminPeerStub) DownloadProfilingData(context.Context, io.Writer) bool { return false }
 func (adminPeerStub) GetLocks(context.Context, *http.Request) []*PeerLocks  { return nil }
-func (adminPeerStub) BackgroundHealStatus() ([]madmin.BgHealState, []NotificationPeerErr) {
+func (adminPeerStub) BackgroundHealStatus() ([]admin.BgHealState, []NotificationPeerErr) {
 	return nil, nil
 }
-func (adminPeerStub) ServerInfo() []madmin.ServerProperties { return nil }
+func (adminPeerStub) ServerInfo() []admin.ServerProperties { return nil }
 func (adminPeerStub) NetInfo(context.Context) health.ServerNetHealthInfo {
 	return health.ServerNetHealthInfo{}
 }
@@ -894,7 +893,7 @@ func (adminPeerStub) GetClusterMetrics(context.Context) chan types.Metric {
 }
 func (adminPeerStub) GetLocalDiskIDs(context.Context) [][]string { return nil }
 func (adminPeerStub) PeerOnlineCount() (int, int)                { return 1, 0 }
-func (adminPeerStub) SubscribePeerTrace(context.Context, chan interface{}, <-chan struct{}, madmin.ServiceTraceOpts) {
+func (adminPeerStub) SubscribePeerTrace(context.Context, chan interface{}, <-chan struct{}, admin.ServiceTraceOpts) {
 }
 func (adminPeerStub) SubscribePeerConsoleLog(context.Context, chan interface{}, <-chan struct{}, string) {
 }
@@ -921,7 +920,7 @@ func (configBackendStub) Current() config.Config {
 	defer globalServerConfigMu.RUnlock()
 	return globalServerConfig
 }
-func (configBackendStub) ListHistory(context.Context, types.ObjectLayer, bool, int) ([]madmin.ConfigHistoryEntry, error) {
+func (configBackendStub) ListHistory(context.Context, types.ObjectLayer, bool, int) ([]admin.ConfigHistoryEntry, error) {
 	return nil, nil
 }
 func (configBackendStub) DeleteHistory(context.Context, types.ObjectLayer, string) error { return nil }
@@ -940,14 +939,14 @@ func (healStub) Stop(string) ([]byte, s3api.APIErrorCode)              { return 
 func (healStub) Launch(context.Context, HealRequest, types.ObjectLayer) ([]byte, s3api.APIErrorCode, string) {
 	return nil, s3api.ErrNone, ""
 }
-func (healStub) BackgroundStatus(context.Context, types.ObjectLayer) (madmin.BgHealState, bool) {
-	return madmin.BgHealState{}, false
+func (healStub) BackgroundStatus(context.Context, types.ObjectLayer) (admin.BgHealState, bool) {
+	return admin.BgHealState{}, false
 }
 func (healStub) BackgroundSequence(string) (HealSequenceMetrics, bool) { return nil, false }
 
 type xlBridgeStub struct{}
 
-func (xlBridgeStub) LoadDataUsage(ctx context.Context, objAPI types.ObjectLayer) (madmin.DataUsageInfo, error) {
+func (xlBridgeStub) LoadDataUsage(ctx context.Context, objAPI types.ObjectLayer) (admin.DataUsageInfo, error) {
 	return cmdXLRuntime().LoadDataUsageFromBackend(ctx, objAPI)
 }
 func (xlBridgeStub) IsServerResolvable(types.Endpoint, time.Duration) error { return nil }

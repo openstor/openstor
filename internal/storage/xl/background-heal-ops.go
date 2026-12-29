@@ -20,8 +20,8 @@ package xl
 import (
 	"context"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // HealTask represents what to heal along with options.
@@ -33,13 +33,13 @@ type HealTask struct {
 	Bucket     string
 	Object     string
 	VersionID  string
-	Opts       madmin.HealOpts
+	Opts       admin.HealOpts
 	ResponseCh chan HealResult
 }
 
 // HealResult represents a healing result with a possible error.
 type HealResult struct {
-	Result madmin.HealResultItem
+	Result admin.HealResultItem
 	Err    error
 }
 
@@ -71,7 +71,7 @@ func (h *HealRoutine) Run(ctx context.Context, objAPI types.ObjectLayer) {
 				return
 			}
 
-			var res madmin.HealResultItem
+			var res admin.HealResultItem
 			var err error
 			switch task.Bucket {
 			case NopHeal:
@@ -96,11 +96,11 @@ func (h *HealRoutine) Run(ctx context.Context, objAPI types.ObjectLayer) {
 }
 
 // healDiskFormat heals format.json, returning whether a failure occurred.
-func healDiskFormat(ctx context.Context, objAPI types.ObjectLayer, opts madmin.HealOpts) (madmin.HealResultItem, error) {
+func healDiskFormat(ctx context.Context, objAPI types.ObjectLayer, opts admin.HealOpts) (admin.HealResultItem, error) {
 	res, err := objAPI.HealFormat(ctx, opts.DryRun)
 	// Ignore error returned when disks have already healed.
 	if err != nil && err != types.ErrNoHealRequired {
-		return madmin.HealResultItem{}, err
+		return admin.HealResultItem{}, err
 	}
 	return res, nil
 }

@@ -22,10 +22,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // commonTime returns a maximally occurring time from a list of time.
@@ -200,7 +200,7 @@ func GetLatestFileInfo(ctx context.Context, partsMetadata []types.FileInfo, errs
 //   - slice of errors about the state of data files on disk - can have
 //     a not-found error or a hash-mismatch error.
 func DisksWithAllParts(ctx context.Context, onlineDisks []types.StorageAPI, partsMetadata []types.FileInfo, errs []error, bucket,
-	object string, scanMode madmin.HealScanMode) ([]types.StorageAPI, []error) {
+	object string, scanMode admin.HealScanMode) ([]types.StorageAPI, []error) {
 	availableDisks := make([]types.StorageAPI, len(onlineDisks))
 	dataErrs := make([]error, len(onlineDisks))
 
@@ -285,12 +285,12 @@ func DisksWithAllParts(ctx context.Context, onlineDisks []types.StorageAPI, part
 		}
 
 		switch scanMode {
-		case madmin.HealDeepScan:
+		case admin.HealDeepScan:
 			// disk has a valid meta but may not have all the
 			// parts. This is considered an outdated disk, since
 			// it needs healing too.
 			dataErrs[i] = onlineDisk.VerifyFile(ctx, bucket, object, partsMetadata[i])
-		case madmin.HealNormalScan:
+		case admin.HealNormalScan:
 			dataErrs[i] = onlineDisk.CheckParts(ctx, bucket, object, partsMetadata[i])
 		}
 

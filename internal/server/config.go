@@ -27,9 +27,9 @@ import (
 	"unicode/utf8"
 
 	jsoniter "github.com/json-iterator/go"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -45,9 +45,9 @@ const (
 )
 
 func (rt *App) listServerConfigHistory(ctx context.Context, objAPI types.ObjectLayer, withData bool, count int) (
-	[]madmin.ConfigHistoryEntry, error) {
+	[]admin.ConfigHistoryEntry, error) {
 
-	var configHistory []madmin.ConfigHistoryEntry
+	var configHistory []admin.ConfigHistoryEntry
 
 	// List all kvs
 	marker := ""
@@ -57,7 +57,7 @@ func (rt *App) listServerConfigHistory(ctx context.Context, objAPI types.ObjectL
 			return nil, err
 		}
 		for _, obj := range res.Objects {
-			cfgEntry := madmin.ConfigHistoryEntry{
+			cfgEntry := admin.ConfigHistoryEntry{
 				RestoreID:  strings.TrimSuffix(path.Base(obj.Name), kvPrefix),
 				CreateTime: obj.ModTime, // ModTime is createTime for config history entries.
 			}
@@ -67,7 +67,7 @@ func (rt *App) listServerConfigHistory(ctx context.Context, objAPI types.ObjectL
 					return nil, err
 				}
 				if rt.configEncrypted && !utf8.Valid(data) {
-					data, err = madmin.DecryptData(rt.activeCred.String(), bytes.NewReader(data))
+					data, err = admin.DecryptData(rt.activeCred.String(), bytes.NewReader(data))
 					if err != nil {
 						return nil, err
 					}
@@ -106,7 +106,7 @@ func (rt *App) readServerConfigHistory(ctx context.Context, objAPI types.ObjectL
 	}
 
 	if rt.configEncrypted && !utf8.Valid(data) {
-		data, err = madmin.DecryptData(rt.activeCred.String(), bytes.NewReader(data))
+		data, err = admin.DecryptData(rt.activeCred.String(), bytes.NewReader(data))
 	}
 
 	return data, err
@@ -118,7 +118,7 @@ func (rt *App) saveServerConfigHistory(ctx context.Context, objAPI types.ObjectL
 
 	var err error
 	if rt.configEncrypted {
-		kv, err = madmin.EncryptData(rt.activeCred.String(), kv)
+		kv, err = admin.EncryptData(rt.activeCred.String(), kv)
 		if err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func (rt *App) saveServerConfig(ctx context.Context, objAPI types.ObjectLayer, c
 	}
 
 	if rt.configEncrypted {
-		data, err = madmin.EncryptData(rt.activeCred.String(), data)
+		data, err = admin.EncryptData(rt.activeCred.String(), data)
 		if err != nil {
 			return err
 		}
@@ -159,9 +159,9 @@ func (rt *App) readServerConfig(ctx context.Context, objAPI types.ObjectLayer) (
 	}
 
 	if rt.configEncrypted && !utf8.Valid(configData) {
-		configData, err = madmin.DecryptData(rt.activeCred.String(), bytes.NewReader(configData))
+		configData, err = admin.DecryptData(rt.activeCred.String(), bytes.NewReader(configData))
 		if err != nil {
-			if err == madmin.ErrMaliciousData {
+			if err == admin.ErrMaliciousData {
 				return nil, config.ErrInvalidCredentialsBackendEncrypted(nil)
 			}
 			return nil, err

@@ -20,7 +20,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/xl"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 var errUnsupportedSignal = fmt.Errorf("unsupported signal: only restart and stop signals are supported")
@@ -80,7 +79,7 @@ func (rt *App) cmdPeerHooks() xl.PeerHooks {
 			return nil
 		},
 		DownloadProfileData: func() (map[string][]byte, error) { return rt.getProfileData() },
-		LocalServerProperty: func(r *http.Request) madmin.ServerProperties {
+		LocalServerProperty: func(r *http.Request) admin.ServerProperties {
 			return rt.admin.GetLocalServerProperty(rt.endpoints, r)
 		},
 		LocalDrives: func(ctx context.Context, parallel bool, r *http.Request) health.ServerDrivesInfo {
@@ -152,7 +151,7 @@ func (rt *App) cmdPeerHooks() xl.PeerHooks {
 		SubscribeHTTPListen: func(ch chan interface{}, doneCh <-chan struct{}, match func(interface{}) bool) {
 			rt.httpListen.Subscribe(ch, doneCh, match)
 		},
-		SubscribeTrace: func(ch chan interface{}, doneCh <-chan struct{}, opts madmin.ServiceTraceOpts) {
+		SubscribeTrace: func(ch chan interface{}, doneCh <-chan struct{}, opts admin.ServiceTraceOpts) {
 			rt.trace.Subscribe(ch, doneCh, func(entry interface{}) bool {
 				return rt.mustTrace(entry, opts)
 			})

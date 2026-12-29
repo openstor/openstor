@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 type transitionIntentFaultDisk struct {
@@ -119,7 +119,7 @@ func TestTransitionDeletionIntentRealErasureRecovery(t *testing.T) {
 				}
 			}))
 			t.Cleanup(server.Close)
-			target := madmin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: "Delete", Type: madmin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: testApp.activeCred.AccessKey, SecretKey: testApp.activeCred.SecretKey}}
+			target := admin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: "Delete", Type: admin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: testApp.activeCred.AccessKey, SecretKey: testApp.activeCred.SecretKey}}
 			if err := targets.SetTarget(ctx, bucket, &target, false); err != nil {
 				t.Fatal(err)
 			}

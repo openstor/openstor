@@ -24,11 +24,11 @@ import (
 	"io"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/color"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -101,7 +101,7 @@ func (r fsRuntimeHooks) ScanBucket(ctx context.Context, api types.ObjectLayer, f
 	})
 }
 
-func (r fsRuntimeHooks) EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage madmin.BucketUsageInfo) {
+func (r fsRuntimeHooks) EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage admin.BucketUsageInfo) {
 	if r.app.bucket == nil {
 		return
 	}

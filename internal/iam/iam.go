@@ -35,11 +35,11 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -813,7 +813,7 @@ func (sys *Sys) SetTempUser(accessKey string, cred auth.Credentials, policyName 
 }
 
 // ListUsers - list all users.
-func (sys *Sys) ListUsers() (map[string]madmin.UserInfo, error) {
+func (sys *Sys) ListUsers() (map[string]admin.UserInfo, error) {
 	if !sys.Initialized() {
 		return nil, types.ErrServerNotInitialized
 	}
@@ -823,17 +823,17 @@ func (sys *Sys) ListUsers() (map[string]madmin.UserInfo, error) {
 	sys.store.rlock()
 	defer sys.store.runlock()
 
-	var users = make(map[string]madmin.UserInfo)
+	var users = make(map[string]admin.UserInfo)
 
 	for k, v := range sys.iamUsersMap {
 		if !v.IsTemp() && !v.IsServiceAccount() {
-			users[k] = madmin.UserInfo{
+			users[k] = admin.UserInfo{
 				PolicyName: sys.iamUserPolicyMap[k].Policies,
-				Status: func() madmin.AccountStatus {
+				Status: func() admin.AccountStatus {
 					if v.IsValid() {
-						return madmin.AccountEnabled
+						return admin.AccountEnabled
 					}
-					return madmin.AccountDisabled
+					return admin.AccountDisabled
 				}(),
 			}
 		}
@@ -885,7 +885,7 @@ func (sys *Sys) IsServiceAccount(name string) (bool, string, error) {
 }
 
 // GetUserInfo - get info on a user.
-func (sys *Sys) GetUserInfo(name string) (u madmin.UserInfo, err error) {
+func (sys *Sys) GetUserInfo(name string) (u admin.UserInfo, err error) {
 	if !sys.Initialized() {
 		return u, types.ErrServerNotInitialized
 	}
@@ -908,13 +908,13 @@ func (sys *Sys) GetUserInfo(name string) (u madmin.UserInfo, err error) {
 		return u, types.ErrIAMActionNotAllowed
 	}
 
-	return madmin.UserInfo{
+	return admin.UserInfo{
 		PolicyName: sys.iamUserPolicyMap[name].Policies,
-		Status: func() madmin.AccountStatus {
+		Status: func() admin.AccountStatus {
 			if cred.IsValid() {
-				return madmin.AccountEnabled
+				return admin.AccountEnabled
 			}
-			return madmin.AccountDisabled
+			return admin.AccountDisabled
 		}(),
 		MemberOf: sys.iamUserGroupMemberships[name].ToSlice(),
 	}, nil
@@ -922,12 +922,12 @@ func (sys *Sys) GetUserInfo(name string) (u madmin.UserInfo, err error) {
 }
 
 // SetUserStatus - sets current user status, supports disabled or enabled.
-func (sys *Sys) SetUserStatus(accessKey string, status madmin.AccountStatus) error {
+func (sys *Sys) SetUserStatus(accessKey string, status admin.AccountStatus) error {
 	if !sys.Initialized() {
 		return types.ErrServerNotInitialized
 	}
 
-	if status != madmin.AccountEnabled && status != madmin.AccountDisabled {
+	if status != admin.AccountEnabled && status != admin.AccountDisabled {
 		return types.ErrInvalidArgument
 	}
 
@@ -947,7 +947,7 @@ func (sys *Sys) SetUserStatus(accessKey string, status madmin.AccountStatus) err
 		AccessKey: accessKey,
 		SecretKey: cred.SecretKey,
 		Status: func() string {
-			if status == madmin.AccountEnabled {
+			if status == admin.AccountEnabled {
 				return auth.AccountOn
 			}
 			return auth.AccountOff
@@ -1291,7 +1291,7 @@ func (sys *Sys) DeleteServiceAccount(_ context.Context, accessKey string) error 
 
 // CreateUser - create new user credentials and policy, if user already exists
 // they shall be rewritten with new inputs.
-func (sys *Sys) CreateUser(accessKey string, uinfo madmin.UserInfo) error {
+func (sys *Sys) CreateUser(accessKey string, uinfo admin.UserInfo) error {
 	if !sys.Initialized() {
 		return types.ErrServerNotInitialized
 	}
@@ -1316,7 +1316,7 @@ func (sys *Sys) CreateUser(accessKey string, uinfo madmin.UserInfo) error {
 		AccessKey: accessKey,
 		SecretKey: uinfo.SecretKey,
 		Status: func() string {
-			if uinfo.Status == madmin.AccountEnabled {
+			if uinfo.Status == admin.AccountEnabled {
 				return auth.AccountOn
 			}
 			return auth.AccountOff
@@ -1611,7 +1611,7 @@ func (sys *Sys) SetGroupStatus(group string, enabled bool) error {
 }
 
 // GetGroupDescription - builds up group description
-func (sys *Sys) GetGroupDescription(group string) (gd madmin.GroupDesc, err error) {
+func (sys *Sys) GetGroupDescription(group string) (gd admin.GroupDesc, err error) {
 	if !sys.Initialized() {
 		return gd, types.ErrServerNotInitialized
 	}
@@ -1631,7 +1631,7 @@ func (sys *Sys) GetGroupDescription(group string) (gd madmin.GroupDesc, err erro
 		return gd, types.ErrNoSuchGroup
 	}
 
-	return madmin.GroupDesc{
+	return admin.GroupDesc{
 		Name:    group,
 		Status:  gi.Status,
 		Members: gi.Members,

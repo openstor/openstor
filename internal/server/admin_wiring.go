@@ -22,7 +22,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // ---- s3api.Notifier ----
@@ -132,7 +131,7 @@ func (rt *App) Current() config.Config {
 	return rt.serverConfig
 }
 
-func (rt *App) ListHistory(ctx context.Context, objAPI types.ObjectLayer, withData bool, count int) ([]madmin.ConfigHistoryEntry, error) {
+func (rt *App) ListHistory(ctx context.Context, objAPI types.ObjectLayer, withData bool, count int) ([]admin.ConfigHistoryEntry, error) {
 	return rt.listServerConfigHistory(ctx, objAPI, withData, count)
 }
 
@@ -188,7 +187,7 @@ func (rt *App) Launch(ctx context.Context, req adminapi.HealRequest, objAPI type
 	return rt.launchNewHealSequence(nh, objAPI)
 }
 
-func (rt *App) BackgroundStatus(ctx context.Context, objAPI types.ObjectLayer) (madmin.BgHealState, bool) {
+func (rt *App) BackgroundStatus(ctx context.Context, objAPI types.ObjectLayer) (admin.BgHealState, bool) {
 	return rt.cmdGetBackgroundHealStatus(ctx, objAPI)
 }
 
@@ -206,7 +205,7 @@ func (rt *App) BackgroundSequence(token string) (adminapi.HealSequenceMetrics, b
 
 // ---- adminapi.XLBridge ----
 
-func (rt *App) LoadDataUsage(ctx context.Context, objAPI types.ObjectLayer) (madmin.DataUsageInfo, error) {
+func (rt *App) LoadDataUsage(ctx context.Context, objAPI types.ObjectLayer) (admin.DataUsageInfo, error) {
 	return rt.cmdXLRuntime().LoadDataUsageFromBackend(ctx, objAPI)
 }
 
@@ -368,7 +367,7 @@ func (p adminPeerAdapter) GetLocks(ctx context.Context, r *http.Request) []*admi
 	return p.app.notify.GetLocks(ctx, r)
 }
 
-func (p adminPeerAdapter) BackgroundHealStatus() ([]madmin.BgHealState, []adminapi.NotificationPeerErr) {
+func (p adminPeerAdapter) BackgroundHealStatus() ([]admin.BgHealState, []adminapi.NotificationPeerErr) {
 	if p.app.notify == nil {
 		return nil, nil
 	}
@@ -376,7 +375,7 @@ func (p adminPeerAdapter) BackgroundHealStatus() ([]madmin.BgHealState, []admina
 	return states, convertPeerErr(nerrs)
 }
 
-func (p adminPeerAdapter) ServerInfo() []madmin.ServerProperties {
+func (p adminPeerAdapter) ServerInfo() []admin.ServerProperties {
 	if p.app.notify == nil {
 		return nil
 	}
@@ -488,7 +487,7 @@ func (p adminPeerAdapter) PeerOnlineCount() (int, int) {
 	return p.app.GetPeerOnlineCount()
 }
 
-func (p adminPeerAdapter) SubscribePeerTrace(ctx context.Context, ch chan interface{}, done <-chan struct{}, opts madmin.ServiceTraceOpts) {
+func (p adminPeerAdapter) SubscribePeerTrace(ctx context.Context, ch chan interface{}, done <-chan struct{}, opts admin.ServiceTraceOpts) {
 	p.app.trace.Subscribe(ch, done, func(entry interface{}) bool {
 		return p.app.mustTrace(entry, opts)
 	})

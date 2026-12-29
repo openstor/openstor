@@ -22,12 +22,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // AccountInfo only reads the bucket list and the optional usage snapshot. Keep
@@ -117,13 +117,13 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 		adminAPIHandlers{}.AccountInfoHandler(rec, req)
 		return rec
 	}
-	readAccount := func(t *testing.T, cred auth.Credentials, owner bool) madmin.AccountInfo {
+	readAccount := func(t *testing.T, cred auth.Credentials, owner bool) admin.AccountInfo {
 		t.Helper()
 		rec := request(t, cred, owner)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("AccountInfo status=%d body=%s", rec.Code, rec.Body.String())
 		}
-		var info madmin.AccountInfo
+		var info admin.AccountInfo
 		if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
 			t.Fatal(err)
 		}
@@ -132,9 +132,9 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 		}
 		return info
 	}
-	assertAccess := func(t *testing.T, info madmin.AccountInfo, want map[string]madmin.AccountAccess) {
+	assertAccess := func(t *testing.T, info admin.AccountInfo, want map[string]admin.AccountAccess) {
 		t.Helper()
-		got := make(map[string]madmin.AccountAccess)
+		got := make(map[string]admin.AccountAccess)
 		for _, bucket := range info.Buckets {
 			if _, exists := got[bucket.Name]; exists {
 				t.Fatalf("duplicate bucket %q", bucket.Name)
@@ -165,7 +165,7 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 
 	t.Run("root", func(t *testing.T) {
 		info := readAccount(t, serverState.activeCred, true)
-		assertAccess(t, info, map[string]madmin.AccountAccess{
+		assertAccess(t, info, map[string]admin.AccountAccess{
 			"read-bucket":   {Read: true, Write: true},
 			"write-bucket":  {Read: true, Write: true},
 			"hidden-bucket": {Read: true, Write: true},
@@ -182,7 +182,7 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 
 	t.Run("regular-user", func(t *testing.T) {
 		info := readAccount(t, regular, false)
-		assertAccess(t, info, map[string]madmin.AccountAccess{
+		assertAccess(t, info, map[string]admin.AccountAccess{
 			"read-bucket": {Read: true}, "write-bucket": {Write: true},
 		})
 		assertPolicy(t, info.Policy, scopedPolicy)
@@ -225,12 +225,12 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 		t.Run(name+"/session-policy", func(t *testing.T) {
 			cred := newSessionCred(t, service, false)
 			info := readAccount(t, cred, false)
-			assertAccess(t, info, map[string]madmin.AccountAccess{"read-bucket": {Read: true}})
+			assertAccess(t, info, map[string]admin.AccountAccess{"read-bucket": {Read: true}})
 		})
 		t.Run(name+"/mismatched-subject-claim", func(t *testing.T) {
 			cred := newSessionCred(t, service, true)
 			info := readAccount(t, cred, false)
-			assertAccess(t, info, map[string]madmin.AccountAccess{})
+			assertAccess(t, info, map[string]admin.AccountAccess{})
 		})
 	}
 

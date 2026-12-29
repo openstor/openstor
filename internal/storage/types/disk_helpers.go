@@ -5,12 +5,12 @@
 
 package types
 
-import "github.com/openstor/openstor/pkg/madmin"
+import "github.com/openstor/openstor-sdk/v8/pkg/admin"
 
 // GetOnlineOfflineDisksStats counts online and offline disks.
-func GetOnlineOfflineDisksStats(disksInfo []madmin.Disk) (onlineDisks, offlineDisks madmin.BackendDisks) {
-	onlineDisks = make(madmin.BackendDisks)
-	offlineDisks = make(madmin.BackendDisks)
+func GetOnlineOfflineDisksStats(disksInfo []admin.Disk) (onlineDisks, offlineDisks admin.BackendDisks) {
+	onlineDisks = make(admin.BackendDisks)
+	offlineDisks = make(admin.BackendDisks)
 
 	for _, disk := range disksInfo {
 		ep := disk.Endpoint
@@ -26,7 +26,7 @@ func GetOnlineOfflineDisksStats(disksInfo []madmin.Disk) (onlineDisks, offlineDi
 	for _, disk := range disksInfo {
 		ep := disk.Endpoint
 		state := disk.State
-		if state != madmin.DriveStateOk && state != madmin.DriveStateUnformatted {
+		if state != admin.DriveStateOk && state != admin.DriveStateUnformatted {
 			offlineDisks[ep]++
 			continue
 		}

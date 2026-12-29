@@ -19,6 +19,7 @@ import (
 
 	"github.com/klauspost/compress/s2"
 	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
@@ -27,7 +28,6 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func transitionStorageFixture() types.FileInfo {
@@ -851,7 +851,7 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 			if err = original.GetDisks()[0].DeleteVersion(ctx, bucket, object, types.FileInfo{}, false); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{Remove: true}); err != nil {
+			if _, err = obj.HealObject(ctx, bucket, object, "", admin.HealOpts{Remove: true}); err != nil {
 				t.Fatalf("remote-only metadata could not be healed: %v", err)
 			}
 			fresh, err = obj.GetObjectInfo(ctx, bucket, object, types.ObjectOptions{})
@@ -898,7 +898,7 @@ func TestTransitionStorageErasureRestoreAndCAS(t *testing.T) {
 					t.Fatalf("restored %s range %+v differs: got=%d want=%d / %v", mode, rs, len(got), len(want), err)
 				}
 			}
-			if _, err = obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{Remove: true}); err != nil {
+			if _, err = obj.HealObject(ctx, bucket, object, "", admin.HealOpts{Remove: true}); err != nil {
 				t.Fatalf("restored data could not be healed: %v", err)
 			}
 		})

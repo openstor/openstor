@@ -31,6 +31,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	"github.com/openstor/openstor-kits/sio"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
@@ -43,7 +44,6 @@ import (
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/fips"
 	"github.com/openstor/openstor/pkg/kms"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -92,9 +92,9 @@ type BucketMetadata struct {
 	versioningConfig       *versioning.Versioning
 	sseConfig              *bucketsse.BucketSSEConfig
 	taggingConfig          *tags.Tags
-	quotaConfig            *madmin.BucketQuota
+	quotaConfig            *admin.BucketQuota
 	replicationConfig      *replication.Config
-	bucketTargetConfig     *madmin.BucketTargets
+	bucketTargetConfig     *admin.BucketTargets
 	bucketTargetConfigMeta map[string]string
 }
 
@@ -106,11 +106,11 @@ func NewBucketMetadata(name string) BucketMetadata {
 		notificationConfig: &event.Config{
 			XMLNS: "http://s3.amazonaws.com/doc/2006-03-01/",
 		},
-		quotaConfig: &madmin.BucketQuota{},
+		quotaConfig: &admin.BucketQuota{},
 		versioningConfig: &versioning.Versioning{
 			XMLNS: "http://s3.amazonaws.com/doc/2006-03-01/",
 		},
-		bucketTargetConfig:     &madmin.BucketTargets{},
+		bucketTargetConfig:     &admin.BucketTargets{},
 		bucketTargetConfigMeta: make(map[string]string),
 	}
 }
@@ -271,7 +271,7 @@ func (b *BucketMetadata) parseAllConfigs(kmsConfig kms.KMS) (err error) {
 			return err
 		}
 	} else {
-		b.bucketTargetConfig = &madmin.BucketTargets{}
+		b.bucketTargetConfig = &admin.BucketTargets{}
 	}
 	return nil
 }
@@ -511,5 +511,5 @@ func (s *Sys) LoadBucketMetadata(ctx context.Context, objectAPI types.ObjectLaye
 func (b BucketMetadata) GetLifecycleConfig() *lifecycle.Lifecycle       { return b.lifecycleConfig }
 func (b BucketMetadata) GetVersioningConfig() *versioning.Versioning    { return b.versioningConfig }
 func (b BucketMetadata) GetNotificationConfig() *event.Config           { return b.notificationConfig }
-func (b BucketMetadata) GetBucketTargetsConfig() *madmin.BucketTargets  { return b.bucketTargetConfig }
+func (b BucketMetadata) GetBucketTargetsConfig() *admin.BucketTargets   { return b.bucketTargetConfig }
 func (b BucketMetadata) GetReplicationConfigValue() *replication.Config { return b.replicationConfig }

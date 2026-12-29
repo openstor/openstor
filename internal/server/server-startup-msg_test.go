@@ -22,24 +22,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Tests if we generate storage info.
 func TestStorageInfoMsg(t *testing.T) {
 	infoStorage := types.StorageInfo{}
-	infoStorage.Disks = []madmin.Disk{
-		{Endpoint: "http://127.0.0.1:9000/data/1/", State: madmin.DriveStateOk},
-		{Endpoint: "http://127.0.0.1:9000/data/2/", State: madmin.DriveStateOk},
-		{Endpoint: "http://127.0.0.1:9000/data/3/", State: madmin.DriveStateOk},
-		{Endpoint: "http://127.0.0.1:9000/data/4/", State: madmin.DriveStateOk},
-		{Endpoint: "http://127.0.0.1:9001/data/1/", State: madmin.DriveStateOk},
-		{Endpoint: "http://127.0.0.1:9001/data/2/", State: madmin.DriveStateOk},
-		{Endpoint: "http://127.0.0.1:9001/data/3/", State: madmin.DriveStateOk},
-		{Endpoint: "http://127.0.0.1:9001/data/4/", State: madmin.DriveStateOffline},
+	infoStorage.Disks = []admin.Disk{
+		{Endpoint: "http://127.0.0.1:9000/data/1/", State: admin.DriveStateOk},
+		{Endpoint: "http://127.0.0.1:9000/data/2/", State: admin.DriveStateOk},
+		{Endpoint: "http://127.0.0.1:9000/data/3/", State: admin.DriveStateOk},
+		{Endpoint: "http://127.0.0.1:9000/data/4/", State: admin.DriveStateOk},
+		{Endpoint: "http://127.0.0.1:9001/data/1/", State: admin.DriveStateOk},
+		{Endpoint: "http://127.0.0.1:9001/data/2/", State: admin.DriveStateOk},
+		{Endpoint: "http://127.0.0.1:9001/data/3/", State: admin.DriveStateOk},
+		{Endpoint: "http://127.0.0.1:9001/data/4/", State: admin.DriveStateOffline},
 	}
-	infoStorage.Backend.Type = madmin.Erasure
+	infoStorage.Backend.Type = admin.Erasure
 
 	if msg := getStorageInfoMsg(infoStorage); !strings.Contains(msg, "7 Online, 1 Offline") {
 		t.Fatal("Unexpected storage info message, found:", msg)

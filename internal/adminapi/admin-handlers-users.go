@@ -26,12 +26,12 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func (a *Handler) validateAdminUsersReq(ctx context.Context, w http.ResponseWriter, r *http.Request, action iampolicy.AdminAction) (types.ObjectLayer, auth.Credentials) {
@@ -117,7 +117,7 @@ func (a *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	econfigData, err := madmin.EncryptData(password, data)
+	econfigData, err := admin.EncryptData(password, data)
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
@@ -200,7 +200,7 @@ func (a *Handler) UpdateGroupMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var updReq madmin.GroupAddRemove
+	var updReq admin.GroupAddRemove
 	err = json.Unmarshal(data, &updReq)
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrInvalidRequest), r.URL)
@@ -337,7 +337,7 @@ func (a *Handler) SetUserStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.proto.IAM.SetUserStatus(accessKey, madmin.AccountStatus(status)); err != nil {
+	if err := a.proto.IAM.SetUserStatus(accessKey, admin.AccountStatus(status)); err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
@@ -424,14 +424,14 @@ func (a *Handler) AddUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	password := cred.SecretKey
-	configBytes, err := madmin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
+	configBytes, err := admin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
 	if err != nil {
 		a.proto.Logger.LogIf(ctx, err)
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminConfigBadJSON), r.URL)
 		return
 	}
 
-	var uinfo madmin.UserInfo
+	var uinfo admin.UserInfo
 	if err = json.Unmarshal(configBytes, &uinfo); err != nil {
 		a.proto.Logger.LogIf(ctx, err)
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminConfigBadJSON), r.URL)
@@ -440,7 +440,7 @@ func (a *Handler) AddUser(w http.ResponseWriter, r *http.Request) {
 
 	// SECURITY (CVE-2021-43858 / GHSA-j6jc-jqqc-p6cx): the AddUser admin API
 	// must not be a backdoor for attaching policies. Upstream MinIO PR #13976
-	// closed this by ignoring madmin.UserInfo.PolicyName silently inside
+	// closed this by ignoring admin.UserInfo.PolicyName silently inside
 	// IAMSys.CreateUser (see cmd/iam.go: the "PolicyName field is
 	// intentionally ignored here" guard around the create-user path). We add
 	// the second layer of defense here at the handler boundary: any caller
@@ -516,14 +516,14 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 			reqBytes, err = a.readProtectedServiceCreation(ctx, r, cred.SecretKey)
 		}
 	} else {
-		reqBytes, err = madmin.DecryptData(cred.SecretKey, io.LimitReader(r.Body, r.ContentLength))
+		reqBytes, err = admin.DecryptData(cred.SecretKey, io.LimitReader(r.Body, r.ContentLength))
 	}
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorWithErr(s3api.ErrAdminConfigBadJSON, err), r.URL)
 		return
 	}
 
-	var createReq madmin.AddServiceAccountReq
+	var createReq admin.AddServiceAccountReq
 	if err = json.Unmarshal(reqBytes, &createReq); err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorWithErr(s3api.ErrAdminConfigBadJSON, err), r.URL)
 		return
@@ -644,7 +644,7 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var createResp = madmin.AddServiceAccountResp{
+	var createResp = admin.AddServiceAccountResp{
 		Credentials: auth.Credentials{
 			AccessKey: newCred.AccessKey,
 			SecretKey: newCred.SecretKey,
@@ -661,7 +661,7 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	encryptedData, err := madmin.EncryptData(cred.SecretKey, data)
+	encryptedData, err := admin.EncryptData(cred.SecretKey, data)
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
@@ -729,13 +729,13 @@ func (a *Handler) UpdateServiceAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	password := cred.SecretKey
-	reqBytes, err := madmin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
+	reqBytes, err := admin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorWithErr(s3api.ErrAdminConfigBadJSON, err), r.URL)
 		return
 	}
 
-	var updateReq madmin.UpdateServiceAccountReq
+	var updateReq admin.UpdateServiceAccountReq
 	if err = json.Unmarshal(reqBytes, &updateReq); err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorWithErr(s3api.ErrAdminConfigBadJSON, err), r.URL)
 		return
@@ -853,7 +853,7 @@ func (a *Handler) InfoServiceAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var infoResp = madmin.InfoServiceAccountResp{
+	var infoResp = admin.InfoServiceAccountResp{
 		ParentUser:    svcAccount.ParentUser,
 		AccountStatus: svcAccount.Status,
 		ImpliedPolicy: impliedPolicy,
@@ -866,7 +866,7 @@ func (a *Handler) InfoServiceAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	encryptedData, err := madmin.EncryptData(cred.SecretKey, data)
+	encryptedData, err := admin.EncryptData(cred.SecretKey, data)
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
@@ -934,7 +934,7 @@ func (a *Handler) ListServiceAccounts(w http.ResponseWriter, r *http.Request) {
 		serviceAccountsNames = append(serviceAccountsNames, svc.AccessKey)
 	}
 
-	var listResp = madmin.ListServiceAccountsResp{
+	var listResp = admin.ListServiceAccountsResp{
 		Accounts: serviceAccountsNames,
 	}
 
@@ -944,7 +944,7 @@ func (a *Handler) ListServiceAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	encryptedData, err := madmin.EncryptData(cred.SecretKey, data)
+	encryptedData, err := admin.EncryptData(cred.SecretKey, data)
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
@@ -1109,7 +1109,7 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 		accountPolicy = a.proto.IAM.GetCombinedPolicy(policies...)
 	}
 
-	acctInfo := madmin.AccountInfo{
+	acctInfo := admin.AccountInfo{
 		AccountName: accountName,
 		Policy:      accountPolicy,
 	}
@@ -1122,11 +1122,11 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 			if !dataUsageInfo.LastUpdate.IsZero() {
 				size = dataUsageInfo.BucketsUsage[bucket.Name].Size
 			}
-			acctInfo.Buckets = append(acctInfo.Buckets, madmin.BucketAccessInfo{
+			acctInfo.Buckets = append(acctInfo.Buckets, admin.BucketAccessInfo{
 				Name:    bucket.Name,
 				Created: bucket.Created,
 				Size:    size,
-				Access: madmin.AccountAccess{
+				Access: admin.AccountAccess{
 					Read:  rd,
 					Write: wr,
 				},

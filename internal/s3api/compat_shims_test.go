@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
@@ -22,7 +23,6 @@ import (
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/policy"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/valyala/fasthttp"
 )
 
@@ -434,7 +434,7 @@ func pathParamObject(c fiber.Ctx) string {
 	return currentHandler().pathParamObject(c)
 }
 
-func publicBucketTarget(t madmin.BucketTarget) madmin.BucketTarget {
+func publicBucketTarget(t admin.BucketTarget) admin.BucketTarget {
 	return currentHandler().publicBucketTarget(t)
 }
 

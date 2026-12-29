@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestConsoleIAMRelationshipsSignedReadAuthorization(t *testing.T) {
@@ -28,7 +28,7 @@ func TestConsoleIAMRelationshipsSignedReadAuthorization(t *testing.T) {
 	}
 	defer bed.TearDown()
 	serverState.iam.InitStore(bed.objLayer)
-	if err := serverState.iam.CreateUser("relations-reader", madmin.UserInfo{SecretKey: "relations-reader-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser("relations-reader", admin.UserInfo{SecretKey: "relations-reader-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if err := serverState.iam.AddUsersToGroup("relations-empty", nil); err != nil {
@@ -85,7 +85,7 @@ func TestConsoleIAMServiceRelationshipsRequireServicePermission(t *testing.T) {
 	defer bed.TearDown()
 	serverState.iam.InitStore(bed.objLayer)
 	for _, key := range []string{"service-reader", "service-parent"} {
-		if err := serverState.iam.CreateUser(key, madmin.UserInfo{SecretKey: key + "-secret", Status: madmin.AccountEnabled}); err != nil {
+		if err := serverState.iam.CreateUser(key, admin.UserInfo{SecretKey: key + "-secret", Status: admin.AccountEnabled}); err != nil {
 			t.Fatal(err)
 		}
 	}

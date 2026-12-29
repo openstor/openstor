@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/config/heal"
 	"github.com/openstor/openstor/internal/metacache"
@@ -24,7 +25,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // protocolHandler returns the initialized protocol handler, or a minimal
@@ -254,7 +254,7 @@ func (rt *App) cmdXLDeps() xl.Deps {
 		RequireNewObject: func(ctx context.Context, bucket, object string, opts types.ObjectOptions, get types.GetObjectInfoFn) error {
 			return rt.protocolHandler().RequireNewErasureObject(ctx, bucket, object, opts, get)
 		},
-		QueueObjectHeal: func(bucket, object, versionID string, scan madmin.HealScanMode) {
+		QueueObjectHeal: func(bucket, object, versionID string, scan admin.HealScanMode) {
 			if state := rt.cmdBackgroundHealState(); state != nil {
 				state.QueueHealObject(bucket, object, versionID, scan)
 			}
@@ -286,7 +286,7 @@ func (rt *App) cmdXLDeps() xl.Deps {
 		CheckCompleteMultipartArgs: func(ctx context.Context, bucket, object string, obj types.ObjectLayer) error {
 			return rt.protocolHandler().CheckCompleteMultipartArgs(ctx, bucket, object, obj)
 		},
-		GetAggregatedHealState: func(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, error) {
+		GetAggregatedHealState: func(ctx context.Context, o types.ObjectLayer) (admin.BgHealState, error) {
 			return rt.getAggregatedBackgroundHealState(ctx, o)
 		},
 		DeleteBucketMetadata: func(ctx context.Context, obj xl.ObjectDeleter, bucket string) error {
@@ -336,7 +336,7 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			}
 			return meta.Created, true
 		},
-		EnforceFIFOQuota: func(ctx context.Context, api types.ObjectLayer, bucket string, usage madmin.BucketUsageInfo) {
+		EnforceFIFOQuota: func(ctx context.Context, api types.ObjectLayer, bucket string, usage admin.BucketUsageInfo) {
 			if rt.bucket == nil {
 				return
 			}
@@ -350,11 +350,11 @@ func (rt *App) cmdXLDeps() xl.Deps {
 				state.PushHealLocalDisks(disks...)
 			}
 		},
-		GetLocalHealingDisks: func() map[string]madmin.HealingDisk {
+		GetLocalHealingDisks: func() map[string]admin.HealingDisk {
 			if state := rt.cmdBackgroundHealState(); state != nil {
 				return state.GetLocalHealingDisks()
 			}
-			return map[string]madmin.HealingDisk{}
+			return map[string]admin.HealingDisk{}
 		},
 		GetLocalDisksToHeal: func() types.Endpoints {
 			return rt.getLocalDisksToHeal()

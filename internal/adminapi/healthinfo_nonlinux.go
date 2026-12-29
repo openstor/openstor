@@ -27,7 +27,7 @@ import (
 	"net/http"
 	"runtime"
 
-	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
 func (a *Handler) GetLocalDiskHwInfo(_ context.Context, r *http.Request) health.ServerDiskHwInfo {

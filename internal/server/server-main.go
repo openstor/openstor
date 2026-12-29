@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/adminapi"
@@ -49,7 +50,6 @@ import (
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/fips"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/pubsub"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
@@ -569,7 +569,7 @@ func (rt *App) initAllSubsystems(ctx context.Context, newObject types.ObjectLaye
 		for index := range buckets {
 			index := index
 			g.Go(func() error {
-				_, berr := newObject.HealBucket(hctx, buckets[index].Name, madmin.HealOpts{Recreate: true})
+				_, berr := newObject.HealBucket(hctx, buckets[index].Name, admin.HealOpts{Recreate: true})
 				return berr
 			}, index)
 		}

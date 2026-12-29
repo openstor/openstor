@@ -14,13 +14,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestConditionalCopyCapability(t *testing.T) {
@@ -298,7 +298,7 @@ func TestAPIConditionalCopyAuthorization(t *testing.T) {
 		}
 		serverState.iam.InitStore(obj)
 		const user, password = "conditional-copy-user", "conditional-copy-secret"
-		if err := serverState.iam.CreateUser(user, madmin.UserInfo{SecretKey: password, Status: madmin.AccountEnabled}); err != nil {
+		if err := serverState.iam.CreateUser(user, admin.UserInfo{SecretKey: password, Status: admin.AccountEnabled}); err != nil {
 			t.Fatal(err)
 		}
 		for _, test := range []struct {

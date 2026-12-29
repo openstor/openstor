@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/config/heal"
 	"github.com/openstor/openstor/internal/logger"
@@ -29,7 +30,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/tinylib/msgp/msgp"
 )
 
@@ -41,10 +41,10 @@ type StorageClassAccessor interface {
 
 // Config carries explicit configuration and runtime accessors for the XL engine.
 type HealSequenceHooks interface {
-	QueueHealTask(bucket, object, versionID string, opts *madmin.HealOpts, itemType madmin.HealItemType) error
-	LogHeal(itemType madmin.HealItemType)
+	QueueHealTask(bucket, object, versionID string, opts *admin.HealOpts, itemType admin.HealItemType) error
+	LogHeal(itemType admin.HealItemType)
 	ScannedItemsCount() int64
-	EnqueueSource(bucket, object, versionID string, opts madmin.HealOpts)
+	EnqueueSource(bucket, object, versionID string, opts admin.HealOpts)
 }
 
 // Config carries explicit configuration and runtime accessors for the XL engine.
@@ -121,7 +121,7 @@ type Deps struct {
 	TransitionedObjectReader      func(context.Context, string, string, *types.HTTPRangeSpec, http.Header, types.ObjectInfo, types.ObjectOptions) (*types.GetObjectReader, error)
 	TransitionStorageClass        func(context.Context, string) string
 	RequireNewObject              func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error
-	QueueObjectHeal               func(string, string, string, madmin.HealScanMode)
+	QueueObjectHeal               func(string, string, string, admin.HealScanMode)
 	CleanupTransitionBeforeDelete func(context.Context, types.ObjectInfo, types.ObjectOptions) error
 	CheckDeletePreconditions      func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error
 	CheckListMultipartArgs        func(context.Context, string, string, string, string, string, types.ObjectLayer) error
@@ -130,13 +130,13 @@ type Deps struct {
 	CheckListPartsArgs            func(context.Context, string, string, types.ObjectLayer) error
 	CheckAbortMultipartArgs       func(context.Context, string, string, types.ObjectLayer) error
 	CheckCompleteMultipartArgs    func(context.Context, string, string, types.ObjectLayer) error
-	GetAggregatedHealState        func(context.Context, types.ObjectLayer) (madmin.BgHealState, error)
+	GetAggregatedHealState        func(context.Context, types.ObjectLayer) (admin.BgHealState, error)
 	DeleteBucketMetadata          func(context.Context, ObjectDeleter, string) error
 	ApplyActions                  func(context.Context, types.ObjectLayer, *ScannerItem, types.ObjectInfo, bool) int64
 	HealReplication               func(context.Context, types.ObjectLayer, *ScannerItem, types.ObjectInfo, *types.SizeSummary)
 	GetHealSequence               func(string) (HealSequenceHooks, bool)
 	PushHealLocalDisks            func(...types.Endpoint)
-	GetLocalHealingDisks          func() map[string]madmin.HealingDisk
+	GetLocalHealingDisks          func() map[string]admin.HealingDisk
 	GetLocalDisksToHeal           func() types.Endpoints
 	UpdateHealingTracker          func(*types.HealingTracker)
 	LookupDiskLoc                 func(string) (int, int, int)
@@ -152,7 +152,7 @@ type Deps struct {
 	CheckWritePreconditions      func(context.Context, string, string, types.ObjectOptions, types.GetObjectInfoFn) error
 	SaveBucketMetadata           func(context.Context, types.ObjectLayer, string, types.BucketOptions) error
 	BucketCreatedTime            func(string) (time.Time, bool)
-	EnforceFIFOQuota             func(context.Context, types.ObjectLayer, string, madmin.BucketUsageInfo)
+	EnforceFIFOQuota             func(context.Context, types.ObjectLayer, string, admin.BucketUsageInfo)
 	BucketMetadataTransactionKey func(string) string
 	GetLocalDiskIDs              func(context.Context) [][]string
 	Peer                         PeerHooks

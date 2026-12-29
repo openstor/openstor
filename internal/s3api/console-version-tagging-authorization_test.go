@@ -13,12 +13,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Change stored tags after the handler's metadata read but before its mutation.
@@ -48,7 +48,7 @@ func testConsoleVersionAuthorizationTaggingHTTPStorage(obj types.ObjectLayer, in
 	ctx := context.Background()
 	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: "version-tag-user", SecretKey: "version-tag-secret"}
-	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, admin.UserInfo{SecretKey: user.SecretKey, Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObjectTagging","s3:PutObjectTagging","s3:DeleteObjectTagging"],"Resource":["arn:aws:s3:::` + bucket + `/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"prod"}}}]}`
@@ -156,7 +156,7 @@ func testConsoleVersionAuthorizationRequestTaggingHTTPStorage(obj types.ObjectLa
 	ctx := context.Background()
 	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: "xml-tag-user", SecretKey: "xml-tag-secret"}
-	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, admin.UserInfo{SecretKey: user.SecretKey, Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObjectTagging"],"Resource":["arn:aws:s3:::` + bucket + `/*"],"Condition":{"StringEquals":{"s3:ExistingObjectTag/environment":"stage","s3:RequestObjectTag/environment":"prod"}}}]}`

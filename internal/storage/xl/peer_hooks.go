@@ -15,7 +15,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // PeerHooks provides the control-plane operations invoked by the peer REST
@@ -35,7 +34,7 @@ type PeerHooks struct {
 
 	StartProfiling       func([]string) error
 	DownloadProfileData  func() (map[string][]byte, error)
-	LocalServerProperty  func(*http.Request) madmin.ServerProperties
+	LocalServerProperty  func(*http.Request) admin.ServerProperties
 	LocalDrives          func(context.Context, bool, *http.Request) health.ServerDrivesInfo
 	CPUInfo              func(context.Context, *http.Request) health.ServerCPUInfo
 	DiskHwInfo           func(context.Context, *http.Request) health.ServerDiskHwInfo
@@ -49,9 +48,9 @@ type PeerHooks struct {
 	AddNotificationRules func(string, event.RulesMap)
 	SignalService        func(context.Context, types.ObjectLayer, int) error
 	SubscribeHTTPListen  func(chan interface{}, <-chan struct{}, func(interface{}) bool)
-	SubscribeTrace       func(chan interface{}, <-chan struct{}, madmin.ServiceTraceOpts)
+	SubscribeTrace       func(chan interface{}, <-chan struct{}, admin.ServiceTraceOpts)
 	SubscribeConsoleLog  func(chan interface{}, <-chan struct{})
-	BackgroundHealStatus func(context.Context, types.ObjectLayer) (madmin.BgHealState, bool)
+	BackgroundHealStatus func(context.Context, types.ObjectLayer) (admin.BgHealState, bool)
 	BandwidthReport      func(bucketBandwidth.SelectionFunction) *admin.BandwidthReport
 	PeerMetrics          func(context.Context) <-chan types.Metric
 }

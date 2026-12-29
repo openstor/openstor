@@ -25,19 +25,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
 // Heals a bucket if it doesn't exist on one of the disks, additionally
 // also heals the missing entries for bucket metadata files
 // `policy.json, notification.xml, listeners.json`.
-func (er ErasureObjects) HealBucket(ctx context.Context, bucket string, opts madmin.HealOpts) (
-	result madmin.HealResultItem, err error) {
+func (er ErasureObjects) HealBucket(ctx context.Context, bucket string, opts admin.HealOpts) (
+	result admin.HealResultItem, err error) {
 	if !opts.DryRun {
 		defer er.rt.depsObjectPathUpdated(bucket)
 	}
@@ -57,7 +57,7 @@ func (er ErasureObjects) HealBucket(ctx context.Context, bucket string, opts mad
 
 // Heal bucket - create buckets on disks where it does not exist.
 func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEndpoints []string, bucket string, writeQuorum int,
-	opts madmin.HealOpts) (res madmin.HealResultItem, err error) {
+	opts admin.HealOpts) (res admin.HealResultItem, err error) {
 
 	// Initialize sync waitgroup.
 	g := errgroup.WithNErrs(len(storageDisks))
@@ -71,24 +71,24 @@ func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEnd
 		index := index
 		g.Go(func() error {
 			if storageDisks[index] == nil {
-				beforeState[index] = madmin.DriveStateOffline
-				afterState[index] = madmin.DriveStateOffline
+				beforeState[index] = admin.DriveStateOffline
+				afterState[index] = admin.DriveStateOffline
 				return types.ErrDiskNotFound
 			}
 			if _, serr := storageDisks[index].StatVol(ctx, bucket); serr != nil {
 				if serr == types.ErrDiskNotFound {
-					beforeState[index] = madmin.DriveStateOffline
-					afterState[index] = madmin.DriveStateOffline
+					beforeState[index] = admin.DriveStateOffline
+					afterState[index] = admin.DriveStateOffline
 					return serr
 				}
 				if serr != types.ErrVolumeNotFound {
-					beforeState[index] = madmin.DriveStateCorrupt
-					afterState[index] = madmin.DriveStateCorrupt
+					beforeState[index] = admin.DriveStateCorrupt
+					afterState[index] = admin.DriveStateCorrupt
 					return serr
 				}
 
-				beforeState[index] = madmin.DriveStateMissing
-				afterState[index] = madmin.DriveStateMissing
+				beforeState[index] = admin.DriveStateMissing
+				afterState[index] = admin.DriveStateMissing
 
 				// mutate only if not a dry-run
 				if opts.DryRun {
@@ -97,8 +97,8 @@ func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEnd
 
 				return serr
 			}
-			beforeState[index] = madmin.DriveStateOk
-			afterState[index] = madmin.DriveStateOk
+			beforeState[index] = admin.DriveStateOk
+			afterState[index] = admin.DriveStateOk
 			return nil
 		}, index)
 	}
@@ -106,8 +106,8 @@ func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEnd
 	errs := g.Wait()
 
 	// Initialize heal result info
-	res = madmin.HealResultItem{
-		Type:         madmin.HealItemBucket,
+	res = admin.HealResultItem{
+		Type:         admin.HealItemBucket,
 		Bucket:       bucket,
 		DiskCount:    len(storageDisks),
 		ParityBlocks: len(storageDisks) / 2,
@@ -115,7 +115,7 @@ func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEnd
 	}
 
 	for i := range beforeState {
-		res.Before.Drives = append(res.Before.Drives, madmin.HealDriveInfo{
+		res.Before.Drives = append(res.Before.Drives, admin.HealDriveInfo{
 			UUID:     "",
 			Endpoint: storageEndpoints[i],
 			State:    beforeState[i],
@@ -125,10 +125,10 @@ func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEnd
 	reducedErr := types.ReduceWriteQuorumErrs(ctx, errs, bucketOpIgnoredErrs(), writeQuorum-1)
 	if errors.Is(reducedErr, types.ErrVolumeNotFound) && !opts.Recreate {
 		for i := range beforeState {
-			res.After.Drives = append(res.After.Drives, madmin.HealDriveInfo{
+			res.After.Drives = append(res.After.Drives, admin.HealDriveInfo{
 				UUID:     "",
 				Endpoint: storageEndpoints[i],
-				State:    madmin.DriveStateOk,
+				State:    admin.DriveStateOk,
 			})
 		}
 		return res, nil
@@ -141,10 +141,10 @@ func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEnd
 	for index := range storageDisks {
 		index := index
 		g.Go(func() error {
-			if beforeState[index] == madmin.DriveStateMissing {
+			if beforeState[index] == admin.DriveStateMissing {
 				makeErr := storageDisks[index].MakeVol(ctx, bucket)
 				if makeErr == nil {
-					afterState[index] = madmin.DriveStateOk
+					afterState[index] = admin.DriveStateOk
 				}
 				return makeErr
 			}
@@ -160,7 +160,7 @@ func healBucket(ctx context.Context, storageDisks []types.StorageAPI, storageEnd
 	}
 
 	for i := range afterState {
-		res.After.Drives = append(res.After.Drives, madmin.HealDriveInfo{
+		res.After.Drives = append(res.After.Drives, admin.HealDriveInfo{
 			UUID:     "",
 			Endpoint: storageEndpoints[i],
 			State:    afterState[i],
@@ -226,7 +226,7 @@ func shouldHealObjectOnDisk(erErr, dataErr error, meta types.FileInfo, quorumMod
 }
 
 // Heals an object by re-writing corrupt/missing erasure blocks.
-func (er ErasureObjects) healObject(ctx context.Context, bucket string, object string, versionID string, opts madmin.HealOpts) (result madmin.HealResultItem, err error) {
+func (er ErasureObjects) healObject(ctx context.Context, bucket string, object string, versionID string, opts admin.HealOpts) (result admin.HealResultItem, err error) {
 
 	dryRun := opts.DryRun
 	scanMode := opts.ScanMode
@@ -235,8 +235,8 @@ func (er ErasureObjects) healObject(ctx context.Context, bucket string, object s
 	storageEndpoints := er.getEndpoints()
 
 	// Initialize heal result object
-	result = madmin.HealResultItem{
-		Type:         madmin.HealItemObject,
+	result = admin.HealResultItem{
+		Type:         admin.HealItemObject,
 		Bucket:       bucket,
 		Object:       object,
 		DiskCount:    len(storageDisks),
@@ -270,7 +270,7 @@ func (er ErasureObjects) healObject(ctx context.Context, bucket string, object s
 		driveState := ""
 		switch {
 		case v != nil:
-			driveState = madmin.DriveStateOk
+			driveState = admin.DriveStateOk
 			numAvailableDisks++
 			// If data is sane on any one disk, we can
 			// extract the correct object size.
@@ -280,37 +280,37 @@ func (er ErasureObjects) healObject(ctx context.Context, bucket string, object s
 				result.DataBlocks = partsMetadata[i].Erasure.DataBlocks
 			}
 		case errs[i] == types.ErrDiskNotFound, dataErrs[i] == types.ErrDiskNotFound:
-			driveState = madmin.DriveStateOffline
+			driveState = admin.DriveStateOffline
 		case errs[i] == types.ErrFileNotFound, errs[i] == types.ErrFileVersionNotFound, errs[i] == types.ErrVolumeNotFound:
 			fallthrough
 		case dataErrs[i] == types.ErrFileNotFound, dataErrs[i] == types.ErrFileVersionNotFound, dataErrs[i] == types.ErrVolumeNotFound:
-			driveState = madmin.DriveStateMissing
+			driveState = admin.DriveStateMissing
 		default:
 			// all remaining cases imply corrupt data/metadata
-			driveState = madmin.DriveStateCorrupt
+			driveState = admin.DriveStateCorrupt
 		}
 
 		if shouldHealObjectOnDisk(errs[i], dataErrs[i], partsMetadata[i], modTime) {
 			outDatedDisks[i] = storageDisks[i]
 			disksToHealCount++
-			result.Before.Drives = append(result.Before.Drives, madmin.HealDriveInfo{
+			result.Before.Drives = append(result.Before.Drives, admin.HealDriveInfo{
 				UUID:     "",
 				Endpoint: storageEndpoints[i],
 				State:    driveState,
 			})
-			result.After.Drives = append(result.After.Drives, madmin.HealDriveInfo{
+			result.After.Drives = append(result.After.Drives, admin.HealDriveInfo{
 				UUID:     "",
 				Endpoint: storageEndpoints[i],
 				State:    driveState,
 			})
 			continue
 		}
-		result.Before.Drives = append(result.Before.Drives, madmin.HealDriveInfo{
+		result.Before.Drives = append(result.Before.Drives, admin.HealDriveInfo{
 			UUID:     "",
 			Endpoint: storageEndpoints[i],
 			State:    driveState,
 		})
-		result.After.Drives = append(result.After.Drives, madmin.HealDriveInfo{
+		result.After.Drives = append(result.After.Drives, admin.HealDriveInfo{
 			UUID:     "",
 			Endpoint: storageEndpoints[i],
 			State:    driveState,
@@ -499,7 +499,7 @@ func (er ErasureObjects) healObject(ctx context.Context, bucket string, object s
 
 		for i, v := range result.Before.Drives {
 			if v.Endpoint == disk.String() {
-				result.After.Drives[i].State = madmin.DriveStateOk
+				result.After.Drives[i].State = admin.DriveStateOk
 			}
 		}
 	}
@@ -512,13 +512,13 @@ func (er ErasureObjects) healObject(ctx context.Context, bucket string, object s
 
 // healObjectDir - heals object directory specifically, this special call
 // is needed since we do not have a special backend format for directories.
-func (er ErasureObjects) healObjectDir(ctx context.Context, bucket, object string, dryRun bool, remove bool) (hr madmin.HealResultItem, err error) {
+func (er ErasureObjects) healObjectDir(ctx context.Context, bucket, object string, dryRun bool, remove bool) (hr admin.HealResultItem, err error) {
 	storageDisks := er.getDisks()
 	storageEndpoints := er.getEndpoints()
 
 	// Initialize heal result object
-	hr = madmin.HealResultItem{
-		Type:         madmin.HealItemObject,
+	hr = admin.HealResultItem{
+		Type:         admin.HealItemObject,
 		Bucket:       bucket,
 		Object:       object,
 		DiskCount:    len(storageDisks),
@@ -527,8 +527,8 @@ func (er ErasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 		ObjectSize:   0,
 	}
 
-	hr.Before.Drives = make([]madmin.HealDriveInfo, len(storageDisks))
-	hr.After.Drives = make([]madmin.HealDriveInfo, len(storageDisks))
+	hr.Before.Drives = make([]admin.HealDriveInfo, len(storageDisks))
+	hr.After.Drives = make([]admin.HealDriveInfo, len(storageDisks))
 
 	errs := statAllDirs(ctx, storageDisks, bucket, object)
 	danglingObject := isObjectDirDangling(errs)
@@ -556,18 +556,18 @@ func (er ErasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 		drive := storageEndpoints[i]
 		switch err {
 		case nil:
-			hr.Before.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateOk}
-			hr.After.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateOk}
+			hr.Before.Drives[i] = admin.HealDriveInfo{Endpoint: drive, State: admin.DriveStateOk}
+			hr.After.Drives[i] = admin.HealDriveInfo{Endpoint: drive, State: admin.DriveStateOk}
 		case types.ErrDiskNotFound:
-			hr.Before.Drives[i] = madmin.HealDriveInfo{State: madmin.DriveStateOffline}
-			hr.After.Drives[i] = madmin.HealDriveInfo{State: madmin.DriveStateOffline}
+			hr.Before.Drives[i] = admin.HealDriveInfo{State: admin.DriveStateOffline}
+			hr.After.Drives[i] = admin.HealDriveInfo{State: admin.DriveStateOffline}
 		case types.ErrVolumeNotFound, types.ErrFileNotFound:
 			// Bucket or prefix/directory not found
-			hr.Before.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateMissing}
-			hr.After.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateMissing}
+			hr.Before.Drives[i] = admin.HealDriveInfo{Endpoint: drive, State: admin.DriveStateMissing}
+			hr.After.Drives[i] = admin.HealDriveInfo{Endpoint: drive, State: admin.DriveStateMissing}
 		default:
-			hr.Before.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateCorrupt}
-			hr.After.Drives[i] = madmin.HealDriveInfo{Endpoint: drive, State: madmin.DriveStateCorrupt}
+			hr.Before.Drives[i] = admin.HealDriveInfo{Endpoint: drive, State: admin.DriveStateCorrupt}
+			hr.After.Drives[i] = admin.HealDriveInfo{Endpoint: drive, State: admin.DriveStateCorrupt}
 		}
 	}
 	if dryRun || danglingObject || types.IsAllNotFound(errs) {
@@ -580,11 +580,11 @@ func (er ErasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 			merr := storageDisks[i].MakeVol(ctx, types.PathJoin(bucket, object))
 			switch merr {
 			case nil, types.ErrVolumeExists:
-				hr.After.Drives[i].State = madmin.DriveStateOk
+				hr.After.Drives[i].State = admin.DriveStateOk
 			case types.ErrDiskNotFound:
-				hr.After.Drives[i].State = madmin.DriveStateOffline
+				hr.After.Drives[i].State = admin.DriveStateOffline
 			default:
-				hr.After.Drives[i].State = madmin.DriveStateCorrupt
+				hr.After.Drives[i].State = admin.DriveStateCorrupt
 			}
 		}
 	}
@@ -593,10 +593,10 @@ func (er ErasureObjects) healObjectDir(ctx context.Context, bucket, object strin
 
 // Populates default heal result item entries with possible values when we are returning prematurely.
 // This is to ensure that in any circumstance we are not returning empty arrays with wrong values.
-func defaultHealResult(lfi types.FileInfo, storageDisks []types.StorageAPI, storageEndpoints []string, errs []error, bucket, object, versionID string, defaultParityCount int) madmin.HealResultItem {
+func defaultHealResult(lfi types.FileInfo, storageDisks []types.StorageAPI, storageEndpoints []string, errs []error, bucket, object, versionID string, defaultParityCount int) admin.HealResultItem {
 	// Initialize heal result object
-	result := madmin.HealResultItem{
-		Type:      madmin.HealItemObject,
+	result := admin.HealResultItem{
+		Type:      admin.HealItemObject,
 		Bucket:    bucket,
 		Object:    object,
 		VersionID: versionID,
@@ -608,29 +608,29 @@ func defaultHealResult(lfi types.FileInfo, storageDisks []types.StorageAPI, stor
 
 	for index, disk := range storageDisks {
 		if disk == nil {
-			result.Before.Drives = append(result.Before.Drives, madmin.HealDriveInfo{
+			result.Before.Drives = append(result.Before.Drives, admin.HealDriveInfo{
 				UUID:     "",
 				Endpoint: storageEndpoints[index],
-				State:    madmin.DriveStateOffline,
+				State:    admin.DriveStateOffline,
 			})
-			result.After.Drives = append(result.After.Drives, madmin.HealDriveInfo{
+			result.After.Drives = append(result.After.Drives, admin.HealDriveInfo{
 				UUID:     "",
 				Endpoint: storageEndpoints[index],
-				State:    madmin.DriveStateOffline,
+				State:    admin.DriveStateOffline,
 			})
 			continue
 		}
-		driveState := madmin.DriveStateCorrupt
+		driveState := admin.DriveStateCorrupt
 		switch errs[index] {
 		case types.ErrFileNotFound, types.ErrVolumeNotFound:
-			driveState = madmin.DriveStateMissing
+			driveState = admin.DriveStateMissing
 		}
-		result.Before.Drives = append(result.Before.Drives, madmin.HealDriveInfo{
+		result.Before.Drives = append(result.Before.Drives, admin.HealDriveInfo{
 			UUID:     "",
 			Endpoint: storageEndpoints[index],
 			State:    driveState,
 		})
-		result.After.Drives = append(result.After.Drives, madmin.HealDriveInfo{
+		result.After.Drives = append(result.After.Drives, admin.HealDriveInfo{
 			UUID:     "",
 			Endpoint: storageEndpoints[index],
 			State:    driveState,
@@ -697,7 +697,7 @@ func isObjectDirDangling(errs []error) (ok bool) {
 }
 
 func (er ErasureObjects) purgeObjectDangling(ctx context.Context, bucket, object, versionID string,
-	metaArr []types.FileInfo, errs []error, dataErrs []error, opts madmin.HealOpts) (madmin.HealResultItem, error) {
+	metaArr []types.FileInfo, errs []error, dataErrs []error, opts admin.HealOpts) (admin.HealResultItem, error) {
 
 	storageDisks := er.getDisks()
 	storageEndpoints := er.getEndpoints()
@@ -810,7 +810,7 @@ func IsObjectDangling(metaArr []types.FileInfo, errs []error, dataErrs []error) 
 }
 
 // HealObject - heal the given object, automatically deletes the object if stale/corrupted if `remove` is true.
-func (er ErasureObjects) HealObject(ctx context.Context, bucket, object, versionID string, opts madmin.HealOpts) (hr madmin.HealResultItem, err error) {
+func (er ErasureObjects) HealObject(ctx context.Context, bucket, object, versionID string, opts admin.HealOpts) (hr admin.HealResultItem, err error) {
 	// Create context that also contains information about the object and bucket.
 	// The top level handler might not have this information.
 	reqInfo := logger.GetReqInfo(ctx)

@@ -23,8 +23,8 @@ import (
 	"io"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const HealingTrackerFilename = ".healing.bin"
@@ -119,9 +119,9 @@ func (h *HealingTracker) PrintTo(writer io.Writer) {
 	writer.Write(b)
 }
 
-// ToHealingDisk converts the information to madmin.HealingDisk.
-func (h *HealingTracker) ToHealingDisk() madmin.HealingDisk {
-	return madmin.HealingDisk{
+// ToHealingDisk converts the information to admin.HealingDisk.
+func (h *HealingTracker) ToHealingDisk() admin.HealingDisk {
+	return admin.HealingDisk{
 		ID:            h.ID,
 		Endpoint:      h.Endpoint,
 		PoolIndex:     h.PoolIndex,

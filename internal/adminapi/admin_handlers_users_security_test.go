@@ -24,12 +24,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
 // TestAddUserRejectsPolicyNameField pins down the handler-layer defense for
 // CVE-2021-43858 / GHSA-j6jc-jqqc-p6cx. Sending an admin AddUser request whose
-// encrypted madmin.UserInfo body carries a non-empty PolicyName must be
+// encrypted admin.UserInfo body carries a non-empty PolicyName must be
 // rejected with HTTP 400 (XOpenStorAdminUserInfoPolicyNameNotAllowed). The
 // upstream regression scenario was a caller with admin:CreateUser - but
 // without admin:AttachPolicy - smuggling a policy through the AddUser request,
@@ -49,17 +49,17 @@ func TestAddUserRejectsPolicyNameField(t *testing.T) {
 
 	globalOpenStorAddr = "127.0.0.1:9000"
 
-	uinfo := madmin.UserInfo{
+	uinfo := admin.UserInfo{
 		SecretKey:  "secret-not-used-here-but-required-format-1234",
 		PolicyName: "consoleAdmin",
-		Status:     madmin.AccountEnabled,
+		Status:     admin.AccountEnabled,
 	}
 	body, err := json.Marshal(uinfo)
 	if err != nil {
 		t.Fatalf("marshal UserInfo: %v", err)
 	}
 
-	encrypted, err := madmin.EncryptData(serverState.activeCred.SecretKey, body)
+	encrypted, err := admin.EncryptData(serverState.activeCred.SecretKey, body)
 	if err != nil {
 		t.Fatalf("encrypt UserInfo: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestAddUserRejectsPolicyNameField(t *testing.T) {
 }
 
 // TestAddUserAcceptsRequestWithoutPolicyName is the negative control for the
-// reject test above. A well-formed AddUser request whose madmin.UserInfo body
+// reject test above. A well-formed AddUser request whose admin.UserInfo body
 // does NOT carry PolicyName must reach the IAM layer and be processed
 // normally; if this test ever starts failing it means the new guard regressed
 // from "rejects PolicyName" to "rejects everything" and is masking real
@@ -106,16 +106,16 @@ func TestAddUserAcceptsRequestWithoutPolicyName(t *testing.T) {
 
 	globalOpenStorAddr = "127.0.0.1:9000"
 
-	uinfo := madmin.UserInfo{
+	uinfo := admin.UserInfo{
 		SecretKey: "another-very-long-secret-value-1234567890",
-		Status:    madmin.AccountEnabled,
+		Status:    admin.AccountEnabled,
 	}
 	body, err := json.Marshal(uinfo)
 	if err != nil {
 		t.Fatalf("marshal UserInfo: %v", err)
 	}
 
-	encrypted, err := madmin.EncryptData(serverState.activeCred.SecretKey, body)
+	encrypted, err := admin.EncryptData(serverState.activeCred.SecretKey, body)
 	if err != nil {
 		t.Fatalf("encrypt UserInfo: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestAddUserAcceptsRequestWithoutPolicyName(t *testing.T) {
 
 // TestAddUserPolicyNameIgnoredAtIAMLayer pins down the second line of defense
 // statically: even if the handler-layer reject above is ever removed, the IAM
-// layer's CreateUser must continue to ignore madmin.UserInfo.PolicyName
+// layer's CreateUser must continue to ignore admin.UserInfo.PolicyName
 // silently (matching upstream MinIO PR #13976). We assert this by parsing
 // cmd/iam.go and checking that the CreateUser method body does not reference
 // the PolicyName field at all - if a future refactor accidentally restores

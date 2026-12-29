@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
 func TestConsoleIAMRelationshipServiceSignedEncryptedHandler(t *testing.T) {
@@ -26,14 +26,14 @@ func TestConsoleIAMRelationshipServiceSignedEncryptedHandler(t *testing.T) {
 	}
 	defer bed.TearDown()
 	serverState.iam.InitStore(bed.objLayer)
-	if err := serverState.iam.CreateUser("group-parent", madmin.UserInfo{SecretKey: "signed-parent-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser("group-parent", admin.UserInfo{SecretKey: "signed-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := serverState.iam.NewServiceAccount(ctx, "group-parent", nil, iam.NewServiceAccountOpts{AccessKey: "managed-service", SecretKey: "signed-child-secret"}); err != nil {
 		t.Fatal(err)
 	}
 	relation := cmdIAMRelation(t, serverState.iam, "service-account", "managed-service")
-	body, err := madmin.EncryptData(serverState.activeCred.SecretKey, []byte(`{"action":"service-account.rotate","target":"managed-service","newSecretKey":"signed-new-child-secret"}`))
+	body, err := admin.EncryptData(serverState.activeCred.SecretKey, []byte(`{"action":"service-account.rotate","target":"managed-service","newSecretKey":"signed-new-child-secret"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

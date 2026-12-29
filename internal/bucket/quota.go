@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // moved from cmd/bucket-quota.go
@@ -20,13 +20,13 @@ type BucketQuotaSys struct {
 }
 
 // Get - Get quota configuration.
-func (sys *BucketQuotaSys) Get(bucketName string) (*madmin.BucketQuota, error) {
+func (sys *BucketQuotaSys) Get(bucketName string) (*admin.BucketQuota, error) {
 	return sys.owner.Metadata.GetQuotaConfig(bucketName)
 }
 
 // parseBucketQuota parses BucketQuota from json
-func ParseBucketQuota(_ string, data []byte) (quotaCfg *madmin.BucketQuota, err error) {
-	quotaCfg = &madmin.BucketQuota{}
+func ParseBucketQuota(_ string, data []byte) (quotaCfg *admin.BucketQuota, err error) {
+	quotaCfg = &admin.BucketQuota{}
 	if err = json.Unmarshal(data, quotaCfg); err != nil {
 		return quotaCfg, err
 	}
@@ -48,7 +48,7 @@ func (sys *BucketQuotaSys) check(ctx context.Context, bucket string, size int64)
 			ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
 			defer done()
 			if sys.owner.deps.LoadDataUsage == nil {
-				return madmin.DataUsageInfo{}, nil
+				return admin.DataUsageInfo{}, nil
 			}
 			return sys.owner.deps.LoadDataUsage(ctx, objAPI)
 		}
@@ -59,13 +59,13 @@ func (sys *BucketQuotaSys) check(ctx context.Context, bucket string, size int64)
 		return err
 	}
 
-	if q != nil && q.Type == madmin.HardQuota && q.Quota > 0 {
+	if q != nil && q.Type == admin.HardQuota && q.Quota > 0 {
 		v, err := sys.bucketStorageCache.Get()
 		if err != nil {
 			return err
 		}
 
-		dui := v.(madmin.DataUsageInfo)
+		dui := v.(admin.DataUsageInfo)
 
 		bui, ok := dui.BucketsUsage[bucket]
 		if !ok {
@@ -91,14 +91,14 @@ func (s *Sys) EnforceBucketQuota(ctx context.Context, bucket string, size int64)
 
 // enforceFIFOQuota deletes objects in FIFO order until sufficient objects
 // have been deleted so as to bring bucket usage within quota.
-func (s *Sys) EnforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bucket string, bui madmin.BucketUsageInfo) {
+func (s *Sys) EnforceFIFOQuotaBucket(ctx context.Context, objectAPI types.ObjectLayer, bucket string, bui admin.BucketUsageInfo) {
 	// Check if the current bucket has quota restrictions, if not skip it
 	cfg, err := s.Quota.Get(bucket)
 	if err != nil {
 		return
 	}
 
-	if cfg.Type != madmin.FIFOQuota {
+	if cfg.Type != admin.FIFOQuota {
 		return
 	}
 

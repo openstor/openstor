@@ -23,6 +23,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/bucket"
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
@@ -32,7 +33,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/bucket/versioning"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/tinylib/msgp/msgp"
 )
 
@@ -181,7 +181,7 @@ func (in BucketMetadataInput) Validate() error {
 		}
 	}
 	if len(in.QuotaConfigJSON) != 0 {
-		var quota madmin.BucketQuota
+		var quota admin.BucketQuota
 		if err := decodeStrictJSON(in.QuotaConfigJSON, &quota); err != nil {
 			return fmt.Errorf("migration: invalid quota config: %w", err)
 		}
@@ -195,7 +195,7 @@ func (in BucketMetadataInput) Validate() error {
 		}
 	}
 	if len(in.BucketTargetsConfigJSON) != 0 {
-		var targets madmin.BucketTargets
+		var targets admin.BucketTargets
 		if err := decodeStrictJSON(in.BucketTargetsConfigJSON, &targets); err != nil {
 			return fmt.Errorf("migration: invalid bucket targets: %w", err)
 		}

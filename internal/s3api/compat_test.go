@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
@@ -47,7 +48,6 @@ import (
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/kms"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/pubsub"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 	"github.com/openstor/openstor/pkg/sys"
@@ -268,7 +268,7 @@ func newBucketSys() (*bucketpkg.Sys, error) {
 			}
 			return z.UpdateObjectReplicationMetadata(ctx, b, object, objInfo)
 		},
-		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (madmin.DataUsageInfo, error) {
+		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (admin.DataUsageInfo, error) {
 			return cmdXLRuntime().LoadDataUsageFromBackend(ctx, api)
 		},
 		NewRemoteTargetHTTPTransport: func() http.RoundTripper {
@@ -380,7 +380,7 @@ func saveServerConfig(ctx context.Context, obj types.ObjectLayer, cfg interface{
 		return err
 	}
 	if serverState.configEncrypted {
-		data, err = madmin.EncryptData(serverState.activeCred.String(), data)
+		data, err = admin.EncryptData(serverState.activeCred.String(), data)
 		if err != nil {
 			return err
 		}
@@ -397,7 +397,7 @@ func readServerConfig(ctx context.Context, obj types.ObjectLayer) (config.Config
 		return nil, err
 	}
 	if serverState.configEncrypted {
-		data, err = madmin.DecryptData(serverState.activeCred.String(), bytes.NewReader(data))
+		data, err = admin.DecryptData(serverState.activeCred.String(), bytes.NewReader(data))
 		if err != nil {
 			return nil, err
 		}
@@ -526,7 +526,7 @@ type testFSRuntimeHooks struct{}
 func (testFSRuntimeHooks) ScanBucket(ctx context.Context, api types.ObjectLayer, fsPath, bucket string, cache types.DataUsageCache) (types.DataUsageCache, error) {
 	return cache, nil
 }
-func (testFSRuntimeHooks) EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage madmin.BucketUsageInfo) {
+func (testFSRuntimeHooks) EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage admin.BucketUsageInfo) {
 	if serverState.bucket != nil {
 		serverState.bucket.EnforceFIFOQuotaBucket(ctx, api, bucket, usage)
 	}
@@ -987,7 +987,7 @@ func cmdXLDeps() xl.Deps {
 			}
 			return time.Time{}, false
 		},
-		EnforceFIFOQuota: func(ctx context.Context, api types.ObjectLayer, bucket string, bui madmin.BucketUsageInfo) {
+		EnforceFIFOQuota: func(ctx context.Context, api types.ObjectLayer, bucket string, bui admin.BucketUsageInfo) {
 			if serverState.bucket != nil {
 				serverState.bucket.EnforceFIFOQuotaBucket(ctx, api, bucket, bui)
 			}
@@ -1006,10 +1006,10 @@ func cmdXLDeps() xl.Deps {
 		UpdateBloomFilter:            func(context.Context, uint64) (*types.BloomFilter, error) { return nil, nil },
 		FindEarliestCleanBloomFilter: func(context.Context, string) uint64 { return testDataUpdateTracker.CurrentIndex() },
 		ObjectPathUpdated:            func(string) {},
-		QueueObjectHeal:              func(string, string, string, madmin.HealScanMode) {},
-		GetAggregatedHealState:       func(context.Context, types.ObjectLayer) (madmin.BgHealState, error) { return madmin.BgHealState{}, nil },
+		QueueObjectHeal:              func(string, string, string, admin.HealScanMode) {},
+		GetAggregatedHealState:       func(context.Context, types.ObjectLayer) (admin.BgHealState, error) { return admin.BgHealState{}, nil },
 		PushHealLocalDisks:           func(...types.Endpoint) {},
-		GetLocalHealingDisks:         func() map[string]madmin.HealingDisk { return nil },
+		GetLocalHealingDisks:         func() map[string]admin.HealingDisk { return nil },
 		GetLocalDisksToHeal:          func() types.Endpoints { return nil },
 		HealErrorDetail:              func(ctx context.Context, err error) string { return err.Error() },
 	}
@@ -1063,16 +1063,16 @@ func enforceRetentionForDeletion(ctx context.Context, oi types.ObjectInfo) bool 
 func saveLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucketName string, registry bucketpkg.LifecycleTargetRegistry) error {
 	return bucketpkg.SaveLifecycleTargetRegistry(ctx, obj, bucketName, registry)
 }
-func freshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucketName string) (bucketpkg.BucketMetadata, *madmin.BucketTargets, error) {
+func freshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucketName string) (bucketpkg.BucketMetadata, *admin.BucketTargets, error) {
 	if serverState.bucket == nil {
 		return bucketpkg.BucketMetadata{}, nil, nil
 	}
 	return serverState.bucket.FreshBucketTargets(ctx, obj, bucketName)
 }
-func cloneBucketTarget(t madmin.BucketTarget) madmin.BucketTarget {
+func cloneBucketTarget(t admin.BucketTarget) admin.BucketTarget {
 	return bucketpkg.CloneBucketTarget(t)
 }
-func generateARN(t *madmin.BucketTarget) string { return bucketpkg.GenerateARN(t) }
+func generateARN(t *admin.BucketTarget) string  { return bucketpkg.GenerateARN(t) }
 func lifecycleRegistryKey(bucket string) string { return bucketpkg.LifecycleRegistryKey(bucket) }
 func readConfigurationBody(ctx context.Context, r *http.Request, limit int64) ([]byte, error) {
 	return currentHandler().ReadConfigurationBody(ctx, r, limit)

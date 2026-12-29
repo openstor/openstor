@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
 func TestConsoleIAMBindingsRequiresSignedRevisionAndNativeMode(t *testing.T) {
@@ -25,7 +25,7 @@ func TestConsoleIAMBindingsRequiresSignedRevisionAndNativeMode(t *testing.T) {
 	}
 	defer bed.TearDown()
 	serverState.iam.InitStore(bed.objLayer)
-	if err := serverState.iam.CreateUser("binding-user", madmin.UserInfo{SecretKey: "binding-user-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser("binding-user", admin.UserInfo{SecretKey: "binding-user-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	query := url.Values{"kind": {"user"}, "target": {"binding-user"}}

@@ -10,11 +10,11 @@ import (
 	"errors"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/wildcard"
 )
 
@@ -34,7 +34,7 @@ func (er *ErasureObjects) HealErasureSet(ctx context.Context, buckets []types.Bu
 	})
 
 	// Try to pro-actively heal backend-encrypted file.
-	if _, err := er.HealObject(ctx, types.OpenStorMetaBucket, backendEncryptedFile, "", madmin.HealOpts{}); err != nil {
+	if _, err := er.HealObject(ctx, types.OpenStorMetaBucket, backendEncryptedFile, "", admin.HealOpts{}); err != nil {
 		if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 			er.rt.logIf(ctx, err)
 		}
@@ -58,7 +58,7 @@ func (er *ErasureObjects) HealErasureSet(ctx context.Context, buckets []types.Bu
 		tracker.Object = ""
 		tracker.Bucket = bucket.Name
 		// Heal current bucket
-		if _, err := er.HealBucket(ctx, bucket.Name, madmin.HealOpts{}); err != nil {
+		if _, err := er.HealBucket(ctx, bucket.Name, admin.HealOpts{}); err != nil {
 			if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 				er.rt.logIf(ctx, err)
 			}
@@ -103,8 +103,8 @@ func (er *ErasureObjects) HealErasureSet(ctx context.Context, buckets []types.Bu
 			}
 			er.rt.WaitForLowHTTPReq(er.rt.healConfig().IOCount, er.rt.healConfig().Sleep)
 			for _, version := range fivs.Versions {
-				if _, err := er.HealObject(ctx, bucket.Name, version.Name, version.VersionID, madmin.HealOpts{
-					ScanMode: madmin.HealNormalScan, Remove: healDeleteDangling}); err != nil {
+				if _, err := er.HealObject(ctx, bucket.Name, version.Name, version.VersionID, admin.HealOpts{
+					ScanMode: admin.HealNormalScan, Remove: healDeleteDangling}); err != nil {
 					if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 						// If not deleted, assume they failed.
 						tracker.ObjectsFailed++
@@ -115,7 +115,7 @@ func (er *ErasureObjects) HealErasureSet(ctx context.Context, buckets []types.Bu
 					tracker.ObjectsHealed++
 					tracker.BytesDone += uint64(version.Size)
 				}
-				bgSeq.LogHeal(madmin.HealItemObject)
+				bgSeq.LogHeal(admin.HealItemObject)
 			}
 			tracker.Object = entry.Name
 			if time.Since(tracker.LastUpdate) > time.Minute {

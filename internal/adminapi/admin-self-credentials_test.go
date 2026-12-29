@@ -16,12 +16,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func selfCredentialsFixture(t *testing.T) auth.Credentials {
@@ -56,7 +56,7 @@ func selfCredentialsRequest(t *testing.T, method string, cred auth.Credentials, 
 	var data []byte
 	var err error
 	if document != "" {
-		data, err = madmin.EncryptData(cred.SecretKey, []byte(document))
+		data, err = admin.EncryptData(cred.SecretKey, []byte(document))
 		if err != nil {
 			t.Fatal(err)
 		}

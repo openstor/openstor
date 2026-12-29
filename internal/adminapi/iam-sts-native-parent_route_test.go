@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
@@ -29,7 +29,7 @@ func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
 	registerAPIRouterFiber(s3App)
 	s3Router := fiberHTTPTestHandler(s3App)
 	const parent = "signed-sts-parent"
-	if err = serverState.iam.CreateUser(parent, madmin.UserInfo{SecretKey: "signed-parent-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err = serverState.iam.CreateUser(parent, admin.UserInfo{SecretKey: "signed-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if err = serverState.iam.SetPolicy("signed-sts-policy", iampolicy.ReadOnly); err != nil {
@@ -63,11 +63,11 @@ func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
 		}
 	}
 	request(200)
-	if err = serverState.iam.SetUserStatus(parent, madmin.AccountDisabled); err != nil {
+	if err = serverState.iam.SetUserStatus(parent, admin.AccountDisabled); err != nil {
 		t.Fatal(err)
 	}
 	request(403)
-	if err = serverState.iam.SetUserStatus(parent, madmin.AccountEnabled); err != nil {
+	if err = serverState.iam.SetUserStatus(parent, admin.AccountEnabled); err != nil {
 		t.Fatal(err)
 	}
 	request(200)
@@ -83,7 +83,7 @@ func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(403)
-	if err = serverState.iam.CreateUser(parent, madmin.UserInfo{SecretKey: "signed-parent-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err = serverState.iam.CreateUser(parent, admin.UserInfo{SecretKey: "signed-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if err = serverState.iam.PolicyDBSet(parent, "signed-sts-policy", false); err != nil {

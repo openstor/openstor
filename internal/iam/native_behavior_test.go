@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // The in-memory persistence stub isolates store-lock tests from background
@@ -63,7 +63,7 @@ func (*consoleIAMBindingMemoryStore) deleteGroupInfo(context.Context, string) er
 func TestConsoleIAMBindingsCASUsesLegacyStoreLock(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	if err := sys.CreateUser("binding-user", madmin.UserInfo{SecretKey: "binding-user-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("binding-user", admin.UserInfo{SecretKey: "binding-user-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	var policy iampolicy.Policy
@@ -122,7 +122,7 @@ func TestConsoleIAMBindingsCASUsesLegacyStoreLock(t *testing.T) {
 func TestConsoleIAMBindingsRevisionCoversIdentityAndMembershipChanges(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	if err := sys.CreateUser("binding-user", madmin.UserInfo{SecretKey: "original-user-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("binding-user", admin.UserInfo{SecretKey: "original-user-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	previous, err := sys.NativeBindings("user", "binding-user")
@@ -131,14 +131,14 @@ func TestConsoleIAMBindingsRevisionCoversIdentityAndMembershipChanges(t *testing
 	}
 	changes := []func() error{
 		func() error { return sys.SetUserSecretKey("binding-user", "replacement-user-secret") },
-		func() error { return sys.SetUserStatus("binding-user", madmin.AccountDisabled) },
+		func() error { return sys.SetUserStatus("binding-user", admin.AccountDisabled) },
 		func() error { return sys.AddUsersToGroup("binding-group", []string{"binding-user"}) },
 		func() error { return sys.SetGroupStatus("binding-group", false) },
 		func() error {
 			if err := sys.DeleteUser("binding-user"); err != nil {
 				return err
 			}
-			return sys.CreateUser("binding-user", madmin.UserInfo{SecretKey: "recreated-user-secret", Status: madmin.AccountEnabled})
+			return sys.CreateUser("binding-user", admin.UserInfo{SecretKey: "recreated-user-secret", Status: admin.AccountEnabled})
 		},
 	}
 	for _, change := range changes {
@@ -195,7 +195,7 @@ func TestConsoleIAMBindingsCreateOnlyNeverOverwritesConcurrentTargets(t *testing
 		t.Fatal("rejected creation changed existing secret")
 	}
 	for _, member := range []string{"member-one", "member-two"} {
-		if err := sys.CreateUser(member, madmin.UserInfo{SecretKey: "member-user-secret", Status: madmin.AccountEnabled}); err != nil {
+		if err := sys.CreateUser(member, admin.UserInfo{SecretKey: "member-user-secret", Status: admin.AccountEnabled}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -231,14 +231,14 @@ func TestConsoleIAMBindingsCreateOnlyNeverOverwritesConcurrentTargets(t *testing
 func TestConsoleIAMBindingsSecretRotationPreservesCurrentStatusAndExistingType(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	if err := sys.CreateUser("rotate-user", madmin.UserInfo{SecretKey: "original-user-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("rotate-user", admin.UserInfo{SecretKey: "original-user-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if err := sys.AddUsersToGroup("rotate-group", []string{"rotate-user"}); err != nil {
 		t.Fatal(err)
 	}
 	// This status change happens after the browser's user list was loaded.
-	if err := sys.SetUserStatus("rotate-user", madmin.AccountDisabled); err != nil {
+	if err := sys.SetUserStatus("rotate-user", admin.AccountDisabled); err != nil {
 		t.Fatal(err)
 	}
 	if err := sys.RotateNativeIAMSecret("rotate-user", "replacement-user-secret"); err != nil {
@@ -267,7 +267,7 @@ func TestConsoleIAMBindingsSecretRotationPreservesCurrentStatusAndExistingType(t
 func TestConsoleIAMMutationGuardRejectsCredentialAndPolicyChanges(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	if err := sys.CreateUser("guard-user", madmin.UserInfo{SecretKey: "guard-user-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("guard-user", admin.UserInfo{SecretKey: "guard-user-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	var policy iampolicy.Policy
@@ -318,7 +318,7 @@ func TestConsoleIAMMutationGuardRejectsCredentialAndPolicyChanges(t *testing.T) 
 func TestConsoleIAMMutationGuardGroupDenyAndRoot(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	if err := sys.CreateUser("group-guard-user", madmin.UserInfo{SecretKey: "group-guard-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("group-guard-user", admin.UserInfo{SecretKey: "group-guard-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	for name, effect := range map[string]string{"group-allow": "Allow", "group-deny": "Deny"} {
@@ -379,7 +379,7 @@ func relationshipGroupFixture(t *testing.T) (*Sys, MutationGuard) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
 	for _, user := range []string{"group-parent", "group-added"} {
-		if err := sys.CreateUser(user, madmin.UserInfo{SecretKey: user + "-secret", Status: madmin.AccountEnabled}); err != nil {
+		if err := sys.CreateUser(user, admin.UserInfo{SecretKey: user + "-secret", Status: admin.AccountEnabled}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -491,7 +491,7 @@ func TestConsoleIAMRelationshipGroupsGraphRaceAndPartialDelete(t *testing.T) {
 
 func TestConsoleIAMRelationshipGroupsDenyAndUnknownNativeMembers(t *testing.T) {
 	sys, guard := relationshipGroupFixture(t)
-	sys.CreateUser("group-manager", madmin.UserInfo{SecretKey: "group-manager-secret", Status: madmin.AccountEnabled})
+	sys.CreateUser("group-manager", admin.UserInfo{SecretKey: "group-manager-secret", Status: admin.AccountEnabled})
 	var policy iampolicy.Policy
 	json.Unmarshal([]byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["admin:DisableGroup","admin:GetGroup","admin:ListUsers"],"Resource":["arn:aws:s3:::*"]}]}`), &policy)
 	sys.SetPolicy("group-manager-allow", policy)
@@ -561,7 +561,7 @@ func TestConsoleIAMGroupReplacementInvalidatesRelationship(t *testing.T) {
 func TestConsoleIAMRelationshipMutationCouplesGraphAndBindingRevision(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	sys.CreateUser("impact-parent", madmin.UserInfo{SecretKey: "impact-parent-secret", Status: madmin.AccountEnabled})
+	sys.CreateUser("impact-parent", admin.UserInfo{SecretKey: "impact-parent-secret", Status: admin.AccountEnabled})
 	sys.AddUsersToGroup("impact-group", []string{"impact-parent"})
 	sys.iamUsersMap["impact-service"] = auth.Credentials{AccessKey: "impact-service", SecretKey: "impact-service-secret", ParentUser: "impact-parent", Status: auth.AccountOn}
 	sys.SetPolicy("impact-policy", iampolicy.ReadOnly)
@@ -771,7 +771,7 @@ func TestConsoleIAMRelationshipServicePolicyRestriction(t *testing.T) {
 
 func TestConsoleIAMRelationshipServiceNativeManagerDeny(t *testing.T) {
 	sys, guard := relationshipServiceFixture(t)
-	sys.CreateUser("service-manager", madmin.UserInfo{SecretKey: "service-manager-secret", Status: madmin.AccountEnabled})
+	sys.CreateUser("service-manager", admin.UserInfo{SecretKey: "service-manager-secret", Status: admin.AccountEnabled})
 	policy, err := iampolicy.ParseConfig(strings.NewReader(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["admin:UpdateServiceAccount","admin:GetUser","admin:ListUsers","admin:ListServiceAccounts"],"Resource":["arn:aws:s3:::*"]}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -820,7 +820,7 @@ func TestConsoleIAMRelationshipServicePolicyDelegationRequiresParent(t *testing.
 			t.Fatalf("parent/root valid restriction denied: %v", err)
 		}
 	}
-	sys.CreateUser("delegation-manager", madmin.UserInfo{SecretKey: "delegation-manager-secret", Status: madmin.AccountEnabled})
+	sys.CreateUser("delegation-manager", admin.UserInfo{SecretKey: "delegation-manager-secret", Status: admin.AccountEnabled})
 	for _, limited := range []string{
 		strings.ReplaceAll(permission, "allowed/*", "allowed/foo?"),
 		strings.ReplaceAll(permission, `"Resource":["arn:aws:s3:::allowed/*"]`, `"Resource":["arn:aws:s3:::allowed/*"],"Condition":{"Bool":{"aws:SecureTransport":["true"]}}`),
@@ -898,7 +898,7 @@ func TestConsoleIAMRelationshipServiceDeletePersistedMapping(t *testing.T) {
 			if err != nil || len(store.mapping) != 0 {
 				t.Fatalf("persisted mapping retained: %v", err)
 			}
-			if err := sys.CreateUser("managed-service", madmin.UserInfo{SecretKey: "replacement-secret", Status: madmin.AccountEnabled}); err != nil {
+			if err := sys.CreateUser("managed-service", admin.UserInfo{SecretKey: "replacement-secret", Status: admin.AccountEnabled}); err != nil {
 				t.Fatal(err)
 			}
 			// Simulate reloading the persisted mappings after access-key reuse.
@@ -950,7 +950,7 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
 	for _, name := range []string{"secret-manager", "secret-target"} {
-		if err := sys.CreateUser(name, madmin.UserInfo{SecretKey: name + "-old-secret", Status: madmin.AccountEnabled}); err != nil {
+		if err := sys.CreateUser(name, admin.UserInfo{SecretKey: name + "-old-secret", Status: admin.AccountEnabled}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -958,7 +958,7 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 	json.Unmarshal([]byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["admin:CreateUser","admin:GetUser","admin:ListUsers"],"Resource":["arn:aws:s3:::*"]}]}`), &allowed)
 	sys.SetPolicy("secret-admin", allowed)
 	sys.PolicyDBSet("secret-manager", "secret-admin", false)
-	sys.SetUserStatus("secret-target", madmin.AccountDisabled)
+	sys.SetUserStatus("secret-target", admin.AccountDisabled)
 	sys.iamUsersMap["secret-child"] = auth.Credentials{AccessKey: "secret-child", SecretKey: "child-old-secret", ParentUser: "secret-target", Status: auth.AccountOn}
 	guard := MutationGuard{Credential: sys.iamUsersMap["secret-manager"], Args: authz.Args{AccountName: "secret-manager", Action: iampolicy.CreateUserAdminAction}}
 	snapshots := func(target string) (BindingSnapshot, RelationshipsSnapshot) {
@@ -1163,7 +1163,7 @@ func TestConsoleIAMRelationshipUserCASAndFreshActor(t *testing.T) {
 	if _, err := sys.MutateNativeRelationshipUser(context.Background(), RelationshipUserRequest{Action: "user.enable", Target: "group-parent"}, r.Revision, r.ExpiresAt.Add(time.Second), guard); !errors.Is(err, ErrBindingConflict) {
 		t.Fatal("expiry extension accepted")
 	}
-	sys.CreateUser("status-manager", madmin.UserInfo{SecretKey: "status-manager-secret", Status: madmin.AccountEnabled})
+	sys.CreateUser("status-manager", admin.UserInfo{SecretKey: "status-manager-secret", Status: admin.AccountEnabled})
 	p, err := iampolicy.ParseConfig(strings.NewReader(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["admin:EnableUser","admin:DisableUser","admin:DeleteUser","admin:GetUser","admin:ListUsers"],"Resource":["arn:aws:s3:::*"]}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -1243,7 +1243,7 @@ func TestConsoleIAMRelationshipUserEnableDisablePermissions(t *testing.T) {
 		for _, action := range []string{"user.enable", "user.disable"} {
 			t.Run(granted+"/"+action, func(t *testing.T) {
 				sys, _ := relationshipGroupFixture(t)
-				if err := sys.CreateUser("status-delegate", madmin.UserInfo{SecretKey: "delegate-secret", Status: madmin.AccountEnabled}); err != nil {
+				if err := sys.CreateUser("status-delegate", admin.UserInfo{SecretKey: "delegate-secret", Status: admin.AccountEnabled}); err != nil {
 					t.Fatal(err)
 				}
 				policy, err := iampolicy.ParseConfig(strings.NewReader(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["` + granted + `","admin:GetUser","admin:ListUsers"],"Resource":["arn:aws:s3:::*"]}]}`))
@@ -1282,7 +1282,7 @@ func TestConsoleIAMRelationshipUserCascadeDeletesServiceMappings(t *testing.T) {
 	if err != nil || len(store.mapping) != 0 {
 		t.Fatalf("cascade retained persisted service mapping: %v", err)
 	}
-	if err := sys.CreateUser("managed-service", madmin.UserInfo{SecretKey: "replacement-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("managed-service", admin.UserInfo{SecretKey: "replacement-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	for key, policy := range store.mapping {
@@ -1296,7 +1296,7 @@ func TestConsoleIAMRelationshipUserCascadeDeletesServiceMappings(t *testing.T) {
 func TestConsoleIAMRelationshipsNativeGraphAndKnownEmpty(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	if err := sys.CreateUser("relation-parent", madmin.UserInfo{SecretKey: "relation-parent-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("relation-parent", admin.UserInfo{SecretKey: "relation-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if err := sys.AddUsersToGroup("empty-relations", nil); err != nil {
@@ -1351,7 +1351,7 @@ func TestConsoleIAMRelationshipsNativeGraphAndKnownEmpty(t *testing.T) {
 func TestConsoleIAMRelationshipsConcurrentLegacyMembership(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	sys.CreateUser("concurrent-parent", madmin.UserInfo{SecretKey: "concurrent-secret", Status: madmin.AccountEnabled})
+	sys.CreateUser("concurrent-parent", admin.UserInfo{SecretKey: "concurrent-secret", Status: admin.AccountEnabled})
 	sys.AddUsersToGroup("concurrent-group", nil)
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -1428,7 +1428,7 @@ func TestConsoleIAMRelationshipsCanonicalPreservesUnknownArrayOrder(t *testing.T
 func TestConsoleIAMRelationshipsCoversEffectiveMembershipIndex(t *testing.T) {
 	sys := newTestSys()
 	sys.store = &consoleIAMBindingMemoryStore{}
-	sys.CreateUser("index-user", madmin.UserInfo{SecretKey: "index-user-secret", Status: madmin.AccountEnabled})
+	sys.CreateUser("index-user", admin.UserInfo{SecretKey: "index-user-secret", Status: admin.AccountEnabled})
 	sys.AddUsersToGroup("index-group", nil)
 	before, _ := sys.nativeRelationshipsRevisionLocked()
 	sys.iamUserGroupMemberships["index-user"] = set.CreateStringSet("index-group")
@@ -1457,7 +1457,7 @@ func TestNativeServiceCreationRejectsStaleParentAndActor(t *testing.T) {
 			}
 			switch change {
 			case "parent-disable", "actor-disable":
-				err = sys.SetUserStatus("group-parent", madmin.AccountDisabled)
+				err = sys.SetUserStatus("group-parent", admin.AccountDisabled)
 			case "parent-rotate", "actor-rotate":
 				err = sys.SetUserSecretKey("group-parent", "replacement-secret")
 			case "parent-delete":
@@ -1465,12 +1465,12 @@ func TestNativeServiceCreationRejectsStaleParentAndActor(t *testing.T) {
 			case "parent-recreate":
 				err = sys.DeleteUser("group-parent")
 				if err == nil {
-					err = sys.CreateUser("group-parent", madmin.UserInfo{SecretKey: actor.SecretKey, Status: madmin.AccountEnabled})
+					err = sys.CreateUser("group-parent", admin.UserInfo{SecretKey: actor.SecretKey, Status: admin.AccountEnabled})
 				}
 			case "parent-disable-enable":
-				err = sys.SetUserStatus("group-parent", madmin.AccountDisabled)
+				err = sys.SetUserStatus("group-parent", admin.AccountDisabled)
 				if err == nil {
-					err = sys.SetUserStatus("group-parent", madmin.AccountEnabled)
+					err = sys.SetUserStatus("group-parent", admin.AccountEnabled)
 				}
 			case "collision":
 				sys.iamUsersMap["new-service-key"] = auth.Credentials{AccessKey: "new-service-key", SecretKey: "existing-secret", Status: auth.AccountOn}
@@ -1514,7 +1514,7 @@ func TestNativeServiceCreationSelfDenyOnlyAndMissingParent(t *testing.T) {
 func TestNativeRelationshipRevisionRejectsIdenticalRecreate(t *testing.T) {
 	sys, _ := relationshipGroupFixture(t)
 	// Empty native parent removes group/child differences from the ABA proof.
-	if err := sys.CreateUser("aba-native", madmin.UserInfo{SecretKey: "same-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("aba-native", admin.UserInfo{SecretKey: "same-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	sys.store.rlock()
@@ -1526,7 +1526,7 @@ func TestNativeRelationshipRevisionRejectsIdenticalRecreate(t *testing.T) {
 	if err := sys.DeleteUser("aba-native"); err != nil {
 		t.Fatal(err)
 	}
-	if err := sys.CreateUser("aba-native", madmin.UserInfo{SecretKey: "same-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("aba-native", admin.UserInfo{SecretKey: "same-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	sys.store.rlock()
@@ -1598,7 +1598,7 @@ func TestNativeServiceCreationPreservesRootParentRejection(t *testing.T) {
 
 func TestNativeServiceCreationReviewCASRejectsRecreatedParent(t *testing.T) {
 	sys, guard := relationshipGroupFixture(t)
-	if err := sys.CreateUser("review-parent", madmin.UserInfo{SecretKey: "review-parent-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := sys.CreateUser("review-parent", admin.UserInfo{SecretKey: "review-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	sys.store.rlock()
@@ -1610,7 +1610,7 @@ func TestNativeServiceCreationReviewCASRejectsRecreatedParent(t *testing.T) {
 	if err = sys.DeleteUser("review-parent"); err != nil {
 		t.Fatal(err)
 	}
-	if err = sys.CreateUser("review-parent", madmin.UserInfo{SecretKey: "review-parent-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err = sys.CreateUser("review-parent", admin.UserInfo{SecretKey: "review-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	// HTTP authentication observes the NEW identity; browser review is OLD.

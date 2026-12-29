@@ -29,10 +29,10 @@ import (
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/pkg/bpool"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/dsync"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
@@ -91,7 +91,7 @@ func (er ErasureObjects) Shutdown(_ context.Context) error {
 }
 
 // byDiskTotal is a collection satisfying sort.Interface.
-type byDiskTotal []madmin.Disk
+type byDiskTotal []admin.Disk
 
 func (d byDiskTotal) Len() int      { return len(d) }
 func (d byDiskTotal) Swap(i, j int) { d[i], d[j] = d[j], d[i] }
@@ -100,34 +100,34 @@ func (d byDiskTotal) Less(i, j int) bool {
 }
 
 func diskErrToDriveState(err error) (state string) {
-	state = madmin.DriveStateUnknown
+	state = admin.DriveStateUnknown
 	switch {
 	case errors.Is(err, types.ErrDiskNotFound):
-		state = madmin.DriveStateOffline
+		state = admin.DriveStateOffline
 	case errors.Is(err, types.ErrCorruptedFormat):
-		state = madmin.DriveStateCorrupt
+		state = admin.DriveStateCorrupt
 	case errors.Is(err, types.ErrUnformattedDisk):
-		state = madmin.DriveStateUnformatted
+		state = admin.DriveStateUnformatted
 	case errors.Is(err, types.ErrDiskAccessDenied):
-		state = madmin.DriveStatePermission
+		state = admin.DriveStatePermission
 	case errors.Is(err, types.ErrFaultyDisk):
-		state = madmin.DriveStateFaulty
+		state = admin.DriveStateFaulty
 	case err == nil:
-		state = madmin.DriveStateOk
+		state = admin.DriveStateOk
 	}
 	return
 }
 
 // getDisksInfo - fetch disks info across all other storage API.
-func getDisksInfo(disks []types.StorageAPI, endpoints []string) (disksInfo []madmin.Disk, errs []error) {
-	disksInfo = make([]madmin.Disk, len(disks))
+func getDisksInfo(disks []types.StorageAPI, endpoints []string) (disksInfo []admin.Disk, errs []error) {
+	disksInfo = make([]admin.Disk, len(disks))
 
 	g := errgroup.WithNErrs(len(disks))
 	for index := range disks {
 		index := index
 		g.Go(func() error {
 			if disks[index] == OfflineDisk {
-				disksInfo[index] = madmin.Disk{
+				disksInfo[index] = admin.Disk{
 					State:    diskErrToDriveState(types.ErrDiskNotFound),
 					Endpoint: endpoints[index],
 				}
@@ -135,7 +135,7 @@ func getDisksInfo(disks []types.StorageAPI, endpoints []string) (disksInfo []mad
 				return types.ErrDiskNotFound
 			}
 			info, err := disks[index].DiskInfo(context.TODO())
-			di := madmin.Disk{
+			di := admin.Disk{
 				Endpoint:       info.Endpoint,
 				DrivePath:      info.MountPath,
 				TotalSpace:     info.Total,
@@ -153,7 +153,7 @@ func getDisksInfo(disks []types.StorageAPI, endpoints []string) (disksInfo []mad
 					di.HealInfo = &hd
 				}
 			}
-			di.Metrics = &madmin.DiskMetrics{
+			di.Metrics = &admin.DiskMetrics{
 				APILatencies: make(map[string]string),
 				APICalls:     make(map[string]uint64),
 			}
@@ -185,7 +185,7 @@ func getStorageInfo(disks []types.StorageAPI, endpoints []string) (types.Storage
 		Disks: disksInfo,
 	}
 
-	storageInfo.Backend.Type = madmin.Erasure
+	storageInfo.Backend.Type = admin.Erasure
 	return storageInfo, errs
 }
 

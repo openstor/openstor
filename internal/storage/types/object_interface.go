@@ -24,9 +24,9 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/lock"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // CheckPreconditionFn returns true if precondition check failed.
@@ -124,9 +124,9 @@ type ObjectLayer interface {
 
 	// Storage operations.
 	Shutdown(context.Context) error
-	NSScanner(ctx context.Context, bf *BloomFilter, updates chan<- madmin.DataUsageInfo) error
+	NSScanner(ctx context.Context, bf *BloomFilter, updates chan<- admin.DataUsageInfo) error
 
-	BackendInfo() madmin.BackendInfo
+	BackendInfo() admin.BackendInfo
 	StorageInfo(ctx context.Context) (StorageInfo, []error)
 	LocalStorageInfo(ctx context.Context) (StorageInfo, []error)
 
@@ -180,10 +180,10 @@ type ObjectLayer interface {
 	SetDriveCounts() []int // list of erasure stripe size for each pool in order.
 
 	// Healing operations.
-	HealFormat(ctx context.Context, dryRun bool) (madmin.HealResultItem, error)
-	HealBucket(ctx context.Context, bucket string, opts madmin.HealOpts) (madmin.HealResultItem, error)
-	HealObject(ctx context.Context, bucket, object, versionID string, opts madmin.HealOpts) (madmin.HealResultItem, error)
-	HealObjects(ctx context.Context, bucket, prefix string, opts madmin.HealOpts, fn HealObjectFn) error
+	HealFormat(ctx context.Context, dryRun bool) (admin.HealResultItem, error)
+	HealBucket(ctx context.Context, bucket string, opts admin.HealOpts) (admin.HealResultItem, error)
+	HealObject(ctx context.Context, bucket, object, versionID string, opts admin.HealOpts) (admin.HealResultItem, error)
+	HealObjects(ctx context.Context, bucket, prefix string, opts admin.HealOpts, fn HealObjectFn) error
 
 	// Backend related metrics
 	GetMetrics(ctx context.Context) (*BackendMetrics, error)

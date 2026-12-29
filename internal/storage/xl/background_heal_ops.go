@@ -22,9 +22,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // NewBackgroundHealSequence creates a background healing sequence
@@ -33,10 +33,10 @@ func NewBackgroundHealSequence(ctx context.Context, rt *Runtime) *HealSequence {
 	reqInfo := &logger.ReqInfo{API: "BackgroundHeal"}
 	ctx, cancelCtx := context.WithCancel(logger.SetReqInfo(ctx, reqInfo))
 
-	hs := madmin.HealOpts{
+	hs := admin.HealOpts{
 		// Remove objects that do not have read-quorum
 		Remove:   true,
-		ScanMode: madmin.HealNormalScan,
+		ScanMode: admin.HealNormalScan,
 	}
 
 	return &HealSequence{
@@ -54,22 +54,22 @@ func NewBackgroundHealSequence(ctx context.Context, rt *Runtime) *HealSequence {
 		cancelCtx:          cancelCtx,
 		ctx:                ctx,
 		reportProgress:     false,
-		scannedItemsMap:    make(map[madmin.HealItemType]int64),
-		healedItemsMap:     make(map[madmin.HealItemType]int64),
+		scannedItemsMap:    make(map[admin.HealItemType]int64),
+		healedItemsMap:     make(map[admin.HealItemType]int64),
 		healFailedItemsMap: make(map[string]int64),
 		rt:                 rt,
 	}
 }
 
 // GetBackgroundHealStatus returns the current background healing status.
-func GetBackgroundHealStatus(ctx context.Context, state *AllHealState, o types.ObjectLayer, localDisks func() types.Endpoints) (madmin.BgHealState, bool) {
+func GetBackgroundHealStatus(ctx context.Context, state *AllHealState, o types.ObjectLayer, localDisks func() types.Endpoints) (admin.BgHealState, bool) {
 	if state == nil {
-		return madmin.BgHealState{}, false
+		return admin.BgHealState{}, false
 	}
 
 	bgSeq, ok := state.GetHealSequenceByToken(types.BgHealingUUID)
 	if !ok {
-		return madmin.BgHealState{}, false
+		return admin.BgHealState{}, false
 	}
 
 	healDisksMap := map[string]struct{}{}
@@ -78,7 +78,7 @@ func GetBackgroundHealStatus(ctx context.Context, state *AllHealState, o types.O
 			healDisksMap[ep.String()] = struct{}{}
 		}
 	}
-	status := madmin.BgHealState{
+	status := admin.BgHealState{
 		ScannedItemsCount: bgSeq.ScannedItemsCount(),
 	}
 
@@ -93,14 +93,14 @@ func GetBackgroundHealStatus(ctx context.Context, state *AllHealState, o types.O
 	// ignores any errors here.
 	si, _ := o.StorageInfo(ctx)
 
-	indexed := make(map[string][]madmin.Disk)
+	indexed := make(map[string][]admin.Disk)
 	for _, disk := range si.Disks {
 		setIdx := fmt.Sprintf("%d-%d", disk.PoolIndex, disk.SetIndex)
 		indexed[setIdx] = append(indexed[setIdx], disk)
 	}
 
 	for id, disks := range indexed {
-		ss := madmin.SetStatus{
+		ss := admin.SetStatus{
 			ID:        id,
 			SetIndex:  disks[0].SetIndex,
 			PoolIndex: disks[0].PoolIndex,
@@ -149,7 +149,7 @@ func MustGetHealSequence(ctx context.Context, getState func() *AllHealState) *He
 }
 
 // QueueHealObject heals the given object path in depth to fix bitrot.
-func (ahs *AllHealState) QueueHealObject(bucket, object, versionID string, scan madmin.HealScanMode) {
+func (ahs *AllHealState) QueueHealObject(bucket, object, versionID string, scan admin.HealScanMode) {
 	if ahs == nil {
 		return
 	}
@@ -159,7 +159,7 @@ func (ahs *AllHealState) QueueHealObject(bucket, object, versionID string, scan 
 			bucket:    bucket,
 			object:    object,
 			versionID: versionID,
-			opts: &madmin.HealOpts{
+			opts: &admin.HealOpts{
 				Remove:   true, // if found dangling purge it.
 				ScanMode: scan,
 			},

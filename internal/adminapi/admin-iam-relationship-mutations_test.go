@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestConsoleIAMRelationshipConditionRequiresAllSignedHeaders(t *testing.T) {
@@ -49,7 +49,7 @@ func TestConsoleIAMRelationshipMutationSignedRouter(t *testing.T) {
 	}
 	defer bed.TearDown()
 	serverState.iam.InitStore(bed.objLayer)
-	if err := serverState.iam.CreateUser("router-parent", madmin.UserInfo{SecretKey: "router-parent-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser("router-parent", admin.UserInfo{SecretKey: "router-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if err := serverState.iam.SetPolicy("router-policy", iampolicy.ReadOnly); err != nil {

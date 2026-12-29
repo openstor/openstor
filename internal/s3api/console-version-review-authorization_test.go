@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func consoleReviewSignedRequest(t *testing.T, signature, method, target string, user auth.Credentials, headers map[string]string) *http.Request {
@@ -44,7 +44,7 @@ func consoleReviewUser(t *testing.T, obj types.ObjectLayer, name, document strin
 	t.Helper()
 	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: name, SecretKey: name + "-secret"}
-	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, admin.UserInfo{SecretKey: user.SecretKey, Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	parsed, err := iampolicy.ParseConfig(strings.NewReader(document))

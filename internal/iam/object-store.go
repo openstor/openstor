@@ -26,10 +26,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // IAMObjectStore implements IAMStorageAPI
@@ -68,7 +68,7 @@ func (iamOS *IAMObjectStore) saveIAMConfig(ctx context.Context, item interface{}
 		return err
 	}
 	if iamOS.encryptConfig {
-		data, err = madmin.EncryptData(iamOS.rootCreds.String(), data)
+		data, err = admin.EncryptData(iamOS.rootCreds.String(), data)
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func (iamOS *IAMObjectStore) loadIAMConfig(ctx context.Context, item interface{}
 		return err
 	}
 	if iamOS.encryptConfig && !utf8.Valid(data) {
-		data, err = madmin.DecryptData(iamOS.rootCreds.String(), bytes.NewReader(data))
+		data, err = admin.DecryptData(iamOS.rootCreds.String(), bytes.NewReader(data))
 		if err != nil {
 			return err
 		}

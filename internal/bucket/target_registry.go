@@ -15,8 +15,8 @@ import (
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const lifecycleTargetRegistryFile = ".transition-targets.json"
@@ -45,7 +45,7 @@ func LifecycleRegistryKey(bucket string) string {
 // Callers own lifecycleTargetLock. The registry precedes each pending reference
 // and permits target removal to check exact source versions without relying on
 // a possibly stale listing cache. Legacy targets are conservatively retained.
-func ReadLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucket string, targets *madmin.BucketTargets) (LifecycleTargetRegistry, bool, error) {
+func ReadLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucket string, targets *admin.BucketTargets) (LifecycleTargetRegistry, bool, error) {
 	registry := LifecycleTargetRegistry{Version: 1, Jobs: make(map[string]LifecycleTargetPin)}
 	r, err := obj.GetObjectNInfo(ctx, types.OpenStorMetaBucket, LifecycleRegistryKey(bucket), nil, http.Header{}, types.ReadLock, types.ObjectOptions{})
 	if err != nil {
@@ -54,7 +54,7 @@ func ReadLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 		}
 		if targets != nil {
 			for _, target := range targets.Targets {
-				if target.Type == madmin.ILMService {
+				if target.Type == admin.ILMService {
 					registry.LegacyARNs = append(registry.LegacyARNs, target.Arn)
 				}
 			}
@@ -104,8 +104,8 @@ func ReadLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 	}
 	seen := make(map[string]bool)
 	for _, arn := range registry.LegacyARNs {
-		parsed, err := madmin.ParseARN(arn)
-		if err != nil || parsed.Type != madmin.ILMService || seen[arn] {
+		parsed, err := admin.ParseARN(arn)
+		if err != nil || parsed.Type != admin.ILMService || seen[arn] {
 			return registry, false, types.ErrInvalidArgument
 		}
 		seen[arn] = true
@@ -114,8 +114,8 @@ func ReadLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 		if pin.SourceKey == "" || pin.RemoteKey == "" || pin.ModTime.IsZero() || pin.ETag == "" {
 			return registry, false, types.ErrInvalidArgument
 		}
-		arn, err := madmin.ParseARN(pin.ARN)
-		if err != nil || arn.Type != madmin.ILMService {
+		arn, err := admin.ParseARN(pin.ARN)
+		if err != nil || arn.Type != admin.ILMService {
 			return registry, false, types.ErrInvalidArgument
 		}
 		raw, _ := json.Marshal(pin)
@@ -141,7 +141,7 @@ func SaveLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, buc
 	return types.SaveConfig(ctx, obj, LifecycleRegistryKey(bucket), data)
 }
 
-func (s *Sys) FreshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucket string) (BucketMetadata, *madmin.BucketTargets, error) {
+func (s *Sys) FreshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucket string) (BucketMetadata, *admin.BucketTargets, error) {
 	meta, err := s.loadBucketMetadata(ctx, obj, bucket)
 	if err != nil {
 		return meta, nil, err
@@ -151,11 +151,11 @@ func (s *Sys) FreshBucketTargets(ctx context.Context, obj types.ObjectLayer, buc
 		return meta, nil, err
 	}
 	if targets == nil {
-		targets = &madmin.BucketTargets{}
+		targets = &admin.BucketTargets{}
 	}
 	seen := make(map[string]bool)
 	for i, target := range targets.Targets {
-		arn, err := madmin.ParseARN(target.Arn)
+		arn, err := admin.ParseARN(target.Arn)
 		if err != nil || !target.Type.IsValid() || arn.Type != target.Type || arn.Bucket != target.TargetBucket || target.Credentials == nil || seen[target.Arn] {
 			return meta, nil, types.ErrInvalidArgument
 		}
@@ -178,7 +178,7 @@ func (s *Sys) PinLifecycleTarget(ctx context.Context, obj types.ObjectLayer, buc
 	}
 	found := false
 	for _, target := range targets.Targets {
-		if target.Arn == ref.ARN && target.Type == madmin.ILMService {
+		if target.Arn == ref.ARN && target.Type == admin.ILMService {
 			found = true
 		}
 	}

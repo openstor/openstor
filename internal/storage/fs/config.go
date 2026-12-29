@@ -24,10 +24,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/logger"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -42,7 +42,7 @@ type BucketMetadataHooks interface {
 // RuntimeHooks supplies control-plane callbacks used by the FS backend.
 type RuntimeHooks interface {
 	ScanBucket(ctx context.Context, api types.ObjectLayer, fsPath, bucket string, cache types.DataUsageCache) (types.DataUsageCache, error)
-	EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage madmin.BucketUsageInfo)
+	EnforceFIFOQuota(ctx context.Context, api types.ObjectLayer, bucket string, usage admin.BucketUsageInfo)
 	ObjectPathUpdated(path string)
 	StartDataUpdateTracker(ctx context.Context, path string)
 	SetDeploymentID(id string)

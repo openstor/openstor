@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/valyala/fasthttp"
 )
 
@@ -27,7 +27,7 @@ func TestConsoleIAMRelationshipUserSignedHandler(t *testing.T) {
 	}
 	defer bed.TearDown()
 	serverState.iam.InitStore(bed.objLayer)
-	serverState.iam.CreateUser("group-parent", madmin.UserInfo{SecretKey: "signed-parent-secret", Status: madmin.AccountEnabled})
+	serverState.iam.CreateUser("group-parent", admin.UserInfo{SecretKey: "signed-parent-secret", Status: admin.AccountEnabled})
 	path := adminPathPrefix + adminAPIVersionPrefix + "/iam-relationship-users?" + url.Values{"kind": {"user"}, "target": {"group-parent"}}.Encode()
 	for _, test := range []struct{ action, status string }{{"user.disable", "disabled"}, {"user.enable", "enabled"}, {"user.delete", "deleted"}} {
 		r := cmdIAMRelation(t, serverState.iam, "user", "group-parent")

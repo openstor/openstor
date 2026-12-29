@@ -10,11 +10,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 type overwriteReadErrorDisk struct {
@@ -111,7 +111,7 @@ func TestErasurePutObjectReadErrorPreservesTransitionReference(t *testing.T) {
 				}
 			}
 			assertReferenceUnchanged()
-			if _, err := backend.HealObject(ctx, bucket, target.key, target.opts.VersionID, madmin.HealOpts{}); err == nil {
+			if _, err := backend.HealObject(ctx, bucket, target.key, target.opts.VersionID, admin.HealOpts{}); err == nil {
 				t.Fatal("healing must refuse to discard the retained remote recovery record")
 			}
 			assertReferenceUnchanged()
@@ -156,7 +156,7 @@ func TestXLStorageHealsPendingTransitionMetadata(t *testing.T) {
 	if err := disks[0].Delete(ctx, bucket, types.PathJoin(key, metadata[0].DataDir, "part.1"), false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := backend.HealObject(ctx, bucket, key, "", madmin.HealOpts{ScanMode: madmin.HealNormalScan}); err != nil {
+	if _, err := backend.HealObject(ctx, bucket, key, "", admin.HealOpts{ScanMode: admin.HealNormalScan}); err != nil {
 		t.Fatalf("same-source healing must preserve the transition and repair its shard: %v", err)
 	}
 	for i, disk := range disks {

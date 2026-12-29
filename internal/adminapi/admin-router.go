@@ -18,13 +18,13 @@
 package adminapi
 
 import (
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/s3api"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
 	adminPathPrefix       = s3api.OpenStorReservedBucketPath + "/admin"
-	adminAPIVersion       = madmin.AdminAPIVersion
+	adminAPIVersion       = admin.AdminAPIVersion
 	adminAPIVersionPrefix = types.SlashSeparator + adminAPIVersion
 )

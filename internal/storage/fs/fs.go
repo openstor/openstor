@@ -37,6 +37,7 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	jsoniter "github.com/json-iterator/go"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/config"
@@ -45,7 +46,6 @@ import (
 	"github.com/openstor/openstor/pkg/color"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
 	"github.com/openstor/openstor/pkg/lock"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/mimedb"
 	"github.com/openstor/openstor/pkg/mountinfo"
 )
@@ -244,8 +244,8 @@ func (fs *FSObjects) Shutdown(ctx context.Context) error {
 }
 
 // BackendInfo - returns backend information
-func (fs *FSObjects) BackendInfo() madmin.BackendInfo {
-	return madmin.BackendInfo{Type: madmin.FS}
+func (fs *FSObjects) BackendInfo() admin.BackendInfo {
+	return admin.BackendInfo{Type: admin.FS}
 }
 
 // LocalStorageInfo - returns underlying storage statistics.
@@ -265,7 +265,7 @@ func (fs *FSObjects) StorageInfo(_ context.Context) (types.StorageInfo, []error)
 		return types.StorageInfo{}, []error{err}
 	}
 	storageInfo := types.StorageInfo{
-		Disks: []madmin.Disk{
+		Disks: []admin.Disk{
 			{
 				TotalSpace:     di.Total,
 				UsedSpace:      di.Used,
@@ -274,12 +274,12 @@ func (fs *FSObjects) StorageInfo(_ context.Context) (types.StorageInfo, []error)
 			},
 		},
 	}
-	storageInfo.Backend.Type = madmin.FS
+	storageInfo.Backend.Type = admin.FS
 	return storageInfo, nil
 }
 
 // NSScanner returns data usage stats of the current FS deployment
-func (fs *FSObjects) NSScanner(ctx context.Context, bf *types.BloomFilter, updates chan<- madmin.DataUsageInfo) error {
+func (fs *FSObjects) NSScanner(ctx context.Context, bf *types.BloomFilter, updates chan<- admin.DataUsageInfo) error {
 	// Load bucket totals
 	var totalCache types.DataUsageCache
 	err := totalCache.Load(ctx, fs, types.DataUsageCacheName)
@@ -1872,20 +1872,20 @@ func (fs *FSObjects) DeleteObjectTags(ctx context.Context, bucket, object string
 }
 
 // HealFormat - no-op for fs, Valid only for Erasure.
-func (fs *FSObjects) HealFormat(_ context.Context, _ bool) (madmin.HealResultItem, error) {
-	return madmin.HealResultItem{}, types.NotImplemented{}
+func (fs *FSObjects) HealFormat(_ context.Context, _ bool) (admin.HealResultItem, error) {
+	return admin.HealResultItem{}, types.NotImplemented{}
 }
 
 // HealObject - no-op for fs. Valid only for Erasure.
-func (fs *FSObjects) HealObject(_ context.Context, _, _, _ string, _ madmin.HealOpts) (
-	res madmin.HealResultItem, err error) {
+func (fs *FSObjects) HealObject(_ context.Context, _, _, _ string, _ admin.HealOpts) (
+	res admin.HealResultItem, err error) {
 	return res, types.NotImplemented{}
 }
 
 // HealBucket - no-op for fs, Valid only for Erasure.
-func (fs *FSObjects) HealBucket(_ context.Context, _ string, _ madmin.HealOpts) (madmin.HealResultItem,
+func (fs *FSObjects) HealBucket(_ context.Context, _ string, _ admin.HealOpts) (admin.HealResultItem,
 	error) {
-	return madmin.HealResultItem{}, types.NotImplemented{}
+	return admin.HealResultItem{}, types.NotImplemented{}
 }
 
 // Walk a bucket, optionally prefix recursively, until we have returned
@@ -1898,7 +1898,7 @@ func (fs *FSObjects) Walk(ctx context.Context, bucket, prefix string, results ch
 }
 
 // HealObjects - no-op for fs. Valid only for Erasure.
-func (fs *FSObjects) HealObjects(ctx context.Context, _, _ string, _ madmin.HealOpts, _ types.HealObjectFn) (e error) {
+func (fs *FSObjects) HealObjects(ctx context.Context, _, _ string, _ admin.HealOpts, _ types.HealObjectFn) (e error) {
 	fs.logIf(ctx, types.NotImplemented{})
 	return types.NotImplemented{}
 }

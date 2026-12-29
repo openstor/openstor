@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/config/api"
 	"github.com/openstor/openstor/internal/config/compress"
@@ -36,7 +37,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/env"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func (rt *App) initHelp() {
@@ -402,7 +402,7 @@ func GetHelp(subSys, key string, envOnly bool) (Help, error) {
 		// implicit, for ENVs we cannot make it implicit.
 		if subSysHelp.MultipleTargets {
 			envK := config.EnvPrefix + strings.Join([]string{
-				strings.ToTitle(subSys), strings.ToTitle(madmin.EnableKey),
+				strings.ToTitle(subSys), strings.ToTitle(admin.EnableKey),
 			}, config.EnvWordDelimiter)
 			envHelp = append(envHelp, config.HelpKV{
 				Key:         envK,

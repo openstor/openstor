@@ -16,7 +16,7 @@
 
 package types
 
-import "github.com/openstor/openstor/pkg/madmin"
+import "github.com/openstor/openstor-sdk/v8/pkg/admin"
 
 const (
 	TransitionReferenceKey     = ReservedMetadataPrefixLower + "transition-reference"
@@ -41,6 +41,6 @@ func (r *TransitionedObject) Validate() bool {
 	if r == nil || r.Key == "" {
 		return false
 	}
-	arn, err := madmin.ParseARN(r.ARN)
-	return err == nil && arn.Type == madmin.ILMService && arn.Bucket != ""
+	arn, err := admin.ParseARN(r.ARN)
+	return err == nil && arn.Type == admin.ILMService && arn.Bucket != ""
 }

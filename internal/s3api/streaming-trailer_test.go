@@ -30,13 +30,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	s3signer "github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -564,9 +564,9 @@ func testAPIStreamingTrailerAuthentication(obj types.ObjectLayer, instanceType, 
 		AccessKey: "streaming-low-" + strings.ToLower(instanceType),
 		SecretKey: "streaming-low-secret",
 	}
-	if err = serverState.iam.CreateUser(lowPrivilege.AccessKey, madmin.UserInfo{
+	if err = serverState.iam.CreateUser(lowPrivilege.AccessKey, admin.UserInfo{
 		SecretKey: lowPrivilege.SecretKey,
-		Status:    madmin.AccountEnabled,
+		Status:    admin.AccountEnabled,
 	}); err != nil {
 		t.Fatalf("create low-privilege user: %v", err)
 	}

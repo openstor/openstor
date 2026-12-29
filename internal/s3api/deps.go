@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/config/compress"
@@ -31,7 +32,6 @@ import (
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/handlers"
 	"github.com/openstor/openstor/pkg/kms"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/pubsub"
 )
 
@@ -287,7 +287,7 @@ const (
 
 const (
 	adminPathPrefix       = openstorReservedBucketPath + "/admin"
-	adminAPIVersion       = madmin.AdminAPIVersion
+	adminAPIVersion       = admin.AdminAPIVersion
 	adminAPIVersionPrefix = types.SlashSeparator + adminAPIVersion
 )
 

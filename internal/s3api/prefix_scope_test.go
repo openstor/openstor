@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestPrefixConditionValuesUseEffectiveQueryParameter(t *testing.T) {
@@ -190,7 +190,7 @@ func setPrefixPolicy(t *testing.T, obj types.ObjectLayer, bucket, accessKey, act
 	t.Helper()
 	serverState.iam.InitStore(obj)
 	user := auth.Credentials{AccessKey: accessKey, SecretKey: accessKey + "-secret"}
-	if err := serverState.iam.CreateUser(user.AccessKey, madmin.UserInfo{SecretKey: user.SecretKey, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user.AccessKey, admin.UserInfo{SecretKey: user.SecretKey, Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["` + action + `"],"Resource":["arn:aws:s3:::` + bucket + `"],"Condition":{"StringLike":{"s3:prefix":"tenant1/*"}}}]}`

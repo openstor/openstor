@@ -14,11 +14,11 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 type logicalSizeObjectLayer struct {
@@ -56,11 +56,11 @@ func makeSizeTestBucket(t *testing.T, obj types.ObjectLayer, bucket string) {
 func setSizeTestQuota(t *testing.T, bucket string, quota uint64) {
 	t.Helper()
 	meta := bucketpkg.NewBucketMetadata(bucket)
-	*testBucketField[*madmin.BucketQuota](&meta, "quotaConfig") = &madmin.BucketQuota{Type: madmin.HardQuota, Quota: quota}
+	*testBucketField[*admin.BucketQuota](&meta, "quotaConfig") = &admin.BucketQuota{Type: admin.HardQuota, Quota: quota}
 	testBucketMetadataMap(globalBucketMetadataSys)[bucket] = meta
 	deps := testBucketField[bucketpkg.Deps](serverState.bucket, "deps")
-	deps.LoadDataUsage = func(context.Context, types.ObjectLayer) (madmin.DataUsageInfo, error) {
-		return madmin.DataUsageInfo{BucketsUsage: map[string]madmin.BucketUsageInfo{
+	deps.LoadDataUsage = func(context.Context, types.ObjectLayer) (admin.DataUsageInfo, error) {
+		return admin.DataUsageInfo{BucketsUsage: map[string]admin.BucketUsageInfo{
 			bucket: {Size: 0},
 		}}, nil
 	}

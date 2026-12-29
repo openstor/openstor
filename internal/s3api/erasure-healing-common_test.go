@@ -25,9 +25,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // validates functionality provided to find most common
@@ -245,7 +245,7 @@ func TestListOnlineDisks(t *testing.T) {
 				t.Fatalf("Expected dataDir to be equal to %v but was found to be %v",
 					fi.DataDir, dataDir)
 			}
-			availableDisks, newErrs := xl.DisksWithAllParts(ctx, onlineDisks, partsMetadata, test.errs, bucket, object, madmin.HealDeepScan)
+			availableDisks, newErrs := xl.DisksWithAllParts(ctx, onlineDisks, partsMetadata, test.errs, bucket, object, admin.HealDeepScan)
 			test.errs = newErrs
 
 			if test._tamperBackend != noTamper {
@@ -426,7 +426,7 @@ func TestListOnlineDisksSmallObjects(t *testing.T) {
 					fi.DataDir, dataDir)
 			}
 
-			availableDisks, newErrs := xl.DisksWithAllParts(ctx, onlineDisks, partsMetadata, test.errs, bucket, object, madmin.HealDeepScan)
+			availableDisks, newErrs := xl.DisksWithAllParts(ctx, onlineDisks, partsMetadata, test.errs, bucket, object, admin.HealDeepScan)
 			test.errs = newErrs
 
 			if test._tamperBackend != noTamper {
@@ -481,7 +481,7 @@ func TestDisksWithAllParts(t *testing.T) {
 		t.Fatalf("Failed to read xl meta data %v", err)
 	}
 
-	filteredDisks, errs := xl.DisksWithAllParts(ctx, erasureDisks, partsMetadata, errs, bucket, object, madmin.HealDeepScan)
+	filteredDisks, errs := xl.DisksWithAllParts(ctx, erasureDisks, partsMetadata, errs, bucket, object, admin.HealDeepScan)
 
 	if len(filteredDisks) != len(erasureDisks) {
 		t.Errorf("Unexpected number of disks: %d", len(filteredDisks))
@@ -518,7 +518,7 @@ func TestDisksWithAllParts(t *testing.T) {
 	}
 
 	errs = make([]error, len(erasureDisks))
-	filteredDisks, errs = xl.DisksWithAllParts(ctx, erasureDisks, partsMetadata, errs, bucket, object, madmin.HealDeepScan)
+	filteredDisks, errs = xl.DisksWithAllParts(ctx, erasureDisks, partsMetadata, errs, bucket, object, admin.HealDeepScan)
 
 	if len(filteredDisks) != len(erasureDisks) {
 		t.Errorf("Unexpected number of disks: %d", len(filteredDisks))

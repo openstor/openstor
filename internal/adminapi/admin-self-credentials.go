@@ -13,11 +13,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const selfCredentialsHeader = "X-OpenStor-Self-Credentials"
@@ -113,7 +113,7 @@ func (a *Handler) SelfCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	// The body is encrypted with the currently signed secret, just like other
 	// admin credential mutations. Never include decrypt/decode details in logs.
-	data, err := madmin.DecryptData(cred.SecretKey, bytes.NewReader(encrypted))
+	data, err := admin.DecryptData(cred.SecretKey, bytes.NewReader(encrypted))
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminConfigBadJSON), r.URL)
 		return

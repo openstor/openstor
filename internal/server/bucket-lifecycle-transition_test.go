@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
@@ -23,7 +24,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // The destination serves signed SDK requests through native S3 object handlers
@@ -247,7 +247,7 @@ func TestLifecycleTransitionRealErasurePipeline(t *testing.T) {
 		remote := lifecycleNativeDestination(t, dest)
 		defer remote.server.Close()
 		endpoint := strings.TrimPrefix(remote.server.URL, "http://")
-		current := madmin.BucketTarget{Endpoint: endpoint, TargetBucket: currentBucket, Type: madmin.ILMService, Label: "Current", Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: testApp.activeCred.AccessKey, SecretKey: testApp.activeCred.SecretKey}}
+		current := admin.BucketTarget{Endpoint: endpoint, TargetBucket: currentBucket, Type: admin.ILMService, Label: "Current", Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: testApp.activeCred.AccessKey, SecretKey: testApp.activeCred.SecretKey}}
 		old := cloneBucketTarget(current)
 		old.TargetBucket = oldBucket
 		old.Label = "Old"

@@ -22,11 +22,11 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func targetTestSetup(t *testing.T) (types.ObjectLayer, *bucketpkg.BucketTargetSys, string) {
@@ -68,7 +68,7 @@ func targetTestSetup(t *testing.T) (types.ObjectLayer, *bucketpkg.BucketTargetSy
 	return obj, sys, bucket
 }
 
-func targetTestDestination(t *testing.T, label string) madmin.BucketTarget {
+func targetTestDestination(t *testing.T, label string) admin.BucketTarget {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
@@ -83,7 +83,7 @@ func targetTestDestination(t *testing.T, label string) madmin.BucketTarget {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(server.Close)
-	return madmin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: label, Type: madmin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: serverState.activeCred.AccessKey, SecretKey: serverState.activeCred.SecretKey}}
+	return admin.BucketTarget{Endpoint: strings.TrimPrefix(server.URL, "http://"), TargetBucket: "destination", Label: label, Type: admin.ILMService, Region: "us-east-1", Credentials: &auth.Credentials{AccessKey: serverState.activeCred.AccessKey, SecretKey: serverState.activeCred.SecretKey}}
 }
 
 func TestBucketTargetMultipleDestinationsAndImmutableClients(t *testing.T) {
@@ -114,7 +114,7 @@ func TestBucketTargetMultipleDestinationsAndImmutableClients(t *testing.T) {
 	}
 
 	public := sys.ListTargets(ctx, bucket, "")
-	var edit madmin.BucketTarget
+	var edit admin.BucketTarget
 	for _, entry := range public {
 		if entry.Arn == first.Arn {
 			edit = entry
@@ -164,7 +164,7 @@ func TestBucketTargetMultipleDestinationsAndImmutableClients(t *testing.T) {
 		t.Fatal("removed destination still routable")
 	}
 	first.SourceBucket = "another-source"
-	if generateARN(&first) == generateARN(&madmin.BucketTarget{SourceBucket: bucket, Endpoint: first.Endpoint, TargetBucket: first.TargetBucket, Type: first.Type, Region: first.Region, Label: first.Label}) {
+	if generateARN(&first) == generateARN(&admin.BucketTarget{SourceBucket: bucket, Endpoint: first.Endpoint, TargetBucket: first.TargetBucket, Type: first.Type, Region: first.Region, Label: first.Label}) {
 		t.Fatal("source buckets share generated ARNs")
 	}
 }
@@ -274,7 +274,7 @@ func TestBucketTargetDurableReferencesAndLegacyProtection(t *testing.T) {
 	legacy := targetTestDestination(t, "Legacy")
 	legacy.SourceBucket = bucket
 	legacy.Arn = generateARN(&legacy)
-	data, _ := json.Marshal(&madmin.BucketTargets{Targets: []madmin.BucketTarget{legacy}})
+	data, _ := json.Marshal(&admin.BucketTargets{Targets: []admin.BucketTarget{legacy}})
 	setObjectLayer(obj)
 	if err := globalBucketMetadataSys.Update(bucket, bucketTargetsFile, data); err != nil {
 		t.Fatal(err)
@@ -341,9 +341,9 @@ func TestBucketTargetLegacyARNCollisionUsesSourceBucket(t *testing.T) {
 	second.Arn = first.Arn // historical hash ignored endpoint/source
 	for _, entry := range []struct {
 		bucket string
-		target madmin.BucketTarget
+		target admin.BucketTarget
 	}{{bucket, first}, {other, second}} {
-		targets := &madmin.BucketTargets{Targets: []madmin.BucketTarget{entry.target}}
+		targets := &admin.BucketTargets{Targets: []admin.BucketTarget{entry.target}}
 		data, _ := json.Marshal(targets)
 		if err := globalBucketMetadataSys.Update(entry.bucket, bucketTargetsFile, data); err != nil {
 			t.Fatal(err)
@@ -355,7 +355,7 @@ func TestBucketTargetLegacyARNCollisionUsesSourceBucket(t *testing.T) {
 		t.Fatal("legacy ARN collision crossed source buckets")
 	}
 	// Delayed peer publication must not win over the durable physical address.
-	sys.UpdateAllTargets(bucket, &madmin.BucketTargets{Targets: []madmin.BucketTarget{second}})
+	sys.UpdateAllTargets(bucket, &admin.BucketTargets{Targets: []admin.BucketTarget{second}})
 	if got := sys.GetRemoteTargetClientForBucket(ctx, bucket, first.Arn); got == nil || got.Config().Endpoint != first.Endpoint {
 		t.Fatal("stale cache publication routed to another destination")
 	}

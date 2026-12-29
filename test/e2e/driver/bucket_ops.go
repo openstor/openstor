@@ -9,12 +9,12 @@ import (
 	"time"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/lifecycle"
 	"github.com/openstor/openstor-sdk/v8/pkg/notification"
 	"github.com/openstor/openstor-sdk/v8/pkg/sse"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -395,7 +395,7 @@ func checkBucketReplication(ctx context.Context, env *environment, cov *coverage
 		return fmt.Errorf("enable replication destination versioning: %w", err)
 	}
 
-	target := &madmin.BucketTarget{
+	target := &admin.BucketTarget{
 		Endpoint: env.endpoint,
 		Credentials: &auth.Credentials{
 			AccessKey: env.user,
@@ -403,7 +403,7 @@ func checkBucketReplication(ctx context.Context, env *environment, cov *coverage
 		},
 		TargetBucket: bucketReplicaTo,
 		Secure:       env.secure,
-		Type:         madmin.ReplicationService,
+		Type:         admin.ReplicationService,
 		Region:       serverRegion,
 	}
 	roleARN, err := env.admin.SetRemoteTarget(ctx, bucketReplica, target)

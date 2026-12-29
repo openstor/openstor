@@ -39,11 +39,11 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/handlers"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -208,8 +208,8 @@ func (s3 *Handler) startProfiler(profilerType string) (OpenStorProfiler, error) 
 	prof.ext = "pprof"
 	// Enable profiler and set the name of the file that pkg/pprof
 	// library creates to store profiling data.
-	switch madmin.ProfilerType(profilerType) {
-	case madmin.ProfilerCPU:
+	switch admin.ProfilerType(profilerType) {
+	case admin.ProfilerCPU:
 		dirPath, err := os.MkdirTemp("", "profile")
 		if err != nil {
 			return nil, err
@@ -232,7 +232,7 @@ func (s3 *Handler) startProfiler(profilerType string) (OpenStorProfiler, error) 
 			defer os.RemoveAll(dirPath)
 			return os.ReadFile(fn)
 		}
-	case madmin.ProfilerMEM:
+	case admin.ProfilerMEM:
 		runtime.GC()
 		prof.recordBase("heap", 0)
 		prof.stopFn = func() ([]byte, error) {
@@ -241,7 +241,7 @@ func (s3 *Handler) startProfiler(profilerType string) (OpenStorProfiler, error) 
 			err := pprof.Lookup("heap").WriteTo(&buf, 0)
 			return buf.Bytes(), err
 		}
-	case madmin.ProfilerBlock:
+	case admin.ProfilerBlock:
 		runtime.SetBlockProfileRate(100)
 		prof.stopFn = func() ([]byte, error) {
 			var buf bytes.Buffer
@@ -249,7 +249,7 @@ func (s3 *Handler) startProfiler(profilerType string) (OpenStorProfiler, error) 
 			runtime.SetBlockProfileRate(0)
 			return buf.Bytes(), err
 		}
-	case madmin.ProfilerMutex:
+	case admin.ProfilerMutex:
 		prof.recordBase("mutex", 0)
 		runtime.SetMutexProfileFraction(1)
 		prof.stopFn = func() ([]byte, error) {
@@ -258,14 +258,14 @@ func (s3 *Handler) startProfiler(profilerType string) (OpenStorProfiler, error) 
 			runtime.SetMutexProfileFraction(0)
 			return buf.Bytes(), err
 		}
-	case madmin.ProfilerThreads:
+	case admin.ProfilerThreads:
 		prof.recordBase("threadcreate", 0)
 		prof.stopFn = func() ([]byte, error) {
 			var buf bytes.Buffer
 			err := pprof.Lookup("threadcreate").WriteTo(&buf, 0)
 			return buf.Bytes(), err
 		}
-	case madmin.ProfilerGoroutines:
+	case admin.ProfilerGoroutines:
 		prof.ext = "txt"
 		prof.recordBase("goroutine", 1)
 		prof.stopFn = func() ([]byte, error) {
@@ -273,7 +273,7 @@ func (s3 *Handler) startProfiler(profilerType string) (OpenStorProfiler, error) 
 			err := pprof.Lookup("goroutine").WriteTo(&buf, 1)
 			return buf.Bytes(), err
 		}
-	case madmin.ProfilerTrace:
+	case admin.ProfilerTrace:
 		dirPath, err := os.MkdirTemp("", "profile")
 		if err != nil {
 			return nil, err

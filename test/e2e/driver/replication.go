@@ -6,8 +6,8 @@ import (
 	"net/http"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func runReplicationSetupCommand(ctx context.Context, args []string) error {
@@ -42,7 +42,7 @@ func runReplicationSetupCommand(ctx context.Context, args []string) error {
 			return fmt.Errorf("enable %s bucket object lock config: %w", name, err)
 		}
 	}
-	target := &madmin.BucketTarget{
+	target := &admin.BucketTarget{
 		Endpoint: remoteEndpoint,
 		Credentials: &auth.Credentials{
 			AccessKey: sourceEnv.user,
@@ -50,7 +50,7 @@ func runReplicationSetupCommand(ctx context.Context, args []string) error {
 		},
 		TargetBucket: targetBucket,
 		Secure:       sourceEnv.secure,
-		Type:         madmin.ReplicationService,
+		Type:         admin.ReplicationService,
 		Region:       serverRegion,
 	}
 	roleARN, err := sourceEnv.admin.SetRemoteTarget(ctx, sourceBucket, target)

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/valyala/fasthttp"
 )
 
@@ -49,7 +49,7 @@ func TestNativeServiceCreationSignedInFlightFreshness(t *testing.T) {
 			}
 			defer bed.TearDown()
 			serverState.iam.InitStore(bed.objLayer)
-			if err = serverState.iam.CreateUser("signed-native", madmin.UserInfo{SecretKey: "signed-native-secret", Status: madmin.AccountEnabled}); err != nil {
+			if err = serverState.iam.CreateUser("signed-native", admin.UserInfo{SecretKey: "signed-native-secret", Status: admin.AccountEnabled}); err != nil {
 				t.Fatal(err)
 			}
 			var base iampolicy.Policy
@@ -66,11 +66,11 @@ func TestNativeServiceCreationSignedInFlightFreshness(t *testing.T) {
 			if strings.HasPrefix(change, "parent-") || change == "root-native" {
 				actor = serverState.activeCred
 			}
-			data, err := json.Marshal(madmin.AddServiceAccountReq{TargetUser: "signed-native", AccessKey: "new-signed-service", SecretKey: "new-signed-secret"})
+			data, err := json.Marshal(admin.AddServiceAccountReq{TargetUser: "signed-native", AccessKey: "new-signed-service", SecretKey: "new-signed-secret"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			body, err := madmin.EncryptData(actor.SecretKey, data)
+			body, err := admin.EncryptData(actor.SecretKey, data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,13 +94,13 @@ func TestNativeServiceCreationSignedInFlightFreshness(t *testing.T) {
 			}
 			switch change {
 			case "parent-disable", "actor-status":
-				err = serverState.iam.SetUserStatus("signed-native", madmin.AccountDisabled)
+				err = serverState.iam.SetUserStatus("signed-native", admin.AccountDisabled)
 			case "parent-delete":
 				err = serverState.iam.DeleteUser("signed-native")
 			case "parent-recreate":
 				err = serverState.iam.DeleteUser("signed-native")
 				if err == nil {
-					err = serverState.iam.CreateUser("signed-native", madmin.UserInfo{SecretKey: "signed-native-secret", Status: madmin.AccountEnabled})
+					err = serverState.iam.CreateUser("signed-native", admin.UserInfo{SecretKey: "signed-native-secret", Status: admin.AccountEnabled})
 				}
 			case "actor-secret":
 				err = serverState.iam.SetUserSecretKey("signed-native", "changed-secret")
@@ -186,10 +186,10 @@ func TestNativeServiceCreationProtectedSignedCollisionZeroWrite(t *testing.T) {
 	}
 	defer bed.TearDown()
 	serverState.iam.InitStore(bed.objLayer)
-	if err = serverState.iam.CreateUser("collision-parent", madmin.UserInfo{SecretKey: "collision-parent-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err = serverState.iam.CreateUser("collision-parent", admin.UserInfo{SecretKey: "collision-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
-	if err = serverState.iam.CreateUser("collision-user", madmin.UserInfo{SecretKey: "collision-user-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err = serverState.iam.CreateUser("collision-user", admin.UserInfo{SecretKey: "collision-user-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = serverState.iam.NewServiceAccount(ctx, "collision-parent", nil, iam.NewServiceAccountOpts{AccessKey: "collision-service", SecretKey: "collision-service-secret"}); err != nil {
@@ -200,7 +200,7 @@ func TestNativeServiceCreationProtectedSignedCollisionZeroWrite(t *testing.T) {
 	if len(longNativeKey) <= 20 {
 		t.Fatal("fixture must exceed service credential key length")
 	}
-	if err = serverState.iam.CreateUser(longNativeKey, madmin.UserInfo{SecretKey: "collision-long-native-secret", Status: madmin.AccountEnabled}); err != nil {
+	if err = serverState.iam.CreateUser(longNativeKey, admin.UserInfo{SecretKey: "collision-long-native-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"collision-parent", "collision-user", longNativeKey, "collision-service", "collision-sts", serverState.activeCred.AccessKey} {
@@ -211,11 +211,11 @@ func TestNativeServiceCreationProtectedSignedCollisionZeroWrite(t *testing.T) {
 				t.Fatal(err, hashErr)
 			}
 			rootBefore := serverState.activeCred
-			data, err := json.Marshal(madmin.AddServiceAccountReq{TargetUser: "collision-parent", AccessKey: key, SecretKey: "overwriting-secret"})
+			data, err := json.Marshal(admin.AddServiceAccountReq{TargetUser: "collision-parent", AccessKey: key, SecretKey: "overwriting-secret"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			body, err := madmin.EncryptData(serverState.activeCred.SecretKey, data)
+			body, err := admin.EncryptData(serverState.activeCred.SecretKey, data)
 			if err != nil {
 				t.Fatal(err)
 			}

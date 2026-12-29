@@ -28,12 +28,12 @@ import (
 	"sync"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/color"
 	xioutil "github.com/openstor/openstor/pkg/ioutil"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
@@ -952,24 +952,24 @@ func NewHealFormatSets(refFormat *FormatErasureV3, setCount, setDriveCount int, 
 }
 
 // FormatsToDrivesInfo builds drive heal-state information from disk formats.
-func FormatsToDrivesInfo(endpoints types.Endpoints, formats []*FormatErasureV3, sErrs []error) (beforeDrives []madmin.HealDriveInfo) {
-	beforeDrives = make([]madmin.HealDriveInfo, len(endpoints))
+func FormatsToDrivesInfo(endpoints types.Endpoints, formats []*FormatErasureV3, sErrs []error) (beforeDrives []admin.HealDriveInfo) {
+	beforeDrives = make([]admin.HealDriveInfo, len(endpoints))
 	for i, format := range formats {
 		drive := endpoints.GetString(i)
-		state := madmin.DriveStateCorrupt
+		state := admin.DriveStateCorrupt
 		switch {
 		case format != nil:
-			state = madmin.DriveStateOk
+			state = admin.DriveStateOk
 		case sErrs[i] == types.ErrUnformattedDisk:
-			state = madmin.DriveStateMissing
+			state = admin.DriveStateMissing
 		case sErrs[i] == types.ErrDiskNotFound:
-			state = madmin.DriveStateOffline
+			state = admin.DriveStateOffline
 		}
 		uuid := ""
 		if format != nil {
 			uuid = format.Erasure.This
 		}
-		beforeDrives[i] = madmin.HealDriveInfo{UUID: uuid, Endpoint: drive, State: state}
+		beforeDrives[i] = admin.HealDriveInfo{UUID: uuid, Endpoint: drive, State: state}
 	}
 	return beforeDrives
 }

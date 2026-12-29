@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const iamServiceCreationCapability = "X-OpenStor-IAM-Service-Creation"
@@ -43,5 +43,5 @@ func (a *Handler) readProtectedServiceCreation(ctx context.Context, r *http.Requ
 	if int64(len(data)) != r.ContentLength {
 		return nil, types.ErrInvalidArgument
 	}
-	return madmin.DecryptData(secret, bytes.NewReader(data))
+	return admin.DecryptData(secret, bytes.NewReader(data))
 }

@@ -15,12 +15,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/storage/types"
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/replication"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -42,13 +42,13 @@ func (s3 *Handler) loadBucketMetadata(ctx context.Context, obj types.ObjectLayer
 func (s3 *Handler) deleteBucketMetadata(ctx context.Context, obj types.ObjectDeleter, bucket string) error {
 	return s3.Bucket.DeleteBucketMetadata(ctx, obj, bucket)
 }
-func (s3 *Handler) parseBucketQuota(bucket string, data []byte) (*madmin.BucketQuota, error) {
+func (s3 *Handler) parseBucketQuota(bucket string, data []byte) (*admin.BucketQuota, error) {
 	return bucketpkg.ParseBucketQuota(bucket, data)
 }
 func (s3 *Handler) enforceBucketQuota(ctx context.Context, bucket string, size int64) error {
 	return s3.Bucket.EnforceBucketQuota(ctx, bucket, size)
 }
-func (s3 *Handler) enforceFIFOQuotaBucket(ctx context.Context, api types.ObjectLayer, bucket string, bui madmin.BucketUsageInfo) {
+func (s3 *Handler) enforceFIFOQuotaBucket(ctx context.Context, api types.ObjectLayer, bucket string, bui admin.BucketUsageInfo) {
 	s3.Bucket.EnforceFIFOQuotaBucket(ctx, api, bucket, bui)
 }
 func (s3 *Handler) enforceRetentionForDeletion(ctx context.Context, oi types.ObjectInfo) bool {
@@ -154,13 +154,13 @@ func (s3 *Handler) initBackgroundExpiryLegacy() {}
 func (s3 *Handler) bucketConfigRevision(file string, data []byte) string {
 	return bucketpkg.ConfigRevision(file, data)
 }
-func (s3 *Handler) freshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucketName string) (bucketpkg.BucketMetadata, *madmin.BucketTargets, error) {
+func (s3 *Handler) freshBucketTargets(ctx context.Context, obj types.ObjectLayer, bucketName string) (bucketpkg.BucketMetadata, *admin.BucketTargets, error) {
 	return s3.Bucket.FreshBucketTargets(ctx, obj, bucketName)
 }
 func (s3 *Handler) pinLifecycleTarget(ctx context.Context, obj types.ObjectLayer, bucketName string, oi types.ObjectInfo, ref *types.TransitionedObject) error {
 	return s3.Bucket.PinLifecycleTarget(ctx, obj, bucketName, oi, ref)
 }
-func (s3 *Handler) readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucketName string, targets *madmin.BucketTargets) (bucketpkg.LifecycleTargetRegistry, bool, error) {
+func (s3 *Handler) readLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucketName string, targets *admin.BucketTargets) (bucketpkg.LifecycleTargetRegistry, bool, error) {
 	return bucketpkg.ReadLifecycleTargetRegistry(ctx, obj, bucketName, targets)
 }
 func (s3 *Handler) saveLifecycleTargetRegistry(ctx context.Context, obj types.ObjectLayer, bucketName string, registry bucketpkg.LifecycleTargetRegistry) error {
@@ -175,14 +175,14 @@ func (s3 *Handler) lifecycleTargetReferenced(ctx context.Context, obj types.Obje
 func (s3 *Handler) lifecycleTargetMutationContext(ctx context.Context, obj types.ObjectLayer, bucketName string) (context.Context, func(), error) {
 	return bucketpkg.LifecycleTargetMutationContext(ctx, obj, bucketName)
 }
-func (s3 *Handler) generateARN(t *madmin.BucketTarget) string { return bucketpkg.GenerateARN(t) }
-func (s3 *Handler) cloneBucketTarget(t madmin.BucketTarget) madmin.BucketTarget {
+func (s3 *Handler) generateARN(t *admin.BucketTarget) string { return bucketpkg.GenerateARN(t) }
+func (s3 *Handler) cloneBucketTarget(t admin.BucketTarget) admin.BucketTarget {
 	return bucketpkg.CloneBucketTarget(t)
 }
-func (s3 *Handler) publicBucketTarget(t madmin.BucketTarget) madmin.BucketTarget {
+func (s3 *Handler) publicBucketTarget(t admin.BucketTarget) admin.BucketTarget {
 	return bucketpkg.PublicBucketTarget(t)
 }
-func (s3 *Handler) parseBucketTargetConfig(bucketName string, cdata, cmetadata []byte) (*madmin.BucketTargets, error) {
+func (s3 *Handler) parseBucketTargetConfig(bucketName string, cdata, cmetadata []byte) (*admin.BucketTargets, error) {
 	return bucketpkg.ParseBucketTargetConfig(s3.kms(), bucketName, cdata, cmetadata)
 }
 
@@ -201,16 +201,16 @@ func (s3 *Handler) BucketAccessPolicyToPolicy(p *openstorgopolicy.BucketAccessPo
 	return bucketpkg.BucketAccessPolicyToPolicy(p)
 }
 
-func (s3 *Handler) GetTotalCapacity(diskInfo []madmin.Disk) uint64 {
+func (s3 *Handler) GetTotalCapacity(diskInfo []admin.Disk) uint64 {
 	return notifypkg.GetTotalCapacity(diskInfo)
 }
-func (s3 *Handler) GetTotalUsableCapacity(diskInfo []madmin.Disk, s types.StorageInfo) float64 {
+func (s3 *Handler) GetTotalUsableCapacity(diskInfo []admin.Disk, s types.StorageInfo) float64 {
 	return notifypkg.GetTotalUsableCapacity(diskInfo, s)
 }
-func (s3 *Handler) GetTotalCapacityFree(diskInfo []madmin.Disk) uint64 {
+func (s3 *Handler) GetTotalCapacityFree(diskInfo []admin.Disk) uint64 {
 	return notifypkg.GetTotalCapacityFree(diskInfo)
 }
-func (s3 *Handler) GetTotalUsableCapacityFree(diskInfo []madmin.Disk, s types.StorageInfo) float64 {
+func (s3 *Handler) GetTotalUsableCapacityFree(diskInfo []admin.Disk, s types.StorageInfo) float64 {
 	return notifypkg.GetTotalUsableCapacityFree(diskInfo, s)
 }
 

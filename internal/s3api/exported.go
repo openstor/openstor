@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
@@ -19,7 +20,6 @@ import (
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/internal/storage/types"
 	policy "github.com/openstor/openstor/pkg/bucket/policy"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/valyala/fasthttp"
 )
 
@@ -199,7 +199,7 @@ func (s3 *Handler) ProxyRequestByToken(ctx context.Context, w http.ResponseWrite
 	return s3.proxyRequestByToken(ctx, w, r, token)
 }
 
-func (s3 *Handler) ParseBucketQuota(bucket string, data []byte) (*madmin.BucketQuota, error) {
+func (s3 *Handler) ParseBucketQuota(bucket string, data []byte) (*admin.BucketQuota, error) {
 	return s3.parseBucketQuota(bucket, data)
 }
 

@@ -24,9 +24,9 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // BackendType - represents different backend types.
@@ -34,16 +34,16 @@ type BackendType int
 
 // Enum for different backend types.
 const (
-	Unknown = BackendType(madmin.Unknown)
+	Unknown = BackendType(admin.Unknown)
 	// Filesystem backend.
-	BackendFS = BackendType(madmin.FS)
+	BackendFS = BackendType(admin.FS)
 	// Multi disk BackendErasure (single, distributed) backend.
-	BackendErasure = BackendType(madmin.Erasure)
+	BackendErasure = BackendType(admin.Erasure)
 	// Add your own backend.
 )
 
 // StorageInfo - represents total capacity of underlying storage.
-type StorageInfo = madmin.StorageInfo
+type StorageInfo = admin.StorageInfo
 
 // objectHistogramInterval is an interval that will be
 // used to report the histogram of objects data sizes

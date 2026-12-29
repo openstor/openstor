@@ -18,12 +18,12 @@
 package notify
 
 import (
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // GetTotalCapacity gets the total capacity in the cluster.
-func GetTotalCapacity(diskInfo []madmin.Disk) (capacity uint64) {
+func GetTotalCapacity(diskInfo []admin.Disk) (capacity uint64) {
 
 	for _, disk := range diskInfo {
 		capacity += disk.TotalSpace
@@ -33,7 +33,7 @@ func GetTotalCapacity(diskInfo []madmin.Disk) (capacity uint64) {
 
 // GetTotalUsableCapacity gets the total usable capacity in the cluster.
 // This value is not an accurate representation of total usable in a multi-tenant deployment.
-func GetTotalUsableCapacity(diskInfo []madmin.Disk, s types.StorageInfo) (capacity float64) {
+func GetTotalUsableCapacity(diskInfo []admin.Disk, s types.StorageInfo) (capacity float64) {
 	raw := GetTotalCapacity(diskInfo)
 	var approxDataBlocks float64
 	var actualDisks float64
@@ -46,7 +46,7 @@ func GetTotalUsableCapacity(diskInfo []madmin.Disk, s types.StorageInfo) (capaci
 }
 
 // GetTotalCapacityFree gets the total capacity free in the cluster.
-func GetTotalCapacityFree(diskInfo []madmin.Disk) (capacity uint64) {
+func GetTotalCapacityFree(diskInfo []admin.Disk) (capacity uint64) {
 	for _, d := range diskInfo {
 		capacity += d.AvailableSpace
 	}
@@ -55,7 +55,7 @@ func GetTotalCapacityFree(diskInfo []madmin.Disk) (capacity uint64) {
 
 // GetTotalUsableCapacityFree gets the total usable capacity free in the cluster.
 // This value is not an accurate representation of total free in a multi-tenant deployment.
-func GetTotalUsableCapacityFree(diskInfo []madmin.Disk, s types.StorageInfo) (capacity float64) {
+func GetTotalUsableCapacityFree(diskInfo []admin.Disk, s types.StorageInfo) (capacity float64) {
 	raw := GetTotalCapacityFree(diskInfo)
 	var approxDataBlocks float64
 	var actualDisks float64

@@ -10,19 +10,19 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"time"
 
-	"github.com/openstor/openstor/pkg/madmin"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
 type healSource struct {
 	bucket    string
 	object    string
 	versionID string
-	opts      *madmin.HealOpts
+	opts      *admin.HealOpts
 }
 
-func healOptsValue(opts *madmin.HealOpts) madmin.HealOpts {
+func healOptsValue(opts *admin.HealOpts) admin.HealOpts {
 	if opts == nil {
-		return madmin.HealOpts{}
+		return admin.HealOpts{}
 	}
 	return *opts
 }

@@ -33,12 +33,12 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 
 	"github.com/bits-and-blooms/bloom/v3"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/color"
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const (
@@ -110,7 +110,7 @@ func (rt *Runtime) RunDataScanner(ctx context.Context, objAPI types.ObjectLayer)
 			}
 
 			// Wait before starting next cycle and wait on startup.
-			results := make(chan madmin.DataUsageInfo, 1)
+			results := make(chan admin.DataUsageInfo, 1)
 			go rt.StoreDataUsageInBackend(ctx, objAPI, results)
 			bf, err := rt.UpdateBloomFilter(ctx, nextBloomCycle)
 			rt.logIf(ctx, err)
@@ -504,7 +504,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 
 		objAPI, ok := f.rt.objectLayer().(interface {
 			GetDisksID(...string) []types.StorageAPI
-			HealObjects(context.Context, string, string, madmin.HealOpts, types.HealObjectFn) error
+			HealObjects(context.Context, string, string, admin.HealOpts, types.HealObjectFn) error
 		})
 		if !ok || len(f.disks) == 0 {
 			continue
@@ -595,7 +595,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 					// We got an entry which we should be able to heal.
 					fiv, err := entry.FileInfoVersions(bucket)
 					if err != nil {
-						err := bgSeq.QueueHealTask(bucket, entry.Name, "", nil, madmin.HealItemObject)
+						err := bgSeq.QueueHealTask(bucket, entry.Name, "", nil, admin.HealItemObject)
 						if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 							f.rt.logIf(ctx, err)
 						}
@@ -606,7 +606,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 						// Sleep and reset.
 						wait()
 						wait = f.rt.scannerSleeper().Timer(ctx)
-						err := bgSeq.QueueHealTask(bucket, fiv.Name, ver.VersionID, nil, madmin.HealItemObject)
+						err := bgSeq.QueueHealTask(bucket, fiv.Name, ver.VersionID, nil, admin.HealItemObject)
 						if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
 							f.rt.logIf(ctx, err)
 						}
@@ -632,7 +632,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 					console.Debugf(healObjectsPrefix+" deleting dangling directory %s\n", prefix)
 				}
 
-				objAPI.HealObjects(ctx, bucket, prefix, madmin.HealOpts{
+				objAPI.HealObjects(ctx, bucket, prefix, admin.HealOpts{
 					Recursive: true,
 					Remove:    healDeleteDangling,
 				},
@@ -640,7 +640,7 @@ func (f *folderScanner) scanQueuedLevels(ctx context.Context, folders []cachedFo
 						// Wait for each heal as per scanner frequency.
 						wait()
 						wait = f.rt.scannerSleeper().Timer(ctx)
-						return bgSeq.QueueHealTask(bucket, object, versionID, nil, madmin.HealItemObject)
+						return bgSeq.QueueHealTask(bucket, object, versionID, nil, admin.HealItemObject)
 					})
 			}
 

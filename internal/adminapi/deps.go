@@ -18,7 +18,6 @@ import (
 	"github.com/openstor/openstor/internal/s3api"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 
@@ -55,7 +54,7 @@ type ConfigBackend interface {
 	Help(subSys, key string, envOnly bool) (Help, error)
 	Valid(objAPI types.ObjectLayer) (config.Config, error)
 	Current() config.Config
-	ListHistory(ctx context.Context, objAPI types.ObjectLayer, withData bool, count int) ([]madmin.ConfigHistoryEntry, error)
+	ListHistory(ctx context.Context, objAPI types.ObjectLayer, withData bool, count int) ([]admin.ConfigHistoryEntry, error)
 	DeleteHistory(ctx context.Context, objAPI types.ObjectLayer, id string) error
 	ReadHistory(ctx context.Context, objAPI types.ObjectLayer, id string) ([]byte, error)
 	SaveHistory(ctx context.Context, objAPI types.ObjectLayer, kv []byte) error
@@ -76,7 +75,7 @@ type HealSequenceInfo struct {
 type HealRequest struct {
 	Bucket      string
 	Prefix      string
-	Opts        madmin.HealOpts
+	Opts        admin.HealOpts
 	ForceStart  bool
 	ForceStop   bool
 	ClientToken string
@@ -86,8 +85,8 @@ type HealRequest struct {
 // HealSequenceMetrics exposes live heal counters for metrics.
 type HealSequenceMetrics interface {
 	LastHealActivity() time.Time
-	HealedItemsMap() map[madmin.HealItemType]int64
-	ScannedItemsMap() map[madmin.HealItemType]int64
+	HealedItemsMap() map[admin.HealItemType]int64
+	ScannedItemsMap() map[admin.HealItemType]int64
 	HealFailedItemsMap() map[string]int64
 }
 
@@ -97,13 +96,13 @@ type HealAdmin interface {
 	PopStatus(path, token string) ([]byte, s3api.APIErrorCode)
 	Stop(path string) ([]byte, s3api.APIErrorCode)
 	Launch(ctx context.Context, req HealRequest, objAPI types.ObjectLayer) ([]byte, s3api.APIErrorCode, string)
-	BackgroundStatus(ctx context.Context, objAPI types.ObjectLayer) (madmin.BgHealState, bool)
+	BackgroundStatus(ctx context.Context, objAPI types.ObjectLayer) (admin.BgHealState, bool)
 	BackgroundSequence(token string) (HealSequenceMetrics, bool)
 }
 
 // XLBridge exposes narrow storage runtime operations needed by admin handlers.
 type XLBridge interface {
-	LoadDataUsage(ctx context.Context, objAPI types.ObjectLayer) (madmin.DataUsageInfo, error)
+	LoadDataUsage(ctx context.Context, objAPI types.ObjectLayer) (admin.DataUsageInfo, error)
 	IsServerResolvable(endpoint types.Endpoint, timeout time.Duration) error
 	ForceUnlock(ctx context.Context, objAPI types.ObjectLayer, paths []string) (bool, error)
 	IsLocalHost(host, port, localPort string) (bool, error)
@@ -129,8 +128,8 @@ type AdminPeer interface {
 	StartProfiling(profiler string) []NotificationPeerErr
 	DownloadProfilingData(ctx context.Context, writer io.Writer) bool
 	GetLocks(ctx context.Context, r *http.Request) []*PeerLocks
-	BackgroundHealStatus() ([]madmin.BgHealState, []NotificationPeerErr)
-	ServerInfo() []madmin.ServerProperties
+	BackgroundHealStatus() ([]admin.BgHealState, []NotificationPeerErr)
+	ServerInfo() []admin.ServerProperties
 	NetInfo(ctx context.Context) health.ServerNetHealthInfo
 	DispatchNetPerfChan(ctx context.Context) chan health.ServerNetHealthInfo
 	NetPerfParallelInfo(ctx context.Context) health.ServerNetHealthInfo
@@ -146,7 +145,7 @@ type AdminPeer interface {
 	GetClusterMetrics(ctx context.Context) chan types.Metric
 	GetLocalDiskIDs(ctx context.Context) [][]string
 	PeerOnlineCount() (int, int)
-	SubscribePeerTrace(ctx context.Context, ch chan interface{}, done <-chan struct{}, opts madmin.ServiceTraceOpts)
+	SubscribePeerTrace(ctx context.Context, ch chan interface{}, done <-chan struct{}, opts admin.ServiceTraceOpts)
 	SubscribePeerConsoleLog(ctx context.Context, ch chan interface{}, done <-chan struct{}, node string)
 }
 

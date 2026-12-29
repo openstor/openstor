@@ -32,6 +32,7 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/valyala/fasthttp"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
@@ -49,7 +50,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/policy"
 	"github.com/openstor/openstor/pkg/env"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/pubsub"
 )
 
@@ -760,7 +760,7 @@ func toAPIError(ctx context.Context, err error) s3api.APIError {
 func loadBucketMetadata(ctx context.Context, obj types.ObjectLayer, bucket string) (bucketpkg.BucketMetadata, error) {
 	return testApp.bucket.LoadBucketMetadata(ctx, obj, bucket)
 }
-func cloneBucketTarget(t madmin.BucketTarget) madmin.BucketTarget {
+func cloneBucketTarget(t admin.BucketTarget) admin.BucketTarget {
 	return bucketpkg.CloneBucketTarget(t)
 }
 

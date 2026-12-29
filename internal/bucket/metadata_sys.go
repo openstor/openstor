@@ -26,6 +26,7 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/types"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
@@ -34,7 +35,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/bucket/versioning"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
@@ -325,7 +325,7 @@ func (sys *BucketMetadataSys) GetPolicyConfig(bucket string) (*policy.Policy, er
 
 // GetQuotaConfig returns configured bucket quota
 // The returned object may not be modified.
-func (sys *BucketMetadataSys) GetQuotaConfig(bucket string) (*madmin.BucketQuota, error) {
+func (sys *BucketMetadataSys) GetQuotaConfig(bucket string) (*admin.BucketQuota, error) {
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
 		return nil, err
@@ -352,7 +352,7 @@ func (sys *BucketMetadataSys) GetReplicationConfig(_ context.Context, bucket str
 
 // GetBucketTargetsConfig returns configured bucket targets for this bucket
 // The returned object may not be modified.
-func (sys *BucketMetadataSys) GetBucketTargetsConfig(bucket string) (*madmin.BucketTargets, error) {
+func (sys *BucketMetadataSys) GetBucketTargetsConfig(bucket string) (*admin.BucketTargets, error) {
 	meta, err := sys.GetConfig(bucket)
 	if err != nil {
 		return nil, err
@@ -364,17 +364,17 @@ func (sys *BucketMetadataSys) GetBucketTargetsConfig(bucket string) (*madmin.Buc
 }
 
 // GetBucketTarget returns the target for the bucket and arn.
-func (sys *BucketMetadataSys) GetBucketTarget(bucket string, arn string) (madmin.BucketTarget, error) {
+func (sys *BucketMetadataSys) GetBucketTarget(bucket string, arn string) (admin.BucketTarget, error) {
 	targets, err := sys.GetBucketTargetsConfig(bucket)
 	if err != nil {
-		return madmin.BucketTarget{}, err
+		return admin.BucketTarget{}, err
 	}
 	for _, t := range targets.Targets {
 		if t.Arn == arn {
 			return t, nil
 		}
 	}
-	return madmin.BucketTarget{}, types.ErrConfigNotFound
+	return admin.BucketTarget{}, types.ErrConfigNotFound
 }
 
 // GetConfig returns a specific configuration from the bucket metadata.
@@ -439,9 +439,9 @@ func (sys *BucketMetadataSys) ConcurrentLoad(ctx context.Context, buckets []type
 	for index := range buckets {
 		index := index
 		g.Go(func() error {
-			_, _ = objAPI.HealBucket(ctx, buckets[index].Name, madmin.HealOpts{
+			_, _ = objAPI.HealBucket(ctx, buckets[index].Name, admin.HealOpts{
 				// Ensure heal opts for bucket metadata be deep healed all the time.
-				ScanMode: madmin.HealDeepScan,
+				ScanMode: admin.HealDeepScan,
 			})
 			_, err := sys.loadConfig(ctx, objAPI, buckets[index].Name)
 			if err != nil {

@@ -46,7 +46,6 @@ import (
 	"github.com/openstor/openstor/internal/logger/message/log"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/handlers"
-	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 
@@ -77,10 +76,10 @@ func (a *Handler) ServiceHandler(w http.ResponseWriter, r *http.Request) {
 	action := r.URL.Query().Get("action")
 
 	var serviceSig ServiceSignal
-	switch madmin.ServiceAction(action) {
-	case madmin.ServiceActionRestart:
+	switch admin.ServiceAction(action) {
+	case admin.ServiceActionRestart:
 		serviceSig = ServiceRestart
-	case madmin.ServiceActionStop:
+	case admin.ServiceActionStop:
 		serviceSig = ServiceStop
 	default:
 		a.proto.Logger.LogIf(ctx, fmt.Errorf("Unrecognized service action %s requested", action), logger.Application)
@@ -224,8 +223,8 @@ func (a *Handler) DataUsageInfoHandler(w http.ResponseWriter, r *http.Request) {
 	a.proto.WriteSuccessResponseJSON(w, dataUsageInfoJSON)
 }
 
-func (a *Handler) lriToLockEntry(l storagelock.LockRequesterInfo, resource, server string) *madmin.LockEntry {
-	entry := &madmin.LockEntry{
+func (a *Handler) lriToLockEntry(l storagelock.LockRequesterInfo, resource, server string) *admin.LockEntry {
+	entry := &admin.LockEntry{
 		Timestamp:  l.Timestamp,
 		Resource:   resource,
 		ServerList: []string{server},
@@ -242,8 +241,8 @@ func (a *Handler) lriToLockEntry(l storagelock.LockRequesterInfo, resource, serv
 	return entry
 }
 
-func (a *Handler) topLockEntries(peerLocks []*PeerLocks, stale bool) madmin.LockEntries {
-	entryMap := make(map[string]*madmin.LockEntry)
+func (a *Handler) topLockEntries(peerLocks []*PeerLocks, stale bool) admin.LockEntries {
+	entryMap := make(map[string]*admin.LockEntry)
 	for _, peerLock := range peerLocks {
 		if peerLock == nil {
 			continue
@@ -258,7 +257,7 @@ func (a *Handler) topLockEntries(peerLocks []*PeerLocks, stale bool) madmin.Lock
 			}
 		}
 	}
-	var lockEntries madmin.LockEntries
+	var lockEntries admin.LockEntries
 	for _, v := range entryMap {
 		if stale {
 			lockEntries = append(lockEntries, *v)
@@ -483,7 +482,7 @@ func (a *Handler) DownloadProfilingHandler(w http.ResponseWriter, r *http.Reques
 
 type healInitParams struct {
 	bucket, objPrefix     string
-	hs                    madmin.HealOpts
+	hs                    admin.HealOpts
 	clientToken           string
 	forceStart, forceStop bool
 }
@@ -670,7 +669,7 @@ func (a *Handler) HealHandler(w http.ResponseWriter, r *http.Request) {
 			if a.proto.Capabilities.IsDistErasure {
 				clientToken = fmt.Sprintf("%s@%d", nh.ClientToken, GetProxyEndpointLocalIndex(a.proto.Config.ProxyEndpoints))
 			}
-			b, err := json.Marshal(madmin.HealStartSuccess{
+			b, err := json.Marshal(admin.HealStartSuccess{
 				ClientToken:   clientToken,
 				ClientAddress: nh.ClientAddress,
 				StartTime:     nh.StartTime,
@@ -731,7 +730,7 @@ func (a *Handler) HealHandler(w http.ResponseWriter, r *http.Request) {
 
 // getAggregatedBackgroundHealState returns the heal state of disks.
 // If no ObjectLayer is provided no set status is returned.
-func (a *Handler) getAggregatedBackgroundHealState(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, error) {
+func (a *Handler) getAggregatedBackgroundHealState(ctx context.Context, o types.ObjectLayer) (admin.BgHealState, error) {
 	// Get local heal status first
 	bgHealStates, ok := a.Heal.BackgroundStatus(ctx, o)
 	if !ok {
@@ -749,7 +748,7 @@ func (a *Handler) getAggregatedBackgroundHealState(ctx context.Context, o types.
 			}
 		}
 		if errCount == len(nerrs) {
-			return madmin.BgHealState{}, fmt.Errorf("all remote servers failed to report heal status, cluster is unhealthy")
+			return admin.BgHealState{}, fmt.Errorf("all remote servers failed to report heal status, cluster is unhealthy")
 		}
 		bgHealStates.Merge(peersHealStates...)
 	}
@@ -886,7 +885,7 @@ func (a *Handler) ToAdminAPIErr(ctx context.Context, err error) s3api.APIError {
 // - input entry is not of the type *admin.TraceInfo*
 // - errOnly entries are to be traced, not status code 2xx, 3xx.
 // - admin.TraceInfo type is asked by opts
-func (a *Handler) MustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (shouldTrace bool) {
+func (a *Handler) MustTrace(entry interface{}, opts admin.ServiceTraceOpts) (shouldTrace bool) {
 	trcInfo, ok := entry.(admin.TraceInfo)
 	if !ok {
 		return false
@@ -929,7 +928,7 @@ func (a *Handler) MustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (sh
 	return opts.OS && trcInfo.TraceType == admin.TraceOS
 }
 
-func (a *Handler) extractTraceOptions(r *http.Request) (opts madmin.ServiceTraceOpts, err error) {
+func (a *Handler) extractTraceOptions(r *http.Request) (opts admin.ServiceTraceOpts, err error) {
 	q := r.URL.Query()
 
 	opts.OnlyErrors = q.Get("err") == "true"
@@ -1338,60 +1337,60 @@ func (a *Handler) ServerInfoHandler(w http.ResponseWriter, r *http.Request) {
 	a.assignPoolNumbers(servers)
 
 	var backend interface{}
-	mode := madmin.ItemInitializing
+	mode := admin.ItemInitializing
 
-	buckets := madmin.Buckets{}
-	objects := madmin.Objects{}
-	usage := madmin.Usage{}
+	buckets := admin.Buckets{}
+	objects := admin.Objects{}
+	usage := admin.Usage{}
 
 	objectAPI := a.proto.NewObjectLayerFn()
 	if objectAPI != nil {
-		mode = madmin.ItemOnline
+		mode = admin.ItemOnline
 
 		// Load data usage
 		dataUsageInfo, err := a.XLBridge.LoadDataUsage(ctx, objectAPI)
 		if err == nil {
-			buckets = madmin.Buckets{Count: dataUsageInfo.BucketsCount}
-			objects = madmin.Objects{Count: dataUsageInfo.ObjectsTotalCount}
-			usage = madmin.Usage{Size: dataUsageInfo.ObjectsTotalSize}
+			buckets = admin.Buckets{Count: dataUsageInfo.BucketsCount}
+			objects = admin.Objects{Count: dataUsageInfo.ObjectsTotalCount}
+			usage = admin.Usage{Size: dataUsageInfo.ObjectsTotalSize}
 		} else {
-			buckets = madmin.Buckets{Error: err.Error()}
-			objects = madmin.Objects{Error: err.Error()}
-			usage = madmin.Usage{Error: err.Error()}
+			buckets = admin.Buckets{Error: err.Error()}
+			objects = admin.Objects{Error: err.Error()}
+			usage = admin.Usage{Error: err.Error()}
 		}
 
 		// Fetching the backend information
 		backendInfo := objectAPI.BackendInfo()
-		if backendInfo.Type == madmin.Erasure {
+		if backendInfo.Type == admin.Erasure {
 			// Calculate the number of online/offline disks of all nodes
-			var allDisks []madmin.Disk
+			var allDisks []admin.Disk
 			for _, s := range servers {
 				allDisks = append(allDisks, s.Disks...)
 			}
 			onlineDisks, offlineDisks := types.GetOnlineOfflineDisksStats(allDisks)
 
-			backend = madmin.ErasureBackend{
-				Type:             madmin.ErasureType,
+			backend = admin.ErasureBackend{
+				Type:             admin.ErasureType,
 				OnlineDisks:      onlineDisks.Sum(),
 				OfflineDisks:     offlineDisks.Sum(),
 				StandardSCParity: backendInfo.StandardSCParity,
 				RRSCParity:       backendInfo.RRSCParity,
 			}
 		} else {
-			backend = madmin.FSBackend{
-				Type: madmin.FsType,
+			backend = admin.FSBackend{
+				Type: admin.FsType,
 			}
 		}
 	}
 
 	domain := a.proto.Config.DomainNames
-	services := madmin.Services{
+	services := admin.Services{
 		Logger:        log,
 		Audit:         audit,
 		Notifications: notifyTarget,
 	}
 
-	infoMsg := madmin.InfoMessage{
+	infoMsg := admin.InfoMessage{
 		Mode:         string(mode),
 		Domain:       domain,
 		Region:       a.proto.Config.ServerRegion,
@@ -1417,7 +1416,7 @@ func (a *Handler) ServerInfoHandler(w http.ResponseWriter, r *http.Request) {
 	a.proto.WriteSuccessResponseJSON(w, jsonBytes)
 }
 
-func (a *Handler) assignPoolNumbers(servers []madmin.ServerProperties) {
+func (a *Handler) assignPoolNumbers(servers []admin.ServerProperties) {
 	for i := range servers {
 		for idx, ge := range a.proto.Config.Endpoints {
 			for _, endpoint := range ge.Endpoints {
@@ -1433,18 +1432,18 @@ func (a *Handler) assignPoolNumbers(servers []madmin.ServerProperties) {
 	}
 }
 
-func (a *Handler) fetchLambdaInfo() []map[string][]madmin.TargetIDStatus {
+func (a *Handler) fetchLambdaInfo() []map[string][]admin.TargetIDStatus {
 
-	lambdaMap := make(map[string][]madmin.TargetIDStatus)
+	lambdaMap := make(map[string][]admin.TargetIDStatus)
 
 	for _, tgt := range a.ConfigTargetList.Targets() {
-		targetIDStatus := make(map[string]madmin.Status)
+		targetIDStatus := make(map[string]admin.Status)
 		active, _ := tgt.IsActive()
 		targetID := tgt.ID()
 		if active {
-			targetIDStatus[targetID.ID] = madmin.Status{Status: string(madmin.ItemOnline)}
+			targetIDStatus[targetID.ID] = admin.Status{Status: string(admin.ItemOnline)}
 		} else {
-			targetIDStatus[targetID.ID] = madmin.Status{Status: string(madmin.ItemOffline)}
+			targetIDStatus[targetID.ID] = admin.Status{Status: string(admin.ItemOffline)}
 		}
 		list := lambdaMap[targetID.Name]
 		list = append(list, targetIDStatus)
@@ -1452,23 +1451,23 @@ func (a *Handler) fetchLambdaInfo() []map[string][]madmin.TargetIDStatus {
 	}
 
 	for _, tgt := range a.EnvTargetList.Targets() {
-		targetIDStatus := make(map[string]madmin.Status)
+		targetIDStatus := make(map[string]admin.Status)
 		active, _ := tgt.IsActive()
 		targetID := tgt.ID()
 		if active {
-			targetIDStatus[targetID.ID] = madmin.Status{Status: string(madmin.ItemOnline)}
+			targetIDStatus[targetID.ID] = admin.Status{Status: string(admin.ItemOnline)}
 		} else {
-			targetIDStatus[targetID.ID] = madmin.Status{Status: string(madmin.ItemOffline)}
+			targetIDStatus[targetID.ID] = admin.Status{Status: string(admin.ItemOffline)}
 		}
 		list := lambdaMap[targetID.Name]
 		list = append(list, targetIDStatus)
 		lambdaMap[targetID.Name] = list
 	}
 
-	notify := make([]map[string][]madmin.TargetIDStatus, len(lambdaMap))
+	notify := make([]map[string][]admin.TargetIDStatus, len(lambdaMap))
 	counter := 0
 	for key, value := range lambdaMap {
-		v := make(map[string][]madmin.TargetIDStatus)
+		v := make(map[string][]admin.TargetIDStatus)
 		v[key] = value
 		notify[counter] = v
 		counter++
@@ -1477,20 +1476,20 @@ func (a *Handler) fetchLambdaInfo() []map[string][]madmin.TargetIDStatus {
 }
 
 // fetchLoggerDetails return log info
-func (a *Handler) fetchLoggerInfo() ([]madmin.Logger, []madmin.Audit) {
-	var loggerInfo []madmin.Logger
-	var auditloggerInfo []madmin.Audit
+func (a *Handler) fetchLoggerInfo() ([]admin.Logger, []admin.Audit) {
+	var loggerInfo []admin.Logger
+	var auditloggerInfo []admin.Audit
 	for _, target := range a.proto.Logger.Targets() {
 		if target.Endpoint() != "" {
 			tgt := target.String()
 			err := a.checkConnection(target.Endpoint(), 15*time.Second)
 			if err == nil {
-				mapLog := make(map[string]madmin.Status)
-				mapLog[tgt] = madmin.Status{Status: string(madmin.ItemOnline)}
+				mapLog := make(map[string]admin.Status)
+				mapLog[tgt] = admin.Status{Status: string(admin.ItemOnline)}
 				loggerInfo = append(loggerInfo, mapLog)
 			} else {
-				mapLog := make(map[string]madmin.Status)
-				mapLog[tgt] = madmin.Status{Status: string(madmin.ItemOffline)}
+				mapLog := make(map[string]admin.Status)
+				mapLog[tgt] = admin.Status{Status: string(admin.ItemOffline)}
 				loggerInfo = append(loggerInfo, mapLog)
 			}
 		}
@@ -1501,12 +1500,12 @@ func (a *Handler) fetchLoggerInfo() ([]madmin.Logger, []madmin.Audit) {
 			tgt := target.String()
 			err := a.checkConnection(target.Endpoint(), 15*time.Second)
 			if err == nil {
-				mapAudit := make(map[string]madmin.Status)
-				mapAudit[tgt] = madmin.Status{Status: string(madmin.ItemOnline)}
+				mapAudit := make(map[string]admin.Status)
+				mapAudit[tgt] = admin.Status{Status: string(admin.ItemOnline)}
 				auditloggerInfo = append(auditloggerInfo, mapAudit)
 			} else {
-				mapAudit := make(map[string]madmin.Status)
-				mapAudit[tgt] = madmin.Status{Status: string(madmin.ItemOffline)}
+				mapAudit := make(map[string]admin.Status)
+				mapAudit[tgt] = admin.Status{Status: string(admin.ItemOffline)}
 				auditloggerInfo = append(auditloggerInfo, mapAudit)
 			}
 		}

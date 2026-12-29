@@ -17,8 +17,8 @@ import (
 	"time"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const defaultWebhookToken = "e2e-token"
@@ -30,7 +30,7 @@ type environment struct {
 	password string
 	client   *openstor.Client
 	core     *openstor.Core
-	admin    *madmin.AdminClient
+	admin    *admin.AdminClient
 	raw      *rawClient
 	http     *http.Client
 }
@@ -89,7 +89,7 @@ func newEnvironment(endpoint string) (*environment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create S3 core client: %w", err)
 	}
-	admin, err := madmin.New(parsed.Host, user, password, secure)
+	admin, err := admin.New(parsed.Host, user, password, secure)
 	if err != nil {
 		return nil, fmt.Errorf("create admin client: %w", err)
 	}
@@ -137,7 +137,7 @@ func waitReady(ctx context.Context, env *environment) error {
 	return errors.New("cluster did not become ready with four nodes and four online disks")
 }
 
-func uniqueOnlineDisks(servers []madmin.ServerProperties) int {
+func uniqueOnlineDisks(servers []admin.ServerProperties) int {
 	seen := map[string]struct{}{}
 	for _, server := range servers {
 		for _, disk := range server.Disks {

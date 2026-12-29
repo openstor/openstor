@@ -28,11 +28,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/logger"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -71,7 +71,7 @@ type testRuntimeHooks struct{}
 func (testRuntimeHooks) ScanBucket(ctx context.Context, api types.ObjectLayer, fsPath, bucket string, cache types.DataUsageCache) (types.DataUsageCache, error) {
 	return cache, nil
 }
-func (testRuntimeHooks) EnforceFIFOQuota(context.Context, types.ObjectLayer, string, madmin.BucketUsageInfo) {
+func (testRuntimeHooks) EnforceFIFOQuota(context.Context, types.ObjectLayer, string, admin.BucketUsageInfo) {
 }
 func (testRuntimeHooks) ObjectPathUpdated(string)                       {}
 func (testRuntimeHooks) StartDataUpdateTracker(context.Context, string) {}

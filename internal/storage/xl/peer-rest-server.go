@@ -28,7 +28,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/tinylib/msgp/msgp"
 	"io"
 	"net/http"
@@ -811,7 +810,7 @@ func (s *PeerRESTServer) ListenHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func extractTraceOptsFromPeerRequest(r *http.Request) (opts madmin.ServiceTraceOpts, err error) {
+func extractTraceOptsFromPeerRequest(r *http.Request) (opts admin.ServiceTraceOpts, err error) {
 
 	q := r.URL.Query()
 	opts.OnlyErrors = q.Get(PeerRESTTraceErr) == "true"

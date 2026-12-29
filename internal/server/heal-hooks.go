@@ -9,10 +9,10 @@ import (
 	"context"
 	"errors"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/s3api"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func (rt *App) cmdBackgroundHealState() *xl.AllHealState {
@@ -21,7 +21,7 @@ func (rt *App) cmdBackgroundHealState() *xl.AllHealState {
 	return rt.backgroundHealState
 }
 
-func (rt *App) cmdGetBackgroundHealStatus(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, bool) {
+func (rt *App) cmdGetBackgroundHealStatus(ctx context.Context, o types.ObjectLayer) (admin.BgHealState, bool) {
 	return xl.GetBackgroundHealStatus(ctx, rt.cmdBackgroundHealState(), o, rt.getLocalDisksToHeal)
 }
 
@@ -59,7 +59,7 @@ func (rt *App) popHealStatusJSON(hpath, clientToken string) ([]byte, s3api.APIEr
 	return b, rt.toAdminAPIErrCode(rt.ctx, err)
 }
 
-func (rt *App) getAggregatedBackgroundHealState(ctx context.Context, o types.ObjectLayer) (madmin.BgHealState, error) {
+func (rt *App) getAggregatedBackgroundHealState(ctx context.Context, o types.ObjectLayer) (admin.BgHealState, error) {
 	bgHealStates, ok := rt.cmdGetBackgroundHealStatus(ctx, o)
 	if !ok {
 		return bgHealStates, types.ErrServerNotInitialized
@@ -74,7 +74,7 @@ func (rt *App) getAggregatedBackgroundHealState(ctx context.Context, o types.Obj
 			}
 		}
 		if errCount == len(nerrs) {
-			return madmin.BgHealState{}, errors.New("all remote servers failed to report heal status, cluster is unhealthy")
+			return admin.BgHealState{}, errors.New("all remote servers failed to report heal status, cluster is unhealthy")
 		}
 		bgHealStates.Merge(peersHealStates...)
 	}

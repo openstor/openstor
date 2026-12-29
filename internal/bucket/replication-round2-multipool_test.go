@@ -14,6 +14,7 @@ import (
 	"time"
 
 	openstorgo "github.com/openstor/openstor-sdk/v8"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor/internal/config/storageclass"
@@ -26,7 +27,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/dsync"
 	hashpkg "github.com/openstor/openstor/pkg/hash"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func openReplicationMultiPoolXL(t *testing.T) *xl.ErasureServerPools {
@@ -185,8 +185,8 @@ func newMultiPoolReplicationTestFixture(t *testing.T, target *replicationFakeTar
 	if err := meta.parseAllConfigs(nil); err != nil {
 		t.Fatal(err)
 	}
-	meta.bucketTargetConfig = &madmin.BucketTargets{Targets: []madmin.BucketTarget{{
-		Arn: roleARN, Type: madmin.ReplicationService, SourceBucket: f.bucket, TargetBucket: f.dest,
+	meta.bucketTargetConfig = &admin.BucketTargets{Targets: []admin.BucketTarget{{
+		Arn: roleARN, Type: admin.ReplicationService, SourceBucket: f.bucket, TargetBucket: f.dest,
 		Endpoint: server.URL, Credentials: &auth.Credentials{AccessKey: "target", SecretKey: "targetsecret"},
 	}}}
 	sys.Metadata.Set(f.bucket, meta)

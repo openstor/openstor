@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
@@ -21,7 +22,6 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
 	"github.com/openstor/openstor/pkg/bucket/replication"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
@@ -336,8 +336,8 @@ func installSyncReplicationTarget(t *testing.T, obj types.ObjectLayer, bucket, d
 		server.Close()
 	})
 	target.destBucket = destBucket
-	globalBucketTargetSys.UpdateAllTargets(bucket, &madmin.BucketTargets{Targets: []madmin.BucketTarget{{
-		Arn: roleARN, Type: madmin.ReplicationService, SourceBucket: bucket, TargetBucket: destBucket,
+	globalBucketTargetSys.UpdateAllTargets(bucket, &admin.BucketTargets{Targets: []admin.BucketTarget{{
+		Arn: roleARN, Type: admin.ReplicationService, SourceBucket: bucket, TargetBucket: destBucket,
 		Endpoint: server.URL, Credentials: &auth.Credentials{AccessKey: "target", SecretKey: "targetsecret"},
 		ReplicationSync: true, Secure: false, Region: "us-east-1",
 	}}})

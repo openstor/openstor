@@ -35,6 +35,7 @@ import (
 	"github.com/dchest/siphash"
 	"github.com/dustin/go-humanize"
 	"github.com/google/uuid"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/logger"
@@ -42,7 +43,6 @@ import (
 	"github.com/openstor/openstor/pkg/console"
 	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/env"
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/sync/errgroup"
 )
 
@@ -578,7 +578,7 @@ func (s *ErasureSets) StorageUsageInfo(ctx context.Context) types.StorageInfo {
 	storageUsageInfo := func() types.StorageInfo {
 		var storageInfo types.StorageInfo
 		storageInfos := make([]types.StorageInfo, len(s.Sets))
-		storageInfo.Backend.Type = madmin.Erasure
+		storageInfo.Backend.Type = admin.Erasure
 
 		g := errgroup.WithNErrs(len(s.Sets))
 		for index := range s.Sets {
@@ -613,9 +613,9 @@ func (s *ErasureSets) StorageUsageInfo(ctx context.Context) types.StorageInfo {
 
 // StorageInfo - combines output of StorageInfo across all erasure coded object sets.
 func (s *ErasureSets) StorageInfo(ctx context.Context) (types.StorageInfo, []error) {
-	var storageInfo madmin.StorageInfo
+	var storageInfo admin.StorageInfo
 
-	storageInfos := make([]madmin.StorageInfo, len(s.Sets))
+	storageInfos := make([]admin.StorageInfo, len(s.Sets))
 	storageInfoErrs := make([][]error, len(s.Sets))
 
 	g := errgroup.WithNErrs(len(s.Sets))
@@ -1260,11 +1260,11 @@ fi
 */
 
 // HealFormat - heals missing `format.json` on fresh unformatted disks.
-func (s *ErasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.HealResultItem, err error) {
+func (s *ErasureSets) HealFormat(ctx context.Context, dryRun bool) (res admin.HealResultItem, err error) {
 	storageDisks, errs := s.rt.InitStorageDisksWithErrorsWithoutHealthCheck(s.endpoints)
 	for i, derr := range errs {
 		if derr != nil && derr != types.ErrDiskNotFound {
-			return madmin.HealResultItem{}, fmt.Errorf("Disk %s: %w", s.endpoints[i], derr)
+			return admin.HealResultItem{}, fmt.Errorf("Disk %s: %w", s.endpoints[i], derr)
 		}
 	}
 
@@ -1276,7 +1276,7 @@ func (s *ErasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 
 	formats, sErrs := LoadFormatErasureAll(storageDisks, true)
 	if err = s.rt.CheckFormatErasureValues(formats, storageDisks, s.DriveCount); err != nil {
-		return madmin.HealResultItem{}, err
+		return admin.HealResultItem{}, err
 	}
 
 	// Mark all root disks down
@@ -1288,8 +1288,8 @@ func (s *ErasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 	}
 
 	// Prepare heal-result
-	res = madmin.HealResultItem{
-		Type:      madmin.HealItemMetadata,
+	res = admin.HealResultItem{
+		Type:      admin.HealItemMetadata,
 		Detail:    "disk-format",
 		DiskCount: s.SetCount * s.DriveCount,
 		SetCount:  s.SetCount,
@@ -1298,8 +1298,8 @@ func (s *ErasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 	// Fetch all the drive info status.
 	beforeDrives := FormatsToDrivesInfo(s.endpoints, formats, sErrs)
 
-	res.After.Drives = make([]madmin.HealDriveInfo, len(beforeDrives))
-	res.Before.Drives = make([]madmin.HealDriveInfo, len(beforeDrives))
+	res.After.Drives = make([]admin.HealDriveInfo, len(beforeDrives))
+	res.Before.Drives = make([]admin.HealDriveInfo, len(beforeDrives))
 	// Copy "after" drive state too from before.
 	for k, v := range beforeDrives {
 		res.Before.Drives[k] = v
@@ -1321,14 +1321,14 @@ func (s *ErasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 					continue
 				}
 				res.After.Drives[i*s.DriveCount+j].UUID = newFormatSets[i][j].Erasure.This
-				res.After.Drives[i*s.DriveCount+j].State = madmin.DriveStateOk
+				res.After.Drives[i*s.DriveCount+j].State = admin.DriveStateOk
 				tmpNewFormats[i*s.DriveCount+j] = newFormatSets[i][j]
 			}
 		}
 
 		// Save new formats `format.json` on unformatted disks.
 		if err = s.rt.SaveUnformattedFormat(ctx, storageDisks, tmpNewFormats); err != nil {
-			return madmin.HealResultItem{}, err
+			return admin.HealResultItem{}, err
 		}
 
 		s.ErasureDisksMu.Lock()
@@ -1361,17 +1361,17 @@ func (s *ErasureSets) HealFormat(ctx context.Context, dryRun bool) (res madmin.H
 }
 
 // HealBucket - heals inconsistent buckets and bucket metadata on all sets.
-func (s *ErasureSets) HealBucket(ctx context.Context, bucket string, opts madmin.HealOpts) (result madmin.HealResultItem, err error) {
+func (s *ErasureSets) HealBucket(ctx context.Context, bucket string, opts admin.HealOpts) (result admin.HealResultItem, err error) {
 	// Initialize heal result info
-	result = madmin.HealResultItem{
-		Type:      madmin.HealItemBucket,
+	result = admin.HealResultItem{
+		Type:      admin.HealItemBucket,
 		Bucket:    bucket,
 		DiskCount: s.SetCount * s.DriveCount,
 		SetCount:  s.SetCount,
 	}
 
 	for _, set := range s.Sets {
-		var healResult madmin.HealResultItem
+		var healResult admin.HealResultItem
 		healResult, err = set.HealBucket(ctx, bucket, opts)
 		if err != nil {
 			return result, types.ToObjectErr(err, bucket)
@@ -1390,7 +1390,7 @@ func (s *ErasureSets) HealBucket(ctx context.Context, bucket string, opts madmin
 }
 
 // HealObject - heals inconsistent object on a hashedSet based on object name.
-func (s *ErasureSets) HealObject(ctx context.Context, bucket, object, versionID string, opts madmin.HealOpts) (madmin.HealResultItem, error) {
+func (s *ErasureSets) HealObject(ctx context.Context, bucket, object, versionID string, opts admin.HealOpts) (admin.HealResultItem, error) {
 	return s.GetHashedSet(object).HealObject(ctx, bucket, object, versionID, opts)
 }
 
@@ -1471,7 +1471,7 @@ func (s *ErasureSets) maintainMRFList(ctx context.Context) {
 				bucket:    fOp.bucket,
 				object:    fOp.object,
 				versionID: fOp.versionID,
-				opts:      &madmin.HealOpts{Remove: true},
+				opts:      &admin.HealOpts{Remove: true},
 			}] = fOp.failedSet
 			s.mrfMU.Unlock()
 		}

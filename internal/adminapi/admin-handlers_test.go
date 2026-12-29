@@ -30,9 +30,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // adminErasureTestBed - encapsulates subsystems that need to be setup for
@@ -152,14 +152,14 @@ func (c cmdType) toServiceSignal() serviceSignal {
 	return serviceRestart
 }
 
-func (c cmdType) toServiceAction() madmin.ServiceAction {
+func (c cmdType) toServiceAction() admin.ServiceAction {
 	switch c {
 	case restartCmd:
-		return madmin.ServiceActionRestart
+		return admin.ServiceActionRestart
 	case stopCmd:
-		return madmin.ServiceActionStop
+		return admin.ServiceActionStop
 	}
-	return madmin.ServiceActionRestart
+	return admin.ServiceActionRestart
 }
 
 // testServiceSignalReceiver - Helper function that simulates a
@@ -295,7 +295,7 @@ func TestAdminServerInfo(t *testing.T) {
 		t.Errorf("Expected to succeed but failed with %d", rec.Code)
 	}
 
-	results := madmin.InfoMessage{}
+	results := admin.InfoMessage{}
 	err = json.NewDecoder(rec.Body).Decode(&results)
 	if err != nil {
 		t.Fatalf("Failed to decode set config result json %v", err)

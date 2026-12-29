@@ -23,8 +23,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Tests for if parent directory is object
@@ -391,7 +391,7 @@ func TestFSHealObject(t *testing.T) {
 	defer os.RemoveAll(disk)
 
 	obj := initFSObjects(disk, t)
-	_, err := obj.HealObject(context.Background(), "bucket", "object", "", madmin.HealOpts{})
+	_, err := obj.HealObject(context.Background(), "bucket", "object", "", admin.HealOpts{})
 	if err == nil || !isSameType(err, types.NotImplemented{}) {
 		t.Fatalf("Heal Object should return NotImplemented error ")
 	}
@@ -403,7 +403,7 @@ func TestFSHealObjects(t *testing.T) {
 	defer os.RemoveAll(disk)
 
 	obj := initFSObjects(disk, t)
-	err := obj.HealObjects(context.Background(), "bucket", "prefix", madmin.HealOpts{}, nil)
+	err := obj.HealObjects(context.Background(), "bucket", "prefix", admin.HealOpts{}, nil)
 	if err == nil || !isSameType(err, types.NotImplemented{}) {
 		t.Fatalf("Heal Object should return NotImplemented error ")
 	}

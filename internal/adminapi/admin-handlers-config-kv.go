@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/config"
@@ -34,7 +35,6 @@ import (
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func (a *Handler) validateAdminReqConfigKV(ctx context.Context, w http.ResponseWriter, r *http.Request) (auth.Credentials, types.ObjectLayer) {
@@ -73,7 +73,7 @@ func (a *Handler) DelConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	password := cred.SecretKey
-	kvBytes, err := madmin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
+	kvBytes, err := admin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
 	if err != nil {
 		a.proto.Logger.LogIf(ctx, err, logger.Application)
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminConfigBadJSON), r.URL)
@@ -115,7 +115,7 @@ func (a *Handler) SetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	password := cred.SecretKey
-	kvBytes, err := madmin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
+	kvBytes, err := admin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
 	if err != nil {
 		a.proto.Logger.LogIf(ctx, err, logger.Application)
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminConfigBadJSON), r.URL)
@@ -164,7 +164,7 @@ func (a *Handler) SetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		a.Peer.SignalService(ServiceReloadDynamic)
 		// If all values were dynamic, tell the client.
-		w.Header().Set(madmin.ConfigAppliedHeader, madmin.ConfigAppliedTrue)
+		w.Header().Set(admin.ConfigAppliedHeader, admin.ConfigAppliedTrue)
 	}
 	a.proto.WriteSuccessResponseHeadersOnly(w)
 }
@@ -198,7 +198,7 @@ func (a *Handler) GetConfigKVHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	password := cred.SecretKey
-	econfigData, err := madmin.EncryptData(password, buf.Bytes())
+	econfigData, err := admin.EncryptData(password, buf.Bytes())
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
@@ -319,7 +319,7 @@ func (a *Handler) ListConfigHistoryKVHandler(w http.ResponseWriter, r *http.Requ
 	}
 
 	password := cred.SecretKey
-	econfigData, err := madmin.EncryptData(password, data)
+	econfigData, err := admin.EncryptData(password, data)
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
@@ -372,7 +372,7 @@ func (a *Handler) SetConfigHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	password := cred.SecretKey
-	kvBytes, err := madmin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
+	kvBytes, err := admin.DecryptData(password, io.LimitReader(r.Body, r.ContentLength))
 	if err != nil {
 		a.proto.Logger.LogIf(ctx, err, logger.Application)
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminConfigBadJSON), r.URL)
@@ -463,7 +463,7 @@ func (a *Handler) GetConfigHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	password := cred.SecretKey
-	econfigData, err := madmin.EncryptData(password, []byte(s.String()))
+	econfigData, err := admin.EncryptData(password, []byte(s.String()))
 	if err != nil {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return

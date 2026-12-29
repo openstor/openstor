@@ -22,13 +22,13 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
-// GetLocalServerProperty - returns madmin.ServerProperties for only the
+// GetLocalServerProperty - returns admin.ServerProperties for only the
 // local endpoints from given list of endpoints
-func (a *Handler) GetLocalServerProperty(endpointServerPools types.EndpointServerPools, r *http.Request) madmin.ServerProperties {
+func (a *Handler) GetLocalServerProperty(endpointServerPools types.EndpointServerPools, r *http.Request) admin.ServerProperties {
 	var localEndpoints types.Endpoints
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
@@ -43,16 +43,16 @@ func (a *Handler) GetLocalServerProperty(endpointServerPools types.EndpointServe
 			}
 			if endpoint.IsLocal {
 				// Only proceed for local endpoints
-				network[nodeName] = string(madmin.ItemOnline)
+				network[nodeName] = string(admin.ItemOnline)
 				localEndpoints = append(localEndpoints, endpoint)
 				continue
 			}
 			_, present := network[nodeName]
 			if !present {
 				if err := a.XLBridge.IsServerResolvable(endpoint, 2*time.Second); err == nil {
-					network[nodeName] = string(madmin.ItemOnline)
+					network[nodeName] = string(admin.ItemOnline)
 				} else {
-					network[nodeName] = string(madmin.ItemOffline)
+					network[nodeName] = string(admin.ItemOffline)
 					// log once the error
 					a.proto.Logger.LogOnceIf(context.Background(), err, nodeName)
 				}
@@ -60,8 +60,8 @@ func (a *Handler) GetLocalServerProperty(endpointServerPools types.EndpointServe
 		}
 	}
 
-	props := madmin.ServerProperties{
-		State:    string(madmin.ItemInitializing),
+	props := admin.ServerProperties{
+		State:    string(admin.ItemInitializing),
 		Endpoint: addr,
 		Uptime:   types.UTCNow().Unix() - a.BootTime.Unix(),
 		Version:  a.proto.Config.Version,
@@ -74,7 +74,7 @@ func (a *Handler) GetLocalServerProperty(endpointServerPools types.EndpointServe
 	if objLayer != nil {
 		// only need Disks information in server mode.
 		storageInfo, _ := objLayer.LocalStorageInfo(a.proto.Context)
-		props.State = string(madmin.ItemOnline)
+		props.State = string(admin.ItemOnline)
 		props.Disks = storageInfo.Disks
 	}
 

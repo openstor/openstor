@@ -13,10 +13,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/iam"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 const iamBindingCapability = "X-OpenStor-IAM-Bindings"
@@ -148,7 +148,7 @@ func (a *Handler) IAMCreate(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	data, err := madmin.DecryptData(credential.SecretKey, io.LimitReader(r.Body, 32*1024+1))
+	data, err := admin.DecryptData(credential.SecretKey, io.LimitReader(r.Body, 32*1024+1))
 	if err != nil || len(data) > 20*1024 {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminInvalidArgument), r.URL)
 		return
@@ -209,7 +209,7 @@ func (a *Handler) IAMUserSecret(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	data, err := madmin.DecryptData(credential.SecretKey, io.LimitReader(r.Body, 2048))
+	data, err := admin.DecryptData(credential.SecretKey, io.LimitReader(r.Body, 2048))
 	if err != nil || len(data) > 1024 {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.proto.APIErrorFor(s3api.ErrAdminInvalidArgument), r.URL)
 		return

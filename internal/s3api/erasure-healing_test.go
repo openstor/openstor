@@ -28,9 +28,9 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Tests both object and bucket healing.
@@ -83,7 +83,7 @@ func TestHealing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = er.HealObject(ctx, bucket, object, "", madmin.HealOpts{ScanMode: madmin.HealNormalScan})
+	_, err = er.HealObject(ctx, bucket, object, "", admin.HealOpts{ScanMode: admin.HealNormalScan})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestHealing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = er.HealObject(ctx, bucket, object, "", madmin.HealOpts{ScanMode: madmin.HealDeepScan})
+	_, err = er.HealObject(ctx, bucket, object, "", admin.HealOpts{ScanMode: admin.HealDeepScan})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestHealing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// This would create the bucket.
-	_, err = er.HealBucket(ctx, bucket, madmin.HealOpts{
+	_, err = er.HealBucket(ctx, bucket, admin.HealOpts{
 		DryRun: false,
 		Remove: false,
 	})
@@ -216,7 +216,7 @@ func TestHealObjectCorrupted(t *testing.T) {
 		t.Fatalf("Failed to delete a file - %v", err)
 	}
 
-	_, err = objLayer.HealObject(ctx, bucket, object, "", madmin.HealOpts{ScanMode: madmin.HealNormalScan})
+	_, err = objLayer.HealObject(ctx, bucket, object, "", admin.HealOpts{ScanMode: admin.HealNormalScan})
 	if err != nil {
 		t.Fatalf("Failed to heal object - %v", err)
 	}
@@ -241,7 +241,7 @@ func TestHealObjectCorrupted(t *testing.T) {
 		t.Errorf("Failure during creating part.1 - %v", err)
 	}
 
-	_, err = objLayer.HealObject(ctx, bucket, object, "", madmin.HealOpts{DryRun: false, Remove: true, ScanMode: madmin.HealDeepScan})
+	_, err = objLayer.HealObject(ctx, bucket, object, "", admin.HealOpts{DryRun: false, Remove: true, ScanMode: admin.HealDeepScan})
 	if err != nil {
 		t.Errorf("Expected nil but received %v", err)
 	}
@@ -267,7 +267,7 @@ func TestHealObjectCorrupted(t *testing.T) {
 		t.Errorf("Failure during creating part.1 - %v", err)
 	}
 
-	_, err = objLayer.HealObject(ctx, bucket, object, "", madmin.HealOpts{DryRun: false, Remove: true, ScanMode: madmin.HealDeepScan})
+	_, err = objLayer.HealObject(ctx, bucket, object, "", admin.HealOpts{DryRun: false, Remove: true, ScanMode: admin.HealDeepScan})
 	if err != nil {
 		t.Errorf("Expected nil but received %v", err)
 	}
@@ -289,7 +289,7 @@ func TestHealObjectCorrupted(t *testing.T) {
 	}
 
 	// Try healing now, expect to receive errFileNotFound.
-	_, err = objLayer.HealObject(ctx, bucket, object, "", madmin.HealOpts{DryRun: false, Remove: true, ScanMode: madmin.HealDeepScan})
+	_, err = objLayer.HealObject(ctx, bucket, object, "", admin.HealOpts{DryRun: false, Remove: true, ScanMode: admin.HealDeepScan})
 	if err != nil {
 		if _, ok := err.(types.ObjectNotFound); !ok {
 			t.Errorf("Expect %v but received %v", types.ObjectNotFound{Bucket: bucket, Object: object}, err)
@@ -369,7 +369,7 @@ func TestHealObjectErasure(t *testing.T) {
 		t.Fatalf("Failed to delete a file - %v", err)
 	}
 
-	_, err = obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{ScanMode: madmin.HealNormalScan})
+	_, err = obj.HealObject(ctx, bucket, object, "", admin.HealOpts{ScanMode: admin.HealNormalScan})
 	if err != nil {
 		t.Fatalf("Failed to heal object - %v", err)
 	}
@@ -390,7 +390,7 @@ func TestHealObjectErasure(t *testing.T) {
 	z.ServerPools[0].ErasureDisksMu.Unlock()
 
 	// Try healing now, expect to receive errDiskNotFound.
-	_, err = obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{ScanMode: madmin.HealDeepScan})
+	_, err = obj.HealObject(ctx, bucket, object, "", admin.HealOpts{ScanMode: admin.HealDeepScan})
 	// since majority of er.meta's are not available, object quorum can't be read properly and error will be errErasureReadQuorum
 	if _, ok := err.(types.InsufficientReadQuorum); !ok {
 		t.Errorf("Expected %v but received %v", types.InsufficientReadQuorum{}, err)
@@ -442,7 +442,7 @@ func TestHealEmptyDirectoryErasure(t *testing.T) {
 	}
 
 	// Heal the object
-	hr, err := obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{ScanMode: madmin.HealNormalScan})
+	hr, err := obj.HealObject(ctx, bucket, object, "", admin.HealOpts{ScanMode: admin.HealNormalScan})
 	if err != nil {
 		t.Fatalf("Failed to heal object - %v", err)
 	}
@@ -454,26 +454,26 @@ func TestHealEmptyDirectoryErasure(t *testing.T) {
 	}
 
 	// Check the state of the object in the first disk (should be missing)
-	if hr.Before.Drives[0].State != madmin.DriveStateMissing {
+	if hr.Before.Drives[0].State != admin.DriveStateMissing {
 		t.Fatalf("Unexpected drive state: %v", hr.Before.Drives[0].State)
 	}
 
 	// Check the state of all other disks (should be ok)
 	for i, h := range append(hr.Before.Drives[1:], hr.After.Drives...) {
-		if h.State != madmin.DriveStateOk {
+		if h.State != admin.DriveStateOk {
 			t.Fatalf("Unexpected drive state (%d): %v", i+1, h.State)
 		}
 	}
 
 	// Heal the same object again
-	hr, err = obj.HealObject(ctx, bucket, object, "", madmin.HealOpts{ScanMode: madmin.HealNormalScan})
+	hr, err = obj.HealObject(ctx, bucket, object, "", admin.HealOpts{ScanMode: admin.HealNormalScan})
 	if err != nil {
 		t.Fatalf("Failed to heal object - %v", err)
 	}
 
 	// Check that Before & After states are all okay
 	for i, h := range append(hr.Before.Drives, hr.After.Drives...) {
-		if h.State != madmin.DriveStateOk {
+		if h.State != admin.DriveStateOk {
 			t.Fatalf("Unexpected drive state (%d): %v", i+1, h.State)
 		}
 	}

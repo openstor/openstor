@@ -49,7 +49,6 @@ import (
 	"github.com/openstor/openstor/internal/rest"
 	http "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
 	"github.com/tinylib/msgp/msgp"
 )
@@ -126,7 +125,7 @@ func (client *PeerRESTClient) GetLocks() (lockMap map[string][]storagelock.LockR
 }
 
 // ServerInfo - fetch server information for a remote node.
-func (client *PeerRESTClient) ServerInfo() (info madmin.ServerProperties, err error) {
+func (client *PeerRESTClient) ServerInfo() (info admin.ServerProperties, err error) {
 	respBody, err := client.call(PeerRESTMethodServerInfo, nil, nil, -1)
 	if err != nil {
 		return
@@ -640,14 +639,14 @@ func (client *PeerRESTClient) SignalService(sig int) error {
 	return nil
 }
 
-func (client *PeerRESTClient) BackgroundHealStatus() (madmin.BgHealState, error) {
+func (client *PeerRESTClient) BackgroundHealStatus() (admin.BgHealState, error) {
 	respBody, err := client.call(PeerRESTMethodBackgroundHealStatus, nil, nil, -1)
 	if err != nil {
-		return madmin.BgHealState{}, err
+		return admin.BgHealState{}, err
 	}
 	defer http.DrainBody(respBody)
 
-	state := madmin.BgHealState{}
+	state := admin.BgHealState{}
 	err = gob.NewDecoder(respBody).Decode(&state)
 	return state, err
 }
@@ -701,7 +700,7 @@ func (client *PeerRESTClient) UpdateMetacacheListing(ctx context.Context, m meta
 
 }
 
-func (client *PeerRESTClient) doTrace(traceCh chan interface{}, doneCh <-chan struct{}, traceOpts madmin.ServiceTraceOpts) {
+func (client *PeerRESTClient) doTrace(traceCh chan interface{}, doneCh <-chan struct{}, traceOpts admin.ServiceTraceOpts) {
 	values := make(url.Values)
 	values.Set(PeerRESTTraceErr, strconv.FormatBool(traceOpts.OnlyErrors))
 	values.Set(PeerRESTTraceS3, strconv.FormatBool(traceOpts.S3))
@@ -802,7 +801,7 @@ func (client *PeerRESTClient) Listen(listenCh chan interface{}, doneCh <-chan st
 }
 
 // Trace - send http trace request to peer nodes
-func (client *PeerRESTClient) Trace(traceCh chan interface{}, doneCh <-chan struct{}, traceOpts madmin.ServiceTraceOpts) {
+func (client *PeerRESTClient) Trace(traceCh chan interface{}, doneCh <-chan struct{}, traceOpts admin.ServiceTraceOpts) {
 	go func() {
 		for {
 			client.doTrace(traceCh, doneCh, traceOpts)
@@ -836,7 +835,7 @@ func (client *PeerRESTClient) ConsoleLog(logCh chan interface{}, doneCh <-chan s
 				}()
 
 				for {
-					var log madmin.LogInfo
+					var log admin.LogInfo
 					if err = dec.Decode(&log); err != nil {
 						break
 					}

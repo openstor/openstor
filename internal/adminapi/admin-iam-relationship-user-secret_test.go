@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestConsoleIAMRelationshipUserSecretSignedHandler(t *testing.T) {
@@ -37,11 +37,11 @@ func TestConsoleIAMRelationshipUserSecretSignedHandler(t *testing.T) {
 		t.Fatalf("secret route absent or bypassed validation: %d", smoke.Code)
 	}
 
-	serverState.iam.CreateUser("secret-router-target", madmin.UserInfo{SecretKey: "router-original-secret", Status: madmin.AccountDisabled})
+	serverState.iam.CreateUser("secret-router-target", admin.UserInfo{SecretKey: "router-original-secret", Status: admin.AccountDisabled})
 	binding, _ := serverState.iam.NativeBindings("user", "secret-router-target")
 	relation, _ := serverState.iam.NativeRelationships("user", "secret-router-target", time.Now())
 	path := adminPathPrefix + adminAPIVersionPrefix + "/iam-relationship-user-secret?" + url.Values{"kind": {"user"}, "target": {"secret-router-target"}}.Encode()
-	encrypted, err := madmin.EncryptData(serverState.activeCred.SecretKey, []byte(`{"newSecretKey":"router-new-secret"}`))
+	encrypted, err := admin.EncryptData(serverState.activeCred.SecretKey, []byte(`{"newSecretKey":"router-new-secret"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

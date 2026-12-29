@@ -11,13 +11,13 @@ import (
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"net/http"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/storage/fs"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/event"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func (rt *App) newBucketSys() (*bucketpkg.Sys, error) {
@@ -86,7 +86,7 @@ func (rt *App) newBucketSys() (*bucketpkg.Sys, error) {
 				return fmt.Errorf("replication metadata update is unsupported for object layer %T", api)
 			}
 		},
-		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (madmin.DataUsageInfo, error) {
+		LoadDataUsage: func(ctx context.Context, api types.ObjectLayer) (admin.DataUsageInfo, error) {
 			return rt.cmdXLRuntime().LoadDataUsageFromBackend(ctx, api)
 		},
 		NewRemoteTargetHTTPTransport: func() http.RoundTripper { return rt.NewRemoteTargetHTTPTransport() },

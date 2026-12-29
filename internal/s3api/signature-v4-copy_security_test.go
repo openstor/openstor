@@ -21,12 +21,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	s3signer "github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 // Use the full production Fiber routing table and real FS/erasure storage:
@@ -156,7 +156,7 @@ func testAPISignedHeaderCopyIsolation(obj types.ObjectLayer, instanceType, bucke
 	serverState.iam.InitStore(obj)
 	const user = "upload-only-user"
 	const password = "upload-only-secret"
-	if err := serverState.iam.CreateUser(user, madmin.UserInfo{SecretKey: password, Status: madmin.AccountEnabled}); err != nil {
+	if err := serverState.iam.CreateUser(user, admin.UserInfo{SecretKey: password, Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	var uploadPolicy iampolicy.Policy

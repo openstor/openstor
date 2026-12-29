@@ -20,8 +20,8 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
-	"github.com/openstor/openstor/pkg/madmin"
 )
 
 func TestDecryptData(t *testing.T) {
@@ -36,12 +36,12 @@ func TestDecryptData(t *testing.T) {
 	}
 
 	data := []byte(`config data`)
-	edata1, err := madmin.EncryptData(cred1.String(), data)
+	edata1, err := admin.EncryptData(cred1.String(), data)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	edata2, err := madmin.EncryptData(cred2.String(), data)
+	edata2, err := admin.EncryptData(cred2.String(), data)
 	if err != nil {
 		t.Fatal(err)
 	}
