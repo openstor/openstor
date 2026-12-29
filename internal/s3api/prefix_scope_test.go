@@ -2,6 +2,7 @@ package s3api
 
 import (
 	"context"
+	"github.com/openstor/openstor/internal/policyeval"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,11 +11,11 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -56,7 +57,7 @@ func TestPrefixConditionValuesUseEffectiveQueryParameter(t *testing.T) {
 			if len(conditionValues[condition.S3Prefix.Name()]) > 1 {
 				t.Fatalf("duplicate prefix values reached policy evaluation: %v", conditionValues)
 			}
-			policyAllowed := condition.NewFunctions(allowed).Evaluate(conditionValues)
+			policyAllowed := policyeval.Evaluate(condition.NewFunctions(allowed), conditionValues)
 			if policyAllowed != test.wantPolicy {
 				t.Fatalf("policy allowed=%v, want %v; values=%q", policyAllowed, test.wantPolicy, conditionValues[condition.S3Prefix.Name()])
 			}

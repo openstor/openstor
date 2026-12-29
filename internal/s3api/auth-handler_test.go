@@ -26,9 +26,9 @@ import (
 	"testing"
 	"time"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // Test get request auth type.

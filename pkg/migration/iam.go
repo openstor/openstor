@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"time"
 
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 )
 
 // IAMFormatV1 is the target IAM format.json document.

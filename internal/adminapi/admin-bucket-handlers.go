@@ -23,8 +23,8 @@ import (
 	"io"
 	"net/http"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 

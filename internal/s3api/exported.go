@@ -13,12 +13,12 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
 	xjwt "github.com/openstor/openstor/internal/jwt"
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/internal/storage/types"
 	policy "github.com/openstor/openstor/pkg/bucket/policy"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/valyala/fasthttp"
 )

@@ -2,6 +2,7 @@ package s3api
 
 import (
 	"context"
+	"github.com/openstor/openstor/internal/policyeval"
 	"io"
 	"net"
 	stdhttp "net/http"
@@ -10,11 +11,11 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -40,7 +41,7 @@ func TestConditionValuesUseAuthoritativeSources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if condition.NewFunctions(fn).Evaluate(values) {
+		if policyeval.Evaluate(condition.NewFunctions(fn), values) {
 			t.Fatal("spoofed Sourceip header satisfied aws:SourceIp")
 		}
 	})
@@ -57,7 +58,7 @@ func TestConditionValuesUseAuthoritativeSources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if condition.NewFunctions(fn).Evaluate(values) {
+		if policyeval.Evaluate(condition.NewFunctions(fn), values) {
 			t.Fatal("Groups header satisfied jwt:groups")
 		}
 	})
@@ -70,7 +71,7 @@ func TestConditionValuesUseAuthoritativeSources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !condition.NewFunctions(fn).Evaluate(values) {
+		if !policyeval.Evaluate(condition.NewFunctions(fn), values) {
 			t.Fatalf("jwt:groups not populated from claim: %v", values)
 		}
 	})
@@ -100,7 +101,7 @@ func TestConditionValuesUseAuthoritativeSources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !condition.NewFunctions(fn).Evaluate(values) {
+		if !policyeval.Evaluate(condition.NewFunctions(fn), values) {
 			t.Fatalf("x-amz-copy-source condition missing: %v", values)
 		}
 	})
@@ -119,10 +120,10 @@ func TestConditionValuesUseAuthoritativeSources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !condition.NewFunctions(refererFn).Evaluate(values) {
+		if !policyeval.Evaluate(condition.NewFunctions(refererFn), values) {
 			t.Fatalf("aws:Referer condition missing: %v", values)
 		}
-		if !condition.NewFunctions(userAgentFn).Evaluate(values) {
+		if !policyeval.Evaluate(condition.NewFunctions(userAgentFn), values) {
 			t.Fatalf("aws:UserAgent condition missing: %v", values)
 		}
 	})

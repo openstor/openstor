@@ -28,11 +28,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/openstor/openstor-sdk/v8/pkg/encrypt"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 

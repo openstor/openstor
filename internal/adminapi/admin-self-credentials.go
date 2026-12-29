@@ -8,14 +8,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -40,8 +41,8 @@ func (a *Handler) selfCredentialsKind(cred auth.Credentials, owner bool) string 
 	}
 }
 
-func (a *Handler) selfSecretArgs(r *http.Request, cred auth.Credentials, claims map[string]interface{}) iampolicy.Args {
-	return iampolicy.Args{
+func (a *Handler) selfSecretArgs(r *http.Request, cred auth.Credentials, claims map[string]interface{}) authz.Args {
+	return authz.Args{
 		AccountName: cred.AccessKey, Groups: cred.Groups, Action: iampolicy.CreateUserAdminAction,
 		ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims), Claims: claims, DenyOnly: true,
 	}

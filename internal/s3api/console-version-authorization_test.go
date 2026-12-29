@@ -13,10 +13,10 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/policy"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 func versionAuthorizationRequest(t *testing.T, method, rawQuery, signature string, user auth.Credentials, headers map[string]string) *http.Request {

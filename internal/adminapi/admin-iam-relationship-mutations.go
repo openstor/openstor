@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 const iamImpactCondition = "X-OpenStor-IAM-Impact-If-Match"

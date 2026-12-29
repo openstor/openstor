@@ -23,6 +23,7 @@ import (
 	"encoding/xml"
 	"errors"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"io"
 	"net/http"
@@ -30,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
@@ -38,7 +40,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/handlers"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 const (
@@ -222,7 +223,7 @@ func (api *Handler) ListBucketsHandler(w http.ResponseWriter, r *http.Request) {
 		// Use the following trick to filter in place
 		// https://github.com/golang/go/wiki/SliceTricks#filter-in-place
 		for _, bucketInfo := range bucketsInfo {
-			if api.IAM.IsAllowed(iampolicy.Args{
+			if api.IAM.IsAllowed(authz.Args{
 				AccountName:     cred.AccessKey,
 				Groups:          cred.Groups,
 				Action:          iampolicy.ListBucketAction,

@@ -20,10 +20,10 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/pkg/bucket/policy"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 func TestPolicySysIsAllowed(t *testing.T) {

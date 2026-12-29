@@ -23,11 +23,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/handlers"
 )

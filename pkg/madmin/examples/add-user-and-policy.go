@@ -25,9 +25,9 @@ import (
 	"context"
 	"log"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor/pkg/bucket/policy"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 

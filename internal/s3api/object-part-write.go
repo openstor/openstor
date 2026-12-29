@@ -10,13 +10,13 @@ import (
 	"strings"
 
 	"github.com/openstor/openstor-kits/sio"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/etag"
 	"github.com/openstor/openstor/pkg/fips"
 	"github.com/openstor/openstor/pkg/hash"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 type putObjectPartRequest struct {

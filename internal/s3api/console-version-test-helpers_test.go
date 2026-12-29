@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 func setConsoleVersionPolicy(t *testing.T, user auth.Credentials, name, document string) {

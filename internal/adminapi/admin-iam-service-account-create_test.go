@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/valyala/fasthttp"
 )

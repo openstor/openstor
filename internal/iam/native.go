@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/dustin/go-humanize"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"io"
 	"sort"
 	"strings"
@@ -24,10 +25,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/storage/types"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 var ErrBindingConflict = errors.New("IAM bindings changed")
@@ -285,7 +286,7 @@ func (sys *Sys) RotateNativeIAMSecret(target, secret string, guards ...MutationG
 // snapshot here, so this version rejects them rather than borrowing a parent.
 type MutationGuard struct {
 	Credential auth.Credentials
-	Args       iampolicy.Args
+	Args       authz.Args
 }
 
 func (sys *Sys) checkMutationGuardsLocked(guards []MutationGuard) error {
@@ -321,7 +322,7 @@ func (sys *Sys) checkMutationGuardsLocked(guards []MutationGuard) error {
 				combined.Statements = append(combined.Statements, policy.Statements...)
 			}
 		}
-		if !combined.IsAllowed(guard.Args) {
+		if !authz.IsAllowed(combined, guard.Args) {
 			return types.ErrIAMActionNotAllowed
 		}
 	}
@@ -1143,7 +1144,7 @@ func DecodeRelationshipServiceBody(data []byte) (RelationshipServiceRequest, err
 	return result, nil
 }
 
-func (sys *Sys) nativePolicyAllowsLocked(args iampolicy.Args) bool {
+func (sys *Sys) nativePolicyAllowsLocked(args authz.Args) bool {
 	if args.AccountName == sys.rootCreds.AccessKey {
 		return sys.rootCreds.IsValid()
 	}
@@ -1163,7 +1164,7 @@ func (sys *Sys) nativePolicyAllowsLocked(args iampolicy.Args) bool {
 	}
 	args.IsOwner = false
 	args.DenyOnly = false
-	return combined.IsAllowed(args)
+	return authz.IsAllowed(combined, args)
 }
 
 func (sys *Sys) serviceInfoFromCredential(credential auth.Credentials) (RelationshipServiceInfo, error) {
@@ -1415,7 +1416,7 @@ func (sys *Sys) CaptureNativeServiceCreation(actor auth.Credentials) (ServiceCre
 	defer sys.store.runlock()
 	proof := ServiceCreationProof{epoch: sys.nativeIdentityEpoch, actor: actor}
 	// Authentication is fresh here; authorization is repeated after decoding.
-	guard := MutationGuard{Credential: actor, Args: iampolicy.Args{AccountName: actor.AccessKey, DenyOnly: true}}
+	guard := MutationGuard{Credential: actor, Args: authz.Args{AccountName: actor.AccessKey, DenyOnly: true}}
 	if err := sys.checkMutationGuardsLocked([]MutationGuard{guard}); err != nil {
 		return proof, err
 	}
@@ -1434,7 +1435,7 @@ func (sys *Sys) CaptureNativeServiceParent(proof ServiceCreationProof, parent st
 	return proof, nil
 }
 
-func (sys *Sys) CreateNativeServiceAccount(ctx context.Context, proof ServiceCreationProof, groups []string, opts NewServiceAccountOpts, guard MutationGuard, callerArgs iampolicy.Args) (auth.Credentials, error) {
+func (sys *Sys) CreateNativeServiceAccount(ctx context.Context, proof ServiceCreationProof, groups []string, opts NewServiceAccountOpts, guard MutationGuard, callerArgs authz.Args) (auth.Credentials, error) {
 	var policyBuf []byte
 	if opts.SessionPolicy != nil {
 		if err := opts.SessionPolicy.Validate(); err != nil {
@@ -1515,7 +1516,7 @@ func DecodeSelfCredentialSecret(data []byte) (string, error) {
 
 // RotateSelfSecret compares the authenticated secret under the same lock that
 // protects disable/delete and persistence. Only the secret field is replaced.
-func (sys *Sys) RotateSelfSecret(ctx context.Context, accessKey, expected, secret string, args iampolicy.Args) error {
+func (sys *Sys) RotateSelfSecret(ctx context.Context, accessKey, expected, secret string, args authz.Args) error {
 	if !sys.Initialized() {
 		return types.ErrServerNotInitialized
 	}
@@ -1569,7 +1570,7 @@ func (sys *Sys) RotateSelfSecret(ctx context.Context, accessKey, expected, secre
 
 // Caller holds sys.store's write lock. Calling IsAllowed here would recursively
 // acquire that lock; use its regular-user native policy evaluation directly.
-func (sys *Sys) selfSecretAllowedLocked(args iampolicy.Args) bool {
+func (sys *Sys) selfSecretAllowedLocked(args authz.Args) bool {
 	policies, err := sys.policyDBGet(args.AccountName, false)
 	if err != nil {
 		return false
@@ -1587,7 +1588,7 @@ func (sys *Sys) selfSecretAllowedLocked(args iampolicy.Args) bool {
 			combined.Statements = append(combined.Statements, p.Statements...)
 		}
 	}
-	return len(combined.Statements) != 0 && combined.IsAllowed(args)
+	return len(combined.Statements) != 0 && authz.IsAllowed(combined, args)
 }
 
 func (sys *Sys) selfCredentialsRotationSupported() bool {
@@ -1604,7 +1605,7 @@ func (sys *Sys) SelfCredentialsRotationSupported() bool {
 }
 
 // NewMutationGuard builds an authorization recheck guard.
-func NewMutationGuard(credential auth.Credentials, args iampolicy.Args) MutationGuard {
+func NewMutationGuard(credential auth.Credentials, args authz.Args) MutationGuard {
 	return MutationGuard{Credential: credential, Args: args}
 }
 

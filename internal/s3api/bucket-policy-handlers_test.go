@@ -27,9 +27,9 @@ import (
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/bucket/policy"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 func getAnonReadOnlyBucketPolicy(bucketName string) *policy.Policy {

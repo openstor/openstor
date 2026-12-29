@@ -23,6 +23,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"io"
 	"mime"
 	"net/http"
@@ -32,6 +33,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/logger"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
@@ -39,7 +41,6 @@ import (
 	"github.com/openstor/openstor/pkg/bucket/replication"
 	"github.com/openstor/openstor/pkg/etag"
 	"github.com/openstor/openstor/pkg/hash"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // Verify if request has JWT.
@@ -184,7 +185,7 @@ func (s3 *Handler) checkAdminRequestAuth(ctx context.Context, r *http.Request, a
 	if s3Err != ErrNone {
 		return cred, s3Err
 	}
-	if s3.IAM.IsAllowed(iampolicy.Args{
+	if s3.IAM.IsAllowed(authz.Args{
 		AccountName:     cred.AccessKey,
 		Groups:          cred.Groups,
 		Action:          iampolicy.Action(action),
@@ -348,7 +349,7 @@ func (s3 *Handler) checkRequestAuthTypeCredential(ctx context.Context, r *http.R
 		return cred, owner, ErrAccessDenied
 	}
 
-	if s3.IAM.IsAllowed(iampolicy.Args{
+	if s3.IAM.IsAllowed(authz.Args{
 		AccountName:     cred.AccessKey,
 		Groups:          cred.Groups,
 		Action:          iampolicy.Action(action),
@@ -658,7 +659,7 @@ func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays 
 	}
 	bypassAllowed := false
 	if bypassRequired {
-		bypassAllowed = s3.IAM.IsAllowed(iampolicy.Args{
+		bypassAllowed = s3.IAM.IsAllowed(authz.Args{
 			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.BypassGovernanceRetentionAction,
@@ -669,7 +670,7 @@ func (s3 *Handler) isPutRetentionAllowed(bucketName, objectName string, retDays 
 			Claims:          claims,
 		})
 	}
-	if s3.IAM.IsAllowed(iampolicy.Args{
+	if s3.IAM.IsAllowed(authz.Args{
 		AccountName:     cred.AccessKey,
 		Groups:          cred.Groups,
 		Action:          iampolicy.PutObjectRetentionAction,
@@ -765,7 +766,7 @@ func (s3 *Handler) isPutActionAllowed(ctx context.Context, atype authType, bucke
 		return ErrAccessDenied
 	}
 
-	if s3.IAM.IsAllowed(iampolicy.Args{
+	if s3.IAM.IsAllowed(authz.Args{
 		AccountName:     cred.AccessKey,
 		Groups:          cred.Groups,
 		Action:          action,

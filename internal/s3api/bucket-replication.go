@@ -21,7 +21,7 @@ import (
 	"context"
 	"net/http"
 
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 )
 
 // mustReplicate returns 2 booleans - true if object meets replication criteria and true if replication is to be done in

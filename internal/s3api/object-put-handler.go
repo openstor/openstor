@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/tags"
 	"github.com/openstor/openstor/internal/config/storageclass"
 	"github.com/openstor/openstor/internal/crypto"
@@ -20,7 +21,6 @@ import (
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/handlers"
 	"github.com/openstor/openstor/pkg/hash"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 type putObjectState struct {

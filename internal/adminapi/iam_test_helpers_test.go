@@ -9,10 +9,10 @@ import (
 	"unsafe"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/logger"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 func newTestIAMSystem() *iam.Sys {

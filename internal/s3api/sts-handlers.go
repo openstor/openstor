@@ -22,15 +22,16 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"net/http"
 	"strings"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/config/identity/openid"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 const (
@@ -270,7 +271,7 @@ func (sts *Handler) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Request) {
 	// be set and configured on your identity provider as part of
 	// JWT custom claims.
 	var policyName string
-	policySet, ok := iampolicy.GetPoliciesFromClaims(m, sts.iamPolicyClaimNameOpenID())
+	policySet, ok := authz.GetPoliciesFromClaims(m, sts.iamPolicyClaimNameOpenID())
 	if ok {
 		policyName = sts.IAM.CurrentPolicies(strings.Join(policySet.ToSlice(), ","))
 	}

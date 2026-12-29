@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"github.com/openstor/openstor/internal/s3api"
 	"io"
 	"net/http"
@@ -13,8 +14,8 @@ import (
 	"strings"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/iam"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -231,5 +232,5 @@ func (a *Handler) IAMUserSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Handler) newIAMMutationGuard(r *http.Request, credential auth.Credentials, action iampolicy.AdminAction) iam.MutationGuard {
-	return iam.NewMutationGuard(credential, iampolicy.Args{AccountName: credential.AccessKey, Action: iampolicy.Action(action), ConditionValues: a.proto.GetConditionValues(r, "", credential.AccessKey, nil)})
+	return iam.NewMutationGuard(credential, authz.Args{AccountName: credential.AccessKey, Action: iampolicy.Action(action), ConditionValues: a.proto.GetConditionValues(r, "", credential.AccessKey, nil)})
 }

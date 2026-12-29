@@ -6,9 +6,9 @@ import (
 	"context"
 	"net/http"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // This capability is separate from conditional PUT and multipart completion.

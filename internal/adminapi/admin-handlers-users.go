@@ -21,15 +21,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"github.com/openstor/openstor/internal/s3api"
 	"io"
 	"net/http"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -153,7 +154,7 @@ func (a *Handler) GetUserInfo(w http.ResponseWriter, r *http.Request) {
 
 	implicitPerm := name == accessKey
 	if !implicitPerm {
-		if !a.proto.IAM.IsAllowed(iampolicy.Args{
+		if !a.proto.IAM.IsAllowed(authz.Args{
 			AccountName:     accessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.GetUserAdminAction,
@@ -390,7 +391,7 @@ func (a *Handler) AddUser(w http.ResponseWriter, r *http.Request) {
 		if parentUser == "" {
 			parentUser = cred.AccessKey
 		}
-		if !a.proto.IAM.IsAllowed(iampolicy.Args{
+		if !a.proto.IAM.IsAllowed(authz.Args{
 			AccountName:     parentUser,
 			Groups:          cred.Groups,
 			Action:          iampolicy.CreateUserAdminAction,
@@ -403,7 +404,7 @@ func (a *Handler) AddUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if implicitPerm && !a.proto.IAM.IsAllowed(iampolicy.Args{
+	if implicitPerm && !a.proto.IAM.IsAllowed(authz.Args{
 		AccountName:     accessKey,
 		Groups:          cred.Groups,
 		Action:          iampolicy.CreateUserAdminAction,
@@ -571,7 +572,7 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 	// policy mint a brand new, less-restricted service account for its parent
 	// user and thereby escalate to the parent's full privileges.
 	ownAccountOp := targetUser == "" || targetUser == cred.AccessKey
-	if !a.proto.IAM.IsAllowed(iampolicy.Args{
+	if !a.proto.IAM.IsAllowed(authz.Args{
 		AccountName:     cred.AccessKey,
 		Action:          iampolicy.CreateServiceAccountAdminAction,
 		ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
@@ -590,7 +591,7 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 	// service account whose embedded policy elevates back to the parent's
 	// full privileges.
 	if createReq.Policy != nil {
-		callerArgs := iampolicy.Args{
+		callerArgs := authz.Args{
 			AccountName:     cred.AccessKey,
 			ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
 			IsOwner:         owner,
@@ -616,7 +617,7 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 	if lockedNative {
 		proof, err = a.proto.IAM.CaptureNativeServiceParent(proof, targetUser)
 		if err == nil {
-			args := iampolicy.Args{AccountName: cred.AccessKey, Action: iampolicy.CreateServiceAccountAdminAction, ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims), IsOwner: owner, Claims: claims, DenyOnly: ownAccountOp}
+			args := authz.Args{AccountName: cred.AccessKey, Action: iampolicy.CreateServiceAccountAdminAction, ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims), IsOwner: owner, Claims: claims, DenyOnly: ownAccountOp}
 			newCred, err = a.proto.IAM.CreateNativeServiceAccount(ctx, proof, targetGroups, opts, iam.NewMutationGuard(cred, args), args)
 		}
 	} else {
@@ -716,7 +717,7 @@ func (a *Handler) UpdateServiceAccount(w http.ResponseWriter, r *http.Request) {
 	// full permissions and thereby escalate. Self-editing was removed upstream
 	// pending a redesign; users can still delete and re-create their keys.
 	// Matches upstream fix minio/minio#18928.
-	if !a.proto.IAM.IsAllowed(iampolicy.Args{
+	if !a.proto.IAM.IsAllowed(authz.Args{
 		AccountName:     cred.AccessKey,
 		Action:          iampolicy.UpdateServiceAccountAdminAction,
 		ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
@@ -744,7 +745,7 @@ func (a *Handler) UpdateServiceAccount(w http.ResponseWriter, r *http.Request) {
 	// AddServiceAccount check - a sub-policy update must not raise the
 	// resulting credential above the caller's own effective permissions.
 	if updateReq.NewPolicy != nil {
-		callerArgs := iampolicy.Args{
+		callerArgs := authz.Args{
 			AccountName:     cred.AccessKey,
 			ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
 			IsOwner:         owner,
@@ -812,7 +813,7 @@ func (a *Handler) InfoServiceAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.proto.IAM.IsAllowed(iampolicy.Args{
+	if !a.proto.IAM.IsAllowed(authz.Args{
 		AccountName:     cred.AccessKey,
 		Action:          iampolicy.ListServiceAccountsAdminAction,
 		ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
@@ -903,7 +904,7 @@ func (a *Handler) ListServiceAccounts(w http.ResponseWriter, r *http.Request) {
 
 	user := r.URL.Query().Get("user")
 	if user != "" {
-		if !a.proto.IAM.IsAllowed(iampolicy.Args{
+		if !a.proto.IAM.IsAllowed(authz.Args{
 			AccountName:     cred.AccessKey,
 			Action:          iampolicy.ListServiceAccountsAdminAction,
 			ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
@@ -989,7 +990,7 @@ func (a *Handler) DeleteServiceAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	adminPrivilege := a.proto.IAM.IsAllowed(iampolicy.Args{
+	adminPrivilege := a.proto.IAM.IsAllowed(authz.Args{
 		AccountName:     cred.AccessKey,
 		Action:          iampolicy.RemoveServiceAccountAdminAction,
 		ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
@@ -1048,7 +1049,7 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 	isAllowedAccess := func(bucketName string) (rd, wr bool) {
 		// Use the following trick to filter in place
 		// https://github.com/golang/go/wiki/SliceTricks#filter-in-place
-		if a.proto.IAM.IsAllowed(iampolicy.Args{
+		if a.proto.IAM.IsAllowed(authz.Args{
 			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.ListBucketAction,
@@ -1061,7 +1062,7 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 			rd = true
 		}
 
-		if a.proto.IAM.IsAllowed(iampolicy.Args{
+		if a.proto.IAM.IsAllowed(authz.Args{
 			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.PutObjectAction,

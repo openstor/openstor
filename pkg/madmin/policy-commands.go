@@ -24,7 +24,7 @@ import (
 	"net/http"
 	"net/url"
 
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 )
 
 // InfoCannedPolicy - expand canned policy into JSON structure.

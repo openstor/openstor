@@ -3,11 +3,12 @@ package iam
 
 import (
 	"encoding/json"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"testing"
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 )
 
 func TestSTSNativeParentCurrentAuthority(t *testing.T) {
@@ -21,7 +22,7 @@ func TestSTSNativeParentCurrentAuthority(t *testing.T) {
 	sys.iamPolicyDocsMap["current"] = iampolicy.ReadOnly
 	sys.iamUserPolicyMap[child.AccessKey] = NewMappedPolicy("issued")
 	sys.iamUserPolicyMap[parent.AccessKey] = NewMappedPolicy("current")
-	args := iampolicy.Args{AccountName: child.AccessKey, Action: iampolicy.GetObjectAction, BucketName: "native-bucket", ObjectName: "plain.txt", Claims: map[string]interface{}{sys.claimNameOpenID(): "issued"}}
+	args := authz.Args{AccountName: child.AccessKey, Action: iampolicy.GetObjectAction, BucketName: "native-bucket", ObjectName: "plain.txt", Claims: map[string]interface{}{sys.claimNameOpenID(): "issued"}}
 	check := func(want bool) {
 		t.Helper()
 		if got := sys.IsAllowedSTS(args, parent.AccessKey); got != want {

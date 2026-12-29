@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 	"github.com/openstor/openstor/pkg/event"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 func TestModernActionsDeleteMultipleVersionAuthorization(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/openstor/openstor/internal/iam"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -16,10 +17,10 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -205,7 +206,7 @@ func TestSelfCredentialsIdentityClasses(t *testing.T) {
 	testIAMStoreLock(serverState.iam)
 	waitCtx, waitCancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	start := time.Now()
-	err := serverState.iam.RotateSelfSecret(waitCtx, user.AccessKey, user.SecretKey, "while-locked-secret", iampolicy.Args{})
+	err := serverState.iam.RotateSelfSecret(waitCtx, user.AccessKey, user.SecretKey, "while-locked-secret", authz.Args{})
 	waitCancel()
 	testIAMStoreUnlock(serverState.iam)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > time.Second {
@@ -215,12 +216,12 @@ func TestSelfCredentialsIdentityClasses(t *testing.T) {
 
 func TestSelfCredentialsRevocationAndUnsupportedTopology(t *testing.T) {
 	user := selfCredentialsFixture(t)
-	if !serverState.iam.IsAllowed(iampolicy.Args{AccountName: user.AccessKey, Action: iampolicy.CreateUserAdminAction, DenyOnly: true}) {
+	if !serverState.iam.IsAllowed(authz.Args{AccountName: user.AccessKey, Action: iampolicy.CreateUserAdminAction, DenyOnly: true}) {
 		t.Fatal("fixture self permission missing")
 	}
 	testIAMPolicyDocs(serverState.iam)["revoked"] = *parseTestPolicy(t, `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["admin:CreateUser"]}]}`)
 	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("revoked")
-	if err := serverState.iam.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "revocation-new-secret", iampolicy.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
+	if err := serverState.iam.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "revocation-new-secret", authz.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("revoked policy mutation=%v", err)
 	}
 	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("self-readonly")
@@ -239,7 +240,7 @@ func TestSelfCredentialsRevocationAndUnsupportedTopology(t *testing.T) {
 		if rec.Code != 403 {
 			t.Fatalf("%s PUT=%d", topology, rec.Code)
 		}
-		if err := serverState.iam.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "topology-new-secret", iampolicy.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
+		if err := serverState.iam.RotateSelfSecret(context.Background(), user.AccessKey, user.SecretKey, "topology-new-secret", authz.Args{}); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatalf("%s IAM mutation=%v", topology, err)
 		}
 	}

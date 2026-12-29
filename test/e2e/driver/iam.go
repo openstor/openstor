@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"os"
 
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 

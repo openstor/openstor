@@ -13,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	openstorgopolicy "github.com/openstor/openstor-sdk/v8/pkg/policy"
 	"github.com/openstor/openstor/internal/config/compress"
 	"github.com/openstor/openstor/internal/crypto"
@@ -21,7 +22,6 @@ import (
 	bucketsse "github.com/openstor/openstor/pkg/bucket/encryption"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/bucket/policy"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/valyala/fasthttp"
 )

@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"math/rand"
 	"strings"
 	"sync"
@@ -35,10 +36,9 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	serverauth "github.com/openstor/openstor/pkg/auth"
-	"github.com/openstor/openstor/pkg/bucket/policy"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
@@ -983,19 +983,19 @@ func (sys *Sys) SetUserStatus(accessKey string, status madmin.AccountStatus) err
 // admin actions are checked with an empty bucket/object (admin actions ignore
 // resource matching), all other actions are checked against every concrete
 // or wildcard resource declared in the statement.
-func (sys *Sys) ValidateSubPolicyEscalation(callerArgs iampolicy.Args, subPolicy *iampolicy.Policy) error {
+func (sys *Sys) ValidateSubPolicyEscalation(callerArgs authz.Args, subPolicy *iampolicy.Policy) error {
 	return validateSubPolicyEscalationWith(callerArgs, subPolicy, sys.IsAllowed)
 }
 
 // validateSubPolicyEscalationWith is the testable core of
 // validateSubPolicyEscalation: it accepts the IsAllowed predicate as a
 // dependency so unit tests can drive it without standing up a real Sys.
-func validateSubPolicyEscalationWith(callerArgs iampolicy.Args, subPolicy *iampolicy.Policy, isAllowed func(iampolicy.Args) bool) error {
+func validateSubPolicyEscalationWith(callerArgs authz.Args, subPolicy *iampolicy.Policy, isAllowed func(authz.Args) bool) error {
 	if subPolicy == nil {
 		return nil
 	}
 	for _, st := range subPolicy.Statements {
-		if st.Effect != policy.Allow {
+		if st.Effect != iampolicy.Allow {
 			continue
 		}
 		if len(st.Resources) == 0 {
@@ -1804,7 +1804,7 @@ func (sys *Sys) policyDBGet(name string, isGroup bool) (policies []string, err e
 
 // IsAllowedServiceAccount - checks if the given service account is allowed to perform
 // actions. The permission of the parent user is checked first
-func (sys *Sys) IsAllowedServiceAccount(args iampolicy.Args, parent string) bool {
+func (sys *Sys) IsAllowedServiceAccount(args authz.Args, parent string) bool {
 	// Now check if we have a subject claim
 	p, ok := args.Claims[ParentClaim]
 	if ok {
@@ -1874,7 +1874,7 @@ func (sys *Sys) IsAllowedServiceAccount(args iampolicy.Args, parent string) bool
 	}
 
 	if saPolicyClaimStr == "inherited-policy" {
-		return combinedPolicy.IsAllowed(parentArgs)
+		return authz.IsAllowed(combinedPolicy, parentArgs)
 	}
 
 	// Now check if we have a sessionPolicy.
@@ -1915,13 +1915,13 @@ func (sys *Sys) IsAllowedServiceAccount(args iampolicy.Args, parent string) bool
 	subPolicyArgs.IsOwner = false
 	subPolicyArgs.DenyOnly = false
 
-	return combinedPolicy.IsAllowed(parentArgs) && subPolicy.IsAllowed(subPolicyArgs)
+	return authz.IsAllowed(combinedPolicy, parentArgs) && authz.IsAllowed(*subPolicy, subPolicyArgs)
 }
 
 // IsAllowedSTS is meant for STS based temporary credentials,
 // which implements claims validation and verification other than
 // applying policies.
-func (sys *Sys) IsAllowedSTS(args iampolicy.Args, parentUser string) bool {
+func (sys *Sys) IsAllowedSTS(args authz.Args, parentUser string) bool {
 	policies, ok := args.GetPolicies(sys.claimNameOpenID())
 	if !ok {
 		// When claims are set, it should have a policy claim field.
@@ -2030,12 +2030,12 @@ func (sys *Sys) IsAllowedSTS(args iampolicy.Args, parentUser string) bool {
 		subPolicyArgs.DenyOnly = false
 
 		// Sub policy is set and valid.
-		return combinedPolicy.IsAllowed(args) && subPolicy.IsAllowed(subPolicyArgs)
+		return authz.IsAllowed(combinedPolicy, args) && authz.IsAllowed(*subPolicy, subPolicyArgs)
 	}
 
 	// Sub policy not set, this is most common since subPolicy
 	// is optional, use the inherited policies.
-	return combinedPolicy.IsAllowed(args)
+	return authz.IsAllowed(combinedPolicy, args)
 }
 
 // GetCombinedPolicy returns a combined policy combining all policies
@@ -2066,7 +2066,7 @@ func (sys *Sys) GetCombinedPolicy(policies ...string) iampolicy.Policy {
 }
 
 // IsAllowed - checks given policy args is allowed to continue the Rest API.
-func (sys *Sys) IsAllowed(args iampolicy.Args) bool {
+func (sys *Sys) IsAllowed(args authz.Args) bool {
 	// Policies don't apply to the owner.
 	if args.IsOwner {
 		return true
@@ -2102,7 +2102,7 @@ func (sys *Sys) IsAllowed(args iampolicy.Args) bool {
 	}
 
 	// Policies were found, evaluate all of them.
-	return sys.GetCombinedPolicy(policies...).IsAllowed(args)
+	return authz.IsAllowed(sys.GetCombinedPolicy(policies...), args)
 }
 
 // Set default canned policies only if not already overridden by users.

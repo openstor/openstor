@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/bucket"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	"github.com/openstor/openstor/internal/storage/xlmeta"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 func TestTargetContractDescribe(t *testing.T) {

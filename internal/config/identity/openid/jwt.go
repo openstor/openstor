@@ -30,9 +30,9 @@ import (
 
 	jwtgo "github.com/golang-jwt/jwt/v5"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/pkg/env"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	xnet "github.com/openstor/openstor/pkg/net"
 )
 

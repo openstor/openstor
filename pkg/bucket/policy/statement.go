@@ -20,7 +20,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
+	"github.com/openstor/openstor/internal/policyeval"
 )
 
 // Statement - policy statement.
@@ -77,7 +78,7 @@ func (statement Statement) IsAllowed(args Args) bool {
 			return false
 		}
 
-		return statement.Conditions.Evaluate(args.ConditionValues)
+		return policyeval.Evaluate(statement.Conditions, args.ConditionValues)
 	}
 
 	return statement.Effect.IsAllowed(check())

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/openstor/openstor/internal/policyeval"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -14,11 +15,11 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	objectlock "github.com/openstor/openstor/pkg/bucket/object/lock"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 func TestModernConditionHeadersAreAuthoritative(t *testing.T) {
@@ -650,7 +651,7 @@ func TestModernConditionEventHoldDuration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			allowed := condition.NewFunctions(state, days).Evaluate(values)
+			allowed := policyeval.Evaluate(condition.NewFunctions(state, days), values)
 			wantAllowed := len(test.wantState) == 1 && test.wantState[0] == "ON" && len(test.wantDays) == 1
 			if allowed != wantAllowed {
 				t.Fatalf("positive event-hold policy allowed = %v, want %v", allowed, wantAllowed)

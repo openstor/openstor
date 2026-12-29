@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"io"
 	"math"
 	"mime/multipart"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/logger"
 	notifypkg "github.com/openstor/openstor/internal/notify"
@@ -28,7 +30,6 @@ import (
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/handlers"
 	"github.com/openstor/openstor/pkg/hash"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 type postPolicyState struct {
@@ -209,7 +210,7 @@ func (api *Handler) authorizePostPolicyRequest(ctx context.Context, w http.Respo
 		api.writeErrorResponse(ctx, w, api.toAPIError(ctx, err), r.URL)
 		return false
 	}
-	if !api.IAM.IsAllowed(iampolicy.Args{
+	if !api.IAM.IsAllowed(authz.Args{
 		AccountName: cred.AccessKey, Action: iampolicy.PutObjectAction,
 		ConditionValues: api.getConditionValues(r, "", cred.AccessKey, claims),
 		BucketName:      bucket, ObjectName: object,
@@ -255,7 +256,7 @@ func (api *Handler) authorizePostPolicyRequest(ctx context.Context, w http.Respo
 	}
 	if containsReplicaReplicationStatus(r.Header.Get(xhttp.AmzBucketReplicationStatus)) ||
 		containsReplicaReplicationStatus(replicationStatusFromMetadata(metadata)) {
-		if !api.IAM.IsAllowed(iampolicy.Args{
+		if !api.IAM.IsAllowed(authz.Args{
 			AccountName: cred.AccessKey, Groups: cred.Groups, Action: iampolicy.ReplicateObjectAction,
 			ConditionValues: api.getConditionValues(r, "", cred.AccessKey, claims),
 			BucketName:      bucket, ObjectName: object, IsOwner: owner, Claims: claims,
@@ -321,7 +322,7 @@ func (api *Handler) resolvePostPolicyObjectLock(ctx context.Context, w http.Resp
 			retentionPermErr = api.isPutRetentionAllowed(bucket, object, days, retDate, retMode, "", false, r, cred, owner, claims)
 		}
 	}
-	if objectlock.IsObjectLockLegalHoldRequested(r.Header) && !api.IAM.IsAllowed(iampolicy.Args{
+	if objectlock.IsObjectLockLegalHoldRequested(r.Header) && !api.IAM.IsAllowed(authz.Args{
 		AccountName: cred.AccessKey, Groups: cred.Groups, Action: iampolicy.PutObjectLegalHoldAction,
 		ConditionValues: api.getConditionValues(r, "", cred.AccessKey, claims), BucketName: bucket,
 		ObjectName: object, IsOwner: owner, Claims: claims,

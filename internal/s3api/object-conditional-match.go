@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"strings"
 
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/crypto"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 )
 
 // This is deliberately separate from conditionalWritesHeader: its v1 contract

@@ -18,15 +18,16 @@ package s3api
 
 import (
 	"encoding/json"
+	"github.com/openstor/openstor/internal/policyeval"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	"github.com/openstor/openstor-sdk/v8/pkg/iampolicy/condition"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/policy"
-	"github.com/openstor/openstor/pkg/bucket/policy/condition"
 )
 
 // SECURITY: GHSA-95fr-cm4m-q5p9 / CVE-2024-36107 regression coverage.
@@ -70,7 +71,7 @@ func TestGetConditionValuesExpandsObjectTagsForPolicyEvaluation(t *testing.T) {
 		t.Fatalf("NewStringEqualsFunc: %v", err)
 	}
 	conds := condition.NewFunctions(fn)
-	if !conds.Evaluate(values) {
+	if !policyeval.Evaluate(conds, values) {
 		t.Fatalf("expected policy condition to match injected tags, values=%v", values)
 	}
 
@@ -80,7 +81,7 @@ func TestGetConditionValuesExpandsObjectTagsForPolicyEvaluation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStringEqualsFunc: %v", err)
 	}
-	if condition.NewFunctions(fnDeny).Evaluate(values) {
+	if policyeval.Evaluate(condition.NewFunctions(fnDeny), values) {
 		t.Fatal("expected mismatched policy condition to NOT evaluate true")
 	}
 }

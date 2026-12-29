@@ -11,10 +11,11 @@
 package iam
 
 import (
+	authz "github.com/openstor/openstor/internal/iamauthz"
 	"strings"
 	"testing"
 
-	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
+	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 )
 
 // parseTestPolicy is a tiny convenience helper for tests.
@@ -36,7 +37,7 @@ func parseTestPolicy(t *testing.T, doc string) *iampolicy.Policy {
 func TestValidateSubPolicyEscalation(t *testing.T) {
 	// callerCan is a stand-in for IAMSys.IsAllowed: it only allows
 	// s3:GetObject on bucket1 (and any object beneath it).
-	callerCan := func(args iampolicy.Args) bool {
+	callerCan := func(args authz.Args) bool {
 		if string(args.Action) != "s3:GetObject" {
 			return false
 		}
@@ -127,7 +128,7 @@ func TestValidateSubPolicyEscalation(t *testing.T) {
 			if tc.policy != "" {
 				sub = parseTestPolicy(t, tc.policy)
 			}
-			err := validateSubPolicyEscalationWith(iampolicy.Args{}, sub, callerCan)
+			err := validateSubPolicyEscalationWith(authz.Args{}, sub, callerCan)
 			if tc.shouldErr && err == nil {
 				t.Fatalf("expected escalation to be rejected, got nil error")
 			}
