@@ -33,12 +33,12 @@ import (
 	"github.com/bits-and-blooms/bloom/v3"
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/compress/zip"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/logger"
 	notifypkg "github.com/openstor/openstor/internal/notify"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
-	bandwidth "github.com/openstor/openstor/pkg/bandwidth"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -1214,8 +1214,8 @@ func (rt *App) GetPeerOnlineCount() (nodesOnline, nodesOffline int) {
 }
 
 // GetBandwidthReports - gets the bandwidth report from all nodes including self.
-func (sys *NotificationSys) GetBandwidthReports(ctx context.Context, buckets ...string) bandwidth.Report {
-	reports := make([]*bandwidth.Report, len(sys.peerClients))
+func (sys *NotificationSys) GetBandwidthReports(ctx context.Context, buckets ...string) admin.BandwidthReport {
+	reports := make([]*admin.BandwidthReport, len(sys.peerClients))
 	g := errgroup.WithNErrs(len(sys.peerClients))
 	for index := range sys.peerClients {
 		if sys.peerClients[index] == nil {
@@ -1236,8 +1236,8 @@ func (sys *NotificationSys) GetBandwidthReports(ctx context.Context, buckets ...
 		sys.app.logger.LogOnceIf(ctx, err, sys.peerClients[index].Host.String())
 	}
 	reports = append(reports, sys.app.bucketMonitor.GetReport(bucketBandwidth.SelectBuckets(buckets...)))
-	consolidatedReport := bandwidth.Report{
-		BucketStats: make(map[string]bandwidth.Details),
+	consolidatedReport := admin.BandwidthReport{
+		BucketStats: make(map[string]admin.BandwidthDetails),
 	}
 	for _, report := range reports {
 		if report == nil || report.BucketStats == nil {
@@ -1246,7 +1246,7 @@ func (sys *NotificationSys) GetBandwidthReports(ctx context.Context, buckets ...
 		for bucket := range report.BucketStats {
 			d, ok := consolidatedReport.BucketStats[bucket]
 			if !ok {
-				consolidatedReport.BucketStats[bucket] = bandwidth.Details{}
+				consolidatedReport.BucketStats[bucket] = admin.BandwidthDetails{}
 				d = consolidatedReport.BucketStats[bucket]
 				d.LimitInBytesPerSecond = report.BucketStats[bucket].LimitInBytesPerSecond
 			}

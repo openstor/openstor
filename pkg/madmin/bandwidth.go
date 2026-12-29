@@ -24,13 +24,13 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/openstor/openstor/pkg/bandwidth"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
 // Report includes the bandwidth report or the error encountered.
 type Report struct {
-	Report bandwidth.Report `json:"report"`
-	Err    error            `json:"error,omitempty"`
+	Report admin.BandwidthReport `json:"report"`
+	Err    error                 `json:"error,omitempty"`
 }
 
 // GetBucketBandwidth - Gets a channel reporting bandwidth measurements for replication buckets. If no buckets
@@ -49,11 +49,11 @@ func (adm *AdminClient) GetBucketBandwidth(ctx context.Context, buckets ...strin
 	resp, err := adm.executeMethod(ctx, http.MethodGet, reqData)
 	if err != nil {
 		defer closeResponse(resp)
-		ch <- Report{bandwidth.Report{}, err}
+		ch <- Report{admin.BandwidthReport{}, err}
 		return ch
 	}
 	if resp.StatusCode != http.StatusOK {
-		ch <- Report{bandwidth.Report{}, httpRespToErrorResponse(resp)}
+		ch <- Report{admin.BandwidthReport{}, httpRespToErrorResponse(resp)}
 		return ch
 	}
 
@@ -65,10 +65,10 @@ func (adm *AdminClient) GetBucketBandwidth(ctx context.Context, buckets ...strin
 			close(ch)
 		}()
 		for {
-			var report bandwidth.Report
+			var report admin.BandwidthReport
 
 			if err = dec.Decode(&report); err != nil {
-				ch <- Report{bandwidth.Report{}, err}
+				ch <- Report{admin.BandwidthReport{}, err}
 				return
 			}
 			select {

@@ -20,12 +20,11 @@ package madmin
 import (
 	"context"
 	"encoding/json"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
-
-	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 // ServiceRestart - restarts the OpenStor cluster
@@ -74,7 +73,7 @@ func (adm *AdminClient) serviceCallAction(ctx context.Context, action ServiceAct
 
 // ServiceTraceInfo holds http trace
 type ServiceTraceInfo struct {
-	Trace trace.Info
+	Trace admin.TraceInfo
 	Err   error `json:"-"`
 }
 
@@ -129,7 +128,7 @@ func (adm AdminClient) ServiceTrace(ctx context.Context, opts ServiceTraceOpts) 
 
 			dec := json.NewDecoder(resp.Body)
 			for {
-				var info trace.Info
+				var info admin.TraceInfo
 				if err = dec.Decode(&info); err != nil {
 					break
 				}

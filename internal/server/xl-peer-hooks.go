@@ -11,12 +11,12 @@ import (
 	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/logger"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
-	"github.com/openstor/openstor/pkg/bandwidth"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -160,7 +160,7 @@ func (rt *App) cmdPeerHooks() xl.PeerHooks {
 			rt.consoleSys.Subscribe(ch, doneCh, "", 0, string(logger.All), nil)
 		},
 		BackgroundHealStatus: rt.cmdGetBackgroundHealStatus,
-		BandwidthReport: func(selectBuckets bucketBandwidth.SelectionFunction) *bandwidth.Report {
+		BandwidthReport: func(selectBuckets bucketBandwidth.SelectionFunction) *admin.BandwidthReport {
 			return rt.bucketMonitor.GetReport(selectBuckets)
 		},
 		PeerMetrics: func(ctx context.Context) <-chan types.Metric {

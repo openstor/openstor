@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/adminapi"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/logger"
@@ -18,7 +19,6 @@ import (
 	"github.com/openstor/openstor/internal/s3api"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
-	"github.com/openstor/openstor/pkg/bandwidth"
 	"github.com/openstor/openstor/pkg/dsync"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -449,9 +449,9 @@ func (p adminPeerAdapter) ProcInfo(ctx context.Context) []madmin.ServerProcInfo 
 	return p.app.notify.ProcInfo(ctx)
 }
 
-func (p adminPeerAdapter) GetBandwidthReports(ctx context.Context, buckets ...string) bandwidth.Report {
+func (p adminPeerAdapter) GetBandwidthReports(ctx context.Context, buckets ...string) admin.BandwidthReport {
 	if p.app.notify == nil {
-		return bandwidth.Report{BucketStats: map[string]bandwidth.Details{}}
+		return admin.BandwidthReport{BucketStats: map[string]admin.BandwidthDetails{}}
 	}
 	return p.app.notify.GetBandwidthReports(ctx, buckets...)
 }

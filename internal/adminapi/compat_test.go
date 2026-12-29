@@ -17,6 +17,7 @@ import (
 
 	"errors"
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	bucketpkg "github.com/openstor/openstor/internal/bucket"
@@ -36,7 +37,6 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/internal/storage/xl"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/bandwidth"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/bucket/lifecycle"
 	"github.com/openstor/openstor/pkg/dsync"
@@ -879,8 +879,8 @@ func (adminPeerStub) DiskHwInfo(context.Context) []madmin.ServerDiskHwInfo { ret
 func (adminPeerStub) OsInfo(context.Context) []madmin.ServerOsInfo         { return nil }
 func (adminPeerStub) MemInfo(context.Context) []madmin.ServerMemInfo       { return nil }
 func (adminPeerStub) ProcInfo(context.Context) []madmin.ServerProcInfo     { return nil }
-func (adminPeerStub) GetBandwidthReports(context.Context, ...string) bandwidth.Report {
-	return bandwidth.Report{}
+func (adminPeerStub) GetBandwidthReports(context.Context, ...string) admin.BandwidthReport {
+	return admin.BandwidthReport{}
 }
 func (adminPeerStub) GetARNList(bool) []string { return nil }
 func (adminPeerStub) GetClusterBucketStats(context.Context, string) []s3api.ClusterBucketStats {

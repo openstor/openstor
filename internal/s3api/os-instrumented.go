@@ -17,13 +17,12 @@
 package s3api
 
 import (
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
+	"github.com/openstor/openstor/internal/storage/types"
+	"github.com/openstor/openstor/pkg/disk"
 	"os"
 	"strings"
 	"time"
-
-	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/disk"
-	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 //go:generate stringer -type=osMetric -trimprefix=osMetric $GOFILE
@@ -46,13 +45,13 @@ const (
 	osMetricLast
 )
 
-func (s3 *Handler) osTrace(s osMetric, startTime time.Time, duration time.Duration, path string) trace.Info {
-	return trace.Info{
-		TraceType: trace.OS,
+func (s3 *Handler) osTrace(s osMetric, startTime time.Time, duration time.Duration, path string) admin.TraceInfo {
+	return admin.TraceInfo{
+		TraceType: admin.TraceOS,
 		Time:      startTime,
 		NodeName:  s3.Config.LocalNodeName,
 		FuncName:  "os." + s.String(),
-		OSStats: trace.OSStats{
+		OSStats: admin.TraceOSStats{
 			Duration: duration,
 			Path:     path,
 		},

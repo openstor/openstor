@@ -41,15 +41,14 @@ import (
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 
 	"github.com/dustin/go-humanize"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/rest"
 	http "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
-	"github.com/openstor/openstor/pkg/trace"
 	"github.com/tinylib/msgp/msgp"
 )
 
@@ -732,7 +731,7 @@ func (client *PeerRESTClient) doTrace(traceCh chan interface{}, doneCh <-chan st
 
 	dec := gob.NewDecoder(respBody)
 	for {
-		var info trace.Info
+		var info admin.TraceInfo
 		if err = dec.Decode(&info); err != nil {
 			return
 		}
@@ -974,7 +973,7 @@ func NewPeerRESTClient(rt *Runtime, peer *xnet.Host) *PeerRESTClient {
 }
 
 // MonitorBandwidth - send http trace request to peer nodes
-func (client *PeerRESTClient) MonitorBandwidth(ctx context.Context, buckets []string) (*bandwidth.Report, error) {
+func (client *PeerRESTClient) MonitorBandwidth(ctx context.Context, buckets []string) (*admin.BandwidthReport, error) {
 	values := make(url.Values)
 	values.Set(PeerRESTBuckets, strings.Join(buckets, ","))
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodGetBandwidth, values, nil, -1)
@@ -984,7 +983,7 @@ func (client *PeerRESTClient) MonitorBandwidth(ctx context.Context, buckets []st
 	defer http.DrainBody(respBody)
 
 	dec := gob.NewDecoder(respBody)
-	var bandwidthReport bandwidth.Report
+	var bandwidthReport admin.BandwidthReport
 	err = dec.Decode(&bandwidthReport)
 	return &bandwidthReport, err
 }

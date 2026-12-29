@@ -29,10 +29,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/handlers"
-	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 // recordRequest - records the first recLen bytes
@@ -97,7 +97,7 @@ func (s3 *Handler) getOpName(name string) (op string) {
 }
 
 // Trace gets trace of http request
-func (s3 *Handler) Trace(f http.HandlerFunc, logBody bool, w http.ResponseWriter, r *http.Request) trace.Info {
+func (s3 *Handler) Trace(f http.HandlerFunc, logBody bool, w http.ResponseWriter, r *http.Request) admin.TraceInfo {
 	name := s3.getOpName(runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name())
 
 	// Setup a http request body recorder
@@ -113,7 +113,7 @@ func (s3 *Handler) Trace(f http.HandlerFunc, logBody bool, w http.ResponseWriter
 	r.Body = io.NopCloser(reqBodyRecorder)
 
 	now := time.Now().UTC()
-	t := trace.Info{TraceType: trace.HTTP, FuncName: name, Time: now}
+	t := admin.TraceInfo{TraceType: admin.TraceHTTP, FuncName: name, Time: now}
 
 	t.NodeName = r.Host
 	if s3.Capabilities.IsDistErasure {
@@ -131,7 +131,7 @@ func (s3 *Handler) Trace(f http.HandlerFunc, logBody bool, w http.ResponseWriter
 		}
 	}
 
-	rq := trace.RequestInfo{
+	rq := admin.TraceRequestInfo{
 		Time:     now,
 		Proto:    r.Proto,
 		Method:   r.Method,
@@ -148,7 +148,7 @@ func (s3 *Handler) Trace(f http.HandlerFunc, logBody bool, w http.ResponseWriter
 	// Execute call.
 	f(rw, r)
 
-	rs := trace.ResponseInfo{
+	rs := admin.TraceResponseInfo{
 		Time:       time.Now().UTC(),
 		Headers:    rw.Header().Clone(),
 		StatusCode: rw.StatusCode,
@@ -165,7 +165,7 @@ func (s3 *Handler) Trace(f http.HandlerFunc, logBody bool, w http.ResponseWriter
 	t.ReqInfo = rq
 	t.RespInfo = rs
 
-	t.CallStats = trace.CallStats{
+	t.CallStats = admin.TraceCallStats{
 		Latency:         rs.Time.Sub(rw.StartTime),
 		InputBytes:      reqBodyRecorder.Size(),
 		OutputBytes:     rw.Size(),
@@ -212,11 +212,11 @@ func (s3 *Handler) headerByteSize(h http.Header) int {
 }
 
 // TraceFiber gets trace of a Fiber HTTP request.
-func (s3 *Handler) TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) trace.Info {
+func (s3 *Handler) TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) admin.TraceInfo {
 	name := s3.getOpName(runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name())
 
 	now := time.Now().UTC()
-	t := trace.Info{TraceType: trace.HTTP, FuncName: name, Time: now}
+	t := admin.TraceInfo{TraceType: admin.TraceHTTP, FuncName: name, Time: now}
 
 	t.NodeName = s3.requestHost(c)
 	if s3.Capabilities.IsDistErasure {
@@ -250,7 +250,7 @@ func (s3 *Handler) TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) trac
 
 	bucket := s3.pathParamBucket(c)
 	object := s3.pathParamObject(c)
-	rq := trace.RequestInfo{
+	rq := admin.TraceRequestInfo{
 		Time:     now,
 		Proto:    c.Protocol(),
 		Method:   c.Method(),
@@ -285,7 +285,7 @@ func (s3 *Handler) TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) trac
 
 	rq.Body = reqBody
 
-	rs := trace.ResponseInfo{
+	rs := admin.TraceResponseInfo{
 		Time:       time.Now().UTC(),
 		StatusCode: status,
 		Headers:    s3.fiberResponseHeaders(c),
@@ -294,7 +294,7 @@ func (s3 *Handler) TraceFiber(f OpenStorHandler, logBody bool, c fiber.Ctx) trac
 
 	t.ReqInfo = rq
 	t.RespInfo = rs
-	t.CallStats = trace.CallStats{
+	t.CallStats = admin.TraceCallStats{
 		Latency:         rs.Time.Sub(start),
 		InputBytes:      reqBodyLen + s3.headerByteSize(reqHeaders),
 		OutputBytes:     respBodyLen,

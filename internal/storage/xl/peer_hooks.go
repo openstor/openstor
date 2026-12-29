@@ -9,9 +9,9 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/bandwidth"
 	bucketBandwidth "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
@@ -51,7 +51,7 @@ type PeerHooks struct {
 	SubscribeTrace       func(chan interface{}, <-chan struct{}, madmin.ServiceTraceOpts)
 	SubscribeConsoleLog  func(chan interface{}, <-chan struct{})
 	BackgroundHealStatus func(context.Context, types.ObjectLayer) (madmin.BgHealState, bool)
-	BandwidthReport      func(bucketBandwidth.SelectionFunction) *bandwidth.Report
+	BandwidthReport      func(bucketBandwidth.SelectionFunction) *admin.BandwidthReport
 	PeerMetrics          func(context.Context) <-chan types.Metric
 }
 

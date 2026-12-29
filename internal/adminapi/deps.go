@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/s3api"
 	"github.com/openstor/openstor/internal/storage/types"
-	"github.com/openstor/openstor/pkg/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
@@ -139,7 +139,7 @@ type AdminPeer interface {
 	OsInfo(ctx context.Context) []madmin.ServerOsInfo
 	MemInfo(ctx context.Context) []madmin.ServerMemInfo
 	ProcInfo(ctx context.Context) []madmin.ServerProcInfo
-	GetBandwidthReports(ctx context.Context, buckets ...string) bandwidth.Report
+	GetBandwidthReports(ctx context.Context, buckets ...string) admin.BandwidthReport
 	GetARNList(onlyActive bool) []string
 	GetClusterBucketStats(ctx context.Context, bucket string) []s3api.ClusterBucketStats
 	GetClusterMetrics(ctx context.Context) chan types.Metric

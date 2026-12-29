@@ -10,7 +10,6 @@
     "pkg/madmin",
     "pkg/mimedb",
     "pkg/safe",
-    "pkg/trace",
     "pkg/trie",
     "pkg/wildcard",
     "pkg/words"

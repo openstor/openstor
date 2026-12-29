@@ -25,8 +25,8 @@ import (
 	"time"
 
 	ewma "github.com/VividCortex/ewma"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/storage/types"
-	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 //go:generate stringer -type=StorageMetric -trimprefix=StorageMetric $GOFILE
@@ -625,13 +625,13 @@ func (p *XLStorageDiskIDCheck) ReadAll(ctx context.Context, volume string, path 
 	return p.storage.ReadAll(ctx, volume, path)
 }
 
-func (p *XLStorageDiskIDCheck) storageTrace(s StorageMetric, startTime time.Time, duration time.Duration, path string) trace.Info {
-	return trace.Info{
-		TraceType: trace.Storage,
+func (p *XLStorageDiskIDCheck) storageTrace(s StorageMetric, startTime time.Time, duration time.Duration, path string) admin.TraceInfo {
+	return admin.TraceInfo{
+		TraceType: admin.TraceStorage,
 		Time:      startTime,
 		NodeName:  p.rt.localNodeName(),
 		FuncName:  "storage." + s.String(),
-		StorageStats: trace.StorageStats{
+		StorageStats: admin.TraceStorageStats{
 			Duration: duration,
 			Path:     path,
 		},

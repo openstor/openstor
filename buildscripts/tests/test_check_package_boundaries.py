@@ -164,7 +164,7 @@ class Phase0LedgerTests(unittest.TestCase):
         self.assertFalse(phases["5"]["allowBaselineKnownViolations"])
         self.assertEqual(self.contract["directPublicPackages"], [
             "pkg/auth", "pkg/certs", "pkg/console", "pkg/iam/policy", "pkg/madmin",
-            "pkg/mimedb", "pkg/safe", "pkg/trace", "pkg/trie", "pkg/wildcard", "pkg/words",
+            "pkg/mimedb", "pkg/safe", "pkg/trie", "pkg/wildcard", "pkg/words",
         ])
         self.assertEqual(self.contract["futurePublicPackages"][0]["path"], "pkg/osxl")
         self.assertIn("cmd/jwt", self.contract["cliGate"]["transitiveCmdAllowedByMode"]["baseline"])

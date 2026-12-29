@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openstor/openstor/pkg/bandwidth"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
 // throttleBandwidth gets the throttle for bucket with the configured value
@@ -101,15 +101,15 @@ func SelectBuckets(buckets ...string) SelectionFunction {
 }
 
 // GetReport gets the report for all bucket bandwidth details.
-func (m *Monitor) GetReport(selectBucket SelectionFunction) *bandwidth.Report {
+func (m *Monitor) GetReport(selectBucket SelectionFunction) *admin.BandwidthReport {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 	return m.getReport(selectBucket)
 }
 
-func (m *Monitor) getReport(selectBucket SelectionFunction) *bandwidth.Report {
-	report := &bandwidth.Report{
-		BucketStats: make(map[string]bandwidth.Details),
+func (m *Monitor) getReport(selectBucket SelectionFunction) *admin.BandwidthReport {
+	report := &admin.BandwidthReport{
+		BucketStats: make(map[string]admin.BandwidthDetails),
 	}
 	for bucket, bucketMeasurement := range m.activeBuckets {
 		if !selectBucket(bucket) {
@@ -119,7 +119,7 @@ func (m *Monitor) getReport(selectBucket SelectionFunction) *bandwidth.Report {
 		if !ok {
 			continue
 		}
-		report.BucketStats[bucket] = bandwidth.Details{
+		report.BucketStats[bucket] = admin.BandwidthDetails{
 			LimitInBytesPerSecond:            bucketThrottle.clusterBandwidth,
 			CurrentBandwidthInBytesPerSecond: bucketMeasurement.getExpMovingAvgBytesPerSecond(),
 		}

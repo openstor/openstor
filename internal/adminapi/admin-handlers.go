@@ -37,17 +37,16 @@ import (
 	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor/internal/config"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/logger/message/log"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
-	"github.com/openstor/openstor/pkg/bandwidth"
 	"github.com/openstor/openstor/pkg/handlers"
 	iampolicy "github.com/openstor/openstor/pkg/iam/policy"
 	"github.com/openstor/openstor/pkg/madmin"
 	xnet "github.com/openstor/openstor/pkg/net"
-	trace "github.com/openstor/openstor/pkg/trace"
 )
 
 const (
@@ -881,13 +880,13 @@ func (a *Handler) ToAdminAPIErr(ctx context.Context, err error) s3api.APIError {
 	return apiErr
 }
 
-// Returns true if the trace.Info should be traced,
+// Returns true if the admin.TraceInfo should be traced,
 // false if certain conditions are not met.
-// - input entry is not of the type *trace.Info*
+// - input entry is not of the type *admin.TraceInfo*
 // - errOnly entries are to be traced, not status code 2xx, 3xx.
-// - trace.Info type is asked by opts
+// - admin.TraceInfo type is asked by opts
 func (a *Handler) MustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (shouldTrace bool) {
-	trcInfo, ok := entry.(trace.Info)
+	trcInfo, ok := entry.(admin.TraceInfo)
 	if !ok {
 		return false
 	}
@@ -902,11 +901,11 @@ func (a *Handler) MustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (sh
 	if opts.Threshold > 0 {
 		var latency time.Duration
 		switch trcInfo.TraceType {
-		case trace.OS:
+		case admin.TraceOS:
 			latency = trcInfo.OSStats.Duration
-		case trace.Storage:
+		case admin.TraceStorage:
 			latency = trcInfo.StorageStats.Duration
-		case trace.HTTP:
+		case admin.TraceHTTP:
 			latency = trcInfo.CallStats.Latency
 		}
 		if latency < opts.Threshold {
@@ -914,19 +913,19 @@ func (a *Handler) MustTrace(entry interface{}, opts madmin.ServiceTraceOpts) (sh
 		}
 	}
 
-	if opts.Internal && trcInfo.TraceType == trace.HTTP && types.HasPrefix(trcInfo.ReqInfo.Path, s3api.OpenStorReservedBucketPath+types.SlashSeparator) {
+	if opts.Internal && trcInfo.TraceType == admin.TraceHTTP && types.HasPrefix(trcInfo.ReqInfo.Path, s3api.OpenStorReservedBucketPath+types.SlashSeparator) {
 		return true
 	}
 
-	if opts.S3 && trcInfo.TraceType == trace.HTTP && !types.HasPrefix(trcInfo.ReqInfo.Path, s3api.OpenStorReservedBucketPath+types.SlashSeparator) {
+	if opts.S3 && trcInfo.TraceType == admin.TraceHTTP && !types.HasPrefix(trcInfo.ReqInfo.Path, s3api.OpenStorReservedBucketPath+types.SlashSeparator) {
 		return true
 	}
 
-	if opts.Storage && trcInfo.TraceType == trace.Storage {
+	if opts.Storage && trcInfo.TraceType == admin.TraceStorage {
 		return true
 	}
 
-	return opts.OS && trcInfo.TraceType == trace.OS
+	return opts.OS && trcInfo.TraceType == admin.TraceOS
 }
 
 func (a *Handler) extractTraceOptions(r *http.Request) (opts madmin.ServiceTraceOpts, err error) {
@@ -1273,7 +1272,7 @@ func (a *Handler) BandwidthMonitorHandler(w http.ResponseWriter, r *http.Request
 	rnd := rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	a.proto.SetEventStreamHeaders(w)
-	reportCh := make(chan bandwidth.Report)
+	reportCh := make(chan admin.BandwidthReport)
 	keepAliveTicker := time.NewTicker(500 * time.Millisecond)
 	defer keepAliveTicker.Stop()
 	bucketsRequestedString := r.URL.Query().Get("buckets")

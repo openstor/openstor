@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/openstor/pkg/bandwidth"
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
 const (
@@ -90,8 +90,8 @@ func TestMonitor_GetReport(t *testing.T) {
 	tests := []struct {
 		name   string
 		fields fields
-		want   *bandwidth.Report
-		want2  *bandwidth.Report
+		want   *admin.BandwidthReport
+		want2  *admin.BandwidthReport
 	}{
 		{
 			name: "ZeroToOne",
@@ -103,11 +103,11 @@ func TestMonitor_GetReport(t *testing.T) {
 				update2:  oneMiB,
 				endTime2: start.Add(2 * time.Second),
 			},
-			want: &bandwidth.Report{
-				BucketStats: map[string]bandwidth.Details{"bucket": {LimitInBytesPerSecond: 1024 * 1024, CurrentBandwidthInBytesPerSecond: 0}},
+			want: &admin.BandwidthReport{
+				BucketStats: map[string]admin.BandwidthDetails{"bucket": {LimitInBytesPerSecond: 1024 * 1024, CurrentBandwidthInBytesPerSecond: 0}},
 			},
-			want2: &bandwidth.Report{
-				BucketStats: map[string]bandwidth.Details{"bucket": {LimitInBytesPerSecond: 1024 * 1024, CurrentBandwidthInBytesPerSecond: (1024 * 1024) / start.Add(2*time.Second).Sub(start.Add(1*time.Second)).Seconds()}},
+			want2: &admin.BandwidthReport{
+				BucketStats: map[string]admin.BandwidthDetails{"bucket": {LimitInBytesPerSecond: 1024 * 1024, CurrentBandwidthInBytesPerSecond: (1024 * 1024) / start.Add(2*time.Second).Sub(start.Add(1*time.Second)).Seconds()}},
 			},
 		},
 		{
@@ -120,11 +120,11 @@ func TestMonitor_GetReport(t *testing.T) {
 				update2:  2 * oneMiB,
 				endTime2: start.Add(2 * time.Second),
 			},
-			want: &bandwidth.Report{
-				BucketStats: map[string]bandwidth.Details{"bucket": {LimitInBytesPerSecond: 1024 * 1024, CurrentBandwidthInBytesPerSecond: float64(oneMiB)}},
+			want: &admin.BandwidthReport{
+				BucketStats: map[string]admin.BandwidthDetails{"bucket": {LimitInBytesPerSecond: 1024 * 1024, CurrentBandwidthInBytesPerSecond: float64(oneMiB)}},
 			},
-			want2: &bandwidth.Report{
-				BucketStats: map[string]bandwidth.Details{"bucket": {
+			want2: &admin.BandwidthReport{
+				BucketStats: map[string]admin.BandwidthDetails{"bucket": {
 					LimitInBytesPerSecond:            1024 * 1024,
 					CurrentBandwidthInBytesPerSecond: exponentialMovingAverage(betaBucket, float64(oneMiB), 2*float64(oneMiB))}},
 			},

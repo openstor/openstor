@@ -22,19 +22,18 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"strconv"
-	"strings"
-	"time"
-
+	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
 	"github.com/openstor/openstor/pkg/event"
 	"github.com/openstor/openstor/pkg/madmin"
-	trace "github.com/openstor/openstor/pkg/trace"
 	"github.com/tinylib/msgp/msgp"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // PeerRESTServer abstracts a node over the network.
@@ -867,7 +866,7 @@ func (s *PeerRESTServer) TraceHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			w.(http.Flusher).Flush()
 		case <-keepAliveTicker.C:
-			if err := enc.Encode(&trace.Info{}); err != nil {
+			if err := enc.Encode(&admin.TraceInfo{}); err != nil {
 				return
 			}
 			w.(http.Flusher).Flush()
