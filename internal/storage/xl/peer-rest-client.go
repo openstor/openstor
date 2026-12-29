@@ -22,6 +22,8 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
+	"github.com/openstor/openstor/internal/healthconvert"
 	"io"
 	"math"
 	"net"
@@ -146,7 +148,7 @@ func (r *nullReader) Read(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (client *PeerRESTClient) doNetTest(ctx context.Context, dataSize int64, threadCount uint) (info madmin.NetPerfInfo, err error) {
+func (client *PeerRESTClient) doNetTest(ctx context.Context, dataSize int64, threadCount uint) (info health.NetPerfInfo, err error) {
 	var mu sync.Mutex // mutex used to protect these slices in go-routines
 	latencies := []float64{}
 	throughputs := []float64{}
@@ -249,9 +251,9 @@ func (client *PeerRESTClient) doNetTest(ctx context.Context, dataSize int64, thr
 	}
 
 	latency, throughput, err := xnet.ComputePerfStats(latencies, throughputs)
-	info = madmin.NetPerfInfo{
-		Latency:    latency,
-		Throughput: throughput,
+	info = health.NetPerfInfo{
+		Latency:    healthconvert.JSON[health.Latency](latency),
+		Throughput: healthconvert.JSON[health.Throughput](throughput),
 	}
 	return info, err
 
@@ -297,7 +299,7 @@ func maxLatencyForSizeThreads(size int64, threadCount uint) float64 {
 }
 
 // NetInfo - fetch Net information for a remote node.
-func (client *PeerRESTClient) NetInfo(ctx context.Context) (info madmin.NetPerfInfo, err error) {
+func (client *PeerRESTClient) NetInfo(ctx context.Context) (info health.NetPerfInfo, err error) {
 
 	// 100 Gbit ->  256 MiB  *  50 threads
 	// 40 Gbit  ->  256 MiB  *  20 threads
@@ -351,7 +353,7 @@ func (client *PeerRESTClient) NetInfo(ctx context.Context) (info madmin.NetPerfI
 }
 
 // DispatchNetInfo - dispatch other nodes to run Net info.
-func (client *PeerRESTClient) DispatchNetInfo(ctx context.Context) (info madmin.ServerNetHealthInfo, err error) {
+func (client *PeerRESTClient) DispatchNetInfo(ctx context.Context) (info health.ServerNetHealthInfo, err error) {
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodDispatchNetInfo, nil, nil, -1)
 	if err != nil {
 		return
@@ -366,7 +368,7 @@ func (client *PeerRESTClient) DispatchNetInfo(ctx context.Context) (info madmin.
 }
 
 // DriveInfo - fetch Drive information for a remote node.
-func (client *PeerRESTClient) DriveInfo(ctx context.Context) (info madmin.ServerDrivesInfo, err error) {
+func (client *PeerRESTClient) DriveInfo(ctx context.Context) (info health.ServerDrivesInfo, err error) {
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodDriveInfo, nil, nil, -1)
 	if err != nil {
 		return
@@ -377,7 +379,7 @@ func (client *PeerRESTClient) DriveInfo(ctx context.Context) (info madmin.Server
 }
 
 // CPUInfo - fetch CPU information for a remote node.
-func (client *PeerRESTClient) CPUInfo(ctx context.Context) (info madmin.ServerCPUInfo, err error) {
+func (client *PeerRESTClient) CPUInfo(ctx context.Context) (info health.ServerCPUInfo, err error) {
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodCPUInfo, nil, nil, -1)
 	if err != nil {
 		return
@@ -388,7 +390,7 @@ func (client *PeerRESTClient) CPUInfo(ctx context.Context) (info madmin.ServerCP
 }
 
 // DiskHwInfo - fetch Disk HW information for a remote node.
-func (client *PeerRESTClient) DiskHwInfo(ctx context.Context) (info madmin.ServerDiskHwInfo, err error) {
+func (client *PeerRESTClient) DiskHwInfo(ctx context.Context) (info health.ServerDiskHwInfo, err error) {
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodDiskHwInfo, nil, nil, -1)
 	if err != nil {
 		return
@@ -399,7 +401,7 @@ func (client *PeerRESTClient) DiskHwInfo(ctx context.Context) (info madmin.Serve
 }
 
 // OsInfo - fetch OS information for a remote node.
-func (client *PeerRESTClient) OsInfo(ctx context.Context) (info madmin.ServerOsInfo, err error) {
+func (client *PeerRESTClient) OsInfo(ctx context.Context) (info health.ServerOsInfo, err error) {
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodOsInfo, nil, nil, -1)
 	if err != nil {
 		return
@@ -410,7 +412,7 @@ func (client *PeerRESTClient) OsInfo(ctx context.Context) (info madmin.ServerOsI
 }
 
 // MemInfo - fetch Memory information for a remote node.
-func (client *PeerRESTClient) MemInfo(ctx context.Context) (info madmin.ServerMemInfo, err error) {
+func (client *PeerRESTClient) MemInfo(ctx context.Context) (info health.ServerMemInfo, err error) {
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodMemInfo, nil, nil, -1)
 	if err != nil {
 		return
@@ -421,7 +423,7 @@ func (client *PeerRESTClient) MemInfo(ctx context.Context) (info madmin.ServerMe
 }
 
 // ProcInfo - fetch Process information for a remote node.
-func (client *PeerRESTClient) ProcInfo(ctx context.Context) (info madmin.ServerProcInfo, err error) {
+func (client *PeerRESTClient) ProcInfo(ctx context.Context) (info health.ServerProcInfo, err error) {
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodProcInfo, nil, nil, -1)
 	if err != nil {
 		return

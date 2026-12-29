@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"io"
 	"net/http"
 	"time"
@@ -382,67 +383,67 @@ func (p adminPeerAdapter) ServerInfo() []madmin.ServerProperties {
 	return p.app.notify.ServerInfo()
 }
 
-func (p adminPeerAdapter) NetInfo(ctx context.Context) madmin.ServerNetHealthInfo {
+func (p adminPeerAdapter) NetInfo(ctx context.Context) health.ServerNetHealthInfo {
 	if p.app.notify == nil {
-		return madmin.ServerNetHealthInfo{}
+		return health.ServerNetHealthInfo{}
 	}
 	return p.app.notify.NetInfo(ctx)
 }
 
-func (p adminPeerAdapter) DispatchNetPerfChan(ctx context.Context) chan madmin.ServerNetHealthInfo {
+func (p adminPeerAdapter) DispatchNetPerfChan(ctx context.Context) chan health.ServerNetHealthInfo {
 	if p.app.notify == nil {
-		ch := make(chan madmin.ServerNetHealthInfo)
+		ch := make(chan health.ServerNetHealthInfo)
 		close(ch)
 		return ch
 	}
 	return p.app.notify.DispatchNetPerfChan(ctx)
 }
 
-func (p adminPeerAdapter) NetPerfParallelInfo(ctx context.Context) madmin.ServerNetHealthInfo {
+func (p adminPeerAdapter) NetPerfParallelInfo(ctx context.Context) health.ServerNetHealthInfo {
 	if p.app.notify == nil {
-		return madmin.ServerNetHealthInfo{}
+		return health.ServerNetHealthInfo{}
 	}
 	return p.app.notify.NetPerfParallelInfo(ctx)
 }
 
-func (p adminPeerAdapter) DrivePerfInfoChan(ctx context.Context) chan madmin.ServerDrivesInfo {
+func (p adminPeerAdapter) DrivePerfInfoChan(ctx context.Context) chan health.ServerDrivesInfo {
 	if p.app.notify == nil {
-		ch := make(chan madmin.ServerDrivesInfo)
+		ch := make(chan health.ServerDrivesInfo)
 		close(ch)
 		return ch
 	}
 	return p.app.notify.DrivePerfInfoChan(ctx)
 }
 
-func (p adminPeerAdapter) CPUInfo(ctx context.Context) []madmin.ServerCPUInfo {
+func (p adminPeerAdapter) CPUInfo(ctx context.Context) []health.ServerCPUInfo {
 	if p.app.notify == nil {
 		return nil
 	}
 	return p.app.notify.CPUInfo(ctx)
 }
 
-func (p adminPeerAdapter) DiskHwInfo(ctx context.Context) []madmin.ServerDiskHwInfo {
+func (p adminPeerAdapter) DiskHwInfo(ctx context.Context) []health.ServerDiskHwInfo {
 	if p.app.notify == nil {
 		return nil
 	}
 	return p.app.notify.DiskHwInfo(ctx)
 }
 
-func (p adminPeerAdapter) OsInfo(ctx context.Context) []madmin.ServerOsInfo {
+func (p adminPeerAdapter) OsInfo(ctx context.Context) []health.ServerOsInfo {
 	if p.app.notify == nil {
 		return nil
 	}
 	return p.app.notify.OsInfo(ctx)
 }
 
-func (p adminPeerAdapter) MemInfo(ctx context.Context) []madmin.ServerMemInfo {
+func (p adminPeerAdapter) MemInfo(ctx context.Context) []health.ServerMemInfo {
 	if p.app.notify == nil {
 		return nil
 	}
 	return p.app.notify.MemInfo(ctx)
 }
 
-func (p adminPeerAdapter) ProcInfo(ctx context.Context) []madmin.ServerProcInfo {
+func (p adminPeerAdapter) ProcInfo(ctx context.Context) []health.ServerProcInfo {
 	if p.app.notify == nil {
 		return nil
 	}

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"github.com/openstor/openstor/internal/crypto"
 	"io"
 	"net/http"
@@ -858,27 +859,27 @@ func (adminPeerStub) BackgroundHealStatus() ([]madmin.BgHealState, []Notificatio
 	return nil, nil
 }
 func (adminPeerStub) ServerInfo() []madmin.ServerProperties { return nil }
-func (adminPeerStub) NetInfo(context.Context) madmin.ServerNetHealthInfo {
-	return madmin.ServerNetHealthInfo{}
+func (adminPeerStub) NetInfo(context.Context) health.ServerNetHealthInfo {
+	return health.ServerNetHealthInfo{}
 }
-func (adminPeerStub) DispatchNetPerfChan(context.Context) chan madmin.ServerNetHealthInfo {
-	ch := make(chan madmin.ServerNetHealthInfo)
+func (adminPeerStub) DispatchNetPerfChan(context.Context) chan health.ServerNetHealthInfo {
+	ch := make(chan health.ServerNetHealthInfo)
 	close(ch)
 	return ch
 }
-func (adminPeerStub) NetPerfParallelInfo(context.Context) madmin.ServerNetHealthInfo {
-	return madmin.ServerNetHealthInfo{}
+func (adminPeerStub) NetPerfParallelInfo(context.Context) health.ServerNetHealthInfo {
+	return health.ServerNetHealthInfo{}
 }
-func (adminPeerStub) DrivePerfInfoChan(context.Context) chan madmin.ServerDrivesInfo {
-	ch := make(chan madmin.ServerDrivesInfo)
+func (adminPeerStub) DrivePerfInfoChan(context.Context) chan health.ServerDrivesInfo {
+	ch := make(chan health.ServerDrivesInfo)
 	close(ch)
 	return ch
 }
-func (adminPeerStub) CPUInfo(context.Context) []madmin.ServerCPUInfo       { return nil }
-func (adminPeerStub) DiskHwInfo(context.Context) []madmin.ServerDiskHwInfo { return nil }
-func (adminPeerStub) OsInfo(context.Context) []madmin.ServerOsInfo         { return nil }
-func (adminPeerStub) MemInfo(context.Context) []madmin.ServerMemInfo       { return nil }
-func (adminPeerStub) ProcInfo(context.Context) []madmin.ServerProcInfo     { return nil }
+func (adminPeerStub) CPUInfo(context.Context) []health.ServerCPUInfo       { return nil }
+func (adminPeerStub) DiskHwInfo(context.Context) []health.ServerDiskHwInfo { return nil }
+func (adminPeerStub) OsInfo(context.Context) []health.ServerOsInfo         { return nil }
+func (adminPeerStub) MemInfo(context.Context) []health.ServerMemInfo       { return nil }
+func (adminPeerStub) ProcInfo(context.Context) []health.ServerProcInfo     { return nil }
 func (adminPeerStub) GetBandwidthReports(context.Context, ...string) admin.BandwidthReport {
 	return admin.BandwidthReport{}
 }

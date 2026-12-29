@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"github.com/openstor/openstor/internal/metacache"
 	"github.com/openstor/openstor/internal/storage/types"
 	b "github.com/openstor/openstor/pkg/bucket/bandwidth"
@@ -400,7 +401,7 @@ func (s *PeerRESTServer) DriveInfoHandler(w http.ResponseWriter, r *http.Request
 	if infoParallel.Error != "" {
 		errStr = errStr + " parallel: " + infoParallel.Error
 	}
-	info := madmin.ServerDrivesInfo{
+	info := health.ServerDrivesInfo{
 		Addr:     infoSerial.Addr,
 		Serial:   infoSerial.Serial,
 		Parallel: infoParallel.Parallel,

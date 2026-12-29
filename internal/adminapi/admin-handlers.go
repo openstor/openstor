@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"github.com/openstor/openstor/internal/s3api"
 	"io"
 	"math/rand"
@@ -1083,8 +1084,8 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := r.URL.Query()
-	healthInfo := madmin.HealthInfo{}
-	healthInfoCh := make(chan madmin.HealthInfo)
+	healthInfo := health.HealthInfo{}
+	healthInfoCh := make(chan health.HealthInfo)
 
 	enc := json.NewEncoder(w)
 	a.proto.SetCommonHeaders(w)
@@ -1113,7 +1114,7 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 
 	deadlinedCtx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
-	partialWrite := func(oinfo madmin.HealthInfo) {
+	partialWrite := func(oinfo health.HealthInfo) {
 		select {
 		case healthInfoCh <- oinfo:
 		case <-deadlinedCtx.Done():
@@ -1192,7 +1193,7 @@ func (a *Handler) HealthInfoHandler(w http.ResponseWriter, r *http.Request) {
 				errStr = errStr + " parallel: " + drivePerfParallel.Error
 			}
 
-			driveInfo := madmin.ServerDrivesInfo{
+			driveInfo := health.ServerDrivesInfo{
 				Addr:     drivePerfSerial.Addr,
 				Serial:   drivePerfSerial.Serial,
 				Parallel: drivePerfParallel.Parallel,

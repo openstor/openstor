@@ -7,6 +7,7 @@ package adminapi
 
 import (
 	"context"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"io"
 	"net/http"
 	"sync"
@@ -130,15 +131,15 @@ type AdminPeer interface {
 	GetLocks(ctx context.Context, r *http.Request) []*PeerLocks
 	BackgroundHealStatus() ([]madmin.BgHealState, []NotificationPeerErr)
 	ServerInfo() []madmin.ServerProperties
-	NetInfo(ctx context.Context) madmin.ServerNetHealthInfo
-	DispatchNetPerfChan(ctx context.Context) chan madmin.ServerNetHealthInfo
-	NetPerfParallelInfo(ctx context.Context) madmin.ServerNetHealthInfo
-	DrivePerfInfoChan(ctx context.Context) chan madmin.ServerDrivesInfo
-	CPUInfo(ctx context.Context) []madmin.ServerCPUInfo
-	DiskHwInfo(ctx context.Context) []madmin.ServerDiskHwInfo
-	OsInfo(ctx context.Context) []madmin.ServerOsInfo
-	MemInfo(ctx context.Context) []madmin.ServerMemInfo
-	ProcInfo(ctx context.Context) []madmin.ServerProcInfo
+	NetInfo(ctx context.Context) health.ServerNetHealthInfo
+	DispatchNetPerfChan(ctx context.Context) chan health.ServerNetHealthInfo
+	NetPerfParallelInfo(ctx context.Context) health.ServerNetHealthInfo
+	DrivePerfInfoChan(ctx context.Context) chan health.ServerDrivesInfo
+	CPUInfo(ctx context.Context) []health.ServerCPUInfo
+	DiskHwInfo(ctx context.Context) []health.ServerDiskHwInfo
+	OsInfo(ctx context.Context) []health.ServerOsInfo
+	MemInfo(ctx context.Context) []health.ServerMemInfo
+	ProcInfo(ctx context.Context) []health.ServerProcInfo
 	GetBandwidthReports(ctx context.Context, buckets ...string) admin.BandwidthReport
 	GetARNList(onlyActive bool) []string
 	GetClusterBucketStats(ctx context.Context, bucket string) []s3api.ClusterBucketStats

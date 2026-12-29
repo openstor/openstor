@@ -23,31 +23,32 @@ package adminapi
 
 import (
 	"context"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"net/http"
 	"runtime"
 
 	"github.com/openstor/openstor/pkg/madmin"
 )
 
-func (a *Handler) GetLocalDiskHwInfo(_ context.Context, r *http.Request) madmin.ServerDiskHwInfo {
+func (a *Handler) GetLocalDiskHwInfo(_ context.Context, r *http.Request) health.ServerDiskHwInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
 	}
 
-	return madmin.ServerDiskHwInfo{
+	return health.ServerDiskHwInfo{
 		Addr:  addr,
 		Error: "unsupported platform: " + runtime.GOOS,
 	}
 }
 
-func (a *Handler) GetLocalOsInfo(_ context.Context, r *http.Request) madmin.ServerOsInfo {
+func (a *Handler) GetLocalOsInfo(_ context.Context, r *http.Request) health.ServerOsInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
 	}
 
-	return madmin.ServerOsInfo{
+	return health.ServerOsInfo{
 		Addr:  addr,
 		Error: "unsupported platform: " + runtime.GOOS,
 	}

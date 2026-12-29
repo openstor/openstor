@@ -24,33 +24,36 @@ package adminapi
 import (
 	"context"
 	"fmt"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
+	"github.com/openstor/openstor/internal/healthconvert"
 	"net/http"
 	"strings"
 
-	"github.com/openstor/openstor/pkg/madmin"
 	"github.com/openstor/openstor/pkg/smart"
 	diskhw "github.com/shirou/gopsutil/v3/disk"
 	"github.com/shirou/gopsutil/v3/host"
 )
 
-func (a *Handler) GetLocalOsInfo(ctx context.Context, r *http.Request) madmin.ServerOsInfo {
+func (a *Handler) GetLocalOsInfo(ctx context.Context, r *http.Request) health.ServerOsInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
 	}
 
-	srvrOsInfo := madmin.ServerOsInfo{Addr: addr}
+	srvrOsInfo := health.ServerOsInfo{Addr: addr}
 	var err error
 
-	srvrOsInfo.Info, err = host.InfoWithContext(ctx)
+	hostInfo, err := host.InfoWithContext(ctx)
+	srvrOsInfo.Info = healthconvert.JSONPtr[health.HostInfoStat](hostInfo)
 	if err != nil {
-		return madmin.ServerOsInfo{
+		return health.ServerOsInfo{
 			Addr:  addr,
 			Error: fmt.Sprintf("info: %v", err),
 		}
 	}
 
-	srvrOsInfo.Sensors, err = host.SensorsTemperaturesWithContext(ctx)
+	sensors, err := host.SensorsTemperaturesWithContext(ctx)
+	srvrOsInfo.Sensors = healthconvert.JSON[[]health.HostTemperatureStat](sensors)
 	if err != nil {
 		// Set error only when it's not of WARNINGS type
 		if _, isWarning := err.(*host.Warnings); !isWarning {
@@ -59,12 +62,13 @@ func (a *Handler) GetLocalOsInfo(ctx context.Context, r *http.Request) madmin.Se
 	}
 
 	// ignore user err, as it cannot be obtained reliably inside containers
-	srvrOsInfo.Users, _ = host.UsersWithContext(ctx)
+	users, _ := host.UsersWithContext(ctx)
+	srvrOsInfo.Users = healthconvert.JSON[[]health.HostUserStat](users)
 
 	return srvrOsInfo
 }
 
-func (a *Handler) GetLocalDiskHwInfo(ctx context.Context, r *http.Request) madmin.ServerDiskHwInfo {
+func (a *Handler) GetLocalDiskHwInfo(ctx context.Context, r *http.Request) health.ServerDiskHwInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
@@ -72,7 +76,7 @@ func (a *Handler) GetLocalDiskHwInfo(ctx context.Context, r *http.Request) madmi
 
 	parts, err := diskhw.PartitionsWithContext(ctx, true)
 	if err != nil {
-		return madmin.ServerDiskHwInfo{
+		return health.ServerDiskHwInfo{
 			Addr:  addr,
 			Error: fmt.Sprintf("partitions: %v", err),
 		}
@@ -80,7 +84,7 @@ func (a *Handler) GetLocalDiskHwInfo(ctx context.Context, r *http.Request) madmi
 
 	drives := []string{}
 	paths := []string{}
-	partitions := []madmin.PartitionStat{}
+	partitions := []health.PartitionStat{}
 
 	for _, part := range parts {
 		device := part.Device
@@ -100,12 +104,12 @@ func (a *Handler) GetLocalDiskHwInfo(ctx context.Context, r *http.Request) madmi
 			if err != nil {
 				smartInfo.Error = fmt.Sprintf("smart: %v", err)
 			}
-			partition := madmin.PartitionStat{
+			partition := health.PartitionStat{
 				Device:     part.Device,
 				Mountpoint: part.Mountpoint,
 				Fstype:     part.Fstype,
 				Opts:       strings.Join(part.Opts, ","),
-				SmartInfo:  smartInfo,
+				SmartInfo:  healthconvert.JSON[health.Info](smartInfo),
 			}
 			partitions = append(partitions, partition)
 		}
@@ -113,28 +117,28 @@ func (a *Handler) GetLocalDiskHwInfo(ctx context.Context, r *http.Request) madmi
 
 	ioCounters, err := diskhw.IOCountersWithContext(ctx, drives...)
 	if err != nil {
-		return madmin.ServerDiskHwInfo{
+		return health.ServerDiskHwInfo{
 			Addr:  addr,
 			Error: fmt.Sprintf("iocounters: %v", err),
 		}
 	}
-	usages := []*diskhw.UsageStat{}
+	usages := []*health.DiskUsageStat{}
 	for _, path := range paths {
 		usage, err := diskhw.UsageWithContext(ctx, path)
 		if err != nil {
-			return madmin.ServerDiskHwInfo{
+			return health.ServerDiskHwInfo{
 				Addr:  addr,
 				Error: fmt.Sprintf("usage: %v", err),
 			}
 		}
-		usages = append(usages, usage)
+		usages = append(usages, healthconvert.JSONPtr[health.DiskUsageStat](usage))
 	}
 
-	return madmin.ServerDiskHwInfo{
+	return health.ServerDiskHwInfo{
 		Addr:       addr,
 		Usage:      usages,
 		Partitions: partitions,
-		Counters:   ioCounters,
+		Counters:   healthconvert.JSON[map[string]health.DiskIOCountersStat](ioCounters),
 		Error:      "",
 	}
 }

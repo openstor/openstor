@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"fmt"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"github.com/openstor/openstor/internal/s3api"
 	"net/http"
 
@@ -82,23 +83,23 @@ func (rt *App) cmdPeerHooks() xl.PeerHooks {
 		LocalServerProperty: func(r *http.Request) madmin.ServerProperties {
 			return rt.admin.GetLocalServerProperty(rt.endpoints, r)
 		},
-		LocalDrives: func(ctx context.Context, parallel bool, r *http.Request) madmin.ServerDrivesInfo {
+		LocalDrives: func(ctx context.Context, parallel bool, r *http.Request) health.ServerDrivesInfo {
 			return rt.admin.GetLocalDrives(ctx, parallel, rt.endpoints, r)
 		},
-		CPUInfo: func(ctx context.Context, r *http.Request) madmin.ServerCPUInfo {
+		CPUInfo: func(ctx context.Context, r *http.Request) health.ServerCPUInfo {
 			return rt.admin.GetLocalCPUInfo(ctx, r)
 		},
-		DiskHwInfo: func(ctx context.Context, r *http.Request) madmin.ServerDiskHwInfo {
+		DiskHwInfo: func(ctx context.Context, r *http.Request) health.ServerDiskHwInfo {
 			return rt.admin.GetLocalDiskHwInfo(ctx, r)
 		},
-		OsInfo: func(ctx context.Context, r *http.Request) madmin.ServerOsInfo { return rt.admin.GetLocalOsInfo(ctx, r) },
-		ProcInfo: func(ctx context.Context, r *http.Request) madmin.ServerProcInfo {
+		OsInfo: func(ctx context.Context, r *http.Request) health.ServerOsInfo { return rt.admin.GetLocalOsInfo(ctx, r) },
+		ProcInfo: func(ctx context.Context, r *http.Request) health.ServerProcInfo {
 			return rt.admin.GetLocalProcInfo(ctx, r)
 		},
-		MemInfo: func(ctx context.Context, r *http.Request) madmin.ServerMemInfo {
+		MemInfo: func(ctx context.Context, r *http.Request) health.ServerMemInfo {
 			return rt.admin.GetLocalMemInfo(ctx, r)
 		},
-		DispatchNetInfo: func(ctx context.Context) madmin.ServerNetHealthInfo { return rt.notify.NetInfo(ctx) },
+		DispatchNetInfo: func(ctx context.Context) health.ServerNetHealthInfo { return rt.notify.NetInfo(ctx) },
 		DeleteBucketMetadata: func(bucketName string) {
 			rt.replicationStats.Delete(bucketName)
 			rt.bucketMetadataSys.Remove(bucketName)

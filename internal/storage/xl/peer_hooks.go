@@ -7,6 +7,7 @@ package xl
 
 import (
 	"context"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"net/http"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
@@ -35,13 +36,13 @@ type PeerHooks struct {
 	StartProfiling       func([]string) error
 	DownloadProfileData  func() (map[string][]byte, error)
 	LocalServerProperty  func(*http.Request) madmin.ServerProperties
-	LocalDrives          func(context.Context, bool, *http.Request) madmin.ServerDrivesInfo
-	CPUInfo              func(context.Context, *http.Request) madmin.ServerCPUInfo
-	DiskHwInfo           func(context.Context, *http.Request) madmin.ServerDiskHwInfo
-	OsInfo               func(context.Context, *http.Request) madmin.ServerOsInfo
-	ProcInfo             func(context.Context, *http.Request) madmin.ServerProcInfo
-	MemInfo              func(context.Context, *http.Request) madmin.ServerMemInfo
-	DispatchNetInfo      func(context.Context) madmin.ServerNetHealthInfo
+	LocalDrives          func(context.Context, bool, *http.Request) health.ServerDrivesInfo
+	CPUInfo              func(context.Context, *http.Request) health.ServerCPUInfo
+	DiskHwInfo           func(context.Context, *http.Request) health.ServerDiskHwInfo
+	OsInfo               func(context.Context, *http.Request) health.ServerOsInfo
+	ProcInfo             func(context.Context, *http.Request) health.ServerProcInfo
+	MemInfo              func(context.Context, *http.Request) health.ServerMemInfo
+	DispatchNetInfo      func(context.Context) health.ServerNetHealthInfo
 	DeleteBucketMetadata func(string)
 	GetBucketStats       func(string) BucketStats
 	LoadBucketMetadata   func(context.Context, types.ObjectLayer, string) error

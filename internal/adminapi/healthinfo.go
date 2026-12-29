@@ -20,6 +20,8 @@ package adminapi
 import (
 	"context"
 	"fmt"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
+	"github.com/openstor/openstor/internal/healthconvert"
 	"net/http"
 	"os"
 	"sync"
@@ -27,13 +29,12 @@ import (
 
 	"github.com/openstor/openstor/internal/storage/types"
 	"github.com/openstor/openstor/pkg/disk"
-	"github.com/openstor/openstor/pkg/madmin"
 	cpuhw "github.com/shirou/gopsutil/v3/cpu"
 	memhw "github.com/shirou/gopsutil/v3/mem"
 	"github.com/shirou/gopsutil/v3/process"
 )
 
-func (a *Handler) GetLocalCPUInfo(ctx context.Context, r *http.Request) madmin.ServerCPUInfo {
+func (a *Handler) GetLocalCPUInfo(ctx context.Context, r *http.Request) health.ServerCPUInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
@@ -41,7 +42,7 @@ func (a *Handler) GetLocalCPUInfo(ctx context.Context, r *http.Request) madmin.S
 
 	info, err := cpuhw.InfoWithContext(ctx)
 	if err != nil {
-		return madmin.ServerCPUInfo{
+		return health.ServerCPUInfo{
 			Addr:  addr,
 			Error: fmt.Sprintf("info: %v", err),
 		}
@@ -49,22 +50,22 @@ func (a *Handler) GetLocalCPUInfo(ctx context.Context, r *http.Request) madmin.S
 
 	time, err := cpuhw.TimesWithContext(ctx, false)
 	if err != nil {
-		return madmin.ServerCPUInfo{
+		return health.ServerCPUInfo{
 			Addr:  addr,
 			Error: fmt.Sprintf("times: %v", err),
 		}
 	}
 
-	return madmin.ServerCPUInfo{
+	return health.ServerCPUInfo{
 		Addr:     addr,
-		CPUStat:  info,
-		TimeStat: time,
+		CPUStat:  healthconvert.JSON[[]health.CPUInfoStat](info),
+		TimeStat: healthconvert.JSON[[]health.CPUTimesStat](time),
 	}
 
 }
 
-func (a *Handler) GetLocalDrives(ctx context.Context, parallel bool, endpointServerPools types.EndpointServerPools, r *http.Request) madmin.ServerDrivesInfo {
-	var drivesPerfInfo []madmin.DrivePerfInfo
+func (a *Handler) GetLocalDrives(ctx context.Context, parallel bool, endpointServerPools types.EndpointServerPools, r *http.Request) health.ServerDrivesInfo {
+	var drivesPerfInfo []health.DrivePerfInfo
 	var wg sync.WaitGroup
 	for _, ep := range endpointServerPools {
 		for _, endpoint := range ep.Endpoints {
@@ -72,7 +73,7 @@ func (a *Handler) GetLocalDrives(ctx context.Context, parallel bool, endpointSer
 			if endpoint.IsLocal {
 				if _, err := os.Stat(endpoint.Path); err != nil {
 					// Since this drive is not available, add relevant details and proceed
-					drivesPerfInfo = append(drivesPerfInfo, madmin.DrivePerfInfo{
+					drivesPerfInfo = append(drivesPerfInfo, health.DrivePerfInfo{
 						Path:  endpoint.Path,
 						Error: fmt.Sprintf("stat: %v", err),
 					})
@@ -81,15 +82,15 @@ func (a *Handler) GetLocalDrives(ctx context.Context, parallel bool, endpointSer
 				measurePath := types.PathJoin(types.OpenStorMetaTmpBucket, types.MustGetUUID())
 				measure := func(path string) {
 					defer wg.Done()
-					driveInfo := madmin.DrivePerfInfo{
+					driveInfo := health.DrivePerfInfo{
 						Path: path,
 					}
 					latency, throughput, err := disk.GetHealthInfo(ctx, path, types.PathJoin(path, measurePath))
 					if err != nil {
 						driveInfo.Error = fmt.Sprintf("health-info: %v", err)
 					} else {
-						driveInfo.Latency = latency
-						driveInfo.Throughput = throughput
+						driveInfo.Latency = healthconvert.JSON[health.Latency](latency)
+						driveInfo.Throughput = healthconvert.JSON[health.Throughput](throughput)
 					}
 					drivesPerfInfo = append(drivesPerfInfo, driveInfo)
 				}
@@ -110,18 +111,18 @@ func (a *Handler) GetLocalDrives(ctx context.Context, parallel bool, endpointSer
 		addr = a.proto.Config.LocalNodeName
 	}
 	if parallel {
-		return madmin.ServerDrivesInfo{
+		return health.ServerDrivesInfo{
 			Addr:     addr,
 			Parallel: drivesPerfInfo,
 		}
 	}
-	return madmin.ServerDrivesInfo{
+	return health.ServerDrivesInfo{
 		Addr:   addr,
 		Serial: drivesPerfInfo,
 	}
 }
 
-func (a *Handler) GetLocalMemInfo(ctx context.Context, r *http.Request) madmin.ServerMemInfo {
+func (a *Handler) GetLocalMemInfo(ctx context.Context, r *http.Request) health.ServerMemInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
@@ -129,7 +130,7 @@ func (a *Handler) GetLocalMemInfo(ctx context.Context, r *http.Request) madmin.S
 
 	swap, err := memhw.SwapMemoryWithContext(ctx)
 	if err != nil {
-		return madmin.ServerMemInfo{
+		return health.ServerMemInfo{
 			Addr:  addr,
 			Error: fmt.Sprintf("swap: %v", err),
 		}
@@ -137,27 +138,27 @@ func (a *Handler) GetLocalMemInfo(ctx context.Context, r *http.Request) madmin.S
 
 	vm, err := memhw.VirtualMemoryWithContext(ctx)
 	if err != nil {
-		return madmin.ServerMemInfo{
+		return health.ServerMemInfo{
 			Addr:  addr,
 			Error: fmt.Sprintf("virtual-mem: %v", err),
 		}
 	}
 
-	return madmin.ServerMemInfo{
+	return health.ServerMemInfo{
 		Addr:       addr,
-		SwapMem:    swap,
-		VirtualMem: vm,
+		SwapMem:    healthconvert.JSONPtr[health.MemorySwapMemoryStat](swap),
+		VirtualMem: healthconvert.JSONPtr[health.MemoryVirtualMemoryStat](vm),
 	}
 }
 
-func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.ServerProcInfo {
+func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) health.ServerProcInfo {
 	addr := r.Host
 	if a.proto.Capabilities.IsDistErasure {
 		addr = a.proto.Config.LocalNodeName
 	}
 
-	errProcInfo := func(tag string, err error) madmin.ServerProcInfo {
-		return madmin.ServerProcInfo{
+	errProcInfo := func(tag string, err error) health.ServerProcInfo {
+		return health.ServerProcInfo{
 			Addr:  addr,
 			Error: fmt.Sprintf("%s: %v", tag, err),
 		}
@@ -171,9 +172,9 @@ func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.
 
 	processes := []*process.Process{self}
 
-	sysProcs := []madmin.SysProcess{}
+	sysProcs := []health.SysProcess{}
 	for _, proc := range processes {
-		sysProc := madmin.SysProcess{}
+		sysProc := health.SysProcess{}
 		sysProc.Pid = proc.Pid
 
 		bg, err := proc.BackgroundWithContext(ctx)
@@ -233,7 +234,7 @@ func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.
 		if err != nil {
 			return errProcInfo("iocounters", err)
 		}
-		sysProc.IOCounters = ioCounters
+		sysProc.IOCounters = healthconvert.JSONPtr[health.ProcessIOCountersStat](ioCounters)
 
 		isRunning, err := proc.IsRunningWithContext(ctx)
 		if err != nil {
@@ -245,13 +246,16 @@ func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.
 		if err != nil {
 			return errProcInfo("mem-info", err)
 		}
-		sysProc.MemInfo = memInfo
+		sysProc.MemInfo = healthconvert.JSONPtr[health.ProcessMemoryInfoStat](memInfo)
 
 		memMaps, err := proc.MemoryMapsWithContext(ctx, true)
 		if err != nil {
 			return errProcInfo("mem-maps", err)
 		}
-		sysProc.MemMaps = memMaps
+		if memMaps != nil {
+			converted := healthconvert.JSON[[]health.ProcessMemoryMapsStat](*memMaps)
+			sysProc.MemMaps = &converted
+		}
 
 		memPercent, err := proc.MemoryPercentWithContext(ctx)
 		if err != nil {
@@ -278,7 +282,7 @@ func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.
 		if err != nil {
 			return errProcInfo("num-ctx-switches", err)
 		}
-		sysProc.NumCtxSwitches = numCtxSwitches
+		sysProc.NumCtxSwitches = healthconvert.JSONPtr[health.ProcessNumCtxSwitchesStat](numCtxSwitches)
 
 		numFds, err := proc.NumFDsWithContext(ctx)
 		if err != nil {
@@ -296,7 +300,7 @@ func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.
 		if err != nil {
 			return errProcInfo("page-faults", err)
 		}
-		sysProc.PageFaults = pageFaults
+		sysProc.PageFaults = healthconvert.JSONPtr[health.ProcessPageFaultsStat](pageFaults)
 
 		parent, err := proc.ParentWithContext(ctx)
 		if err == nil {
@@ -324,7 +328,7 @@ func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.
 		if err != nil {
 			return errProcInfo("times", err)
 		}
-		sysProc.Times = times
+		sysProc.Times = healthconvert.JSONPtr[health.CPUTimesStat](times)
 
 		uids, err := proc.UidsWithContext(ctx)
 		if err != nil {
@@ -341,7 +345,7 @@ func (a *Handler) GetLocalProcInfo(ctx context.Context, r *http.Request) madmin.
 		sysProcs = append(sysProcs, sysProc)
 	}
 
-	return madmin.ServerProcInfo{
+	return health.ServerProcInfo{
 		Addr:      addr,
 		Processes: sysProcs,
 	}

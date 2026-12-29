@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	health "github.com/openstor/openstor-sdk/v8/pkg/admin/health"
 	"github.com/openstor/openstor/internal/adminapi"
 	"io"
 	"net/http"
@@ -699,7 +700,7 @@ func (sys *NotificationSys) GetClusterBucketStats(ctx context.Context, bucketNam
 }
 
 // NetInfo - Net information
-func (sys *NotificationSys) NetInfo(ctx context.Context) madmin.ServerNetHealthInfo {
+func (sys *NotificationSys) NetInfo(ctx context.Context) health.ServerNetHealthInfo {
 	var sortedGlobalEndpoints []string
 
 	/*
@@ -756,7 +757,7 @@ func (sys *NotificationSys) NetInfo(ctx context.Context) madmin.ServerNetHealthI
 		}
 	}
 
-	netInfos := make([]madmin.NetPerfInfo, len(remoteTargets))
+	netInfos := make([]health.NetPerfInfo, len(remoteTargets))
 
 	for index, client := range remoteTargets {
 		if client == nil {
@@ -774,15 +775,15 @@ func (sys *NotificationSys) NetInfo(ctx context.Context) madmin.ServerNetHealthI
 			netInfos[index].Error = err.Error()
 		}
 	}
-	return madmin.ServerNetHealthInfo{
+	return health.ServerNetHealthInfo{
 		Net:  netInfos,
 		Addr: sys.app.localNodeName,
 	}
 }
 
 // DispatchNetPerfInfo - Net perf information from other nodes
-func (sys *NotificationSys) DispatchNetPerfInfo(ctx context.Context) []madmin.ServerNetHealthInfo {
-	serverNetInfos := []madmin.ServerNetHealthInfo{}
+func (sys *NotificationSys) DispatchNetPerfInfo(ctx context.Context) []health.ServerNetHealthInfo {
+	serverNetInfos := []health.ServerNetHealthInfo{}
 
 	for index, client := range sys.peerClients {
 		if client == nil {
@@ -799,8 +800,8 @@ func (sys *NotificationSys) DispatchNetPerfInfo(ctx context.Context) []madmin.Se
 }
 
 // DispatchNetPerfChan - Net perf information from other nodes
-func (sys *NotificationSys) DispatchNetPerfChan(ctx context.Context) chan madmin.ServerNetHealthInfo {
-	serverNetInfos := make(chan madmin.ServerNetHealthInfo)
+func (sys *NotificationSys) DispatchNetPerfChan(ctx context.Context) chan health.ServerNetHealthInfo {
+	serverNetInfos := make(chan health.ServerNetHealthInfo)
 	wg := sync.WaitGroup{}
 
 	wg.Add(1)
@@ -828,8 +829,8 @@ func (sys *NotificationSys) DispatchNetPerfChan(ctx context.Context) chan madmin
 }
 
 // NetPerfParallelInfo - Performs Net parallel tests
-func (sys *NotificationSys) NetPerfParallelInfo(ctx context.Context) madmin.ServerNetHealthInfo {
-	netInfos := []madmin.NetPerfInfo{}
+func (sys *NotificationSys) NetPerfParallelInfo(ctx context.Context) health.ServerNetHealthInfo {
+	netInfos := []health.NetPerfInfo{}
 	wg := sync.WaitGroup{}
 
 	for index, client := range sys.peerClients {
@@ -849,7 +850,7 @@ func (sys *NotificationSys) NetPerfParallelInfo(ctx context.Context) madmin.Serv
 		}(index)
 	}
 	wg.Wait()
-	return madmin.ServerNetHealthInfo{
+	return health.ServerNetHealthInfo{
 		Net:  netInfos,
 		Addr: sys.app.localNodeName,
 	}
@@ -857,8 +858,8 @@ func (sys *NotificationSys) NetPerfParallelInfo(ctx context.Context) madmin.Serv
 }
 
 // DrivePerfInfo - Drive perf information
-func (sys *NotificationSys) DrivePerfInfo(ctx context.Context) []madmin.ServerDrivesInfo {
-	reply := make([]madmin.ServerDrivesInfo, len(sys.peerClients))
+func (sys *NotificationSys) DrivePerfInfo(ctx context.Context) []health.ServerDrivesInfo {
+	reply := make([]health.ServerDrivesInfo, len(sys.peerClients))
 
 	g := errgroup.WithNErrs(len(sys.peerClients))
 	for index, client := range sys.peerClients {
@@ -887,8 +888,8 @@ func (sys *NotificationSys) DrivePerfInfo(ctx context.Context) []madmin.ServerDr
 }
 
 // DrivePerfInfoChan - Drive perf information
-func (sys *NotificationSys) DrivePerfInfoChan(ctx context.Context) chan madmin.ServerDrivesInfo {
-	updateChan := make(chan madmin.ServerDrivesInfo)
+func (sys *NotificationSys) DrivePerfInfoChan(ctx context.Context) chan health.ServerDrivesInfo {
+	updateChan := make(chan health.ServerDrivesInfo)
 	wg := sync.WaitGroup{}
 
 	for _, client := range sys.peerClients {
@@ -923,8 +924,8 @@ func (sys *NotificationSys) DrivePerfInfoChan(ctx context.Context) chan madmin.S
 }
 
 // CPUInfo - CPU information
-func (sys *NotificationSys) CPUInfo(ctx context.Context) []madmin.ServerCPUInfo {
-	reply := make([]madmin.ServerCPUInfo, len(sys.peerClients))
+func (sys *NotificationSys) CPUInfo(ctx context.Context) []health.ServerCPUInfo {
+	reply := make([]health.ServerCPUInfo, len(sys.peerClients))
 
 	g := errgroup.WithNErrs(len(sys.peerClients))
 	for index, client := range sys.peerClients {
@@ -953,8 +954,8 @@ func (sys *NotificationSys) CPUInfo(ctx context.Context) []madmin.ServerCPUInfo 
 }
 
 // DiskHwInfo - Disk HW information
-func (sys *NotificationSys) DiskHwInfo(ctx context.Context) []madmin.ServerDiskHwInfo {
-	reply := make([]madmin.ServerDiskHwInfo, len(sys.peerClients))
+func (sys *NotificationSys) DiskHwInfo(ctx context.Context) []health.ServerDiskHwInfo {
+	reply := make([]health.ServerDiskHwInfo, len(sys.peerClients))
 
 	g := errgroup.WithNErrs(len(sys.peerClients))
 	for index, client := range sys.peerClients {
@@ -983,8 +984,8 @@ func (sys *NotificationSys) DiskHwInfo(ctx context.Context) []madmin.ServerDiskH
 }
 
 // OsInfo - Os information
-func (sys *NotificationSys) OsInfo(ctx context.Context) []madmin.ServerOsInfo {
-	reply := make([]madmin.ServerOsInfo, len(sys.peerClients))
+func (sys *NotificationSys) OsInfo(ctx context.Context) []health.ServerOsInfo {
+	reply := make([]health.ServerOsInfo, len(sys.peerClients))
 
 	g := errgroup.WithNErrs(len(sys.peerClients))
 	for index, client := range sys.peerClients {
@@ -1013,8 +1014,8 @@ func (sys *NotificationSys) OsInfo(ctx context.Context) []madmin.ServerOsInfo {
 }
 
 // MemInfo - Mem information
-func (sys *NotificationSys) MemInfo(ctx context.Context) []madmin.ServerMemInfo {
-	reply := make([]madmin.ServerMemInfo, len(sys.peerClients))
+func (sys *NotificationSys) MemInfo(ctx context.Context) []health.ServerMemInfo {
+	reply := make([]health.ServerMemInfo, len(sys.peerClients))
 
 	g := errgroup.WithNErrs(len(sys.peerClients))
 	for index, client := range sys.peerClients {
@@ -1043,8 +1044,8 @@ func (sys *NotificationSys) MemInfo(ctx context.Context) []madmin.ServerMemInfo 
 }
 
 // ProcInfo - Process information
-func (sys *NotificationSys) ProcInfo(ctx context.Context) []madmin.ServerProcInfo {
-	reply := make([]madmin.ServerProcInfo, len(sys.peerClients))
+func (sys *NotificationSys) ProcInfo(ctx context.Context) []health.ServerProcInfo {
+	reply := make([]health.ServerProcInfo, len(sys.peerClients))
 
 	g := errgroup.WithNErrs(len(sys.peerClients))
 	for index, client := range sys.peerClients {
