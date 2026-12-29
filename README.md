@@ -34,7 +34,7 @@ docker run --rm \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
   -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   -v /mnt/data:/data \
-  ghcr.io/openstor/openstor:latest server --console-address ":9001" /data
+  ghcr.io/openstor/openstor:latest server --admin-address ":9001" /data
 ```
 
 Port `9000` serves the S3 API and port `9001` serves the Admin API in split-listener mode. The S3 API accepts AWS SigV4 only.
@@ -79,10 +79,10 @@ Release binaries are named `openstor-<os>-<arch>` and are verified with `opensto
 
 ### Management listener
 
-By default the S3 API and Admin API share the listener bound to `--address`. To expose Admin on a dedicated listener, use `--console-address`.
+By default the S3 API and Admin API share the listener bound to `--address`. To expose Admin on a dedicated listener, use `--admin-address`.
 
 ```sh
-openstor server --address ":9000" --console-address ":9001" /data
+openstor server --address ":9000" --admin-address ":9001" /data
 ```
 
 The management listener serves `/openstor/admin/v3/...`. Browser access is provided by the independent `openstor-console` application in the OpenStor CLI repository; the server does not embed a web UI.
@@ -91,14 +91,14 @@ The management listener serves `/openstor/admin/v3/...`. Browser access is provi
 
 The S3 listener and the management listener can use independent TLS keypairs and CA trust.
 
-- The S3 listener always uses `--certs-dir`; the management listener uses `--console-certs-dir` when supplied.
+- The S3 listener always uses `--certs-dir`; the management listener uses `--admin-certs-dir` when supplied.
 
 ```sh
 openstor server \
   --address ":9000" \
-  --console-address ":9001" \
+  --admin-address ":9001" \
   --certs-dir /etc/openstor/certs/s3 \
-  --console-certs-dir /etc/openstor/certs/console \
+  --admin-certs-dir /etc/openstor/certs/console \
   /data
 ```
 

@@ -210,7 +210,7 @@ func configureServerHandler(endpointServerPools types.EndpointServerPools) (*fib
 	return app, nil
 }
 
-func configureServerHandlers(endpointServerPools types.EndpointServerPools) (s3App, consoleApp *fiber.App, err error) {
+func configureServerHandlers(endpointServerPools types.EndpointServerPools) (s3App, adminApp *fiber.App, err error) {
 	app, err := configureServerHandler(endpointServerPools)
 	if err != nil {
 		return nil, nil, err

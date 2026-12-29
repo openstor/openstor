@@ -97,7 +97,7 @@ var (
 	globalOpenStorHost        string
 	globalOpenStorAddr        string
 	globalOpenStorEndpoint    string
-	globalOpenStorConsoleAddr string
+	globalOpenStorAdminAddr   string
 	globalCLIContext          = struct{ StrictS3Compat bool }{StrictS3Compat: true}
 	globalConfigDir           = &ConfigDir{}
 	globalIsTLS               bool

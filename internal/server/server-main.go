@@ -96,13 +96,13 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	rt.profiler = make(map[string]s3api.OpenStorProfiler)
 	rt.debugLog = env.Get("_OPENSTOR_SERVER_DEBUG", config.EnableOff) == config.EnableOn
 	rt.cli = cliContext{
-		JSON:            cfg.JSON,
-		Quiet:           cfg.Quiet,
-		Anonymous:       cfg.Anonymous,
-		Addr:            cfg.Addr,
-		ConsoleAddr:     cfg.ConsoleAddr,
-		ConsoleCertsDir: cfg.ConsoleCertsDir,
-		StrictS3Compat:  cfg.StrictS3Compat,
+		JSON:           cfg.JSON,
+		Quiet:          cfg.Quiet,
+		Anonymous:      cfg.Anonymous,
+		Addr:           cfg.Addr,
+		AdminAddr:      cfg.AdminAddr,
+		AdminCertsDir:  cfg.AdminCertsDir,
+		StrictS3Compat: cfg.StrictS3Compat,
 	}
 	if rt.cli.StrictS3Compat == false {
 		rt.cli.StrictS3Compat = true
@@ -265,7 +265,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	go rt.iam.Init(rt.ctx, newObject)
 
 	// Configure and start listeners after all services and workers are ready.
-	s3App, consoleApp, err := rt.configureServerHandlers(rt.endpoints)
+	s3App, adminApp, err := rt.configureServerHandlers(rt.endpoints)
 	if err != nil {
 		_ = boot.Rollback(context.Background())
 		rt.cancel()
@@ -291,28 +291,28 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	}()
 	rt.setHTTPServer(httpServer)
 
-	if consoleApp != nil {
-		consoleScheme := rt.getURLScheme(rt.isTLS)
-		consoleGetCert := getCert
-		if rt.consoleTLSCerts != nil {
-			consoleGetCert = rt.consoleTLSCerts.GetCertificate
-			consoleScheme = rt.getURLScheme(true)
+	if adminApp != nil {
+		adminScheme := rt.getURLScheme(rt.isTLS)
+		adminGetCert := getCert
+		if rt.adminTLSCerts != nil {
+			adminGetCert = rt.adminTLSCerts.GetCertificate
+			adminScheme = rt.getURLScheme(true)
 		}
-		consoleHost := rt.consoleHost
-		if consoleHost == "" {
+		adminHost := rt.adminHost
+		if adminHost == "" {
 			ips := sortIPs(rt.localIP4.ToSlice())
 			if len(ips) > 0 {
-				consoleHost = ips[0]
+				adminHost = ips[0]
 			}
 		}
-		rt.consoleEndpoint = fmt.Sprintf("%s://%s", consoleScheme, net.JoinHostPort(consoleHost, rt.consolePort))
+		rt.adminEndpoint = fmt.Sprintf("%s://%s", adminScheme, net.JoinHostPort(adminHost, rt.adminPort))
 
-		consoleServer := xhttp.NewServer([]string{rt.consoleAddr}, consoleApp, consoleGetCert)
-		consoleServer.BaseContext = func(_ net.Listener) context.Context { return rt.ctx }
+		adminServer := xhttp.NewServer([]string{rt.adminAddr}, adminApp, adminGetCert)
+		adminServer.BaseContext = func(_ net.Listener) context.Context { return rt.ctx }
 		go func() {
-			rt.httpServerErrorCh <- consoleServer.Start()
+			rt.httpServerErrorCh <- adminServer.Start()
 		}()
-		rt.setConsoleHTTPServer(consoleServer)
+		rt.setConsoleHTTPServer(adminServer)
 	}
 
 	rt.printStartupMessage(rt.getAPIEndpoints(), nil)
@@ -358,12 +358,12 @@ func (rt *App) prepareRuntime() error {
 	if err := mkdirAllIgnorePerm(rt.certsCADir.Get()); err != nil {
 		return err
 	}
-	if dir := strings.TrimSpace(rt.cfg.ConsoleCertsDir); dir != "" {
+	if dir := strings.TrimSpace(rt.cfg.AdminCertsDir); dir != "" {
 		abs, err := filepath.Abs(dir)
 		if err != nil {
 			return err
 		}
-		rt.consoleCertsDir = NewConfigDir(abs)
+		rt.adminCertsDir = NewConfigDir(abs)
 	}
 
 	if err := rt.CheckLocalServerAddr(rt.cli.Addr); err != nil {
@@ -374,7 +374,7 @@ func (rt *App) prepareRuntime() error {
 	if err != nil {
 		return err
 	}
-	if err := rt.loadConsoleTLSConfig(); err != nil {
+	if err := rt.loadAdminTLSConfig(); err != nil {
 		return err
 	}
 	rt.rootCAs, err = certs.GetRootCAs(rt.certsCADir.Get())
@@ -421,16 +421,16 @@ func (rt *App) prepareRuntime() error {
 	if err := checkPortAvailability(rt.openStorHost, rt.openStorPort); err != nil {
 		return err
 	}
-	if consoleAddr := strings.TrimSpace(rt.cli.ConsoleAddr); consoleAddr != "" {
-		if err := rt.CheckLocalServerAddr(consoleAddr); err != nil {
+	if adminAddr := strings.TrimSpace(rt.cli.AdminAddr); adminAddr != "" {
+		if err := rt.CheckLocalServerAddr(adminAddr); err != nil {
 			return err
 		}
-		rt.consoleAddr = consoleAddr
-		rt.consoleHost, rt.consolePort = rt.mustSplitHostPort(consoleAddr)
-		if rt.consolePort == rt.openStorPort {
-			return errors.New("--console-address must use a port different from --address")
+		rt.adminAddr = adminAddr
+		rt.adminHost, rt.adminPort = rt.mustSplitHostPort(adminAddr)
+		if rt.adminPort == rt.openStorPort {
+			return errors.New("--admin-address must use a port different from --address")
 		}
-		if err := checkPortAvailability(rt.consoleHost, rt.consolePort); err != nil {
+		if err := checkPortAvailability(rt.adminHost, rt.adminPort); err != nil {
 			return err
 		}
 	}

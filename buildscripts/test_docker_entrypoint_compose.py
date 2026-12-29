@@ -18,7 +18,7 @@ class SecureComposeCommandTests(unittest.TestCase):
         lexer.whitespace = ","
         lexer.whitespace_split = True
         args = [token.strip() for token in lexer]
-        self.assertEqual(args, ["server", "--console-address", ":9001", "/data"],
+        self.assertEqual(args, ["server", "--admin-address", ":9001", "/data"],
                          "the CLI stops parsing flags at the first storage endpoint")
 
 

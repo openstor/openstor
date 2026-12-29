@@ -253,7 +253,7 @@
       {
         "package": "cmd",
         "file": "cmd/config-dir.go",
-        "name": "globalConsoleCertsDir"
+        "name": "globalAdminCertsDir"
       },
       {
         "package": "cmd",
@@ -513,7 +513,7 @@
       {
         "package": "cmd",
         "file": "cmd/globals.go",
-        "name": "globalOpenStorConsoleAddr"
+        "name": "globalOpenStorAdminAddr"
       },
       {
         "package": "cmd",
@@ -638,7 +638,7 @@
       {
         "package": "cmd",
         "file": "cmd/globals.go",
-        "name": "globalConsoleHTTPServer"
+        "name": "globalAdminHTTPServer"
       },
       {
         "package": "cmd",
@@ -8591,7 +8591,7 @@
         "func:handleCommonCmdArgs",
         "func:handleCommonEnvVars",
         "func:init",
-        "func:loadConsoleTLSConfig",
+        "func:loadAdminTLSConfig",
         "func:logStartupMessage",
         "func:newConfigDirFromCtx",
         "func:verifyObjectLayerFeatures",
@@ -8716,7 +8716,7 @@
         "var:globalCertsCADir",
         "var:globalCertsDir",
         "var:globalConfigDir",
-        "var:globalConsoleCertsDir"
+        "var:globalAdminCertsDir"
       ],
       "externalReceiverMethods": [],
       "generatedCodecs": [],
@@ -12176,7 +12176,7 @@
         "var:globalConfigSys",
         "var:globalConfigTargetList",
         "var:globalConnStats",
-        "var:globalConsoleHTTPServer",
+        "var:globalAdminHTTPServer",
         "var:globalConsoleIsTLS",
         "var:globalConsolePublicCerts",
         "var:globalConsoleSys",
@@ -12206,7 +12206,7 @@
         "var:globalOpenIDConfig",
         "var:globalOpenIDValidators",
         "var:globalOpenStorAddr",
-        "var:globalOpenStorConsoleAddr",
+        "var:globalOpenStorAdminAddr",
         "var:globalOpenStorConsoleEndpoint",
         "var:globalOpenStorConsoleHost",
         "var:globalOpenStorConsolePort",
@@ -15820,7 +15820,7 @@
         "func:mustGetStorageInfo",
         "func:printCLIAccessMsg",
         "func:printCertificateMsg",
-        "func:printConsoleCertificateMsg",
+        "func:printAdminCertificateMsg",
         "func:printEventNotifiers",
         "func:printObjectAPIMsg",
         "func:printServerCommonMsg",

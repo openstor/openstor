@@ -559,7 +559,7 @@ func NewGetObjectReaderFromReader(r io.Reader, oi types.ObjectInfo, opts types.O
 	}
 	return h.NewGetObjectReaderFromReader(r, oi, opts, cleanupFns...)
 }
-func configureServerHandlers(pools types.EndpointServerPools) (s3App, consoleApp *fiber.App, err error) {
+func configureServerHandlers(pools types.EndpointServerPools) (s3App, adminApp *fiber.App, err error) {
 	testProtocolMu.Lock()
 	defer testProtocolMu.Unlock()
 	if err := ensureTestProtocolHandlersLocked(); err != nil {

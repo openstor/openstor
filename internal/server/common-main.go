@@ -206,19 +206,19 @@ func (rt *App) getTLSConfig() (x509Certs []*x509.Certificate, manager *certs.Man
 	return x509Certs, manager, secureConn, nil
 }
 
-func (rt *App) loadConsoleTLSConfig() error {
-	if rt.consoleCertsDir == nil {
+func (rt *App) loadAdminTLSConfig() error {
+	if rt.adminCertsDir == nil {
 		return nil
 	}
-	if rt.cli.ConsoleAddr == "" {
-		return errors.New("--console-certs-dir requires --console-address to be set")
+	if rt.cli.AdminAddr == "" {
+		return errors.New("--admin-certs-dir requires --admin-address to be set")
 	}
 
-	dir := rt.consoleCertsDir.Get()
+	dir := rt.adminCertsDir.Get()
 	certFile := filepath.Join(dir, publicCertFile)
 	keyFile := filepath.Join(dir, privateKeyFile)
 	if !isFile(certFile) || !isFile(keyFile) {
-		return fmt.Errorf("console certs directory %q must contain %s and %s",
+		return fmt.Errorf("admin certs directory %q must contain %s and %s",
 			dir, publicCertFile, privateKeyFile)
 	}
 
@@ -226,7 +226,7 @@ func (rt *App) loadConsoleTLSConfig() error {
 		mainAbs, mErr := filepath.Abs(mainDir)
 		consoleAbs, cErr := filepath.Abs(dir)
 		if mErr == nil && cErr == nil && mainAbs == consoleAbs {
-			rt.logger.Info("--console-certs-dir matches --certs-dir, console listener will reuse the S3 TLS keypair")
+			rt.logger.Info("--admin-certs-dir matches --certs-dir, admin listener will reuse the S3 TLS keypair")
 			return nil
 		}
 	}
@@ -241,9 +241,9 @@ func (rt *App) loadConsoleTLSConfig() error {
 		return fmt.Errorf("unable to load console TLS keypair: %w", err)
 	}
 
-	rt.consolePublicCerts = x509Certs
-	rt.consoleTLSCerts = manager
-	rt.consoleIsTLS = true
+	rt.adminPublicCerts = x509Certs
+	rt.adminTLSCerts = manager
+	rt.adminIsTLS = true
 
 	if rt.rootCAs != nil {
 		for _, c := range x509Certs {

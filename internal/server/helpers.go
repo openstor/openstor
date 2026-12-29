@@ -61,14 +61,14 @@ func (rt *App) setHTTPServer(h *xhttp.Server) {
 
 func (rt *App) setConsoleHTTPServer(h *xhttp.Server) {
 	rt.objectLayerMu.Lock()
-	rt.consoleHTTPServer = h
+	rt.adminHTTPServer = h
 	rt.objectLayerMu.Unlock()
 }
 
 func (rt *App) newConsoleHTTPServerFn() *xhttp.Server {
 	rt.objectLayerMu.RLock()
 	defer rt.objectLayerMu.RUnlock()
-	return rt.consoleHTTPServer
+	return rt.adminHTTPServer
 }
 
 func (rt *App) shutdownAllHTTPServers() error {

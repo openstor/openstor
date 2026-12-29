@@ -45,12 +45,12 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	savedObject := newObjectLayerFn()
 	savedIAM, savedCred, savedNotification := testApp.iam, testApp.activeCred, testApp.notify
 	savedDist, savedErasure := testApp.isDistErasure, testApp.isErasure
-	savedConsole := testApp.consoleAddr
+	savedAdmin := testApp.adminAddr
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
 		testApp.iam, testApp.activeCred, testApp.notify = savedIAM, savedCred, savedNotification
 		testApp.isDistErasure, testApp.isErasure = savedDist, savedErasure
-		testApp.consoleAddr = savedConsole
+		testApp.adminAddr = savedAdmin
 	})
 	obj, fsDir, err := prepareFS(t)
 	if err != nil {
@@ -72,9 +72,9 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 			name += "-split"
 		}
 		t.Run(name, func(t *testing.T) {
-			testApp.consoleAddr = ""
+			testApp.adminAddr = ""
 			if split {
-				testApp.consoleAddr = "127.0.0.1:9001"
+				testApp.adminAddr = "127.0.0.1:9001"
 			}
 			a, b, err := configureServerHandlers(nil)
 			if err != nil {

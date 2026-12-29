@@ -41,10 +41,10 @@ func (rt *App) configureServerHandler(endpointServerPools types.EndpointServerPo
 
 // configureServerHandlers builds two separate Fiber apps: one for S3 traffic
 // and one for the admin API. It is used when the operator opts
-// into a dedicated management listener via --console-address. consoleApp is nil
+// into a dedicated management listener via --admin-address. adminApp is nil
 // in single-port mode and the caller should fall back to configureServerHandler.
-func (rt *App) configureServerHandlers(endpointServerPools types.EndpointServerPools) (s3App, consoleApp *fiber.App, err error) {
-	if rt.consoleAddr == "" {
+func (rt *App) configureServerHandlers(endpointServerPools types.EndpointServerPools) (s3App, adminApp *fiber.App, err error) {
+	if rt.adminAddr == "" {
 		s3App, err = rt.configureServerHandler(endpointServerPools)
 		return s3App, nil, err
 	}
@@ -58,10 +58,10 @@ func (rt *App) configureServerHandlers(endpointServerPools types.EndpointServerP
 	rt.admin.RegisterMetricsRouterFiber(s3App)
 	rt.s3.RegisterRoutes(s3App)
 
-	consoleApp = rt.s3.NewFiberApp()
-	rt.s3.InstallMiddleware(consoleApp)
-	rt.admin.RegisterAdminRouterFiber(consoleApp, true, true)
-	rt.admin.RegisterHealthCheckRouterFiber(consoleApp)
+	adminApp = rt.s3.NewFiberApp()
+	rt.s3.InstallMiddleware(adminApp)
+	rt.admin.RegisterAdminRouterFiber(adminApp, true, true)
+	rt.admin.RegisterHealthCheckRouterFiber(adminApp)
 
-	return s3App, consoleApp, nil
+	return s3App, adminApp, nil
 }

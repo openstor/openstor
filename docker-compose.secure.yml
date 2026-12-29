@@ -2,7 +2,7 @@ services:
   openstor:
     image: ${OPENSTOR_IMAGE:?Set OPENSTOR_IMAGE to a reviewed release tag or digest}
     user: "${OPENSTOR_UID:-10001}:${OPENSTOR_GID:-10001}"
-    command: [server, --console-address, ':9001', /data]
+    command: [server, --admin-address, ':9001', /data]
     environment:
       HOME: /tmp
       OPENSTOR_ROOT_USER: ${OPENSTOR_ROOT_USER:?Set a non-default administrator name}

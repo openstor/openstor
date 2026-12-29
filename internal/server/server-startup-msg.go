@@ -78,8 +78,8 @@ func (rt *App) printStartupMessage(apiEndpoints []string, err error) {
 		if rt.isTLS {
 			rt.printCertificateMsg(rt.publicCerts)
 		}
-		if rt.consoleIsTLS && len(rt.consolePublicCerts) > 0 {
-			rt.printConsoleCertificateMsg(rt.consolePublicCerts)
+		if rt.adminIsTLS && len(rt.adminPublicCerts) > 0 {
+			rt.printAdminCertificateMsg(rt.adminPublicCerts)
 		}
 	}
 }
@@ -138,8 +138,8 @@ func (rt *App) printServerCommonMsg(apiEndpoints []string) {
 	}
 	rt.printEventNotifiers()
 
-	if rt.consoleEndpoint != "" {
-		rt.logStartupMessage(color.Blue("Admin API: ") + color.Bold(rt.consoleEndpoint))
+	if rt.adminEndpoint != "" {
+		rt.logStartupMessage(color.Blue("Admin API: ") + color.Bold(rt.adminEndpoint))
 	}
 }
 
@@ -222,14 +222,14 @@ func (rt *App) printCertificateMsg(certs []*x509.Certificate) {
 	}
 }
 
-// printConsoleCertificateMsg renders the dedicated console listener's
+// printAdminCertificateMsg renders the dedicated admin listener's
 // certificate(s) under a clear heading so operators can tell them apart from
 // the S3 listener's certificate chain.
-func (rt *App) printConsoleCertificateMsg(certs []*x509.Certificate) {
+func (rt *App) printAdminCertificateMsg(certs []*x509.Certificate) {
 	if len(certs) == 0 {
 		return
 	}
-	rt.logStartupMessage(color.Blue("%s", "Console TLS certificates:"))
+	rt.logStartupMessage(color.Blue("%s", "Admin TLS certificates:"))
 	for _, cert := range certs {
 		rt.logStartupMessage(config.CertificateText(cert))
 	}

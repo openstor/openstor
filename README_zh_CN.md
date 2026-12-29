@@ -31,7 +31,7 @@ docker run --rm \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
   -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
   -v /mnt/data:/data \
-  ghcr.io/openstor/openstor:latest server --console-address ":9001" /data
+  ghcr.io/openstor/openstor:latest server --admin-address ":9001" /data
 ```
 
 端口 `9000` 提供 S3 API，拆分监听时端口 `9001` 提供 Admin API。S3 API 只接受 AWS SigV4。
@@ -76,10 +76,10 @@ mkdir -p "$HOME/openstor-data"
 
 ### 管理监听器
 
-默认情况下 S3 API 与 Admin API 共用 `--address` 绑定的监听器。使用 `--console-address` 可把 Admin API 暴露到独立监听器。
+默认情况下 S3 API 与 Admin API 共用 `--address` 绑定的监听器。使用 `--admin-address` 可把 Admin API 暴露到独立监听器。
 
 ```sh
-openstor server --address ":9000" --console-address ":9001" /data
+openstor server --address ":9000" --admin-address ":9001" /data
 ```
 
 管理监听器提供 `/openstor/admin/v3/...`。浏览器访问由 OpenStor CLI 仓库中的独立 `openstor-console` 提供；服务端不内嵌 Web UI。
@@ -88,14 +88,14 @@ openstor server --address ":9000" --console-address ":9001" /data
 
 S3 监听器与管理监听器可以使用独立 TLS 密钥对和 CA 信任。
 
-- S3 监听器始终使用 `--certs-dir`；管理监听器在提供 `--console-certs-dir` 时使用独立证书。
+- S3 监听器始终使用 `--certs-dir`；管理监听器在提供 `--admin-certs-dir` 时使用独立证书。
 
 ```sh
 openstor server \
   --address ":9000" \
-  --console-address ":9001" \
+  --admin-address ":9001" \
   --certs-dir /etc/openstor/certs/s3 \
-  --console-certs-dir /etc/openstor/certs/console \
+  --admin-certs-dir /etc/openstor/certs/console \
   /data
 ```
 

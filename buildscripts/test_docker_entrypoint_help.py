@@ -47,7 +47,7 @@ class EntrypointHelpTests(unittest.TestCase):
             ("server", "--address", ":9000"),
             ("--quiet", "server"),
             ("server", "--address=:9000", "help"),
-            ("server", "--console-certs-dir", "/certs", "help"),
+            ("server", "--admin-certs-dir", "/certs", "help"),
             ("server", "--certs-dir", "help"),
         ):
             with self.subTest(args=args):
