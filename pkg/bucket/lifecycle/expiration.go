@@ -79,8 +79,8 @@ func (eDate *ExpirationDate) UnmarshalXML(d *xml.Decoder, startElement xml.Start
 	// Allow only date timestamp specifying midnight GMT
 	hr, mn, sec := expDate.Clock()
 	nsec := expDate.Nanosecond()
-	loc := expDate.Location()
-	if !(hr == 0 && mn == 0 && sec == 0 && nsec == 0 && loc.String() == time.UTC.String()) {
+	_, offset := expDate.Zone()
+	if !(hr == 0 && mn == 0 && sec == 0 && nsec == 0 && offset == 0) {
 		return errLifecycleDateNotMidnight
 	}
 
