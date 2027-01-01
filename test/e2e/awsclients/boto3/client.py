@@ -8,7 +8,6 @@ import os
 import ssl
 import sys
 import urllib.parse
-import uuid
 import zlib
 
 import boto3
