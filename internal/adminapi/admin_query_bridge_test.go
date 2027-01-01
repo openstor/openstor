@@ -40,7 +40,7 @@ func TestAdminNativeQueryRejectsInvalidValues(t *testing.T) {
 	r.routes = append(r.routes, adminHTTPRoute{
 		method: http.MethodPut, path: "/openstor/admin/v3/test",
 		queries: map[string]string{"isGroup": "true|false"},
-		handler: func(w http.ResponseWriter, rq *http.Request) { calls++; w.WriteHeader(http.StatusOK) },
+		handler: func(w http.ResponseWriter, _ *http.Request) { calls++; w.WriteHeader(http.StatusOK) },
 	})
 	for _, value := range []string{"false", "invalid", "trueevil", "evilfalse", "truefalse"} {
 		req := httptest.NewRequest(http.MethodPut, "/openstor/admin/v3/test?isGroup="+value, nil)

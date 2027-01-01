@@ -24,7 +24,7 @@ type review5Peer struct {
 	parentN    int
 }
 
-func (p *review5Peer) InvalidateTempWithContext(ctx context.Context, ak, gen string, rev uint64) []NotificationPeerErr {
+func (p *review5Peer) InvalidateTempWithContext(ctx context.Context, ak, gen string, _ uint64) []NotificationPeerErr {
 	if p.delayPerMs > 0 {
 		select {
 		case <-time.After(time.Duration(p.delayPerMs) * time.Millisecond):

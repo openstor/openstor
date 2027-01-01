@@ -205,7 +205,7 @@ func parseConsoleSessionDuration() (int, error) {
 	return seconds, nil
 }
 
-func (rt *App) configuredListenerOrigin(addr, port, scheme, label string) (string, error) {
+func (rt *App) configuredListenerOrigin(addr, port, scheme string, _ string) (string, error) {
 	host := addr
 	if h, p, err := net.SplitHostPort(addr); err == nil {
 		host = h

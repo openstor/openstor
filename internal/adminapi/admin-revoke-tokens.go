@@ -146,7 +146,7 @@ func (a *Handler) RevokeTokensSelf(w http.ResponseWriter, r *http.Request) {
 	a.writeRevokeJSON(w, http.StatusOK, resp)
 }
 
-func (a *Handler) resolveRevokeScope(r *http.Request, cred auth.Credentials, claims map[string]interface{}, owner bool) (iam.ParentKind, string, string, bool, bool) {
+func (a *Handler) resolveRevokeScope(r *http.Request, cred auth.Credentials, claims map[string]interface{}) (iam.ParentKind, string, string, bool, bool) {
 	providerPath := a.proto.URLVar(r, "provider")
 	id, identOK := a.currentTempIdentity(cred, claims)
 	switch providerPath {
@@ -200,7 +200,7 @@ func (a *Handler) RevokeTokensProvider(w http.ResponseWriter, r *http.Request) {
 		a.writeRevokeJSON(w, http.StatusForbidden, revokeTokensResponse{Error: a.proto.APIErrorFor(code).Description})
 		return
 	}
-	kind, parent, providerID, _, selfScope := a.resolveRevokeScope(r, cred, claims, owner)
+	kind, parent, providerID, _, selfScope := a.resolveRevokeScope(r, cred, claims)
 	if kind == iam.ParentKindIAM && parent == "" {
 		a.writeRevokeJSON(w, http.StatusBadRequest, revokeTokensResponse{Error: "iam parent scope requires a parent"})
 		return

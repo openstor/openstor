@@ -53,7 +53,7 @@ func (s *durableMemStore) unlock()  {}
 func (s *durableMemStore) rlock()   {}
 func (s *durableMemStore) runlock() {}
 
-func (s *durableMemStore) loadUser(_ context.Context, user string, userType UserType, m map[string]UserIdentity) error {
+func (s *durableMemStore) loadUser(_ context.Context, user string, _ UserType, m map[string]UserIdentity) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if u, ok := s.users[user]; ok {
@@ -61,7 +61,7 @@ func (s *durableMemStore) loadUser(_ context.Context, user string, userType User
 	}
 	return nil
 }
-func (s *durableMemStore) loadUsers(_ context.Context, userType UserType, m map[string]UserIdentity) error {
+func (s *durableMemStore) loadUsers(_ context.Context, _ UserType, m map[string]UserIdentity) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failLoadUsers {
@@ -661,7 +661,7 @@ type parentLockObjStub struct {
 	locker storagelock.RWLocker
 }
 
-func (f parentLockObjStub) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
+func (f parentLockObjStub) NewNSLock(_ string, _ ...string) storagelock.RWLocker {
 	return f.locker
 }
 
@@ -670,7 +670,7 @@ type scriptedLocker struct {
 	lockFn func(ctx context.Context) (context.Context, error)
 }
 
-func (f scriptedLocker) GetLock(ctx context.Context, t *storagelock.DynamicTimeout) (context.Context, error) {
+func (f scriptedLocker) GetLock(ctx context.Context, _ *storagelock.DynamicTimeout) (context.Context, error) {
 	return f.lockFn(ctx)
 }
 func (f scriptedLocker) Unlock() {}
@@ -694,7 +694,7 @@ func TestWithParentLockSeparatesWaitBudgetAndPropagatesLockLoss(t *testing.T) {
 		if _, hasDeadline := lockCtx.Deadline(); hasDeadline {
 			return errors.New("lock-wait deadline leaked into critical section")
 		}
-		// Lock loss (newCtx cancelled by lock manager) must cancel the critical section.
+		// Lock loss (newCtx canceled by lock manager) must cancel the critical section.
 		(<-lostCancel)()
 		select {
 		case <-lockCtx.Done():
@@ -800,7 +800,6 @@ func TestGuardUnderStoreWriteLockNoDeadlockAndEnforcesSessionPolicy(t *testing.T
 
 	// Hold a real RWMutex write lock on the store while running the guard.
 	sys.store.lock()
-	type res struct{ err error }
 	ch := make(chan error, 1)
 	go func() {
 		ch <- sys.checkMutationGuardsLocked([]MutationGuard{{

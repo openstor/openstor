@@ -18,6 +18,7 @@ import (
 // temporary STS credentials stored in the versioned UserIdentity record.
 type CredentialKind string
 
+// CredentialKind values classify persisted identities.
 const (
 	CredentialKindLongTerm       CredentialKind = "long-term"
 	CredentialKindServiceAccount CredentialKind = "service-account"
@@ -27,6 +28,7 @@ const (
 // ParentKind distinguishes the authority family of a temporary credential.
 type ParentKind string
 
+// ParentKind values identify the authority family of an identity.
 const (
 	ParentKindRoot ParentKind = "root"
 	ParentKindIAM  ParentKind = "iam"
@@ -44,6 +46,7 @@ const (
 	ClaimIssuedAt          = "issuedAt"
 )
 
+// ErrInvalidIdentity is returned when an IAM identity record fails validation.
 var ErrInvalidIdentity = errors.New("invalid IAM identity record")
 
 func randomIdentityValue() (string, error) {
@@ -72,6 +75,7 @@ type UserIdentity struct {
 	IssuedAt          time.Time        `json:"issuedAt,omitempty"`
 }
 
+// NewUserIdentity constructs a UserIdentity from credentials and infers its kind.
 func NewUserIdentity(cred auth.Credentials) UserIdentity {
 	u := UserIdentity{Version: 1, Credentials: cred}
 	switch {
@@ -146,7 +150,14 @@ func (u UserIdentity) validShape(userType UserType) bool {
 // CredentialsCopy returns the wire credentials stored in the identity.
 func (u UserIdentity) CredentialsCopy() auth.Credentials { return u.Credentials }
 
-func (u UserIdentity) IsTemp() bool           { return u.Credentials.IsTemp() }
+// IsTemp reports whether the identity is a temporary credential.
+func (u UserIdentity) IsTemp() bool { return u.Credentials.IsTemp() }
+
+// IsServiceAccount reports whether the identity is a service account.
 func (u UserIdentity) IsServiceAccount() bool { return u.Credentials.IsServiceAccount() }
-func (u UserIdentity) IsExpired() bool        { return u.Credentials.IsExpired() }
-func (u UserIdentity) IsValid() bool          { return u.Credentials.IsValid() }
+
+// IsExpired reports whether the identity credentials have expired.
+func (u UserIdentity) IsExpired() bool { return u.Credentials.IsExpired() }
+
+// IsValid reports whether the identity credentials are currently valid.
+func (u UserIdentity) IsValid() bool { return u.Credentials.IsValid() }

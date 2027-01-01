@@ -36,7 +36,7 @@ func TestJWKSFetchDoesNotBlockLookupsAndRefreshIsThrottledAndSkipsExpired(t *tes
 
 	var hits atomic.Int32
 	var slow atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
 		if slow.Load() {
 			time.Sleep(250 * time.Millisecond)

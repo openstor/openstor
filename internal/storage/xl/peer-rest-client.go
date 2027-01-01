@@ -614,6 +614,7 @@ func invalidateParentValues(parentKind, parentUser, providerID, parentEpoch stri
 	return values
 }
 
+// InvalidateParentWithContext sends a parent generation invalidation to a peer.
 func (client *PeerRESTClient) InvalidateParentWithContext(ctx context.Context, parentKind, parentUser, providerID, parentEpoch string, revision uint64) error {
 	values := invalidateParentValues(parentKind, parentUser, providerID, parentEpoch, revision)
 	respBody, err := client.callWithContext(ctx, PeerRESTMethodInvalidateParent, values, nil, -1)

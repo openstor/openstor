@@ -15,6 +15,7 @@ const (
 	EnvIAMMaxSessionsPerParent = "OPENSTOR_IAM_MAX_SESSIONS_PER_PARENT"
 )
 
+// Session duration defaults and bounds in seconds.
 const (
 	DefaultConsoleSessionDurationSeconds = 3600
 	MinConsoleSessionDurationSeconds     = 900

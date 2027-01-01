@@ -14,6 +14,8 @@ ROOT_PASSWORD="${E2E_ROOT_PASSWORD:-rootpassword123}"
 SOURCE_PORT="${E2E_REPLICATION_SOURCE_PORT:-19400}"
 TARGET_PORT="${E2E_REPLICATION_TARGET_PORT:-19401}"
 PROXY_PORT="${E2E_REPLICATION_PROXY_PORT:-19450}"
+SOURCE_CONSOLE_PORT="${E2E_REPLICATION_SOURCE_CONSOLE_PORT:-19500}"
+TARGET_CONSOLE_PORT="${E2E_REPLICATION_TARGET_CONSOLE_PORT:-19501}"
 SOURCE_BUCKET="e2e-repl-source"
 TARGET_BUCKET="e2e-repl-target"
 
@@ -107,11 +109,11 @@ fi
 "$PYTHON_BIN" --version > "$REPORT_DIR/python-for-proxy.version" 2>&1
 
 start_server() {
-  local name=$1 port=$2 dir=$3
+  local name=$1 port=$2 dir=$3 console_port=$4
   local home="$HOME_DIR/$name"
   mkdir -p "$home"
   HOME="$home" OPENSTOR_ROOT_USER="$ROOT_USER" OPENSTOR_ROOT_PASSWORD="$ROOT_PASSWORD" \
-    "$OPENSTOR_BIN" server --quiet --certs-dir "$CERT_DIR" --address "127.0.0.1:$port" \
+    "$OPENSTOR_BIN" server --quiet --certs-dir "$CERT_DIR" --address "127.0.0.1:$port" --console-address "127.0.0.1:$console_port" \
       "$dir/d1" "$dir/d2" "$dir/d3" "$dir/d4" > "$LOG_DIR/$name.log" 2>&1 &
   local pid=$!
   PIDS+=("$pid")
@@ -121,8 +123,8 @@ start_server() {
     || fail "$name server did not become ready"
 }
 
-start_server source "$SOURCE_PORT" "$DATA_DIR/source"
-start_server target "$TARGET_PORT" "$DATA_DIR/target"
+start_server source "$SOURCE_PORT" "$DATA_DIR/source" "$SOURCE_CONSOLE_PORT"
+start_server target "$TARGET_PORT" "$DATA_DIR/target" "$TARGET_CONSOLE_PORT"
 
 : > "$PROXY_LOG"
 rm -f "$CONTROL_FILE"
@@ -137,6 +139,8 @@ SOURCE_ENDPOINT="https://127.0.0.1:$SOURCE_PORT"
 TARGET_ENDPOINT="https://127.0.0.1:$TARGET_PORT"
 
 E2E_CACERT="$CERT_DIR/public.crt" E2E_ROOT_USER="$ROOT_USER" E2E_ROOT_PASSWORD="$ROOT_PASSWORD" \
+  E2E_ADMIN_SOURCE_ENDPOINT="https://127.0.0.1:$SOURCE_CONSOLE_PORT" \
+  E2E_ADMIN_TARGET_ENDPOINT="https://127.0.0.1:$TARGET_CONSOLE_PORT" \
   "$DRIVER_BIN" replication-setup "$SOURCE_ENDPOINT" "$TARGET_ENDPOINT" "127.0.0.1:$PROXY_PORT" \
   "$SOURCE_BUCKET" "$TARGET_BUCKET" > "$REPORT_DIR/replication-setup.log" 2>&1 \
   || fail "replication setup failed"
@@ -156,6 +160,8 @@ run_repl() {
   E2E_CLIENT_CACERT="$CERT_DIR/public.crt" \
   E2E_SERVER_COMMIT="$SERVER_COMMIT" \
   E2E_DRIVER_BIN="$DRIVER_BIN" \
+  E2E_ADMIN_SOURCE_ENDPOINT="https://127.0.0.1:$SOURCE_CONSOLE_PORT" \
+  E2E_ADMIN_TARGET_ENDPOINT="https://127.0.0.1:$TARGET_CONSOLE_PORT" \
   E2E_REPLICATION_SOURCE_ENDPOINT="$SOURCE_ENDPOINT" \
   E2E_REPLICATION_SOURCE_BUCKET="$SOURCE_BUCKET" \
   E2E_REPLICATION_TARGET_BUCKET="$TARGET_BUCKET" \

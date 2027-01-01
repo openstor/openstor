@@ -139,10 +139,6 @@ func (r *oidcProviderRegistry) ensureLoadedLocked(ctx context.Context) error {
 	return nil
 }
 
-func (r *oidcProviderRegistry) persistLocked(ctx context.Context) error {
-	return r.persistStateLocked(ctx, oidcProviderState{Version: 1, Current: r.current, History: r.history})
-}
-
 func (r *oidcProviderRegistry) persistStateLocked(ctx context.Context, state oidcProviderState) error {
 	if r.sys == nil || r.sys.store == nil {
 		return nil
@@ -661,9 +657,7 @@ func (sys *Sys) ValidateOIDCLogoutToken(providerID, token string, now time.Time)
 	return rec.Profile, rec.Revision, claims, nil
 }
 
-// OIDCBackchannelLogout selects matching temporary credentials by validated
-// provider/sub/sid and issuance time, purges each exact generation, and records
-// the jti replay marker without rotating parent epochs or provider revisions.
+// ErrLogoutInProgress is returned when an identical logout jti is already in flight.
 var ErrLogoutInProgress = errors.New("back-channel logout for this jti is already in progress")
 
 func (sys *Sys) purgeRevokedSessionsExact(ctx context.Context, sessions []RevokedSession) error {
@@ -676,6 +670,9 @@ func (sys *Sys) purgeRevokedSessionsExact(ctx context.Context, sessions []Revoke
 	return errors.Join(errs...)
 }
 
+// OIDCBackchannelLogout selects matching temporary credentials by validated
+// provider/sub/sid and issuance time, purges each exact generation, and records
+// the jti replay marker without rotating parent epochs or provider revisions.
 func (sys *Sys) OIDCBackchannelLogout(ctx context.Context, providerID, token string, now time.Time) ([]RevokedSession, bool, string, time.Time, error) {
 	profile, _, claims, err := sys.ValidateOIDCLogoutToken(providerID, token, now)
 	if err != nil {

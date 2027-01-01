@@ -27,7 +27,11 @@ func runIAMPolicyCommand(ctx context.Context, args []string) error {
 		return fmt.Errorf("invalid endpoint %q", endpoint)
 	}
 	secure := parsed.Scheme == "https"
-	admin, err := admin.New(parsed.Host, rootUser, rootPassword, secure)
+	adminHost, adminSecure, err := resolveAdminTarget(parsed.Host, secure, os.Getenv("E2E_ADMIN_ENDPOINT"))
+	if err != nil {
+		return err
+	}
+	admin, err := admin.New(adminHost, rootUser, rootPassword, adminSecure)
 	if err != nil {
 		return fmt.Errorf("create admin client: %w", err)
 	}

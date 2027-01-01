@@ -90,7 +90,7 @@ func TestJWKSRefreshIsRaceSafeAndDropsRevokedKeys(t *testing.T) {
 
 	var mu sync.RWMutex
 	currentDoc := makeJWKS(key1, key2)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.RLock()
 		doc := currentDoc
 		mu.RUnlock()
@@ -139,14 +139,14 @@ func TestJWKSRefreshIsRaceSafeAndDropsRevokedKeys(t *testing.T) {
 	var wg sync.WaitGroup
 	for g := 0; g < 8; g++ {
 		wg.Add(2)
-		go func(id int) {
+		go func(_ int) {
 			defer wg.Done()
 			for k := 0; k < 20; k++ {
 				_, _ = j.Validate(tok1, "3600")
 				_, _ = j.ValidateLogoutToken(tok1, time.Now())
 			}
 		}(g)
-		go func(id int) {
+		go func(_ int) {
 			defer wg.Done()
 			for k := 0; k < 10; k++ {
 				mu.Lock()

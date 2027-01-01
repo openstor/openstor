@@ -228,7 +228,7 @@ func (sys *NotificationSys) DeleteServiceAccount(accessKey string) []Notificatio
 	return ng.Wait()
 }
 
-// InvalidateTemp sends an exact generation-checked temporary credential
+// InvalidateTempWithContext sends an exact generation-checked temporary credential
 // invalidation to every peer and returns aggregated acknowledgement errors.
 func (sys *NotificationSys) InvalidateTempWithContext(ctx context.Context, accessKey, generation string, revision uint64) []NotificationPeerErr {
 	ng := sys.app.withNPeers(len(sys.peerClients))

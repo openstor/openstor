@@ -65,6 +65,7 @@ const (
 	PeerRESTMethodGetPeerMetrics         = "/peermetrics"
 )
 
+// PeerREST query parameter keys for internode peer requests.
 const (
 	PeerRESTBucket            = "bucket"
 	PeerRESTBuckets           = "buckets"

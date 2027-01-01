@@ -182,6 +182,7 @@ start_webhook() {
 start_node() {
   local n=$1
   local port=$((9000 + n))
+  local console_port=$((9100 + n))
   local home="$HOME_ROOT/node$n"
   mkdir -p "$home"
   HOME="$home" \
@@ -193,6 +194,7 @@ start_node() {
   OPENSTOR_NOTIFY_WEBHOOK_AUTH_TOKEN="$WEBHOOK_TOKEN" \
     "$OPENSTOR_BIN" server --quiet --certs-dir "$CERT_DIR" \
       --address "$CERT_HOST:$port" \
+      --console-address "$CERT_HOST:$console_port" \
       "https://$CERT_HOST:9001$MOUNT_ROOT/disk1" \
       "https://$CERT_HOST:9002$MOUNT_ROOT/disk2" \
       "https://$CERT_HOST:9003$MOUNT_ROOT/disk3" \
@@ -295,6 +297,10 @@ run_go_v2_topology() {
   E2E_CLIENT_RESULTS="$REPORT_DIR/go-v2-topology.json" \
   E2E_CLIENT_CACERT="$CERT_DIR/public.crt" \
   E2E_SERVER_COMMIT="$SERVER_COMMIT" \
+  E2E_DRIVER_BIN="$DRIVER_BIN" \
+  E2E_ROOT_USER="$ROOT_USER" \
+  E2E_ROOT_PASSWORD="$ROOT_PASSWORD" \
+  E2E_ADMIN_ENDPOINT="https://$CERT_HOST:9101" \
     "$GO_V2_RUNNER" > "$REPORT_DIR/go-v2-topology.log" 2>&1 \
     || fail "AWS Go v2 distributed topology assertion failed"
   [ -f "$REPORT_DIR/go-v2-topology.json" ] || fail "AWS Go v2 topology runner wrote no result JSON"
@@ -306,6 +312,7 @@ run_driver() {
   E2E_CACERT="$CERT_DIR/public.crt" \
   E2E_ROOT_USER="$ROOT_USER" \
   E2E_ROOT_PASSWORD="$ROOT_PASSWORD" \
+  E2E_ADMIN_ENDPOINT="https://$CERT_HOST:9101" \
   E2E_WEBHOOK_URL="http://$WEBHOOK_ADDR/hook" \
   E2E_WEBHOOK_TOKEN="$WEBHOOK_TOKEN" \
   E2E_COVERAGE_FILE="$REPORT_DIR/coverage.json" \

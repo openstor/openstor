@@ -243,7 +243,7 @@ func (rt *App) serveOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{
 		Transport: transport,
 		Timeout:   15 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}

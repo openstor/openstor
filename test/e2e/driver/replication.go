@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 
 	openstor "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
@@ -16,11 +17,11 @@ func runReplicationSetupCommand(ctx context.Context, args []string) error {
 	remoteEndpoint := args[2]
 	sourceBucket := args[3]
 	targetBucket := args[4]
-	sourceEnv, err := newEnvironment(sourceEndpoint)
+	sourceEnv, err := newEnvironmentWithAdmin(sourceEndpoint, os.Getenv("E2E_ADMIN_SOURCE_ENDPOINT"))
 	if err != nil {
 		return fmt.Errorf("source environment: %w", err)
 	}
-	targetEnv, err := newEnvironment(targetEndpoint)
+	targetEnv, err := newEnvironmentWithAdmin(targetEndpoint, os.Getenv("E2E_ADMIN_TARGET_ENDPOINT"))
 	if err != nil {
 		return fmt.Errorf("target environment: %w", err)
 	}

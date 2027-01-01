@@ -293,6 +293,7 @@ func (p *JWT) Validate(token, dsecs string) (map[string]interface{}, error) {
 	return claims, nil
 }
 
+// Exported token claim validation error values.
 var (
 	ErrInvalidIssuer   = errors.New("invalid token issuer")
 	ErrInvalidAudience = errors.New("invalid token audience")
@@ -577,6 +578,7 @@ type ProviderProfile struct {
 	Revision          string   `json:"revision,omitempty"`
 }
 
+// KeySet returns the static JWKS public keys embedded in the profile.
 func (p *ProviderProfile) KeySet() map[string]crypto.PublicKey {
 	keys := make(map[string]crypto.PublicKey)
 	if p.JWKS == nil {
@@ -593,37 +595,38 @@ func (p *ProviderProfile) KeySet() map[string]crypto.PublicKey {
 	return keys
 }
 
-func (c *Config) ProviderProfile(providerID string) ProviderProfile {
-	issuer := c.DiscoveryDoc.Issuer
-	if issuer == "" && c.URL != nil {
-		issuer = c.URL.String()
+// ProviderProfile snapshots the validation settings of this Config for providerID.
+func (r *Config) ProviderProfile(providerID string) ProviderProfile {
+	issuer := r.DiscoveryDoc.Issuer
+	if issuer == "" && r.URL != nil {
+		issuer = r.URL.String()
 	}
 	profile := ProviderProfile{
 		ProviderID:    providerID,
 		Issuer:        issuer,
-		ClientID:      c.ClientID,
-		ClientSecret:  c.ClientSecret,
-		AuthEndpoint:  c.DiscoveryDoc.AuthEndpoint,
-		TokenEndpoint: c.DiscoveryDoc.TokenEndpoint,
-		Scopes:        append([]string(nil), c.DiscoveryDoc.ScopesSupported...),
-		ClaimName:     c.ClaimName,
-		ClaimPrefix:   c.ClaimPrefix,
+		ClientID:      r.ClientID,
+		ClientSecret:  r.ClientSecret,
+		AuthEndpoint:  r.DiscoveryDoc.AuthEndpoint,
+		TokenEndpoint: r.DiscoveryDoc.TokenEndpoint,
+		Scopes:        append([]string(nil), r.DiscoveryDoc.ScopesSupported...),
+		ClaimName:     r.ClaimName,
+		ClaimPrefix:   r.ClaimPrefix,
 	}
-	if c.JWKS.URL != nil {
-		profile.JWKSURL = c.JWKS.URL.String()
+	if r.JWKS.URL != nil {
+		profile.JWKSURL = r.JWKS.URL.String()
 	}
-	if len(c.allowedAlgorithms) > 0 {
-		profile.AllowedAlgorithms = append([]string(nil), c.allowedAlgorithms...)
-	} else if len(c.DiscoveryDoc.IDTokenSigningAlgValuesSupported) > 0 {
-		profile.AllowedAlgorithms = append([]string(nil), c.DiscoveryDoc.IDTokenSigningAlgValuesSupported...)
+	if len(r.allowedAlgorithms) > 0 {
+		profile.AllowedAlgorithms = append([]string(nil), r.allowedAlgorithms...)
+	} else if len(r.DiscoveryDoc.IDTokenSigningAlgValuesSupported) > 0 {
+		profile.AllowedAlgorithms = append([]string(nil), r.DiscoveryDoc.IDTokenSigningAlgValuesSupported...)
 	}
-	if len(c.jwksKeys) > 0 {
-		profile.JWKS = &JWKS{Keys: append([]*JWKS(nil), c.jwksKeys...)}
+	if len(r.jwksKeys) > 0 {
+		profile.JWKS = &JWKS{Keys: append([]*JWKS(nil), r.jwksKeys...)}
 	}
 	return profile
 }
 
-// ConfigFromProfile reconstructs a validation-only Config snapshot.
+// Config reconstructs a validation-only Config snapshot from the profile.
 func (p ProviderProfile) Config() Config {
 	return p.ConfigWithTransport(nil)
 }

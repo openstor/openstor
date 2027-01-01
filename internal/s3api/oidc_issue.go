@@ -16,7 +16,7 @@ import (
 // IssueOIDCWebIdentityCredentials issues one bounded OIDC temporary credential
 // through the shared IAM versioned registry and STS session-token format. It is
 // used by the browser OIDC callback flow.
-func (s3 *Handler) IssueOIDCWebIdentityCredentials(ctx context.Context, claims map[string]interface{}, policyName, parentUser, providerID, providerRevision string) (auth.Credentials, error) {
+func (s3 *Handler) IssueOIDCWebIdentityCredentials(_ context.Context, claims map[string]interface{}, policyName, parentUser, providerID, providerRevision string) (auth.Credentials, error) {
 	m := make(map[string]interface{}, len(claims)+8)
 	for k, v := range claims {
 		// Strip internal lifecycle claims from the external assertion; the server

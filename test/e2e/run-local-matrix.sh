@@ -141,12 +141,13 @@ setup_tls
 start_server() {
   local name=$1 port=$2
   shift 2
+  local console_port=$((port + 1000))
   local home="$HOME_DIR/$name"
   mkdir -p "$home"
   HOME="$home" \
   OPENSTOR_ROOT_USER="$ROOT_USER" \
   OPENSTOR_ROOT_PASSWORD="$ROOT_PASSWORD" \
-    "$OPENSTOR_BIN" server --quiet --certs-dir "$CERT_DIR" --address "127.0.0.1:$port" "$@" \
+    "$OPENSTOR_BIN" server --quiet --certs-dir "$CERT_DIR" --address "127.0.0.1:$port" --console-address "127.0.0.1:$console_port" "$@" \
     > "$LOG_DIR/openstor-$name.log" 2>&1 &
   local pid=$!
   SERVER_PIDS+=("$pid")
@@ -187,6 +188,7 @@ run_client() {
   E2E_CLIENT_CACERT="$CERT_DIR/public.crt" \
   E2E_SERVER_COMMIT="$SERVER_COMMIT" \
   E2E_DRIVER_BIN="$DRIVER_BIN" \
+  E2E_ADMIN_ENDPOINT="$CURRENT_ADMIN_ENDPOINT" \
   E2E_ROOT_USER="$ROOT_USER" \
   E2E_ROOT_PASSWORD="$ROOT_PASSWORD" \
   E2E_IAM_USER="$iam_user" \
@@ -195,8 +197,11 @@ run_client() {
   [ -f "$result" ] || fail "$client suite=$suite did not write result JSON $result"
 }
 
+CURRENT_ADMIN_ENDPOINT=""
+
 run_topology() {
   local topology=$1 port=$2
+  CURRENT_ADMIN_ENDPOINT="https://127.0.0.1:$((port + 1000))"
   local endpoint="https://127.0.0.1:$port"
   local name="openstor-$topology"
 
@@ -228,6 +233,7 @@ run_topology() {
 }
 
 run_multipool() {
+  CURRENT_ADMIN_ENDPOINT="https://127.0.0.1:$((MULTIPOOL_PORT + 1000))"
   local endpoint="https://127.0.0.1:$MULTIPOOL_PORT"
   log "starting local two-pool Erasure topology"
   mkdir -p "$DATA_DIR/multipool/p1"/d{1..4} "$DATA_DIR/multipool/p2"/d{1..4}

@@ -185,7 +185,7 @@ func (iamOS *IAMObjectStore) loadUsers(ctx context.Context, userType UserType, m
 			return err
 		}
 	}
-	// A cancelled context mid-walk must never return partial results as success.
+	// A canceled context mid-walk must never return partial results as success.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -326,7 +326,7 @@ type itemOrErr struct {
 // only objects are listed. All returned items have the pathPrefix
 // removed from their names.
 func listIAMConfigItems(ctx context.Context, objAPI types.ObjectLayer, pathPrefix string) <-chan itemOrErr {
-	// Buffer the terminal error slot so that when ctx is cancelled and the
+	// Buffer the terminal error slot so that when ctx is canceled and the
 	// consumer returns early, delivering the cancellation error never blocks
 	// and leaks this producer goroutine.
 	ch := make(chan itemOrErr, 16)

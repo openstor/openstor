@@ -49,8 +49,11 @@ func (e *PartialPurgeError) Error() string {
 func (e *PartialPurgeError) Unwrap() error { return e.Err }
 
 var (
-	ErrSessionLimitExceeded         = errors.New("maximum active sessions per parent reached")
-	ErrInvalidTempCredential        = errors.New("invalid temporary credential")
+	// ErrSessionLimitExceeded indicates the parent active session cap was reached.
+	ErrSessionLimitExceeded = errors.New("maximum active sessions per parent reached")
+	// ErrInvalidTempCredential indicates invalid temporary credential parameters.
+	ErrInvalidTempCredential = errors.New("invalid temporary credential")
+	// ErrCredentialGenerationMismatch indicates a stale credential generation.
 	ErrCredentialGenerationMismatch = errors.New("credential generation mismatch")
 )
 
@@ -136,7 +139,7 @@ func (sys *Sys) withParentLock(ctx context.Context, scope string, fn func(contex
 	}
 	defer locker.Unlock()
 	// execCtx honors the caller's context cancellation and lock loss (newCtx is
-	// cancelled by distributed lock managers if the lock is lost).
+	// canceled by distributed lock managers if the lock is lost).
 	execCtx, cancelExec := context.WithCancel(ctx)
 	stopAfter := context.AfterFunc(newCtx, cancelExec)
 	defer func() {

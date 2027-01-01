@@ -258,8 +258,7 @@ func TestRevokeParentNeverSilentlyTruncatesRetainedTargets(t *testing.T) {
 	// Seed 1024 retained unacknowledged generations from earlier failed fan-outs.
 	prior := make([]RevokedSession, 0, 1024)
 	for i := 0; i < 1024; i++ {
-		ak := "zz-retained-" + strings.Repeat("0", 4) + string(rune('A'+(i%26)))
-		ak = fmt.Sprintf("zz-retained-%04d", i)
+		ak := fmt.Sprintf("zz-retained-%04d", i)
 		prior = append(prior, RevokedSession{AccessKey: ak, SessionGeneration: fmt.Sprintf("gen-%04d", i), ParentKind: ParentKindOIDC, ProviderID: "default"})
 	}
 	rec := revokeTargetsRecord{Version: revokeTargetsVersion, Scope: scope, Sessions: prior, ExpiresAt: now.Add(time.Hour)}

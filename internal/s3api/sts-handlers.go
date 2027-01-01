@@ -393,14 +393,14 @@ func (sts *Handler) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Request) {
 	sts.writeSuccessResponseXML(w, encodedSuccessResponse)
 }
 
-func (sts *Handler) writeSTSSetTempUserError(ctx context.Context, w http.ResponseWriter, err error) {
+func (s3 *Handler) writeSTSSetTempUserError(ctx context.Context, w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, iam.ErrSessionLimitExceeded):
-		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSLimitExceeded, err)
+		s3.writeSTSErrorResponse(ctx, w, true, ErrSTSLimitExceeded, err)
 	case errors.Is(err, iam.ErrInvalidTempCredential), errors.Is(err, iam.ErrInvalidIdentity), errors.Is(err, types.ErrNoSuchUser):
-		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, err)
+		s3.writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, err)
 	default:
-		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
+		s3.writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
 	}
 }
 

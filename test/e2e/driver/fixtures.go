@@ -52,7 +52,36 @@ func newHTTPTransport(caPath string) (*http.Transport, error) {
 	return transport, nil
 }
 
+// resolveAdminTarget returns the management-listener host and scheme for Admin API
+// calls. Admin APIs live on --console-address, never on the S3 listener. When
+// override is empty, fall back to E2E_ADMIN_ENDPOINT, then to the S3 endpoint.
+func resolveAdminTarget(s3Host string, s3Secure bool, override string) (string, bool, error) {
+	raw := strings.TrimSpace(override)
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("E2E_ADMIN_ENDPOINT"))
+	}
+	if raw == "" {
+		return s3Host, s3Secure, nil
+	}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return "", false, fmt.Errorf("invalid admin endpoint %q", raw)
+		}
+		return u.Host, u.Scheme == "https", nil
+	}
+	host := strings.TrimRight(raw, "/")
+	if host == "" || strings.ContainsAny(host, " \t\r\n") {
+		return "", false, fmt.Errorf("invalid admin endpoint host %q", raw)
+	}
+	return host, s3Secure, nil
+}
+
 func newEnvironment(endpoint string) (*environment, error) {
+	return newEnvironmentWithAdmin(endpoint, "")
+}
+
+func newEnvironmentWithAdmin(endpoint, adminOverride string) (*environment, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("parse endpoint: %w", err)
@@ -89,7 +118,11 @@ func newEnvironment(endpoint string) (*environment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create S3 core client: %w", err)
 	}
-	admin, err := admin.New(parsed.Host, user, password, secure)
+	adminHost, adminSecure, err := resolveAdminTarget(parsed.Host, secure, adminOverride)
+	if err != nil {
+		return nil, err
+	}
+	admin, err := admin.New(adminHost, user, password, adminSecure)
 	if err != nil {
 		return nil, fmt.Errorf("create admin client: %w", err)
 	}

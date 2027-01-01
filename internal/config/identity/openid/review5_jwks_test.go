@@ -21,7 +21,7 @@ func TestJWKSRefreshCooldownStampedAtCompletionPreventsSlowEndpointHerd(t *testi
 
 	var hits atomic.Int32
 	doc, _ := json.Marshal(map[string]interface{}{"keys": []interface{}{}})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
 		// Slower than the 300ms cooldown window: a start-stamped cooldown would
 		// expire before this fetch finishes, unleashing every queued caller.
