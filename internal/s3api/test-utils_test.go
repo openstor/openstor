@@ -24,10 +24,12 @@ import (
 	"crypto/ecdsa"
 	crand "crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/pem"
 	"encoding/xml"
@@ -68,20 +70,39 @@ import (
 	"github.com/openstor/openstor/pkg/s3/checksum"
 )
 
+// testOnlyIDKey is a deterministic test-only KDF expansion (password, salt and
+// big-endian counter hashed per 32-byte block). It exists only in _test.go files
+// and is never compiled into production server or client binaries.
+func testOnlyIDKey(password, salt, _, _ []byte, keyLen uint32) []byte {
+	if keyLen == 0 {
+		return nil
+	}
+	out := make([]byte, 0, keyLen)
+	var counter uint32
+	for uint32(len(out)) < keyLen {
+		var ctr [4]byte
+		binary.BigEndian.PutUint32(ctr[:], counter)
+		h := sha256.New()
+		_, _ = h.Write(password)
+		_, _ = h.Write(salt)
+		_, _ = h.Write(ctr[:])
+		out = h.Sum(out)
+		counter++
+	}
+	return out[:keyLen]
+}
+
 // TestMain to set up global env.
 func TestMain(m *testing.M) {
 	flag.Parse()
 
-	// Replace the production Argon2id-based key derivation function with a
-	// cheap, deterministic SHA-256 expansion for the entire test binary.
-	// The default parameters (1 iteration, 64 MiB, 4 threads) are designed
-	// to be expensive on real CPUs; under -race the race detector instruments
-	// every memory access in that 64 MiB working set, which made each
-	// initAllSubsystems → saveServerConfig → EncryptData call take many
-	// minutes and was the primary cause of the 20-minute test-suite timeout.
-	// Using a cheap KDF here is acceptable because tests never read the
-	// encrypted on-disk config back through a different process.
-	admin.SetCheapTestIDKey()
+	// Install a test-only KDF for the entire test binary from this _test.go file.
+	// Production Argon2id (1 iteration, 64 MiB, 4 threads) is expensive under
+	// -race because every access in the 64 MiB working set is instrumented, which
+	// previously pushed the test suite past its 20-minute deadline. Keeping the
+	// cheap deriver in test code keeps it out of production source while tests
+	// never decrypt fixtures in a separate process.
+	admin.SetIDKeyForTesting(testOnlyIDKey)
 
 	serverState.activeCred = auth.Credentials{
 		AccessKey: auth.DefaultAccessKey,
