@@ -1,6 +1,6 @@
-# RELEASE.2026-12-28T08-34-26Z
+# OpenStor Server release notes
 
-This is the OpenStor Server release RELEASE.2026-12-28T08-34-26Z. It provides
+This OpenStor Server release provides
 the canonical OpenStor S3 and Admin APIs, native IAM/OIDC identity, and the FS,
 Erasure, and static-endpoint distributed Erasure storage backends.
 
@@ -15,16 +15,25 @@ Erasure, and static-endpoint distributed Erasure storage backends.
   and local object encryption.
 - Admin APIs, the embedded static OpenStor Console (with no separate Console
   backend or service), and the canonical `openstor` server binary and GHCR image.
+- The Console restores the Lifecycle clock icon in the sidebar, aligns the
+  System Settings sections, keeps the current breadcrumb usable on narrow
+  screens, and gives plain-text page titles the same primary heading as the
+  dashboard lists. Object folders containing literal percent signs open
+  correctly, and opening an object preview from a direct link no longer repeats
+  metadata requests. Shared tables, dialogs, checkboxes, and the loading,
+  error, and not-found states follow the same responsive and accessible
+  behavior across pages.
+- The management listener redirects `GET /` and `HEAD /` to
+  `/openstor/console/`, matching the browser console entry point users expect.
 - Dependency pins use the recorded OpenStor SDK and OpenStor Kits module
   pseudo-versions and tested commits; both libraries are internal and have no
   independent release tags or artifacts.
 
 ## Compatibility and upgrade
 
-OpenStor Server RELEASE.2026-12-28T08-34-26Z is a greenfield release and does
-not import legacy MinIO or OtterIO configuration, metadata formats, or wire
-compatibility layers. Use the matched `openstor-cli` release
-RELEASE.2026-12-28T08-34-26Z for command-line workflows and the embedded
+OpenStor Server is a greenfield project and does not import legacy MinIO or
+OtterIO configuration, metadata formats, or wire compatibility layers. Use
+`openstor-cli` for command-line workflows and the embedded
 OpenStor Console static asset pinned and shipped with the server release.
 Container images are published only as `ghcr.io/openstor/openstor:<tag>` under
 immutable release tags, and registry aliases are promoted separately after

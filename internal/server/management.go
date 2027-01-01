@@ -429,6 +429,8 @@ func (rt *App) serveManagement() http.Handler {
 			_ = json.NewEncoder(w).Encode(rt.runtimeBootstrap())
 		case r.URL.Path == strings.TrimSuffix(consoleBasePath, "/") || strings.HasPrefix(r.URL.Path, consoleBasePath):
 			rt.serveConsoleStatic(w, r)
+		case r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+			http.Redirect(w, r, consoleBasePath, http.StatusFound)
 		default:
 			http.NotFound(w, r)
 		}

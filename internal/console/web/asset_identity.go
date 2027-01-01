@@ -3,12 +3,12 @@
 package web
 
 const (
-	AssetVersion      = "RELEASE.2027-01-01T01-28-43Z"
-	AssetSHA256       = "1cc9dbbbb2528b79b178a5945e98abfc4bfe38898956aafaab4c07651893e7cd"
+	AssetVersion      = "RELEASE.2027-01-01T14-43-28Z"
+	AssetSHA256       = "2afda5642fe0c4152f4f1893f0d7e163b2d0d8511612225e137c2398bd91d85f"
 	SourceRepository  = "rustfs/console"
 	SourceTag         = "v0.1.52"
 	SourceCommit      = "dea797f2e4e38a1295a9612aef96d7b9d3dacda7"
 	ConsoleRepository = "openstor/console"
-	ConsoleTag        = "RELEASE.2027-01-01T01-28-43Z"
-	ConsoleCommit     = "e814d65a2f37096435ed55a865fcff3b21135fd4"
+	ConsoleTag        = "RELEASE.2027-01-01T14-43-28Z"
+	ConsoleCommit     = "3e92e52565349524b076b356db2535c026b1928c"
 )

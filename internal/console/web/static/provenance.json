@@ -2,10 +2,10 @@
   "basePath": "/openstor/console",
   "build": {
     "basePath": "/openstor/console",
-    "builtAt": "2027-01-01T01:30:33Z",
-    "commit": "e814d65a2f37096435ed55a865fcff3b21135fd4",
+    "builtAt": "2027-01-01T14:45:16Z",
+    "commit": "3e92e52565349524b076b356db2535c026b1928c",
     "node": "v22.24.0",
-    "version": "RELEASE.2027-01-01T01-28-43Z"
+    "version": "RELEASE.2027-01-01T14-43-28Z"
   },
   "license": "Apache-2.0",
   "modifications": [
@@ -19,11 +19,11 @@
   "name": "openstor-console",
   "schemaVersion": 1,
   "source": {
-    "commit": "e814d65a2f37096435ed55a865fcff3b21135fd4",
+    "commit": "3e92e52565349524b076b356db2535c026b1928c",
     "repository": "https://github.com/openstor/console",
-    "tag": "RELEASE.2027-01-01T01-28-43Z"
+    "tag": "RELEASE.2027-01-01T14-43-28Z"
   },
-  "tag": "RELEASE.2027-01-01T01-28-43Z",
+  "tag": "RELEASE.2027-01-01T14-43-28Z",
   "upstream": {
     "commit": "dea797f2e4e38a1295a9612aef96d7b9d3dacda7",
     "repository": "https://github.com/rustfs/console",
