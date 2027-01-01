@@ -46,6 +46,12 @@ func TestInvalidExpiration(t *testing.T) {
 		                    </Expiration>`,
 			expectedErr: errLifecycleDateNotMidnight,
 		},
+		{ // Expiration with midnight in a non-GMT timezone
+			inputXML: `<Expiration>
+			                    <Date>2019-04-20T00:00:00+01:00</Date>
+			                    </Expiration>`,
+			expectedErr: errLifecycleDateNotMidnight,
+		},
 	}
 
 	for i, tc := range testCases {
@@ -66,6 +72,12 @@ func TestInvalidExpiration(t *testing.T) {
 		{ // Expiration with a valid ISO 8601 date
 			inputXML: `<Expiration>
                                     <Date>2019-04-20T00:00:00Z</Date>
+                                    </Expiration>`,
+			expectedErr: nil,
+		},
+		{ // Expiration with a valid ISO 8601 date using a numeric zero offset
+			inputXML: `<Expiration>
+                                    <Date>2019-04-20T00:00:00+00:00</Date>
                                     </Expiration>`,
 			expectedErr: nil,
 		},
