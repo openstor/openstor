@@ -190,6 +190,8 @@ Every contributor and agent must run and record this checklist before `git commi
 5. **Nonexistent `TMPDIR` and NVMe `TMPDIR` broke tests.** Pointing `TMPDIR` at a directory that does not exist caused `tempfile` `FileNotFoundError` and Go `creating work dir` failures. Always `mkdir -p` a custom `TMPDIR` before exporting it, and leave `TMPDIR` at default `/tmp` when running `./pkg/disk` (`TestFree` fails with `Unexpected FSType UNKNOWN` on non-rootfs filesystems).
 6. **Mechanical edits broke identifiers or formatting silently.** Blind substring replacement (`c.` -> `r.`) corrupted `DiscoveryDoc.` into `DiscoveryDor.` once. Never trust scripted text edits without immediately running `gofmt`/compile/vet/lint. Never call `os.Exit` in Go test helper processes before cleanup (`defer kill` does not run on `os.Exit`); kill child processes with signals and block in `cmd.Wait()` (or `syscall.Kill(-pgid, ...)`) inside `finally`/`t.Cleanup` so test binaries never orphan.
 
+7. **Server node SIGSEGV during startup crashed `migrator` Real-source E2E on an unrelated docs push (run `53087854211`).** Node 3 panicked in `(*BucketVersioningSys).Enabled` (`internal/bucket/versioning.go`) via `cmdXLConfig` `BucketVersioned` during `newAllSubsystems` -> `newBucketSys()` -> `newReplicationStats` -> `LoadDataUsageFromBackend` reading a pre-existing `.openstor.sys/buckets/.usage.json`. In `newAllSubsystems` all 14 bucket subsystem fields (`rt.bucket`, `rt.bucketMetadataSys`, `rt.bucketVersioningSys`, etc.) and `rt.s3` are assigned only after `newBucketSys()` returns (and `rt.s3` only at `initS3Handler`), while `GetObjectNInfo` also calls `NewGetObjectReader` after `objectInfo`. Fresh clusters never had `.usage.json` so `getObjectFileInfo` returned not-found before `objectInfo`; persisted clusters hit it immediately. Rules: every closure in `cmdXLConfig`/`cmdXLDeps`/`fileInfoToObjectInfo` that touches a subsystem field assigned after `newBucketSys()` or `initS3Handler()` must nil-guard that field (or use `rt.protocolHandler()` for `NewGetObjectReader`/`NewGetObjectReaderFromReader`, which already falls back safely) and return a safe zero value / `types.ErrServerNotInitialized` / `false` while uninitialized — never assume readiness because a process HTTP endpoint is up. Run `go test -count=1 -run 'TestNewBucketSysWithExistingUsageCacheBeforeSubsystemsAssigned|TestStorageCallbacksSafeBeforeSubsystemsAssigned' ./internal/server` and real multi-restart E2E before pushing changes to `internal/server` init order or `xl` callbacks.
+
 ### 11.2 Mandatory pre-commit and pre-push commands
 
 Run from the repository root with `GOWORK=off` (and clean up temp binaries/dirs afterward):
@@ -214,6 +216,7 @@ PYTHONDONTWRITEBYTECODE=1 OPENSTOR_TEST_BINARY="$PYBIN_DIR/openstor" python3 -B 
 rm -rf "$PYBIN_DIR"
 
 # 4. Go tests: touched packages on every commit; full non-pkg/disk suite before pushing risky/shared changes
+go test -count=1 -run 'TestNewBucketSysWithExistingUsageCacheBeforeSubsystemsAssigned|TestStorageCallbacksSafeBeforeSubsystemsAssigned' ./internal/server
 go test -count=1 ./internal/adminapi ./internal/iam ./internal/server ./internal/config/identity/openid ./internal/s3api
 go test -p 1 -count=1 $(go list ./... | grep -v '/pkg/disk$')
 go test ./pkg/disk   # default TMPDIR (/tmp)

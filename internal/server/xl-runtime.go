@@ -125,17 +125,27 @@ func (rt *App) cmdXLConfig() xl.Config {
 			}
 			return nil
 		},
-		NewContext:             rt.newContext,
-		ActiveCredentials:      func() auth.Credentials { return rt.activeCred },
-		NewAuthToken:           rt.newAuthToken,
-		ValidateRequest:        rt.storageServerRequestValidate,
-		InternodeTransport:     func() http.RoundTripper { return rt.internodeTransport }(),
-		RESTMetrics:            rt.restMetrics,
-		LocalPort:              func() string { return rt.openStorPort },
-		LocalProxyIndex:        func() int { return GetProxyEndpointLocalIndex(rt.proxyEndpoints) },
-		BucketVersioned:        func(bucket string) bool { return rt.bucketVersioningSys.Enabled(bucket) },
-		BucketVersionSuspended: func(bucket string) bool { return rt.bucketVersioningSys.Suspended(bucket) },
-		DefaultStorageClass:    globalOpenStorDefaultStorageClass,
+		NewContext:         rt.newContext,
+		ActiveCredentials:  func() auth.Credentials { return rt.activeCred },
+		NewAuthToken:       rt.newAuthToken,
+		ValidateRequest:    rt.storageServerRequestValidate,
+		InternodeTransport: func() http.RoundTripper { return rt.internodeTransport }(),
+		RESTMetrics:        rt.restMetrics,
+		LocalPort:          func() string { return rt.openStorPort },
+		LocalProxyIndex:    func() int { return GetProxyEndpointLocalIndex(rt.proxyEndpoints) },
+		BucketVersioned: func(bucket string) bool {
+			if rt.bucketVersioningSys == nil {
+				return false
+			}
+			return rt.bucketVersioningSys.Enabled(bucket)
+		},
+		BucketVersionSuspended: func(bucket string) bool {
+			if rt.bucketVersioningSys == nil {
+				return false
+			}
+			return rt.bucketVersioningSys.Suspended(bucket)
+		},
+		DefaultStorageClass: globalOpenStorDefaultStorageClass,
 		ListQuorum: func() int {
 			return rt.apiConfig.GetListQuorum()
 		},
@@ -200,6 +210,9 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			ci.healReplication(ctx, objLayer, oi, sizeS)
 		},
 		ApplyTransition: func(ctx context.Context, objLayer types.ObjectLayer, obj types.ObjectInfo) bool {
+			if rt.bucket == nil || rt.transitionState == nil {
+				return false
+			}
 			queued, err := rt.bucket.PrepareTransition(ctx, objLayer, obj)
 			if err != nil {
 				if !types.IsErrObjectNotFound(err) && !types.IsErrVersionNotFound(err) {
@@ -217,16 +230,24 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			return rt.executeExpiry(ctx, objLayer, queued, restored, applyOnVersion, expected)
 		},
 		QueueExpiryTask: func(obj types.ObjectInfo, rmVersion bool) {
-			rt.expiryState.QueueExpiryTask(obj, rmVersion)
+			if rt.expiryState != nil {
+				rt.expiryState.QueueExpiryTask(obj, rmVersion)
+			}
 		},
 		QueueTransitionTask: func(obj types.ObjectInfo) {
-			rt.transitionState.QueueTransitionTask(obj)
+			if rt.transitionState != nil {
+				rt.transitionState.QueueTransitionTask(obj)
+			}
 		},
 		QueueReplicaTask: func(ctx context.Context, ri types.ReplicateObjectInfo) {
-			rt.replicationPool.QueueReplicaTask(ctx, ri)
+			if rt.replicationPool != nil {
+				rt.replicationPool.QueueReplicaTask(ctx, ri)
+			}
 		},
 		QueueReplicaDeleteTask: func(ctx context.Context, doi types.DeletedObjectVersionInfo) {
-			rt.replicationPool.QueueReplicaDeleteTask(ctx, doi)
+			if rt.replicationPool != nil {
+				rt.replicationPool.QueueReplicaDeleteTask(ctx, doi)
+			}
 		},
 		UpdateBloomFilter: func(ctx context.Context, current uint64) (*types.BloomFilter, error) {
 			return rt.notify.updateBloomFilter(ctx, current)
@@ -238,12 +259,15 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			rt.ObjectPathUpdated(path)
 		},
 		NewGetObjectReader: func(rs *types.HTTPRangeSpec, oi types.ObjectInfo, opts types.ObjectOptions, cleanUpFns ...func()) (types.ObjReaderFn, int64, int64, error) {
-			return rt.s3.NewGetObjectReader(rs, oi, opts, cleanUpFns...)
+			return rt.protocolHandler().NewGetObjectReader(rs, oi, opts, cleanUpFns...)
 		},
 		NewGetObjectReaderFromReader: func(r io.Reader, oi types.ObjectInfo, opts types.ObjectOptions, cleanupFns ...func()) (*types.GetObjectReader, error) {
-			return rt.s3.NewGetObjectReaderFromReader(r, oi, opts, cleanupFns...)
+			return rt.protocolHandler().NewGetObjectReaderFromReader(r, oi, opts, cleanupFns...)
 		},
 		TransitionedObjectReader: func(ctx context.Context, bucket, object string, rs *types.HTTPRangeSpec, h http.Header, oi types.ObjectInfo, opts types.ObjectOptions) (*types.GetObjectReader, error) {
+			if rt.bucket == nil {
+				return nil, types.ErrServerNotInitialized
+			}
 			return rt.bucket.GetTransitionedObjectReader(ctx, bucket, object, rs, h, oi, opts)
 		},
 		TransitionStorageClass: func(ctx context.Context, bucket string) string {
@@ -291,6 +315,9 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			return rt.getAggregatedBackgroundHealState(ctx, o)
 		},
 		DeleteBucketMetadata: func(ctx context.Context, obj xl.ObjectDeleter, bucket string) error {
+			if rt.bucket == nil {
+				return types.ErrServerNotInitialized
+			}
 			return rt.bucket.DeleteBucketMetadata(ctx, obj, bucket)
 		},
 		SendObjectEvent: func(eventName event.Name, bucket string, obj types.ObjectInfo, host string) {
@@ -327,10 +354,15 @@ func (rt *App) cmdXLDeps() xl.Deps {
 			if err := meta.Save(ctx, objLayer); err != nil {
 				return err
 			}
-			rt.bucketMetadataSys.Set(bucket, meta)
+			if rt.bucketMetadataSys != nil {
+				rt.bucketMetadataSys.Set(bucket, meta)
+			}
 			return nil
 		},
 		BucketCreatedTime: func(bucket string) (time.Time, bool) {
+			if rt.bucketMetadataSys == nil {
+				return time.Time{}, false
+			}
 			meta, err := rt.bucketMetadataSys.Get(bucket)
 			if err != nil {
 				return time.Time{}, false

@@ -11,9 +11,14 @@ import (
 )
 
 func (rt *App) fileInfoToObjectInfo(fi types.FileInfo, bucket, object string) types.ObjectInfo {
+	versioned, versionSuspended := false, false
+	if rt.bucketVersioningSys != nil {
+		versioned = rt.bucketVersioningSys.Enabled(bucket)
+		versionSuspended = rt.bucketVersioningSys.Suspended(bucket)
+	}
 	return xlmeta.ToObjectInfo(fi, bucket, object, xlmeta.ToObjectInfoOptions{
-		Versioned:           rt.bucketVersioningSys.Enabled(bucket),
-		VersionSuspended:    rt.bucketVersioningSys.Suspended(bucket),
+		Versioned:           versioned,
+		VersionSuspended:    versionSuspended,
 		DefaultStorageClass: globalOpenStorDefaultStorageClass,
 	})
 }
