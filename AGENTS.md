@@ -165,3 +165,88 @@ Report completion only when all of the following are true:
 3. Shared code required by retained features has been extracted into the correct domain module and passes its consumers' tests.
 4. Every claimed test has actually run and has recorded evidence; unexecuted scenarios are listed explicitly.
 5. Architectural review confirms that the resulting structure is simpler, not merely smaller in file count.
+
+
+## 11. Mandatory pre-commit, pre-push and release CI checklist
+
+Every contributor and agent must run and record this checklist before `git commit`, before `git push`, and again before creating any `RELEASE.*` tag or dispatching a release workflow. A check that was not executed is `not verified`, never "passed". These rules come from CI failures that actually occurred in this repository and its sibling repositories.
+
+### 11.1 CI failures already observed (never repeat them)
+
+1. **Lint failed on push even though `go vet` and `go test` passed.** `lint.yml` runs `golangci-lint` `v2.15.0` with `--config ./.golangci.yml --timeout 10m --build-tags kqueue` and `only-new-issues: true`. On `push` it passes `--new-from-patch=<push.patch> --new=false`, so legacy issues outside the diff do not fail CI, but every new or modified line must be clean. Observed failure classes:
+   - `revive`: exported comments not directly above the declaration, or comment text not starting with the exact symbol name (`revive` does not understand Markdown block comments inside `var (...)` groups — a comment on one entry inside `var (...)` fails with "should be of the form ..." or misplaced-comment; document a `var (...)` or `const (...)` group with one comment directly above `var (`/`const (` or comment every exported entry immediately above it).
+   - `revive` `receiver-naming`: receiver names must be consistent across all methods of a type (`s3` on `*Handler` in `internal/s3api`, `r` on `*Config` in `openid`).
+   - `revive` `unused-parameter`: rename unused parameters to `_` (or remove the parameter and update all callers/tests).
+   - `unused`: dead helpers, methods, types, or constants left behind after a refactor. Delete dead code instead of leaving orphans.
+   - `ineffassign`: a variable assigned and overwritten before ever being read. Remove the dead assignment.
+   - `misspell` (US locale): write `canceled` (one `l`), including inside comments.
+   - `gofmt`/`goimports`: formatting and import grouping (including generated Go files such as `asset_identity.go` — fix the generator's formatting output, never hand-format only the output).
+   - **Typecheck masking other linters:** when `typecheck` fails, golangci-lint can report `typecheck` issues while hiding `unused`/`revive`/`ineffassign` findings. Fix type errors first, then re-run the full linter until `0 issues.`
+   - **Broken local golangci-lint binary:** a golangci-lint binary built with an older Go toolchain than `go.mod` refuses to run (`can't load config: the Go language version ... is lower than the targeted Go version`). Build a matching `v2.15.0` binary with Go >= the `go.mod` version into a temp `GOBIN` outside the repository:
+     `GOWORK=off GOBIN="$(mktemp -d)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`
+2. **Four-node S3 E2E timed out because Admin clients pointed at the S3 listener.** After listener separation, `test/e2e/driver` built its admin SDK client against the S3 port and harnesses omitted `--console-address`; nodes logged `All OpenStor sub-systems initialized` and reported `4 Online`, yet `ServerInfo` admin calls timed out for 120s because Admin lives only on the management listener. Never treat S3 `/openstor/health/ready` readiness or "4 Online" logs as proof Admin works. The S3 listener serves only S3, STS, health, metrics, and internode RPC; Admin (`/openstor/admin/v3/*`), embedded Console, OIDC browser routes, and `/openstor/console/runtime-config.json` are served only by `--console-address` (and never `/crossdomain.xml` or single-port Admin fallback). E2E harnesses must start servers with `--console-address` (and `--console-certs-dir` for TLS management) and direct `admin.New*` and admin URLs to the management endpoint via `E2E_ADMIN_ENDPOINT` (plus per-endpoint `E2E_ADMIN_SOURCE_ENDPOINT` / `E2E_ADMIN_TARGET_ENDPOINT` for replication/pool e2e) while keeping S3 SDK and raw S3 requests on the S3 listener. Reproduce CI harness runs with the harness's real topology and environment: readiness asserts exact topology (`uniqueOnlineDisks == 4`, `Servers == 4`), `driver run` requires HTTPS (SSE-C) and Webhook target configuration (`OPENSTOR_NOTIFY_WEBHOOK_*`).
+3. **Skipped local Python tests hid real CI tests.** Binary-dependent tests in `buildscripts` skip silently when `OPENSTOR_TEST_BINARY` is unset; seeing `OK (skipped=2)` locally is not evidence. Always build the server binary to a temp path outside the repository and run the Python suite with `OPENSTOR_TEST_BINARY` set and **0 skipped**.
+4. **Untracked files made local runs pass while clean CI checkout failed.** CI checks out the committed git tree, not your working tree. Source files, tests, `internal/console/web/static` extracted assets, generated `asset_identity.go`, `console-asset.json`, scripts, and test fixtures that exist only as untracked files on your machine do not exist in CI. Stage and commit every required file.
+5. **Nonexistent `TMPDIR` and NVMe `TMPDIR` broke tests.** Pointing `TMPDIR` at a directory that does not exist caused `tempfile` `FileNotFoundError` and Go `creating work dir` failures. Always `mkdir -p` a custom `TMPDIR` before exporting it, and leave `TMPDIR` at default `/tmp` when running `./pkg/disk` (`TestFree` fails with `Unexpected FSType UNKNOWN` on non-rootfs filesystems).
+6. **Mechanical edits broke identifiers or formatting silently.** Blind substring replacement (`c.` -> `r.`) corrupted `DiscoveryDoc.` into `DiscoveryDor.` once. Never trust scripted text edits without immediately running `gofmt`/compile/vet/lint. Never call `os.Exit` in Go test helper processes before cleanup (`defer kill` does not run on `os.Exit`); kill child processes with signals and block in `cmd.Wait()` (or `syscall.Kill(-pgid, ...)`) inside `finally`/`t.Cleanup` so test binaries never orphan.
+
+### 11.2 Mandatory pre-commit and pre-push commands
+
+Run from the repository root with `GOWORK=off` (and clean up temp binaries/dirs afterward):
+
+```sh
+# 1. Format and vet
+test -z "$(gofmt -l $(git ls-files '*.go'))" || { gofmt -l $(git ls-files '*.go'); false; }
+go vet ./...
+
+# 2. golangci-lint (v2.15.0 built with Go >= go.mod version; binary in /tmp outside repo)
+# CI uses --new-from-patch + only-new-issues; bare whole-tree lint also flags legacy lines outside diff.
+# Stage intended changes first (git add intended files), then lint the diff against HEAD (or origin/main before push):
+PATCH_FILE="$(mktemp)"
+git diff HEAD -- '*.go' > "$PATCH_FILE"
+golangci-lint run --new-from-patch="$PATCH_FILE" --new=false --config ./.golangci.yml --timeout 10m --build-tags kqueue
+rm -f "$PATCH_FILE"
+
+# 3. Python buildscripts tests with real server binary: require OK and skipped=0
+PYBIN_DIR="$(mktemp -d)"
+CGO_ENABLED=0 go build -o "$PYBIN_DIR/openstor" .
+PYTHONDONTWRITEBYTECODE=1 OPENSTOR_TEST_BINARY="$PYBIN_DIR/openstor" python3 -B -m unittest discover -s buildscripts -p 'test_*.py'
+rm -rf "$PYBIN_DIR"
+
+# 4. Go tests: touched packages on every commit; full non-pkg/disk suite before pushing risky/shared changes
+go test -count=1 ./internal/adminapi ./internal/iam ./internal/server ./internal/config/identity/openid ./internal/s3api
+go test -p 1 -count=1 $(go list ./... | grep -v '/pkg/disk$')
+go test ./pkg/disk   # default TMPDIR (/tmp)
+
+# 5. Concurrency-sensitive packages race check for IAM/OIDC/session/revocation changes
+go test -race -count=1 ./internal/iam ./internal/config/identity/openid ./internal/adminapi ./internal/server
+
+# 6. E2E driver tests and unit checks when test/e2e changes
+(cd test/e2e/driver && GOWORK=off go test ./...)
+
+# 7. Embedded Console asset pin check (required before any server release push)
+python3 buildscripts/fetch-console-asset.py --check --verify-extracted
+# (On a fresh clone without extracted internal/console/web/static files, run without --check once first:
+#  python3 buildscripts/fetch-console-asset.py   # downloads pinned zip and extracts static assets)
+```
+
+Before committing and after running tests, verify `git status --porcelain` contains only intended files. Remove temporary server binaries (`./openstor`, `/tmp` smoke dirs) and untracked `.pyc` files (only untracked ones from `git ls-files --others`, never delete or `git checkout` tracked files). Use `PYTHONDONTWRITEBYTECODE=1` and `python3 -B`. Preserve LICENSE/NOTICE/attribution; never hand-edit license text to satisfy `git diff --check` whitespace warnings (`--check` findings in untouched verbatim license text are reviewed and justified, code files must be clean).
+
+When a change alters user-visible behavior, flags, headers, error codes, limits, or releases, update website EN and ZH pages together in the same change set (see section 1). After editing `AGENTS.md` itself, run repo tests as well.
+
+### 11.3 Mandatory pre-release rules
+
+- Required `push` CI on `main` at the exact `origin/main` commit must all be `completed` with `conclusion == success` and `event == push` before dispatching `prepare-release.yml`:
+  - `.github/workflows/go.yml`
+  - `.github/workflows/lint.yml`
+  - `.github/workflows/release-checks.yml`
+  Query via GitHub Actions API by workflow file with `?head_sha=<sha>&branch=main&event=push` (do not match display names such as `Push on main` that belong to other event types). `release.yml` also enforces these in `release-ci.py`.
+- Tags are immutable `RELEASE.YYYY-MM-DDTHH-MM-SSZ` (UTC timestamp at release time). Never move, delete, or reuse a pushed tag, even if its workflow failed before producing a release. Fix on `main`, merge new commits, and generate a fresh tag with `buildscripts/prepare-release-tag.py` (it checks clean tree, `HEAD == origin/main`, unused tag, non-empty `RELEASE_NOTES.md`, and green required CI).
+- Do not hand-create a tag via REST `POST git/refs` with a token and expect tag push events to fire — GitHub does not emit `push` workflows for token-created refs. Let `prepare-release-tag.py` create the tag ref and dispatch `release.yml` itself, and pass explicit `source_sha` where supported so the build binds to the exact commit.
+- Publish strictly in order, watching each run to `completed`/`success` before starting the next:
+  1. `prepare-release.yml` -> `release.yml` builds and verifies assets and creates a **draft** GitHub release plus immutable tag. It never publishes directly.
+  2. `publish-release.yml` with input `tag` -> verifies remote assets, manifest pin bindings (`console_asset` from the tag commit's `console-asset.json` and `tested_dependencies` from tag commit's `go.mod`, strict SPDX/SLSA key sets and values), updates release title to `tag`, and publishes non-draft/non-prerelease.
+  3. `promote-release.yml` with input `tag` -> promotes GHCR image to `:latest` and verifies digests. If `promote-release.yml` fails on a transient GitHub API HTTP 5xx after partial steps succeeded, inspect logs to confirm what completed and re-run only the idempotent promote workflow (`promote-release.yml`) — never re-run draft asset build over an existing release blindly.
+- After promotion, verify online: GitHub release `name == tag`, `draft == false`, `prerelease == false`, `GET /repos/openstor/openstor/releases/latest` returns `tag_name == tag`, and GHCR `Docker-Content-Digest` for both `ghcr.io/openstor/openstor:<tag>` and `:latest` equals `release-manifest.json` `images[0].digest` (query `https://ghcr.io/v2/openstor/openstor/manifests/<ref>` with `Accept: application/vnd.oci.image.index.v1+json` and an anonymous pull bearer token; no docker daemon required).
+- Token/API-created tags do not emit GitHub Actions tag-push events. `openstor` and `openstor-cli` `prepare-release-tag.py` explicitly dispatch `release.yml` after creating the tag ref, whereas `migrator` `release.yml` relies on a real `git push` tag event — always follow each repository's own tag procedure in its `AGENTS.md`.
+- Agent runner hygiene: background processes started with `start_new_session=True` or `setsid` survive parent shell exit. Record runner PIDs (pidfile/pidfd) and never start a second concurrent runner writing the same run directory (use `flock` in shared orchestrators). Monitoring scripts must exit non-zero on an empty run-ID list (never treat zero matched runs as "all passed") and must not let `grep` pipelines with zero matches abort under `pipefail` without printing run status diagnostics.
