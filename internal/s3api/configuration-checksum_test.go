@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	serverauth "github.com/openstor/openstor/pkg/auth"
@@ -252,10 +253,20 @@ func TestConfigurationChecksumDeleteObjectsValidatesSessionBeforeIntegrityAndXML
 		if _, err := obj.PutObject(context.Background(), bucket, key, mustGetPutObjReader(t, strings.NewReader("keep"), 4, "", ""), types.ObjectOptions{}); err != nil {
 			t.Fatal(err)
 		}
-
+		serverState.iam.InitStore(obj)
+		if err := serverState.iam.Reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		rootEpoch := serverState.iam.RootEpoch()
+		if rootEpoch == "" {
+			t.Fatal("root epoch not initialized")
+		}
 		expiredToken, err := serverauth.JWTSignWithAccessKey("delete-expired-token", map[string]interface{}{
-			"exp":       time.Now().Add(-time.Hour).Unix(),
-			"sa-policy": "inherited-policy",
+			"exp":                      time.Now().Add(-time.Hour).Unix(),
+			"sa-policy":                "inherited-policy",
+			iam.ClaimParentKind:        string(iam.ParentKindRoot),
+			iam.ClaimParentEpoch:       rootEpoch,
+			iam.ClaimSessionGeneration: "expired-session-generation",
 		}, serverState.activeCred.SecretKey)
 		if err != nil {
 			t.Fatal(err)
@@ -264,13 +275,17 @@ func TestConfigurationChecksumDeleteObjectsValidatesSessionBeforeIntegrityAndXML
 			AccessKey:    "delete-expired-token",
 			SecretKey:    "delete-expired-token-secret",
 			SessionToken: expiredToken,
+			ParentUser:   serverState.activeCred.AccessKey,
 			Expiration:   time.Now().Add(time.Hour),
 			Status:       auth.AccountOn,
 		}
-		serverState.iam.InitStore(obj)
-		if err := serverState.iam.SetTempUser(expired.AccessKey, expired, ""); err != nil {
-			t.Fatal(err)
-		}
+		expiredID := iam.NewUserIdentity(expired)
+		expiredID.CredentialKind = iam.CredentialKindTemp
+		expiredID.ParentKind = iam.ParentKindRoot
+		expiredID.ParentEpoch = rootEpoch
+		expiredID.SessionGeneration = "expired-session-generation"
+		expiredID.IssuedAt = time.Now().UTC()
+		testIAMUsers(serverState.iam)[expired.AccessKey] = expiredID
 		invalid := credentials
 		invalid.SessionToken = "invalid-session-token"
 

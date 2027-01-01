@@ -23,6 +23,7 @@ import (
 	"net/url"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	"github.com/openstor/openstor-sdk/v8/pkg/set"
@@ -845,10 +846,16 @@ func (adminPeerStub) LoadUser(string, bool) []NotificationPeerErr       { return
 func (adminPeerStub) LoadUserWithContext(context.Context, string, bool) []NotificationPeerErr {
 	return nil
 }
-func (adminPeerStub) LoadServiceAccount(string) []NotificationPeerErr       { return nil }
-func (adminPeerStub) LoadGroup(string) []NotificationPeerErr                { return nil }
-func (adminPeerStub) DeleteUser(string) []NotificationPeerErr               { return nil }
-func (adminPeerStub) DeleteServiceAccount(string) []NotificationPeerErr     { return nil }
+func (adminPeerStub) LoadServiceAccount(string) []NotificationPeerErr   { return nil }
+func (adminPeerStub) LoadGroup(string) []NotificationPeerErr            { return nil }
+func (adminPeerStub) DeleteUser(string) []NotificationPeerErr           { return nil }
+func (adminPeerStub) DeleteServiceAccount(string) []NotificationPeerErr { return nil }
+func (adminPeerStub) InvalidateTempWithContext(context.Context, string, string, uint64) []NotificationPeerErr {
+	return nil
+}
+func (adminPeerStub) InvalidateParentWithContext(context.Context, string, string, string, string, uint64) []NotificationPeerErr {
+	return nil
+}
 func (adminPeerStub) DeletePolicy(string) []NotificationPeerErr             { return nil }
 func (adminPeerStub) LoadPolicy(string) []NotificationPeerErr               { return nil }
 func (adminPeerStub) LoadPolicyMapping(string, bool) []NotificationPeerErr  { return nil }
@@ -963,25 +970,9 @@ func (consoleStub) Subscribe(chan interface{}, <-chan struct{}, string, int, str
 
 func newFiberApp() *fiber.App { return testS3Handler().NewFiberApp() }
 func registerAdminRouterFiber(app *fiber.App, enableConfigOps, enableIAMOps bool) {
-	testAdminHandler().RegisterAdminRouterFiber(app, enableConfigOps, enableIAMOps)
+	app.All(adminPathPrefix+"/*", adaptor.HTTPHandler(testAdminHandler().AdminHTTPHandler(enableConfigOps, enableIAMOps)))
 }
-func registerAPIRouterFiber(app *fiber.App) { testS3Handler().RegisterRoutes(app) }
-
-func adminRule(method string, h func(http.ResponseWriter, *http.Request), traceHdrs bool, queries map[string]string) s3api.RouteRule {
-	return testAdminHandler().adminRule(method, h, traceHdrs, queries)
-}
-func adminStreamRule(method string, h func(http.ResponseWriter, *http.Request), queries map[string]string) s3api.RouteRule {
-	return testAdminHandler().adminStreamRule(method, h, queries)
-}
-func registerAdminRoute(app *fiber.App, routePath string, rules []s3api.RouteRule) {
-	testAdminHandler().registerAdminRoute(app, routePath, rules)
-}
-func registerAdminHealRoutes(app *fiber.App, verPrefix string, adminAPI *Handler) {
-	if adminAPI == nil {
-		adminAPI = testAdminHandler()
-	}
-	adminAPI.registerAdminHealRoutes(app, verPrefix, adminAPI)
-}
+func registerAPIRouterFiber(app *fiber.App)       { testS3Handler().RegisterRoutes(app) }
 func urlVar(r *http.Request, key string) string   { return testS3Handler().URLVar(r, key) }
 func allPathParams(c fiber.Ctx) map[string]string { return testS3Handler().AllPathParams(c) }
 func configurationRequestConfig(h *fasthttp.RequestHeader) fasthttp.RequestConfig {
@@ -1044,7 +1035,7 @@ func configureServerHandler(endpointServerPools types.EndpointServerPools) (*fib
 	app := h.NewFiberApp()
 	h.InstallMiddleware(app)
 	h.RegisterRoutes(app)
-	testAdminHandler().RegisterAdminRouterFiber(app, true, true)
+	app.All(adminPathPrefix+"/*", adaptor.HTTPHandler(testAdminHandler().AdminHTTPHandler(true, true)))
 	return app, nil
 }
 

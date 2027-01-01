@@ -20,11 +20,13 @@ package iam
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -138,16 +140,6 @@ func getMappedPolicyPath(name string, userType UserType, isGroup bool) string {
 	}
 }
 
-// UserIdentity represents a user's secret key and their status
-type UserIdentity struct {
-	Version     int              `json:"version"`
-	Credentials auth.Credentials `json:"credentials"`
-}
-
-func NewUserIdentity(cred auth.Credentials) UserIdentity {
-	return UserIdentity{Version: 1, Credentials: cred}
-}
-
 // GroupInfo contains info about a group
 type GroupInfo struct {
 	Version int      `json:"version"`
@@ -163,6 +155,9 @@ func NewGroupInfo(members []string) GroupInfo {
 type MappedPolicy struct {
 	Version  int    `json:"version"`
 	Policies string `json:"policy"`
+	// SessionGeneration is set on temporary STS mapped policies so delayed
+	// compensation/cleanup only deletes the generation that created them.
+	SessionGeneration string `json:"sessionGeneration,omitempty"`
 }
 
 // converts a mapped policy into a slice of distinct policies
@@ -201,7 +196,7 @@ type Sys struct {
 	// map of policy names to policy definitions
 	iamPolicyDocsMap map[string]iampolicy.Policy
 	// map of usernames to credentials
-	iamUsersMap map[string]auth.Credentials
+	iamUsersMap map[string]UserIdentity
 	// Protected by store lock; invalidates in-flight native identity proofs.
 	nativeIdentityEpoch uint64
 	// map of group names to group info
@@ -219,18 +214,43 @@ type Sys struct {
 	// configLoaded will be closed and remain so after first load.
 	configLoaded chan struct{}
 
-	rootCreds       auth.Credentials
-	objectLayer     types.ObjectLayer
-	encryptConfig   bool
-	oidcMu          sync.RWMutex
-	oidcConfig      openid.Config
-	logger          *logger.Runtime
-	ctx             context.Context
-	isDistErasure   bool
-	retriableError  func(error) bool
-	refreshInterval time.Duration
-	peerRefresh     func(context.Context)
-	acquireInitLock func(context.Context, types.ObjectLayer) error
+	rootCreds            auth.Credentials
+	rootEpoch            string
+	revision             uint64
+	maxSessionsPerParent int
+	objectLayer          types.ObjectLayer
+	encryptConfig        bool
+	oidcMu               sync.RWMutex
+	oidcConfig           openid.Config
+	oidcTransport        *http.Transport
+	logger               *logger.Runtime
+	ctx                  context.Context
+	isDistErasure        bool
+	retriableError       func(error) bool
+	refreshInterval      time.Duration
+	peerRefresh          func(context.Context)
+	acquireInitLock      func(context.Context, types.ObjectLayer) error
+	providers            *oidcProviderRegistry
+	logoutMu             sync.Mutex
+	logoutReplay         map[string]time.Time
+	// logoutPending holds in-progress back-channel jti reservations so a
+	// concurrent identical logout cannot pass the check-then-set replay
+	// sequence twice. A reservation is committed to logoutReplay only after the
+	// peer invalidation succeeds, otherwise it is released for retry.
+	logoutPending map[string]struct{}
+	// logoutTargets retains back-channel target generations per jti across partial
+	// failures so a retry still notifies peers about sessions already purged locally.
+	logoutTargets map[string]logoutTargetSet
+	// deniedTemp is a denied-generation tombstone cache keyed by
+	// accessKey+"\x00"+SessionGeneration. When a durable delete of a revoked
+	// temporary credential fails, the tombstone prevents a lazy reload from
+	// resurrecting it. Access is guarded by the store lock.
+	deniedTemp map[string]time.Time
+}
+
+type logoutTargetSet struct {
+	sessions  []RevokedSession
+	expiresAt time.Time
 }
 
 // UserType represents a user type inside OpenStor server
@@ -258,8 +278,8 @@ type IAMStorageAPI interface {
 	loadPolicyDoc(ctx context.Context, policy string, m map[string]iampolicy.Policy) error
 	loadPolicyDocs(ctx context.Context, m map[string]iampolicy.Policy) error
 
-	loadUser(ctx context.Context, user string, userType UserType, m map[string]auth.Credentials) error
-	loadUsers(ctx context.Context, userType UserType, m map[string]auth.Credentials) error
+	loadUser(ctx context.Context, user string, userType UserType, m map[string]UserIdentity) error
+	loadUsers(ctx context.Context, userType UserType, m map[string]UserIdentity) error
 
 	loadGroup(ctx context.Context, group string, m map[string]GroupInfo) error
 	loadGroups(ctx context.Context, m map[string]GroupInfo) error
@@ -405,8 +425,19 @@ func (sys *Sys) LoadServiceAccount(accessKey string) error {
 // InitStore initializes IAM stores
 func (sys *Sys) InitStore(objAPI types.ObjectLayer) {
 	sys.Lock()
-	defer sys.Unlock()
 	sys.store = newIAMObjectStore(objAPI, sys.rootCreds, sys.encryptConfig)
+	sys.Unlock()
+	// NewSys ran SetOIDCConfig before the durable store was attached; reconcile
+	// the current OIDC profile against persisted provider state now so rotated
+	// ProviderRevisions are preserved on restart.
+	if sys.providers != nil {
+		sys.oidcMu.RLock()
+		cfg := sys.oidcConfig
+		sys.oidcMu.RUnlock()
+		if err := sys.SetOIDCConfig(cfg); err != nil {
+			sys.logger.LogIf(sys.ctx, err)
+		}
+	}
 }
 
 // Reload loads IAM state from the configured store.
@@ -427,117 +458,109 @@ func (sys *Sys) Initialized() bool {
 	return sys.store != nil
 }
 
-// Load - loads all credentials
+// Load - loads all credentials with revision-checked generation merge.
 func (sys *Sys) Load(ctx context.Context, store IAMStorageAPI) error {
-	iamUsersMap := make(map[string]auth.Credentials)
-	iamGroupsMap := make(map[string]GroupInfo)
-	iamUserPolicyMap := make(map[string]MappedPolicy)
-	iamGroupPolicyMap := make(map[string]MappedPolicy)
-	iamPolicyDocsMap := make(map[string]iampolicy.Policy)
+	for attempt := 0; attempt < 3; attempt++ {
+		iamUsersMap := make(map[string]UserIdentity)
+		iamGroupsMap := make(map[string]GroupInfo)
+		iamUserPolicyMap := make(map[string]MappedPolicy)
+		iamGroupPolicyMap := make(map[string]MappedPolicy)
+		iamPolicyDocsMap := make(map[string]iampolicy.Policy)
 
-	if err := store.loadPolicyDocs(ctx, iamPolicyDocsMap); err != nil {
-		return err
-	}
-
-	// Sets default canned policies, if none are set.
-	setDefaultCannedPolicies(iamPolicyDocsMap)
-
-	if err := store.loadUsers(ctx, RegularUser, iamUsersMap); err != nil {
-		return err
-	}
-	if err := store.loadGroups(ctx, iamGroupsMap); err != nil {
-		return err
-	}
-
-	// load polices mapped to users
-	if err := store.loadMappedPolicies(ctx, RegularUser, false, iamUserPolicyMap); err != nil {
-		return err
-	}
-
-	// load policies mapped to groups
-	if err := store.loadMappedPolicies(ctx, RegularUser, true, iamGroupPolicyMap); err != nil {
-		return err
-	}
-
-	if err := store.loadUsers(ctx, ServiceAccountUser, iamUsersMap); err != nil {
-		return err
-	}
-
-	// load STS temp users
-	if err := store.loadUsers(ctx, STSUser, iamUsersMap); err != nil {
-		return err
-	}
-
-	// load STS policy mappings
-	if err := store.loadMappedPolicies(ctx, STSUser, false, iamUserPolicyMap); err != nil {
-		return err
-	}
-
-	store.lock()
-	defer store.unlock()
-
-	for k, v := range iamPolicyDocsMap {
-		sys.iamPolicyDocsMap[k] = v
-	}
-
-	// Merge the new reloaded entries into global map.
-	// See issue https://github.com/openstor/openstor/issues/9651
-	// where the present list of entries on disk are not yet
-	// latest, there is a small window where this can make
-	// valid users invalid.
-	for k, v := range iamUsersMap {
-		sys.iamUsersMap[k] = v
-	}
-
-	for k, v := range iamUserPolicyMap {
-		sys.iamUserPolicyMap[k] = v
-	}
-
-	// purge any expired entries which became expired now.
-	var expiredEntries []string
-	for k, v := range sys.iamUsersMap {
-		if v.IsExpired() {
-			delete(sys.iamUsersMap, k)
-			delete(sys.iamUserPolicyMap, k)
-			expiredEntries = append(expiredEntries, k)
-			// Deleting on the disk is taken care of in the next cycle
+		startRev := sys.Revision()
+		if err := store.loadPolicyDocs(ctx, iamPolicyDocsMap); err != nil {
+			return err
 		}
-	}
+		setDefaultCannedPolicies(iamPolicyDocsMap)
+		if err := store.loadUsers(ctx, RegularUser, iamUsersMap); err != nil {
+			return err
+		}
+		if err := store.loadGroups(ctx, iamGroupsMap); err != nil {
+			return err
+		}
+		if err := store.loadMappedPolicies(ctx, RegularUser, false, iamUserPolicyMap); err != nil {
+			return err
+		}
+		if err := store.loadMappedPolicies(ctx, RegularUser, true, iamGroupPolicyMap); err != nil {
+			return err
+		}
+		if err := store.loadUsers(ctx, ServiceAccountUser, iamUsersMap); err != nil {
+			return err
+		}
+		if err := store.loadUsers(ctx, STSUser, iamUsersMap); err != nil {
+			return err
+		}
+		if err := store.loadMappedPolicies(ctx, STSUser, false, iamUserPolicyMap); err != nil {
+			return err
+		}
+		if sys.Revision() != startRev {
+			continue
+		}
 
-	for _, v := range sys.iamUsersMap {
-		if v.IsServiceAccount() {
-			for _, accessKey := range expiredEntries {
-				if v.ParentUser == accessKey {
-					_ = store.deleteUserIdentity(ctx, v.AccessKey, ServiceAccountUser)
-					delete(sys.iamUsersMap, v.AccessKey)
+		store.lock()
+		if sys.revision != startRev {
+			store.unlock()
+			continue
+		}
+		if _, err := sys.ensureRootEpochLocked(ctx); err != nil {
+			store.unlock()
+			return err
+		}
+		for k, v := range iamPolicyDocsMap {
+			sys.iamPolicyDocsMap[k] = v
+		}
+		// Remove temporary generations absent from the authoritative snapshot;
+		// a stable revision guarantees this is not an intervening revocation.
+		for k, existing := range sys.iamUsersMap {
+			if existing.IsTemp() {
+				if _, ok := iamUsersMap[k]; !ok {
+					delete(sys.iamUsersMap, k)
+					delete(sys.iamUserPolicyMap, k)
 				}
 			}
 		}
-	}
-
-	// purge any expired entries which became expired now.
-	for k, v := range sys.iamUsersMap {
-		if v.IsExpired() {
-			delete(sys.iamUsersMap, k)
-			delete(sys.iamUserPolicyMap, k)
+		for k, v := range iamUsersMap {
+			sys.iamUsersMap[k] = v
 		}
+		for k, v := range iamUserPolicyMap {
+			sys.iamUserPolicyMap[k] = v
+		}
+		// purge any expired entries which became expired now.
+		now := types.UTCNow()
+		var expiredEntries []string
+		for k, v := range sys.iamUsersMap {
+			if v.IsTemp() && (v.Credentials.Expiration.IsZero() || !v.Credentials.Expiration.After(now)) {
+				delete(sys.iamUsersMap, k)
+				delete(sys.iamUserPolicyMap, k)
+				expiredEntries = append(expiredEntries, k)
+			}
+		}
+		for _, v := range sys.iamUsersMap {
+			if v.IsServiceAccount() {
+				for _, accessKey := range expiredEntries {
+					if v.Credentials.ParentUser == accessKey {
+						_ = store.deleteUserIdentity(ctx, v.Credentials.AccessKey, ServiceAccountUser)
+						delete(sys.iamUsersMap, v.Credentials.AccessKey)
+					}
+				}
+			}
+		}
+		for k, v := range iamGroupPolicyMap {
+			sys.iamGroupPolicyMap[k] = v
+		}
+		for k, v := range iamGroupsMap {
+			sys.iamGroupsMap[k] = v
+		}
+		sys.buildUserGroupMemberships()
+		select {
+		case <-sys.configLoaded:
+		default:
+			close(sys.configLoaded)
+		}
+		store.unlock()
+		return nil
 	}
-
-	for k, v := range iamGroupPolicyMap {
-		sys.iamGroupPolicyMap[k] = v
-	}
-
-	for k, v := range iamGroupsMap {
-		sys.iamGroupsMap[k] = v
-	}
-
-	sys.buildUserGroupMemberships()
-	select {
-	case <-sys.configLoaded:
-	default:
-		close(sys.configLoaded)
-	}
-	return nil
+	return errors.New("iam: concurrent mutation during snapshot load")
 }
 
 // Init - initializes config system by reading entries from config/iam
@@ -560,10 +583,25 @@ func (sys *Sys) Init(ctx context.Context, objAPI types.ObjectLayer) {
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	for {
-		if err := sys.store.loadAll(ctx, sys); err != nil {
-			if sys.retriableError(err) {
+		err := sys.store.loadAll(ctx, sys)
+		if err == nil && sys.providers != nil {
+			// Reconcile OIDC provider state from durable store inside the retriable
+			// startup loop so transient storage errors before peers are ready cannot
+			// leave an un-reconciled pre-store provider profile active.
+			sys.oidcMu.RLock()
+			oidcCfg := sys.oidcConfig
+			sys.oidcMu.RUnlock()
+			err = sys.providers.setConfig(retryCtx, oidcCfg, types.UTCNow())
+		}
+		if err != nil {
+			if sys.retriableError != nil && sys.retriableError(err) {
 				sys.logger.Info("Waiting for all OpenStor IAM sub-system to be initialized.. possible cause (%v)", err)
-				time.Sleep(time.Duration(r.Float64() * float64(5*time.Second)))
+				wait := time.Duration(r.Float64()*float64(5*time.Second)) + time.Second
+				select {
+				case <-retryCtx.Done():
+					return
+				case <-time.After(wait):
+				}
 				continue
 			}
 			if err != nil {
@@ -695,60 +733,52 @@ func (sys *Sys) DeleteUser(accessKey string) error {
 	if !sys.Initialized() {
 		return types.ErrServerNotInitialized
 	}
-
-	// First we remove the user from their groups.
 	userInfo, getErr := sys.GetUserInfo(accessKey)
 	if getErr != nil {
 		return getErr
 	}
-
 	for _, group := range userInfo.MemberOf {
-		removeErr := sys.RemoveUsersFromGroup(group, []string{accessKey})
-		if removeErr != nil {
+		if removeErr := sys.RemoveUsersFromGroup(group, []string{accessKey}); removeErr != nil {
 			return removeErr
 		}
 	}
-
-	// Next we can remove the user from memory and IAM store
-	sys.store.lock()
-	defer sys.store.unlock()
-
-	for _, u := range sys.iamUsersMap {
-		// Delete any service accounts if any first.
-		if u.IsServiceAccount() {
-			if u.ParentUser == accessKey {
-				if err := sys.store.deleteUserIdentity(context.Background(), u.AccessKey, ServiceAccountUser); err == nil {
-					sys.nativeIdentityEpoch++
+	// Revoke every temporary generation under this parent before deleting the
+	// parent record, rotating its epoch so a recreated identity cannot revive
+	// old children. Propagate the parent-lock and deletion errors instead of
+	// discarding them and retrying the delete outside the lock.
+	return sys.withParentLock(context.Background(), "iam:"+accessKey, func(lockCtx context.Context) error {
+		sys.store.lock()
+		defer sys.store.unlock()
+		var accessKeys []string
+		for k, id := range sys.iamUsersMap {
+			if id.IsTemp() && id.ParentKind == ParentKindIAM && id.Credentials.ParentUser == accessKey {
+				accessKeys = append(accessKeys, k)
+			} else if id.IsServiceAccount() && id.Credentials.ParentUser == accessKey {
+				if err := sys.store.deleteUserIdentity(lockCtx, k, ServiceAccountUser); err != nil && !errors.Is(err, types.ErrNoSuchUser) {
+					return err
 				}
-				delete(sys.iamUsersMap, u.AccessKey)
+				delete(sys.iamUsersMap, k)
+				sys.nativeIdentityEpoch++
 			}
 		}
-		// Delete any associated STS users.
-		if u.IsTemp() {
-			if u.ParentUser == accessKey {
-				if err := sys.store.deleteUserIdentity(context.Background(), u.AccessKey, STSUser); err == nil {
-					sys.nativeIdentityEpoch++
-				}
-				delete(sys.iamUsersMap, u.AccessKey)
+		for _, k := range accessKeys {
+			if _, err := sys.purgeTempExactLocked(lockCtx, k, sys.iamUsersMap[k].SessionGeneration); err != nil {
+				sys.logger.LogIf(sys.ctx, err)
 			}
 		}
-	}
-
-	// It is ok to ignore deletion error on the mapped policy
-	sys.store.deleteMappedPolicy(context.Background(), accessKey, RegularUser, false)
-	err := sys.store.deleteUserIdentity(context.Background(), accessKey, RegularUser)
-	if err == types.ErrNoSuchUser {
-		// ignore if user is already deleted.
-		err = nil
-	}
-
-	delete(sys.iamUsersMap, accessKey)
-	if err == nil {
-		sys.nativeIdentityEpoch++
-	}
-	delete(sys.iamUserPolicyMap, accessKey)
-
-	return err
+		_ = sys.store.deleteMappedPolicy(lockCtx, accessKey, RegularUser, false)
+		err := sys.store.deleteUserIdentity(lockCtx, accessKey, RegularUser)
+		if errors.Is(err, types.ErrNoSuchUser) {
+			err = nil
+		}
+		delete(sys.iamUsersMap, accessKey)
+		delete(sys.iamUserPolicyMap, accessKey)
+		if err == nil {
+			sys.nativeIdentityEpoch++
+			sys.bumpRevisionLocked()
+		}
+		return err
+	})
 }
 
 // CurrentPolicies - returns comma separated policy string, from
@@ -773,44 +803,255 @@ func (sys *Sys) CurrentPolicies(policyName string) string {
 	return strings.Join(policies, ",")
 }
 
-// SetTempUser - set temporary user credentials, these credentials have an expiry.
-func (sys *Sys) SetTempUser(accessKey string, cred auth.Credentials, policyName string) error {
+// ParentProof carries the authenticated parent's proof-of-knowledge captured at
+// authentication time. Issuance re-verifies it under the parent lock so that a
+// request authenticated with a since-rotated secret (root/native) or a
+// superseded provider revision (OIDC) cannot mint a fresh child.
+type ParentProof struct {
+	SecretKey        string
+	ProviderRevision string
+}
+
+// SetTempUser persists one temporary credential generation. It validates the
+// expiry, parent generation, active-session cap and compensates a policy-only
+// write on failure.
+func (sys *Sys) SetTempUser(accessKey string, cred auth.Credentials, policyName string, proof ParentProof) error {
+	_, err := sys.SetTempUserWithCredentials(accessKey, cred, policyName, proof)
+	return err
+}
+
+// SetTempUserWithCredentials persists one generation and returns the stored
+// credentials with any generated versioned metadata re-signed into the token.
+func (sys *Sys) SetTempUserWithCredentials(accessKey string, cred auth.Credentials, policyName string, proof ParentProof) (auth.Credentials, error) {
 	if !sys.Initialized() {
-		return types.ErrServerNotInitialized
+		return auth.Credentials{}, types.ErrServerNotInitialized
 	}
-
-	ttl := int64(cred.Expiration.Sub(types.UTCNow()).Seconds())
-
-	// Honor policy claims for temporary users that match configured canned policies.
+	now := types.UTCNow()
+	if accessKey == "" || cred.AccessKey != accessKey || !cred.IsTemp() ||
+		cred.Expiration.IsZero() || cred.Expiration.Equal(time.Unix(0, 0).UTC()) ||
+		!cred.Expiration.After(now) || cred.ParentUser == "" {
+		return auth.Credentials{}, ErrInvalidTempCredential
+	}
+	var m map[string]interface{}
+	claims, err := serverauth.ExtractClaims(cred.SessionToken, sys.rootCreds.SecretKey)
+	if err != nil {
+		return auth.Credentials{}, ErrInvalidTempCredential
+	}
+	m = claims.Map()
+	// Always generate a fresh session generation at issuance; never trust an
+	// external assertion's sessionGeneration claim for internal lifecycle state.
+	generation, err := newSessionGeneration()
+	if err != nil {
+		return auth.Credentials{}, err
+	}
+	parentKind := ParentKind(stringClaim(m, ClaimParentKind))
+	providerID := stringClaim(m, ClaimProviderID)
+	providerRevision := stringClaim(m, ClaimProviderRevision)
+	sid := stringClaim(m, ClaimSID)
+	if parentKind == "" {
+		switch {
+		case isRootParent(cred.ParentUser, sys.rootCreds.AccessKey):
+			parentKind = ParentKindRoot
+		case providerID != "":
+			parentKind = ParentKindOIDC
+		default:
+			parentKind = ParentKindIAM
+		}
+	}
+	scope := "iam:" + cred.ParentUser
+	switch parentKind {
+	case ParentKindRoot:
+		scope = "root"
+	case ParentKindOIDC:
+		scope = "oidc:" + providerID + ":" + cred.ParentUser
+	}
+	// IssuedAt is always set at issuance time; an external issuedAt claim cannot
+	// defeat the back-channel logout iat predicate.
+	issuedAt := now
+	var policyNameSet string
 	if policyName != "" {
 		mp := NewMappedPolicy(policyName)
-		combinedPolicy := sys.GetCombinedPolicy(mp.toSlice()...)
-
-		if combinedPolicy.IsEmpty() {
-			return fmt.Errorf("specified policy %s, not found %w", policyName, types.ErrNoSuchPolicy)
+		combined := sys.GetCombinedPolicy(mp.toSlice()...)
+		if combined.IsEmpty() {
+			return auth.Credentials{}, fmt.Errorf("specified policy %s, not found %w", policyName, types.ErrNoSuchPolicy)
 		}
-
+		policyNameSet = policyName
+	}
+	var stored UserIdentity
+	err = sys.withParentLock(context.Background(), scope, func(lockCtx context.Context) error {
+		// In distributed mode load durable STS records under the parent lock but
+		// BEFORE taking the global store lock so storage listing latency never
+		// blocks concurrent GetUser authentications.
+		var durableSTS map[string]UserIdentity
+		if sys.isDistErasure {
+			durableSTS = make(map[string]UserIdentity)
+			if err := sys.store.loadUsers(lockCtx, STSUser, durableSTS); err != nil {
+				return err
+			}
+		}
 		sys.store.lock()
 		defer sys.store.unlock()
-
-		if err := sys.store.saveMappedPolicy(context.Background(), accessKey, STSUser, false, mp, options{ttl: ttl}); err != nil {
-			sys.store.unlock()
-			return err
+		sys.purgeExpiredTempLocked(lockCtx, now)
+		var parentEpoch string
+		switch parentKind {
+		case ParentKindRoot:
+			// Re-verify the root secret captured at authentication time under the
+			// parent lock, so a request signed with a rotated-out root secret
+			// cannot mint a fresh child.
+			if subtle.ConstantTimeCompare([]byte(sys.rootCreds.SecretKey), []byte(proof.SecretKey)) != 1 {
+				return ErrInvalidTempCredential
+			}
+			epoch, rootErr := sys.ensureRootEpochLocked(lockCtx)
+			if rootErr != nil {
+				return rootErr
+			}
+			parentEpoch = epoch
+		case ParentKindIAM:
+			parent, ok := sys.iamUsersMap[cred.ParentUser]
+			if !ok {
+				var loaded = make(map[string]UserIdentity)
+				if loadErr := sys.store.loadUser(lockCtx, cred.ParentUser, RegularUser, loaded); loadErr == nil {
+					if p, exists := loaded[cred.ParentUser]; exists {
+						sys.iamUsersMap[cred.ParentUser] = p
+						parent, ok = p, true
+					}
+				}
+			}
+			if !ok || !parent.IsValid() || !parent.Credentials.IsValid() || parent.IsTemp() || parent.IsServiceAccount() || parent.CredentialKind != CredentialKindLongTerm {
+				return types.ErrNoSuchUser
+			}
+			// Re-verify the parent secret captured at authentication time under
+			// the parent lock, rejecting issuance when the secret was rotated.
+			if subtle.ConstantTimeCompare([]byte(parent.Credentials.SecretKey), []byte(proof.SecretKey)) != 1 {
+				return ErrInvalidTempCredential
+			}
+			parentEpoch = parent.ParentEpoch
+			if parentEpoch == "" {
+				return ErrInvalidIdentity
+			}
+		case ParentKindOIDC:
+			if sys.providers == nil {
+				return ErrInvalidIdentity
+			}
+			profile, provErr := sys.providers.issuanceProfile(providerID)
+			if provErr != nil {
+				return provErr
+			}
+			// Reject issuance when the provider revision validated at
+			// authentication time has since been rotated or superseded.
+			if proof.ProviderRevision == "" || profile.Revision != proof.ProviderRevision {
+				return ErrInvalidTempCredential
+			}
+			providerRevision = profile.Revision
+		default:
+			return ErrInvalidIdentity
 		}
-
-		sys.iamUserPolicyMap[accessKey] = mp
-	} else {
-		sys.store.lock()
-		defer sys.store.unlock()
+		maxSessions := sys.maxSessionsPerParent
+		if maxSessions <= 0 {
+			maxSessions = 64
+		}
+		count, countErr := sys.countActiveChildrenAuthoritativeLocked(lockCtx, cred.ParentUser, parentKind, durableSTS)
+		if countErr != nil {
+			// Fail closed: never admit a session when the authoritative count
+			// could not be established.
+			return countErr
+		}
+		if count >= maxSessions {
+			return ErrSessionLimitExceeded
+		}
+		u := UserIdentity{
+			Version: 1, Credentials: cred, CredentialKind: CredentialKindTemp,
+			ParentKind: parentKind, ParentEpoch: parentEpoch, SessionGeneration: generation,
+			ProviderID: providerID, ProviderRevision: providerRevision, SID: sid, IssuedAt: issuedAt,
+		}
+		if !u.validShape(STSUser) {
+			return ErrInvalidIdentity
+		}
+		m[ClaimSessionGeneration] = generation
+		m[ClaimParentKind] = string(parentKind)
+		if parentEpoch != "" {
+			m[ClaimParentEpoch] = parentEpoch
+		} else {
+			delete(m, ClaimParentEpoch)
+		}
+		if providerID != "" {
+			m[ClaimProviderID] = providerID
+			m[ClaimProviderRevision] = providerRevision
+		} else {
+			delete(m, ClaimProviderID)
+			delete(m, ClaimProviderRevision)
+		}
+		if sid != "" {
+			m[ClaimSID] = sid
+		} else {
+			delete(m, ClaimSID)
+		}
+		m[ClaimIssuedAt] = issuedAt.UTC().Format(time.RFC3339)
+		token, signErr := serverauth.JWTSignWithAccessKey(accessKey, m, sys.rootCreds.SecretKey)
+		if signErr != nil {
+			return signErr
+		}
+		if token != u.Credentials.SessionToken {
+			u.Credentials.SessionToken = token
+		}
+		ttl := int64(cred.Expiration.Sub(types.UTCNow()).Seconds())
+		if ttl <= 0 {
+			ttl = 1
+		}
+		savedPolicy := false
+		if policyNameSet != "" {
+			mp := NewMappedPolicy(policyNameSet)
+			mp.SessionGeneration = generation
+			if saveErr := sys.store.saveMappedPolicy(lockCtx, accessKey, STSUser, false, mp, options{ttl: ttl}); saveErr != nil {
+				return saveErr
+			}
+			savedPolicy = true
+			sys.iamUserPolicyMap[accessKey] = mp
+		}
+		if saveErr := sys.store.saveUserIdentity(lockCtx, accessKey, STSUser, u, options{ttl: ttl}); saveErr != nil {
+			if savedPolicy {
+				// Generation-checked compensation: never delete a successor's policy.
+				if delErr := sys.deleteMappedPolicyGenerationLocked(lockCtx, accessKey, generation); delErr != nil && !errors.Is(delErr, types.ErrNoSuchPolicy) {
+					return errors.Join(saveErr, delErr)
+				}
+			}
+			return saveErr
+		}
+		sys.iamUsersMap[accessKey] = u
+		stored = u
+		sys.bumpRevisionLocked()
+		sys.revalidateIssuedLocked(lockCtx, accessKey)
+		return nil
+	})
+	if err != nil {
+		return auth.Credentials{}, err
 	}
-
-	u := NewUserIdentity(cred)
-	if err := sys.store.saveUserIdentity(context.Background(), accessKey, STSUser, u, options{ttl: ttl}); err != nil {
-		return err
+	if stored.Credentials.AccessKey == "" {
+		return auth.Credentials{}, ErrInvalidIdentity
 	}
+	return stored.Credentials, nil
+}
 
-	sys.iamUsersMap[accessKey] = cred
-	return nil
+// revalidateIssuedLocked re-checks the authoritative parent after persistence;
+// on mismatch the just-issued generation is removed fail closed.
+func (sys *Sys) revalidateIssuedLocked(ctx context.Context, accessKey string) {
+	id, ok := sys.iamUsersMap[accessKey]
+	if !ok || !id.IsTemp() {
+		return
+	}
+	valid := true
+	switch id.ParentKind {
+	case ParentKindRoot:
+		valid = id.ParentEpoch == sys.rootEpoch
+	case ParentKindIAM:
+		parent, exists := sys.iamUsersMap[id.Credentials.ParentUser]
+		valid = exists && parent.Credentials.IsValid() && !parent.IsTemp() && !parent.IsServiceAccount() && parent.ParentEpoch == id.ParentEpoch
+	case ParentKindOIDC:
+		valid = sys.providers != nil && sys.providers.currentRevision(id.ProviderID) == id.ProviderRevision
+	}
+	if !valid {
+		_, _ = sys.purgeTempExactLocked(ctx, accessKey, id.SessionGeneration)
+	}
 }
 
 // ListUsers - list all users.
@@ -858,7 +1099,7 @@ func (sys *Sys) IsTempUser(name string) (bool, string, error) {
 	}
 
 	if cred.IsTemp() {
-		return true, cred.ParentUser, nil
+		return true, cred.Credentials.ParentUser, nil
 	}
 
 	return false, "", nil
@@ -879,7 +1120,7 @@ func (sys *Sys) IsServiceAccount(name string) (bool, string, error) {
 	}
 
 	if cred.IsServiceAccount() {
-		return true, cred.ParentUser, nil
+		return true, cred.Credentials.ParentUser, nil
 	}
 
 	return false, "", nil
@@ -922,46 +1163,88 @@ func (sys *Sys) GetUserInfo(name string) (u admin.UserInfo, err error) {
 
 }
 
+// loadDurableRegularUserLocked reads a regular user identity directly from the
+// durable store (without taking the in-memory store mutex) for read-modify-write
+// under the parent lock, avoiding stale-cache overwrites across nodes.
+func (sys *Sys) loadDurableRegularUserLocked(ctx context.Context, accessKey string) (UserIdentity, error) {
+	// When an object-backed durable store is attached (production always uses
+	// IAMObjectStore backed by objAPI), reload from durable storage under the
+	// parent lock. Pure in-memory test stores without an ObjectLayer keep their
+	// map-only semantics and never dereference partial mock storage interfaces.
+	if sys.lockObjectLayer() != nil {
+		loaded := make(map[string]UserIdentity)
+		if err := sys.store.loadUser(ctx, accessKey, RegularUser, loaded); err != nil {
+			return UserIdentity{}, err
+		}
+		u, ok := loaded[accessKey]
+		if !ok {
+			return UserIdentity{}, types.ErrNoSuchUser
+		}
+		return u, nil
+	}
+	if u, ok := sys.iamUsersMap[accessKey]; ok {
+		return u, nil
+	}
+	return UserIdentity{}, types.ErrNoSuchUser
+}
+
 // SetUserStatus - sets current user status, supports disabled or enabled.
 func (sys *Sys) SetUserStatus(accessKey string, status admin.AccountStatus) error {
 	if !sys.Initialized() {
 		return types.ErrServerNotInitialized
 	}
-
 	if status != admin.AccountEnabled && status != admin.AccountDisabled {
 		return types.ErrInvalidArgument
 	}
-
-	sys.store.lock()
-	defer sys.store.unlock()
-
-	cred, ok := sys.iamUsersMap[accessKey]
-	if !ok {
-		return types.ErrNoSuchUser
-	}
-
-	if cred.IsTemp() || cred.IsServiceAccount() {
-		return types.ErrIAMActionNotAllowed
-	}
-
-	uinfo := NewUserIdentity(auth.Credentials{
-		AccessKey: accessKey,
-		SecretKey: cred.SecretKey,
-		Status: func() string {
-			if status == admin.AccountEnabled {
-				return auth.AccountOn
+	return sys.withParentLock(context.Background(), "iam:"+accessKey, func(lockCtx context.Context) error {
+		sys.store.lock()
+		defer sys.store.unlock()
+		existing, err := sys.loadDurableRegularUserLocked(lockCtx, accessKey)
+		if err != nil {
+			return err
+		}
+		if existing.IsTemp() || existing.IsServiceAccount() {
+			return types.ErrIAMActionNotAllowed
+		}
+		epoch, err := newParentEpoch()
+		if err != nil {
+			return err
+		}
+		uinfo := UserIdentity{
+			Version:        1,
+			CredentialKind: CredentialKindLongTerm,
+			ParentEpoch:    epoch,
+			Credentials: auth.Credentials{
+				AccessKey: accessKey,
+				Groups:    existing.Credentials.Groups,
+				SecretKey: existing.Credentials.SecretKey,
+				Status: func() string {
+					if status == admin.AccountEnabled {
+						return auth.AccountOn
+					}
+					return auth.AccountOff
+				}(),
+			},
+		}
+		if err := sys.store.saveUserIdentity(lockCtx, accessKey, RegularUser, uinfo); err != nil {
+			return err
+		}
+		sys.iamUsersMap[accessKey] = uinfo
+		var children []string
+		for k, id := range sys.iamUsersMap {
+			if id.IsTemp() && id.ParentKind == ParentKindIAM && id.Credentials.ParentUser == accessKey {
+				children = append(children, k)
 			}
-			return auth.AccountOff
-		}(),
+		}
+		for _, k := range children {
+			if _, err := sys.purgeTempExactLocked(lockCtx, k, sys.iamUsersMap[k].SessionGeneration); err != nil {
+				sys.logger.LogIf(sys.ctx, err)
+			}
+		}
+		sys.nativeIdentityEpoch++
+		sys.bumpRevisionLocked()
+		return nil
 	})
-
-	if err := sys.store.saveUserIdentity(context.Background(), accessKey, RegularUser, uinfo); err != nil {
-		return err
-	}
-
-	sys.iamUsersMap[accessKey] = uinfo.Credentials
-	sys.nativeIdentityEpoch++
-	return nil
 }
 
 // validateSubPolicyEscalation enforces that every Allow rule in subPolicy is
@@ -1077,11 +1360,9 @@ func (sys *Sys) newServiceAccountLocked(parentUser string, groups []string, opts
 	}
 
 	cr, ok := sys.iamUsersMap[parentUser]
-	externalTemporarySelf := opts.AllowExternalParent && ok && cr.IsTemp() && cr.ParentUser == ""
-	if !ok || !cr.IsValid() || cr.Status == auth.AccountOff || (!externalTemporarySelf && cr.IsTemp()) || cr.IsServiceAccount() || cr.ParentUser != "" {
+	externalTemporarySelf := opts.AllowExternalParent && ok && cr.IsTemp() && cr.Credentials.ParentUser == ""
+	if !ok || !cr.Credentials.IsValid() || cr.Credentials.Status == auth.AccountOff || (!externalTemporarySelf && cr.IsTemp()) || cr.IsServiceAccount() || cr.Credentials.ParentUser != "" {
 		return auth.Credentials{}, types.ErrIAMActionNotAllowed
-	}
-	if !ok {
 	}
 
 	// Disallow service accounts to further create more service accounts.
@@ -1136,7 +1417,7 @@ func (sys *Sys) newServiceAccountLocked(parentUser string, groups []string, opts
 		return auth.Credentials{}, err
 	}
 
-	sys.iamUsersMap[u.Credentials.AccessKey] = u.Credentials
+	sys.iamUsersMap[u.Credentials.AccessKey] = u
 
 	return cred, nil
 }
@@ -1162,11 +1443,10 @@ func (sys *Sys) UpdateServiceAccount(_ context.Context, accessKey string, opts U
 	}
 
 	if opts.SecretKey != "" {
-		cr.SecretKey = opts.SecretKey
+		cr.Credentials.SecretKey = opts.SecretKey
 	}
-
 	if opts.Status != "" {
-		cr.Status = opts.Status
+		cr.Credentials.Status = opts.Status
 	}
 
 	if opts.SessionPolicy != nil {
@@ -1185,20 +1465,18 @@ func (sys *Sys) UpdateServiceAccount(_ context.Context, accessKey string, opts U
 
 		m[iampolicy.SessionPolicyName] = base64.StdEncoding.EncodeToString(policyBuf)
 		m[sys.claimNameSA()] = "embedded-policy"
-		m[ParentClaim] = cr.ParentUser
-		cr.SessionToken, err = serverauth.JWTSignWithAccessKey(accessKey, m, sys.rootCreds.SecretKey)
+		m[ParentClaim] = cr.Credentials.ParentUser
+		cr.Credentials.SessionToken, err = serverauth.JWTSignWithAccessKey(accessKey, m, sys.rootCreds.SecretKey)
 		if err != nil {
 			return err
 		}
 	}
 
-	u := NewUserIdentity(cr)
-	if err := sys.store.saveUserIdentity(context.Background(), u.Credentials.AccessKey, ServiceAccountUser, u); err != nil {
+	cr.CredentialKind = CredentialKindServiceAccount
+	if err := sys.store.saveUserIdentity(context.Background(), cr.Credentials.AccessKey, ServiceAccountUser, cr); err != nil {
 		return err
 	}
-
-	sys.iamUsersMap[u.Credentials.AccessKey] = u.Credentials
-
+	sys.iamUsersMap[cr.Credentials.AccessKey] = cr
 	return nil
 }
 
@@ -1215,11 +1493,11 @@ func (sys *Sys) ListServiceAccounts(_ context.Context, accessKey string) ([]auth
 
 	var serviceAccounts []auth.Credentials
 	for _, v := range sys.iamUsersMap {
-		if v.IsServiceAccount() && v.ParentUser == accessKey {
-			// Hide secret key & session key here
-			v.SecretKey = ""
-			v.SessionToken = ""
-			serviceAccounts = append(serviceAccounts, v)
+		if v.IsServiceAccount() && v.Credentials.ParentUser == accessKey {
+			cred := v.Credentials
+			cred.SecretKey = ""
+			cred.SessionToken = ""
+			serviceAccounts = append(serviceAccounts, cred)
 		}
 	}
 
@@ -1235,10 +1513,11 @@ func (sys *Sys) GetServiceAccount(_ context.Context, accessKey string) (auth.Cre
 	sys.store.rlock()
 	defer sys.store.runlock()
 
-	sa, ok := sys.iamUsersMap[accessKey]
-	if !ok || !sa.IsServiceAccount() {
+	saIdentity, ok := sys.iamUsersMap[accessKey]
+	if !ok || !saIdentity.IsServiceAccount() {
 		return auth.Credentials{}, nil, types.ErrNoSuchServiceAccount
 	}
+	sa := saIdentity.Credentials
 
 	var embeddedPolicy *iampolicy.Policy
 
@@ -1287,58 +1566,113 @@ func (sys *Sys) DeleteServiceAccount(_ context.Context, accessKey string) error 
 
 	delete(sys.iamUsersMap, accessKey)
 	sys.nativeIdentityEpoch++
+	sys.bumpRevisionLocked()
 	return nil
 }
 
 // CreateUser - create new user credentials and policy, if user already exists
 // they shall be rewritten with new inputs.
+// ErrUserAlreadyExists reports a create-only collision with an existing IAM user.
+var ErrUserAlreadyExists = errors.New("IAM user already exists")
+
+// CreateUser creates or updates a regular IAM user (upsert contract for CLI/SDK).
 func (sys *Sys) CreateUser(accessKey string, uinfo admin.UserInfo) error {
+	return sys.createUserWithOptions(accessKey, uinfo, false)
+}
+
+// CreateUserIfAbsent atomically creates a regular IAM user only when no regular
+// user of that name exists; it never overwrites an existing secret or rotates
+// an existing user's epoch on collision.
+func (sys *Sys) CreateUserIfAbsent(accessKey string, uinfo admin.UserInfo) error {
+	return sys.createUserWithOptions(accessKey, uinfo, true)
+}
+
+func (sys *Sys) createUserWithOptions(accessKey string, uinfo admin.UserInfo, createOnly bool) error {
 	if !sys.Initialized() {
 		return types.ErrServerNotInitialized
 	}
-
-	// SECURITY (CVE-2023-27589): never allow creating an IAM user whose access
-	// key collides with the server root credential. Such a user would shadow
-	// the root credential in the IAM subsystem and permanently disable root
-	// access. Matches upstream fix minio/minio#16803.
 	if accessKey == sys.rootCreds.AccessKey {
 		return types.ErrIAMActionNotAllowed
 	}
-
-	sys.store.lock()
-	defer sys.store.unlock()
-
-	cr, ok := sys.iamUsersMap[accessKey]
-	if cr.IsTemp() && ok {
-		return types.ErrIAMActionNotAllowed
-	}
-
-	u := NewUserIdentity(auth.Credentials{
-		AccessKey: accessKey,
-		SecretKey: uinfo.SecretKey,
-		Status: func() string {
-			if uinfo.Status == admin.AccountEnabled {
-				return auth.AccountOn
+	return sys.withParentLock(context.Background(), "iam:"+accessKey, func(lockCtx context.Context) error {
+		sys.store.lock()
+		defer sys.store.unlock()
+		existing, ok := sys.iamUsersMap[accessKey]
+		if ok && (existing.IsTemp() || existing.IsServiceAccount()) {
+			return types.ErrIAMActionNotAllowed
+		}
+		if createOnly {
+			if ok {
+				return ErrUserAlreadyExists
 			}
-			return auth.AccountOff
-		}(),
+			// Check durable store under parent lock so concurrent creates on
+			// different nodes are serialized and never overwrite each other.
+			if sys.lockObjectLayer() != nil {
+				// Read raw durable config directly so even a record failing
+				// normalizeLegacy still counts as present and is never overwritten.
+				var probe UserIdentity
+				err := sys.store.loadIAMConfig(lockCtx, &probe, getUserIdentityPath(accessKey, RegularUser))
+				if err == nil {
+					return ErrUserAlreadyExists
+				}
+				if !errors.Is(err, types.ErrConfigNotFound) {
+					// Fail closed on transient read/decode failures.
+					return err
+				}
+			}
+		}
+		if !ok && sys.lockObjectLayer() != nil {
+			// On an object-backed store also reject overwriting a durable
+			// service-account record even if uncached, avoiding conflicting files.
+			loaded := make(map[string]UserIdentity)
+			if err := sys.store.loadUser(lockCtx, accessKey, ServiceAccountUser, loaded); err == nil {
+				if _, saExists := loaded[accessKey]; saExists {
+					return types.ErrIAMActionNotAllowed
+				}
+			} else if !errors.Is(err, types.ErrNoSuchUser) {
+				return err
+			}
+		}
+		epoch, err := newParentEpoch()
+		if err != nil {
+			return err
+		}
+		u := UserIdentity{
+			Version:        1,
+			CredentialKind: CredentialKindLongTerm,
+			ParentEpoch:    epoch,
+			Credentials: auth.Credentials{
+				AccessKey: accessKey,
+				SecretKey: uinfo.SecretKey,
+				Status: func() string {
+					if uinfo.Status == admin.AccountEnabled {
+						return auth.AccountOn
+					}
+					return auth.AccountOff
+				}(),
+			},
+		}
+		if err := sys.store.saveUserIdentity(lockCtx, accessKey, RegularUser, u); err != nil {
+			return err
+		}
+		sys.iamUsersMap[accessKey] = u
+		// Purge existing temporary children when updating an existing user so a
+		// rotated secret via CreateUser also revokes old sessions consistently.
+		var children []string
+		for k, id := range sys.iamUsersMap {
+			if id.IsTemp() && id.ParentKind == ParentKindIAM && id.Credentials.ParentUser == accessKey {
+				children = append(children, k)
+			}
+		}
+		for _, k := range children {
+			if _, err := sys.purgeTempExactLocked(lockCtx, k, sys.iamUsersMap[k].SessionGeneration); err != nil {
+				sys.logger.LogIf(sys.ctx, err)
+			}
+		}
+		sys.nativeIdentityEpoch++
+		sys.bumpRevisionLocked()
+		return nil
 	})
-
-	if err := sys.store.saveUserIdentity(context.Background(), accessKey, RegularUser, u); err != nil {
-		return err
-	}
-
-	sys.iamUsersMap[accessKey] = u.Credentials
-	sys.nativeIdentityEpoch++
-
-	// SECURITY (CVE-2021-43858): the add-user admin API must NOT apply policy
-	// changes. A regular user is permitted to call this API to rotate their own
-	// secret key, so honoring uinfo.PolicyName here would let them grant
-	// themselves an arbitrary (e.g. consoleAdmin) policy and escalate
-	// privileges. Policy assignment is only allowed through the dedicated
-	// set-policy admin API (SetPolicy -> policyDBSet). The PolicyName field is
-	// intentionally ignored here; matches upstream fix minio/minio#13976.
-	return nil
 }
 
 // SetUserSecretKey - sets user secret key
@@ -1346,24 +1680,43 @@ func (sys *Sys) SetUserSecretKey(accessKey string, secretKey string) error {
 	if !sys.Initialized() {
 		return types.ErrServerNotInitialized
 	}
-
-	sys.store.lock()
-	defer sys.store.unlock()
-
-	cred, ok := sys.iamUsersMap[accessKey]
-	if !ok {
-		return types.ErrNoSuchUser
-	}
-
-	cred.SecretKey = secretKey
-	u := NewUserIdentity(cred)
-	if err := sys.store.saveUserIdentity(context.Background(), accessKey, RegularUser, u); err != nil {
-		return err
-	}
-
-	sys.iamUsersMap[accessKey] = cred
-	sys.nativeIdentityEpoch++
-	return nil
+	return sys.withParentLock(context.Background(), "iam:"+accessKey, func(lockCtx context.Context) error {
+		sys.store.lock()
+		defer sys.store.unlock()
+		cred, err := sys.loadDurableRegularUserLocked(lockCtx, accessKey)
+		if err != nil {
+			return err
+		}
+		if accessKey == sys.rootCreds.AccessKey || cred.IsTemp() || cred.IsServiceAccount() {
+			return types.ErrIAMActionNotAllowed
+		}
+		cred.Credentials.SecretKey = secretKey
+		epoch, err := newParentEpoch()
+		if err != nil {
+			return err
+		}
+		cred.ParentEpoch = epoch
+		if err := sys.store.saveUserIdentity(lockCtx, accessKey, RegularUser, cred); err != nil {
+			return err
+		}
+		sys.iamUsersMap[accessKey] = cred
+		// Purge existing temporary children so a rotated secret revokes their
+		// sessions instead of leaving stale records consuming the session cap.
+		var children []string
+		for k, id := range sys.iamUsersMap {
+			if id.IsTemp() && id.ParentKind == ParentKindIAM && id.Credentials.ParentUser == accessKey {
+				children = append(children, k)
+			}
+		}
+		for _, k := range children {
+			if _, err := sys.purgeTempExactLocked(lockCtx, k, sys.iamUsersMap[k].SessionGeneration); err != nil {
+				sys.logger.LogIf(sys.ctx, err)
+			}
+		}
+		sys.nativeIdentityEpoch++
+		sys.bumpRevisionLocked()
+		return nil
+	})
 }
 
 func (sys *Sys) loadUserFromStore(accessKey string) {
@@ -1378,9 +1731,9 @@ func (sys *Sys) loadUserFromStore(accessKey string) {
 			sys.store.loadUser(context.Background(), accessKey, ServiceAccountUser, sys.iamUsersMap)
 			if svc, found := sys.iamUsersMap[accessKey]; found {
 				// Found service account, load its parent user and its mapped policies.
-				sys.store.loadUser(context.Background(), svc.ParentUser, RegularUser, sys.iamUsersMap)
+				sys.store.loadUser(context.Background(), svc.Credentials.ParentUser, RegularUser, sys.iamUsersMap)
 
-				sys.store.loadMappedPolicy(context.Background(), svc.ParentUser, RegularUser, false, sys.iamUserPolicyMap)
+				sys.store.loadMappedPolicy(context.Background(), svc.Credentials.ParentUser, RegularUser, false, sys.iamUserPolicyMap)
 			} else {
 				// None found fall back to STS users.
 				sys.store.loadUser(context.Background(), accessKey, STSUser, sys.iamUsersMap)
@@ -1403,12 +1756,13 @@ func (sys *Sys) loadUserFromStore(accessKey string) {
 	sys.store.unlock()
 }
 
-// GetUser - get user credentials
+// GetUser - get user credentials. Temporary identities validate their typed
+// parent generation; root children resolve through the root branch without a
+// synthetic IAM user record.
 func (sys *Sys) GetUser(accessKey string) (cred auth.Credentials, ok bool) {
 	if !sys.Initialized() {
 		return cred, false
 	}
-
 	fallback := false
 	select {
 	case <-sys.configLoaded:
@@ -1416,30 +1770,56 @@ func (sys *Sys) GetUser(accessKey string) (cred auth.Credentials, ok bool) {
 		sys.loadUserFromStore(accessKey)
 		fallback = true
 	}
-
 	sys.store.rlock()
-	cred, ok = sys.iamUsersMap[accessKey]
-	if !ok && !fallback {
-		sys.store.runlock()
-		// accessKey not found, also
-		// IAM store is not in fallback mode
-		// we can try to reload again from
-		// the IAM store and see if credential
-		// exists now. If it doesn't proceed to
-		// fail.
-		sys.loadUserFromStore(accessKey)
-
-		sys.store.rlock()
-		cred, ok = sys.iamUsersMap[accessKey]
-	}
 	defer sys.store.runlock()
-
-	if ok && cred.IsValid() {
-		if cred.ParentUser != "" {
-			_, ok = sys.iamUsersMap[cred.ParentUser]
-		}
+	id, found := sys.iamUsersMap[accessKey]
+	if !found && !fallback {
+		sys.store.runlock()
+		sys.loadUserFromStore(accessKey)
+		sys.store.rlock()
+		id, found = sys.iamUsersMap[accessKey]
 	}
-	return cred, ok && cred.IsValid()
+	if !found {
+		return cred, false
+	}
+	if !id.Credentials.IsValid() {
+		return id.Credentials, false
+	}
+	if id.IsTemp() {
+		// A denied-generation tombstone from a failed durable delete must not be
+		// resurrected by the lazy reload above.
+		if sys.isDeniedTempLocked(accessKey, id.SessionGeneration) {
+			return cred, false
+		}
+		switch id.ParentKind {
+		case ParentKindRoot:
+			if !isRootParent(id.Credentials.ParentUser, sys.rootCreds.AccessKey) || id.ParentEpoch == "" || id.ParentEpoch != sys.rootEpoch || id.SessionGeneration == "" {
+				return cred, false
+			}
+		case ParentKindIAM:
+			parent, exists := sys.iamUsersMap[id.Credentials.ParentUser]
+			if !exists || !parent.Credentials.IsValid() || parent.IsTemp() || parent.IsServiceAccount() || parent.ParentEpoch == "" || parent.ParentEpoch != id.ParentEpoch || id.SessionGeneration == "" {
+				return cred, false
+			}
+		case ParentKindOIDC:
+			if id.ProviderID == "" || id.ProviderRevision == "" || id.SessionGeneration == "" || sys.providers == nil || sys.providers.currentRevision(id.ProviderID) != id.ProviderRevision {
+				return cred, false
+			}
+		default:
+			return cred, false
+		}
+		return id.Credentials, true
+	}
+	if id.IsServiceAccount() {
+		if id.Credentials.ParentUser == sys.rootCreds.AccessKey {
+			return id.Credentials, true
+		}
+		if _, exists := sys.iamUsersMap[id.Credentials.ParentUser]; !exists {
+			return cred, false
+		}
+		return id.Credentials, true
+	}
+	return id.Credentials, true
 }
 
 // AddUsersToGroup - adds users to a group, creating the group if
@@ -1782,8 +2162,8 @@ func (sys *Sys) policyDBGet(name string, isGroup bool) (policies []string, err e
 
 	mp, ok := sys.iamUserPolicyMap[name]
 	if !ok {
-		if u.ParentUser != "" {
-			mp = sys.iamUserPolicyMap[u.ParentUser]
+		if u.Credentials.ParentUser != "" {
+			mp = sys.iamUserPolicyMap[u.Credentials.ParentUser]
 		}
 	}
 
@@ -1923,120 +2303,137 @@ func (sys *Sys) IsAllowedServiceAccount(args authz.Args, parent string) bool {
 // which implements claims validation and verification other than
 // applying policies.
 func (sys *Sys) IsAllowedSTS(args authz.Args, parentUser string) bool {
-	policies, ok := args.GetPolicies(sys.claimNameOpenID())
-	if !ok {
-		// When claims are set, it should have a policy claim field.
-		return false
-	}
-
-	// When claims are set, it should have policies as claim.
-	if policies.IsEmpty() {
-		// No policy, no access!
-		return false
-	}
-
 	sys.store.rlock()
 	defer sys.store.runlock()
+	return sys.isAllowedSTSLocked(args, parentUser)
+}
 
-	if parentUser != "" {
-		// Native AssumeRole children retain an issuance policy, but that snapshot
-		// cannot outlive the authoritative parent or exceed its current authority.
-		// WebIdentity has no stored native parent.
-		parent, exists := sys.iamUsersMap[parentUser]
-		child, childExists := sys.iamUsersMap[args.AccountName]
-		if !exists || !parent.IsValid() || parent.IsTemp() || parent.IsServiceAccount() || parent.ParentUser != "" ||
-			!childExists || !child.IsValid() || !child.IsTemp() || child.ParentUser != parentUser {
+// isAllowedSTSLocked is the lock-free core of IsAllowedSTS. The caller must
+// hold the store lock (read or write). It is shared by the request-path
+// IsAllowedSTS and the in-lock native mutation guard so that root/IAM/OIDC
+// temporary children are authorized through one typed branch.
+func (sys *Sys) isAllowedSTSLocked(args authz.Args, parentUser string) bool {
+	child, exists := sys.iamUsersMap[args.AccountName]
+	if !exists || !child.IsTemp() || !child.Credentials.IsValid() || child.SessionGeneration == "" {
+		return false
+	}
+	if sys.isDeniedTempLocked(args.AccountName, child.SessionGeneration) {
+		return false
+	}
+	if len(args.Claims) > 0 && !sys.sessionClaimsMatchLocked(child, args.Claims) {
+		return false
+	}
+	switch child.ParentKind {
+	case ParentKindRoot:
+		if !isRootParent(child.Credentials.ParentUser, sys.rootCreds.AccessKey) || sys.rootEpoch == "" || child.ParentEpoch != sys.rootEpoch {
+			return false
+		}
+		return sys.evaluateSessionPolicy(child, args, nil, true)
+	case ParentKindIAM:
+		if parentUser != child.Credentials.ParentUser {
+			return false
+		}
+		parent, ok := sys.iamUsersMap[parentUser]
+		if !ok || !parent.Credentials.IsValid() || parent.IsTemp() || parent.IsServiceAccount() || parent.CredentialKind != CredentialKindLongTerm || parent.ParentEpoch == "" || parent.ParentEpoch != child.ParentEpoch {
 			return false
 		}
 		parentArgs := args
 		parentArgs.AccountName = parentUser
-		parentArgs.Groups = parent.Groups
+		parentArgs.Groups = parent.Credentials.Groups
 		parentArgs.ConditionValues = make(map[string][]string, len(args.ConditionValues)+2)
 		for key, values := range args.ConditionValues {
 			parentArgs.ConditionValues[key] = append([]string(nil), values...)
 		}
 		parentArgs.ConditionValues["username"] = []string{parentUser}
 		parentArgs.ConditionValues["userid"] = []string{parentUser}
-		// Evaluates current direct/group policies under this same read lock,
-		// with positive allow required even for own-account operations.
 		if !sys.nativePolicyAllowsLocked(parentArgs) {
 			return false
 		}
+		return sys.evaluateSTSPoliciesLocked(child, args)
+	case ParentKindOIDC:
+		if child.ProviderID == "" || child.ProviderRevision == "" || child.Credentials.ParentUser != parentUser {
+			return false
+		}
+		if sys.providers == nil || !sys.providers.revocationAndIssuanceAllowed(child.ProviderID, child.ProviderRevision) {
+			return false
+		}
+		return sys.evaluateSTSPoliciesLocked(child, args)
+	default:
+		return false
 	}
+}
 
-	// If policy is available for given user, check the policy.
+func (sys *Sys) sessionClaimsMatchLocked(child UserIdentity, claims map[string]interface{}) bool {
+	if stringClaim(claims, ClaimSessionGeneration) != child.SessionGeneration {
+		return false
+	}
+	if kind := stringClaim(claims, ClaimParentKind); kind != "" && kind != string(child.ParentKind) {
+		return false
+	}
+	if child.ParentKind != ParentKindOIDC {
+		if epoch := stringClaim(claims, ClaimParentEpoch); epoch != "" && epoch != child.ParentEpoch {
+			return false
+		}
+	}
+	if child.ParentKind == ParentKindOIDC {
+		if rev := stringClaim(claims, ClaimProviderRevision); rev != "" && rev != child.ProviderRevision {
+			return false
+		}
+	}
+	return true
+}
+
+func (sys *Sys) evaluateSTSPoliciesLocked(child UserIdentity, args authz.Args) bool {
+	policies, ok := args.GetPolicies(sys.claimNameOpenID())
+	if !ok || policies.IsEmpty() {
+		return false
+	}
 	mp, ok := sys.iamUserPolicyMap[args.AccountName]
-	if !ok {
-		// No policy set for the user that we can find, no access!
+	if !ok || !policies.Equals(mp.policySet()) {
 		return false
 	}
-
-	if !policies.Equals(mp.policySet()) {
-		// When claims has a policy, it should match the
-		// policy of args.AccountName which server remembers.
-		// if not reject such requests.
-		return false
-	}
-
 	var availablePolicies []iampolicy.Policy
 	for pname := range policies {
 		p, found := sys.iamPolicyDocsMap[pname]
 		if !found {
-			// all policies presented in the claim should exist
 			sys.logger.LogIf(sys.ctx, fmt.Errorf("expected policy (%s) missing from the JWT claim %s, rejecting the request", pname, sys.claimNameOpenID()))
 			return false
 		}
 		availablePolicies = append(availablePolicies, p)
 	}
-
+	if len(availablePolicies) == 0 {
+		return false
+	}
 	combinedPolicy := availablePolicies[0]
 	for i := 1; i < len(availablePolicies); i++ {
-		combinedPolicy.Statements = append(combinedPolicy.Statements,
-			availablePolicies[i].Statements...)
+		combinedPolicy.Statements = append(combinedPolicy.Statements, availablePolicies[i].Statements...)
 	}
+	return sys.evaluateSessionPolicy(child, args, &combinedPolicy, false)
+}
 
-	// Now check if we have a sessionPolicy.
-	spolicy, ok := args.Claims[iampolicy.SessionPolicyName]
-	if ok {
-		spolicyStr, ok := spolicy.(string)
+func (sys *Sys) evaluateSessionPolicy(_ UserIdentity, args authz.Args, combinedPolicy *iampolicy.Policy, ownerCapability bool) bool {
+	if combinedPolicy != nil && !authz.IsAllowed(*combinedPolicy, args) {
+		return false
+	}
+	if raw, ok := args.Claims[iampolicy.SessionPolicyName]; ok {
+		spolicyStr, ok := raw.(string)
 		if !ok {
-			// Sub policy if set, should be a string reject
-			// malformed/malicious requests.
 			return false
 		}
-
-		// Check if policy is parseable.
 		subPolicy, err := iampolicy.ParseConfig(bytes.NewReader([]byte(spolicyStr)))
 		if err != nil {
-			// Log any error in input session policy config.
 			sys.logger.LogIf(sys.ctx, err)
 			return false
 		}
-
-		// Policy without Version string value reject it.
 		if subPolicy.Version == "" {
 			return false
 		}
-
-		// SECURITY (GHSA-jjjj-jwhf-8rgr): the inline session (sub) policy must
-		// positively ALLOW the action. The inherited-policy check may run with
-		// DenyOnly set (own-account operations are allowed unless explicitly
-		// denied), but that relaxation must never extend to the session policy,
-		// otherwise an STS credential scoped down by a narrow session policy
-		// could perform own-account actions (e.g. minting a new, less-restricted
-		// service account) it was never granted, escalating to the parent's
-		// full privileges. Force a positive allow check on the sub policy.
 		subPolicyArgs := args
 		subPolicyArgs.IsOwner = false
 		subPolicyArgs.DenyOnly = false
-
-		// Sub policy is set and valid.
-		return authz.IsAllowed(combinedPolicy, args) && authz.IsAllowed(*subPolicy, subPolicyArgs)
+		return authz.IsAllowed(*subPolicy, subPolicyArgs)
 	}
-
-	// Sub policy not set, this is most common since subPolicy
-	// is optional, use the inherited policies.
-	return authz.IsAllowed(combinedPolicy, args)
+	return ownerCapability || combinedPolicy != nil
 }
 
 // GetCombinedPolicy returns a combined policy combining all policies
@@ -2068,21 +2465,19 @@ func (sys *Sys) GetCombinedPolicy(policies ...string) iampolicy.Policy {
 
 // IsAllowed - checks given policy args is allowed to continue the Rest API.
 func (sys *Sys) IsAllowed(args authz.Args) bool {
-	// Policies don't apply to the owner.
+	// Policies don't apply to the direct long-term owner credential.
 	if args.IsOwner {
 		return true
 	}
-
-	// If the credential is temporary, perform STS related checks.
 	ok, parentUser, err := sys.IsTempUser(args.AccountName)
 	if err != nil {
 		return false
 	}
 	if ok {
+		// All temporary credentials (root, IAM, OIDC) use the explicit typed STS
+		// branch which never trusts the generic IsOwner early return.
 		return sys.IsAllowedSTS(args, parentUser)
 	}
-
-	// If the credential is for a service account, perform related check
 	ok, parentUser, err = sys.IsServiceAccount(args.AccountName)
 	if err != nil {
 		return false
@@ -2090,19 +2485,13 @@ func (sys *Sys) IsAllowed(args authz.Args) bool {
 	if ok {
 		return sys.IsAllowedServiceAccount(args, parentUser)
 	}
-
-	// Continue with the assumption of a regular user
 	policies, err := sys.PolicyDBGet(args.AccountName, false, args.Groups...)
 	if err != nil {
 		return false
 	}
-
 	if len(policies) == 0 {
-		// No policy found.
 		return false
 	}
-
-	// Policies were found, evaluate all of them.
 	return authz.IsAllowed(sys.GetCombinedPolicy(policies...), args)
 }
 
@@ -2173,6 +2562,7 @@ type Deps struct {
 	ObjectLayer     types.ObjectLayer
 	RootCreds       auth.Credentials
 	OIDCConfig      openid.Config
+	OIDCTransport   *http.Transport
 	EncryptConfig   bool
 	PeerRefresh     func(context.Context)
 	RefreshInterval time.Duration
@@ -2194,8 +2584,13 @@ func NewSys(ctx context.Context, deps Deps) (*Sys, error) {
 	if deps.RefreshInterval <= 0 {
 		deps.RefreshInterval = 5 * time.Minute
 	}
+	maxSessions, err := MaxSessionsFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	sys := &Sys{
-		iamUsersMap:             make(map[string]auth.Credentials),
+		iamUsersMap:             make(map[string]UserIdentity),
+		maxSessionsPerParent:    maxSessions,
 		iamPolicyDocsMap:        make(map[string]iampolicy.Policy),
 		iamUserPolicyMap:        make(map[string]MappedPolicy),
 		iamGroupPolicyMap:       make(map[string]MappedPolicy),
@@ -2206,6 +2601,7 @@ func NewSys(ctx context.Context, deps Deps) (*Sys, error) {
 		objectLayer:             deps.ObjectLayer,
 		encryptConfig:           deps.EncryptConfig,
 		oidcConfig:              deps.OIDCConfig,
+		oidcTransport:           deps.OIDCTransport,
 		logger:                  deps.Logger,
 		ctx:                     ctx,
 		isDistErasure:           deps.IsDistErasure,
@@ -2217,15 +2613,27 @@ func NewSys(ctx context.Context, deps Deps) (*Sys, error) {
 	if deps.ObjectLayer != nil {
 		sys.store = newIAMObjectStore(deps.ObjectLayer, deps.RootCreds, deps.EncryptConfig)
 	}
+	sys.providers = newOIDCProviderRegistry(sys)
+	if err := sys.SetOIDCConfig(deps.OIDCConfig); err != nil {
+		return nil, err
+	}
 	return sys, nil
 }
 
 // SetOIDCConfig updates the OpenID claim mapping used for temporary
 // credentials after configuration load or reload.
-func (sys *Sys) SetOIDCConfig(cfg openid.Config) {
+func (sys *Sys) SetOIDCConfig(cfg openid.Config) error {
 	sys.oidcMu.Lock()
 	sys.oidcConfig = cfg
 	sys.oidcMu.Unlock()
+	if sys.providers != nil {
+		ctx := sys.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		return sys.providers.setConfig(ctx, cfg, types.UTCNow())
+	}
+	return nil
 }
 
 func (sys *Sys) claimNameOpenID() string {

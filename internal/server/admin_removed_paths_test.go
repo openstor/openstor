@@ -27,11 +27,13 @@ func TestAdminRemovedPathsReturn404(t *testing.T) {
 	testApp.iam = newTestIAMSystem()
 	testApp.iam.InitStore(obj)
 	testIAMEnsureLoaded(testApp.iam)
-	a, _, err := configureServerHandlers(nil)
-	if err != nil {
+	testProtocolMu.Lock()
+	if err := ensureTestProtocolHandlersLocked(); err != nil {
+		testProtocolMu.Unlock()
 		t.Fatal(err)
 	}
-	handler := fiberHTTPTestHandler(a)
+	testProtocolMu.Unlock()
+	handler := testApp.serveManagement()
 	for _, path := range []string{
 		"/openstor/admin/v2/info",
 		"/openstor/admin/v2/list-canned-policies",

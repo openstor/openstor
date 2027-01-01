@@ -63,7 +63,7 @@ func TestNativeServiceCreationSignedInFlightFreshness(t *testing.T) {
 			if err = serverState.iam.PolicyDBSet("signed-native", "create-base", false); err != nil {
 				t.Fatal(err)
 			}
-			actor := testIAMUsers(serverState.iam)["signed-native"]
+			actor := testIAMUsers(serverState.iam)["signed-native"].Credentials
 			if strings.HasPrefix(change, "parent-") || change == "root-native" {
 				actor = serverState.activeCred
 			}
@@ -196,7 +196,7 @@ func TestNativeServiceCreationProtectedSignedCollisionZeroWrite(t *testing.T) {
 	if _, err = serverState.iam.NewServiceAccount(ctx, "collision-parent", nil, iam.NewServiceAccountOpts{AccessKey: "collision-service", SecretKey: "collision-service-secret"}); err != nil {
 		t.Fatal(err)
 	}
-	testIAMUsers(serverState.iam)["collision-sts"] = auth.Credentials{AccessKey: "collision-sts", SecretKey: "collision-sts-secret", ParentUser: "collision-parent", SessionToken: "test-sts-token", Expiration: time.Now().Add(time.Hour), Status: auth.AccountOn}
+	testIAMUsers(serverState.iam)["collision-sts"] = iam.NewUserIdentity(auth.Credentials{AccessKey: "collision-sts", SecretKey: "collision-sts-secret", ParentUser: "collision-parent", SessionToken: "test-sts-token", Expiration: time.Now().Add(time.Hour), Status: auth.AccountOn})
 	const longNativeKey = "rel-12345678-unrelated"
 	if len(longNativeKey) <= 20 {
 		t.Fatal("fixture must exceed service credential key length")

@@ -207,11 +207,17 @@ func (sys *Sys) CreateNativeIAM(kind, target string, args CreateRequest, guards 
 			return ErrCreateExists
 		}
 		identity := NewUserIdentity(auth.Credentials{AccessKey: target, SecretKey: args.SecretKey, Status: auth.AccountOn})
+		epoch, err := newParentEpoch()
+		if err != nil {
+			return err
+		}
+		identity.ParentEpoch = epoch
 		if err := sys.store.saveUserIdentity(context.Background(), target, RegularUser, identity); err != nil {
 			return err
 		}
-		sys.iamUsersMap[target] = identity.Credentials
+		sys.iamUsersMap[target] = identity
 		sys.nativeIdentityEpoch++
+		sys.bumpRevisionLocked()
 		return nil
 	}
 	if kind != "group" || args.SecretKey != "" || len(args.Members) > 100 {
@@ -257,28 +263,46 @@ func (sys *Sys) RotateNativeIAMSecret(target, secret string, guards ...MutationG
 	if !ValidBindingName(target) || !auth.IsSecretKeyValid(secret) || len(secret) > 128 || !utf8.ValidString(secret) || strings.ContainsAny(secret, "\x00\r\n") {
 		return types.ErrInvalidArgument
 	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := sys.checkMutationGuardsLocked(guards); err != nil {
-		return err
-	}
-	credential, exists := sys.iamUsersMap[target]
-	if !exists {
-		return types.ErrNoSuchUser
-	}
-	if target == sys.rootCreds.AccessKey || credential.IsTemp() || credential.IsServiceAccount() {
-		return types.ErrIAMActionNotAllowed
-	}
-	// Copy the authoritative current credential under the lock; preserve its
-	// status, memberships and type even after a concurrent administrator edit.
-	credential.SecretKey = secret
-	identity := NewUserIdentity(credential)
-	if err := sys.store.saveUserIdentity(context.Background(), target, RegularUser, identity); err != nil {
-		return err
-	}
-	sys.iamUsersMap[target] = credential
-	sys.nativeIdentityEpoch++
-	return nil
+	return sys.withParentLock(context.Background(), "iam:"+target, func(lockCtx context.Context) error {
+		sys.store.lock()
+		defer sys.store.unlock()
+		if err := sys.checkMutationGuardsLocked(guards); err != nil {
+			return err
+		}
+		credential, exists := sys.iamUsersMap[target]
+		if !exists {
+			return types.ErrNoSuchUser
+		}
+		if target == sys.rootCreds.AccessKey || credential.IsTemp() || credential.IsServiceAccount() {
+			return types.ErrIAMActionNotAllowed
+		}
+		// Copy the authoritative current credential under the lock; preserve its
+		// status, memberships and type even after a concurrent administrator edit.
+		credential.Credentials.SecretKey = secret
+		epoch, err := newParentEpoch()
+		if err != nil {
+			return err
+		}
+		credential.ParentEpoch = epoch
+		if err := sys.store.saveUserIdentity(lockCtx, target, RegularUser, credential); err != nil {
+			return err
+		}
+		sys.iamUsersMap[target] = credential
+		var children []string
+		for k, id := range sys.iamUsersMap {
+			if id.IsTemp() && id.ParentKind == ParentKindIAM && id.Credentials.ParentUser == target {
+				children = append(children, k)
+			}
+		}
+		for _, k := range children {
+			if _, purgeErr := sys.purgeTempExactLocked(lockCtx, k, sys.iamUsersMap[k].SessionGeneration); purgeErr != nil {
+				sys.logger.LogIf(sys.ctx, purgeErr)
+			}
+		}
+		sys.nativeIdentityEpoch++
+		sys.bumpRevisionLocked()
+		return nil
+	})
 }
 
 // Production handlers always supply a guard. Recheck the authenticated
@@ -295,17 +319,28 @@ func (sys *Sys) checkMutationGuardsLocked(guards []MutationGuard) error {
 		return types.ErrIAMActionNotAllowed
 	}
 	for _, guard := range guards {
-		if guard.Credential.IsTemp() || guard.Credential.IsServiceAccount() {
+		if guard.Credential.IsTemp() {
+			// Temporary credentials (root/IAM/OIDC children) are authorized
+			// through the typed STS branch after re-verifying the stored child
+			// secret under the persistence lock, instead of being rejected
+			// outright. This lets a root child perform the Admin operations its
+			// owner capability allows without borrowing the parent identity.
+			if !sys.checkTempMutationGuardLocked(guard.Credential, guard.Args) {
+				return types.ErrIAMActionNotAllowed
+			}
+			continue
+		}
+		if guard.Credential.IsServiceAccount() {
 			return types.ErrIAMActionNotAllowed
 		}
 		current := sys.rootCreds
 		owner := guard.Credential.AccessKey == current.AccessKey
 		if !owner {
-			var ok bool
-			current, ok = sys.iamUsersMap[guard.Credential.AccessKey]
+			identity, ok := sys.iamUsersMap[guard.Credential.AccessKey]
 			if !ok {
 				return types.ErrIAMActionNotAllowed
 			}
+			current = identity.Credentials
 		}
 		if !current.IsValid() || current.Status == auth.AccountOff || current.IsTemp() || current.IsServiceAccount() || subtle.ConstantTimeCompare([]byte(current.SecretKey), []byte(guard.Credential.SecretKey)) != 1 {
 			return types.ErrIAMActionNotAllowed
@@ -328,6 +363,57 @@ func (sys *Sys) checkMutationGuardsLocked(guards []MutationGuard) error {
 		}
 	}
 	return nil
+}
+
+// checkTempMutationGuardLocked re-verifies a temporary credential under the
+// persistence lock and authorizes it through the typed STS branch. The caller
+// must hold the store write lock.
+func (sys *Sys) checkTempMutationGuardLocked(cred auth.Credentials, args authz.Args) bool {
+	child, ok := sys.iamUsersMap[cred.AccessKey]
+	if !ok || !child.IsTemp() || !child.Credentials.IsValid() || child.SessionGeneration == "" {
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(child.Credentials.SecretKey), []byte(cred.SecretKey)) != 1 {
+		return false
+	}
+	// Guard Args from newIAMMutationGuard omit Claims; always source session
+	// policy, generation and policy names from the stored server-signed session
+	// token so inner guards enforce the child's restrictions for root, IAM and
+	// OIDC children alike. Fail closed on any missing/invalid token claim.
+	if child.Credentials.SessionToken == "" {
+		return false
+	}
+	tokClaims, err := serverauth.ExtractClaims(child.Credentials.SessionToken, sys.rootCreds.SecretKey)
+	if err != nil {
+		return false
+	}
+	m := tokClaims.Map()
+	merged := make(map[string]interface{}, len(args.Claims)+len(m))
+	for k, v := range args.Claims {
+		merged[k] = v
+	}
+	for _, k := range []string{iampolicy.SessionPolicyName, ClaimSessionGeneration, ClaimParentKind, ClaimParentEpoch, ClaimProviderID, ClaimProviderRevision, sys.claimNameOpenID()} {
+		if v, ok := m[k]; ok {
+			merged[k] = v
+		} else {
+			delete(merged, k)
+		}
+	}
+	// Session tokens store session-policy base64-encoded (see ClaimsFromToken);
+	// evaluateSessionPolicy expects the decoded JSON policy document.
+	if rawSp, ok := merged[iampolicy.SessionPolicyName]; ok {
+		spStr, isStr := rawSp.(string)
+		if !isStr {
+			return false
+		}
+		spBytes, decErr := base64.StdEncoding.DecodeString(spStr)
+		if decErr != nil {
+			return false
+		}
+		merged[iampolicy.SessionPolicyName] = string(spBytes)
+	}
+	args.Claims = merged
+	return sys.isAllowedSTSLocked(args, child.Credentials.ParentUser)
 }
 
 func (sys *Sys) ValidateMutationGuard(guard MutationGuard) error {
@@ -362,7 +448,7 @@ func (sys *Sys) nativeRelationshipsRevisionLocked() (string, error) {
 	}
 	data, err := json.Marshal(struct {
 		NativeIdentityEpoch uint64
-		Users               map[string]auth.Credentials
+		Users               map[string]UserIdentity
 		Groups              map[string]GroupInfo
 		UserPolicies        map[string]MappedPolicy
 		GroupPolicies       map[string]MappedPolicy
@@ -431,20 +517,20 @@ func (sys *Sys) nativeRelationshipsLocked(kind, target string, now time.Time) (R
 		if !ok {
 			return result, types.ErrNoSuchUser
 		}
-		if !credential.IsServiceAccount() || credential.ParentUser == "" {
+		if !credential.IsServiceAccount() || credential.Credentials.ParentUser == "" {
 			return result, types.ErrIAMActionNotAllowed
 		}
-		parent, ok := sys.iamUsersMap[credential.ParentUser]
+		parent, ok := sys.iamUsersMap[credential.Credentials.ParentUser]
 		if !ok || parent.IsTemp() || parent.IsServiceAccount() {
 			return result, types.ErrIAMActionNotAllowed
 		}
-		result.NativeParent = credential.ParentUser
+		result.NativeParent = credential.Credentials.ParentUser
 		result.AffectedAccessKeys = append(result.AffectedAccessKeys, target)
 	default:
 		return result, types.ErrInvalidArgument
 	}
 	for key, credential := range sys.iamUsersMap {
-		if parents[key] || (credential.ParentUser != "" && parents[credential.ParentUser]) {
+		if parents[key] || (credential.Credentials.ParentUser != "" && parents[credential.Credentials.ParentUser]) {
 			result.AffectedAccessKeys = append(result.AffectedAccessKeys, key)
 		}
 	}
@@ -905,154 +991,170 @@ func (sys *Sys) MutateNativeRelationshipUser(ctx context.Context, args Relations
 	if !sys.Initialized() {
 		return result, types.ErrServerNotInitialized
 	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	action, _ := RelationshipUserAction(args.Action)
-	for _, permission := range []iampolicy.AdminAction{action, iampolicy.GetUserAdminAction, iampolicy.ListUsersAdminAction} {
-		checked := guard
-		checked.Args.Action = iampolicy.Action(permission)
-		if err := sys.checkMutationGuardsLocked([]MutationGuard{checked}); err != nil {
-			return result, err
+	err = sys.withParentLock(ctx, "iam:"+args.Target, func(lockCtx context.Context) error {
+		sys.store.lock()
+		defer sys.store.unlock()
+		if err := lockCtx.Err(); err != nil {
+			return err
 		}
-	}
-	now := time.Now().UTC()
-	if !expires.After(now) || expires.After(now.Add(30*time.Second)) {
-		return result, ErrBindingConflict
-	}
-	token, err := sys.nativeRelationshipTokenLocked("user", args.Target, expires)
-	if err != nil {
-		return result, err
-	}
-	if token != revision {
-		return result, ErrBindingConflict
-	}
-	before, err := sys.nativeRelationshipsLocked("user", args.Target, now)
-	if err != nil {
-		return result, err
-	}
-	credential := sys.iamUsersMap[args.Target]
-	if credential.ParentUser != "" {
-		return result, types.ErrIAMActionNotAllowed
-	}
-	// Every action needs an authoritative child set, including status changes:
-	// malformed linked regular credentials do not obey service/STS parent rules.
-	children := []string{}
-	for key, child := range sys.iamUsersMap {
-		if child.ParentUser == args.Target {
-			if !child.IsTemp() && !child.IsServiceAccount() {
-				return result, types.ErrIAMActionNotAllowed
-			}
-			children = append(children, key)
-		}
-	}
-	sort.Strings(children)
-	if args.Action == "user.delete" {
-		// Preflight the full cascade before the first persistence call. Group detail
-		// and effective membership index may diverge; remove both representations.
-		groups := []string{}
-		for name, group := range sys.iamGroupsMap {
-			present := sys.iamUserGroupMemberships[args.Target].Contains(name)
-			for _, member := range group.Members {
-				present = present || member == args.Target
-			}
-			if present {
-				groups = append(groups, name)
+		action, _ := RelationshipUserAction(args.Action)
+		for _, permission := range []iampolicy.AdminAction{action, iampolicy.GetUserAdminAction, iampolicy.ListUsersAdminAction} {
+			checked := guard
+			checked.Args.Action = iampolicy.Action(permission)
+			if err := sys.checkMutationGuardsLocked([]MutationGuard{checked}); err != nil {
+				return err
 			}
 		}
-		sort.Strings(groups)
-		for _, name := range groups {
-			group := sys.iamGroupsMap[name]
-			members := []string{}
-			for _, member := range group.Members {
-				if member != args.Target {
-					members = append(members, member)
-				}
-			}
-			group.Members = members
-			if err := sys.store.saveGroupInfo(ctx, name, group); err != nil {
-				return result, ErrRelationshipCommitted
-			}
-			sys.iamGroupsMap[name] = group
-			sys.nativeIdentityEpoch++
-			sys.iamUserGroupMemberships[args.Target].Remove(name)
+		now := time.Now().UTC()
+		if !expires.After(now) || expires.After(now.Add(30*time.Second)) {
+			return ErrBindingConflict
 		}
-		for _, key := range children {
-			kind := ServiceAccountUser
-			if sys.iamUsersMap[key].IsTemp() {
-				kind = STSUser
-			}
-			mappingKind := RegularUser
-			if kind == STSUser {
-				mappingKind = STSUser
-			}
-			if _, mapped := sys.iamUserPolicyMap[key]; mapped {
-				if err := sys.store.deleteMappedPolicy(ctx, key, mappingKind, false); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
-					return result, ErrRelationshipCommitted
-				}
-				delete(sys.iamUserPolicyMap, key)
-				sys.nativeIdentityEpoch++
-			}
-			if err := sys.store.deleteUserIdentity(ctx, key, kind); err != nil && !errors.Is(err, types.ErrNoSuchUser) {
-				return result, ErrRelationshipCommitted
-			}
-			delete(sys.iamUsersMap, key)
-			sys.nativeIdentityEpoch++
-			delete(sys.iamUserPolicyMap, key)
-			delete(sys.iamUserGroupMemberships, key)
-		}
-		if err := sys.store.deleteMappedPolicy(ctx, args.Target, RegularUser, false); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
-			return result, ErrRelationshipCommitted
-		}
-		delete(sys.iamUserPolicyMap, args.Target)
-		sys.nativeIdentityEpoch++
-		if err := sys.store.deleteUserIdentity(ctx, args.Target, RegularUser); err != nil && !errors.Is(err, types.ErrNoSuchUser) {
-			return result, ErrRelationshipCommitted
-		}
-		delete(sys.iamUsersMap, args.Target)
-		sys.nativeIdentityEpoch++
-		delete(sys.iamUserGroupMemberships, args.Target)
-		result.User = RelationshipUserInfo{AccessKey: args.Target, Status: "deleted"}
-	} else {
-		credential.Status = auth.AccountOn
-		status := "enabled"
-		if args.Action == "user.disable" {
-			credential.Status = auth.AccountOff
-			status = "disabled"
-		}
-		// Preserve all credential fields; status is the only change.
-		if err := sys.store.saveUserIdentity(ctx, args.Target, RegularUser, NewUserIdentity(credential)); err != nil {
-			return result, ErrRelationshipCommitted
-		}
-		sys.iamUsersMap[args.Target] = credential
-		sys.nativeIdentityEpoch++
-		result.User = RelationshipUserInfo{AccessKey: args.Target, Status: status}
-		after, err := sys.nativeRelationshipsLocked("user", args.Target, now)
+		token, err := sys.nativeRelationshipTokenLocked("user", args.Target, expires)
 		if err != nil {
-			return result, ErrRelationshipCommitted
+			return err
 		}
-		seen := map[string]bool{}
-		for _, key := range before.AffectedAccessKeys {
-			seen[key] = true
+		if token != revision {
+			return ErrBindingConflict
 		}
-		for _, key := range after.AffectedAccessKeys {
-			seen[key] = true
+		before, err := sys.nativeRelationshipsLocked("user", args.Target, now)
+		if err != nil {
+			return err
 		}
-		before.AffectedAccessKeys = []string{}
-		for key := range seen {
-			before.AffectedAccessKeys = append(before.AffectedAccessKeys, key)
+		credential := sys.iamUsersMap[args.Target]
+		if credential.Credentials.ParentUser != "" {
+			return types.ErrIAMActionNotAllowed
 		}
-		sort.Strings(before.AffectedAccessKeys)
-	}
-	before.Revision, err = sys.nativeRelationshipTokenLocked("user", args.Target, before.ExpiresAt)
-	if err != nil {
-		return result, ErrRelationshipCommitted
-	}
-	result.Impact = before
-	result.Outcome = "confirmed"
-	return result, nil
+		// Every action needs an authoritative child set, including status changes:
+		// malformed linked regular credentials do not obey service/STS parent rules.
+		children := []string{}
+		for key, child := range sys.iamUsersMap {
+			if child.Credentials.ParentUser == args.Target {
+				if !child.IsTemp() && !child.IsServiceAccount() {
+					return types.ErrIAMActionNotAllowed
+				}
+				children = append(children, key)
+			}
+		}
+		sort.Strings(children)
+		if args.Action == "user.delete" {
+			// Preflight the full cascade before the first persistence call. Group detail
+			// and effective membership index may diverge; remove both representations.
+			groups := []string{}
+			for name, group := range sys.iamGroupsMap {
+				present := sys.iamUserGroupMemberships[args.Target].Contains(name)
+				for _, member := range group.Members {
+					present = present || member == args.Target
+				}
+				if present {
+					groups = append(groups, name)
+				}
+			}
+			sort.Strings(groups)
+			for _, name := range groups {
+				group := sys.iamGroupsMap[name]
+				members := []string{}
+				for _, member := range group.Members {
+					if member != args.Target {
+						members = append(members, member)
+					}
+				}
+				group.Members = members
+				if err := sys.store.saveGroupInfo(lockCtx, name, group); err != nil {
+					return ErrRelationshipCommitted
+				}
+				sys.iamGroupsMap[name] = group
+				sys.nativeIdentityEpoch++
+				sys.iamUserGroupMemberships[args.Target].Remove(name)
+			}
+			for _, key := range children {
+				kind := ServiceAccountUser
+				if sys.iamUsersMap[key].IsTemp() {
+					kind = STSUser
+				}
+				mappingKind := RegularUser
+				if kind == STSUser {
+					mappingKind = STSUser
+				}
+				if _, mapped := sys.iamUserPolicyMap[key]; mapped {
+					if err := sys.store.deleteMappedPolicy(lockCtx, key, mappingKind, false); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
+						return ErrRelationshipCommitted
+					}
+					delete(sys.iamUserPolicyMap, key)
+					sys.nativeIdentityEpoch++
+				}
+				if err := sys.store.deleteUserIdentity(lockCtx, key, kind); err != nil && !errors.Is(err, types.ErrNoSuchUser) {
+					if kind == STSUser {
+						// Prevent lazy reload from resurrecting a child whose durable
+						// deletion failed, while retaining memory for partial reporting.
+						sys.denyTempGenerationLocked(key, sys.iamUsersMap[key].SessionGeneration, sys.iamUsersMap[key].Credentials.Expiration)
+					}
+					return ErrRelationshipCommitted
+				}
+				delete(sys.iamUsersMap, key)
+				sys.nativeIdentityEpoch++
+				delete(sys.iamUserPolicyMap, key)
+				delete(sys.iamUserGroupMemberships, key)
+			}
+			if err := sys.store.deleteMappedPolicy(lockCtx, args.Target, RegularUser, false); err != nil && !errors.Is(err, types.ErrNoSuchPolicy) {
+				return ErrRelationshipCommitted
+			}
+			delete(sys.iamUserPolicyMap, args.Target)
+			sys.nativeIdentityEpoch++
+			if err := sys.store.deleteUserIdentity(lockCtx, args.Target, RegularUser); err != nil && !errors.Is(err, types.ErrNoSuchUser) {
+				return ErrRelationshipCommitted
+			}
+			delete(sys.iamUsersMap, args.Target)
+			sys.nativeIdentityEpoch++
+			delete(sys.iamUserGroupMemberships, args.Target)
+			result.User = RelationshipUserInfo{AccessKey: args.Target, Status: "deleted"}
+		} else {
+			credential.Credentials.Status = auth.AccountOn
+			status := "enabled"
+			if args.Action == "user.disable" {
+				credential.Credentials.Status = auth.AccountOff
+				status = "disabled"
+			}
+			// Rotate ParentEpoch on status transitions so sessions issued before the
+			// transition can never revive on re-enable, without deleting child records
+			// (their impact remains visible in AffectedAccessKeys).
+			epoch, err := newParentEpoch()
+			if err != nil {
+				return err
+			}
+			credential.ParentEpoch = epoch
+			if err := sys.store.saveUserIdentity(lockCtx, args.Target, RegularUser, credential); err != nil {
+				return ErrRelationshipCommitted
+			}
+			sys.iamUsersMap[args.Target] = credential
+			sys.bumpRevisionLocked()
+			sys.nativeIdentityEpoch++
+			result.User = RelationshipUserInfo{AccessKey: args.Target, Status: status}
+			after, err := sys.nativeRelationshipsLocked("user", args.Target, now)
+			if err != nil {
+				return ErrRelationshipCommitted
+			}
+			seen := map[string]bool{}
+			for _, key := range before.AffectedAccessKeys {
+				seen[key] = true
+			}
+			for _, key := range after.AffectedAccessKeys {
+				seen[key] = true
+			}
+			before.AffectedAccessKeys = []string{}
+			for key := range seen {
+				before.AffectedAccessKeys = append(before.AffectedAccessKeys, key)
+			}
+			sort.Strings(before.AffectedAccessKeys)
+		}
+		before.Revision, err = sys.nativeRelationshipTokenLocked("user", args.Target, before.ExpiresAt)
+		if err != nil {
+			return ErrRelationshipCommitted
+		}
+		result.Impact = before
+		result.Outcome = "confirmed"
+		return nil
+	})
+	return result, err
 }
 
 type RelationshipServiceRequest struct {
@@ -1251,7 +1353,7 @@ func (sys *Sys) MutateNativeRelationshipServiceAccount(ctx context.Context, args
 		return result, err
 	}
 	credential := sys.iamUsersMap[args.Target]
-	info, err := sys.serviceInfoFromCredential(credential)
+	info, err := sys.serviceInfoFromCredential(credential.Credentials)
 	if err != nil {
 		return result, err
 	}
@@ -1261,7 +1363,7 @@ func (sys *Sys) MutateNativeRelationshipServiceAccount(ctx context.Context, args
 		// Only root or the authoritative parent can change this restriction. Other
 		// native administrators retain status/secret/delete capabilities, but cannot
 		// delegate the parent's data authority through a child policy.
-		if guard.Credential.AccessKey != sys.rootCreds.AccessKey && guard.Credential.AccessKey != credential.ParentUser {
+		if guard.Credential.AccessKey != sys.rootCreds.AccessKey && guard.Credential.AccessKey != credential.Credentials.ParentUser {
 			return result, types.ErrIAMActionNotAllowed
 		}
 		policy, err := iampolicy.ParseConfig(strings.NewReader(args.Policy))
@@ -1274,7 +1376,7 @@ func (sys *Sys) MutateNativeRelationshipServiceAccount(ctx context.Context, args
 			return result, types.ErrIAMActionNotAllowed
 		}
 		parentArgs := guard.Args
-		parentArgs.AccountName = credential.ParentUser
+		parentArgs.AccountName = credential.Credentials.ParentUser
 		parentArgs.IsOwner = false
 		if err := validateSubPolicyEscalationWith(parentArgs, policy, sys.nativePolicyAllowsLocked); err != nil {
 			return result, types.ErrIAMActionNotAllowed
@@ -1283,20 +1385,20 @@ func (sys *Sys) MutateNativeRelationshipServiceAccount(ctx context.Context, args
 		if err != nil || len(policyBytes) > 16*1024 {
 			return result, types.ErrInvalidArgument
 		}
-		metadata := map[string]interface{}{ParentClaim: credential.ParentUser, sys.claimNameSA(): "embedded-policy", iampolicy.SessionPolicyName: base64.StdEncoding.EncodeToString(policyBytes)}
-		credential.SessionToken, err = serverauth.JWTSignWithAccessKey(args.Target, metadata, sys.rootCreds.SecretKey)
+		metadata := map[string]interface{}{ParentClaim: credential.Credentials.ParentUser, sys.claimNameSA(): "embedded-policy", iampolicy.SessionPolicyName: base64.StdEncoding.EncodeToString(policyBytes)}
+		credential.Credentials.SessionToken, err = serverauth.JWTSignWithAccessKey(args.Target, metadata, sys.rootCreds.SecretKey)
 		if err != nil {
 			return result, err
 		}
 	} else if args.Action == "service-account.rotate" {
-		if args.NewSecretKey == credential.SecretKey {
+		if args.NewSecretKey == credential.Credentials.SecretKey {
 			return result, types.ErrInvalidArgument
 		}
-		credential.SecretKey = args.NewSecretKey
+		credential.Credentials.SecretKey = args.NewSecretKey
 	} else if args.Action == "service-account.enable" {
-		credential.Status = auth.AccountOn
+		credential.Credentials.Status = auth.AccountOn
 	} else if args.Action == "service-account.disable" {
-		credential.Status = auth.AccountOff
+		credential.Credentials.Status = auth.AccountOff
 	}
 	if args.Action == "service-account.delete" {
 		// Legacy PolicyDBSet persists direct service mappings in RegularUser.
@@ -1315,11 +1417,11 @@ func (sys *Sys) MutateNativeRelationshipServiceAccount(ctx context.Context, args
 		delete(sys.iamUserGroupMemberships, args.Target)
 		info.Status = "deleted"
 	} else {
-		if err := sys.store.saveUserIdentity(ctx, args.Target, ServiceAccountUser, NewUserIdentity(credential)); err != nil {
+		if err := sys.store.saveUserIdentity(ctx, args.Target, ServiceAccountUser, credential); err != nil {
 			return result, err
 		}
 		sys.iamUsersMap[args.Target] = credential
-		info, err = sys.serviceInfoFromCredential(credential)
+		info, err = sys.serviceInfoFromCredential(credential.Credentials)
 		if err != nil {
 			return result, ErrRelationshipCommitted
 		}
@@ -1344,61 +1446,83 @@ func (sys *Sys) RotateNativeRelationshipUserSecret(ctx context.Context, target, 
 	if !ValidBindingName(target) || !ValidSelfSecret(secret) {
 		return result, types.ErrInvalidArgument
 	}
-	sys.store.lock()
-	defer sys.store.unlock()
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	for _, action := range []iampolicy.AdminAction{iampolicy.CreateUserAdminAction, iampolicy.ListUsersAdminAction, iampolicy.GetUserAdminAction} {
-		checked := guard
-		checked.Args.Action = iampolicy.Action(action)
-		if err := sys.checkMutationGuardsLocked([]MutationGuard{checked}); err != nil {
-			return result, err
+	err := sys.withParentLock(ctx, "iam:"+target, func(lockCtx context.Context) error {
+		sys.store.lock()
+		defer sys.store.unlock()
+		if err := lockCtx.Err(); err != nil {
+			return err
 		}
-	}
-	now := time.Now().UTC()
-	if !expires.After(now) || expires.After(now.Add(30*time.Second)) {
-		return result, ErrBindingConflict
-	}
-	token, err := sys.nativeRelationshipTokenLocked("user", target, expires)
-	if err != nil {
-		return result, err
-	}
-	if token != impactRevision {
-		return result, ErrBindingConflict
-	}
-	binding, err := sys.nativeBindingsLocked("user", target)
-	if err != nil {
-		return result, err
-	}
-	if binding.Revision != bindingRevision {
-		return result, ErrBindingConflict
-	}
-	impact, err := sys.nativeRelationshipsLocked("user", target, now)
-	if err != nil {
-		return result, err
-	}
-	credential := sys.iamUsersMap[target]
-	if credential.SecretKey == secret {
-		return result, types.ErrInvalidArgument
-	}
-	credential.SecretKey = secret
-	if err := sys.store.saveUserIdentity(ctx, target, RegularUser, NewUserIdentity(credential)); err != nil {
-		return result, err
-	}
-	sys.iamUsersMap[target] = credential
-	sys.nativeIdentityEpoch++
-	result.Bindings, err = sys.nativeBindingsLocked("user", target)
-	if err != nil {
-		return result, ErrRelationshipCommitted
-	}
-	impact.Revision, err = sys.nativeRelationshipTokenLocked("user", target, impact.ExpiresAt)
-	if err != nil {
-		return result, ErrRelationshipCommitted
-	}
-	result.Impact = impact
-	result.Outcome = "confirmed"
-	return result, nil
+		for _, action := range []iampolicy.AdminAction{iampolicy.CreateUserAdminAction, iampolicy.ListUsersAdminAction, iampolicy.GetUserAdminAction} {
+			checked := guard
+			checked.Args.Action = iampolicy.Action(action)
+			if err := sys.checkMutationGuardsLocked([]MutationGuard{checked}); err != nil {
+				return err
+			}
+		}
+		now := time.Now().UTC()
+		if !expires.After(now) || expires.After(now.Add(30*time.Second)) {
+			return ErrBindingConflict
+		}
+		token, err := sys.nativeRelationshipTokenLocked("user", target, expires)
+		if err != nil {
+			return err
+		}
+		if token != impactRevision {
+			return ErrBindingConflict
+		}
+		binding, err := sys.nativeBindingsLocked("user", target)
+		if err != nil {
+			return err
+		}
+		if binding.Revision != bindingRevision {
+			return ErrBindingConflict
+		}
+		impact, err := sys.nativeRelationshipsLocked("user", target, now)
+		if err != nil {
+			return err
+		}
+		credential := sys.iamUsersMap[target]
+		if credential.Credentials.SecretKey == secret {
+			return types.ErrInvalidArgument
+		}
+		credential.Credentials.SecretKey = secret
+		// Rotate the parent epoch and purge temporary children so a rotated
+		// secret revokes existing sessions instead of leaving them valid.
+		epoch, err := newParentEpoch()
+		if err != nil {
+			return err
+		}
+		credential.ParentEpoch = epoch
+		if err := sys.store.saveUserIdentity(lockCtx, target, RegularUser, credential); err != nil {
+			return err
+		}
+		sys.iamUsersMap[target] = credential
+		var children []string
+		for k, id := range sys.iamUsersMap {
+			if id.IsTemp() && id.ParentKind == ParentKindIAM && id.Credentials.ParentUser == target {
+				children = append(children, k)
+			}
+		}
+		for _, k := range children {
+			if _, purgeErr := sys.purgeTempExactLocked(lockCtx, k, sys.iamUsersMap[k].SessionGeneration); purgeErr != nil {
+				sys.logger.LogIf(sys.ctx, purgeErr)
+			}
+		}
+		sys.nativeIdentityEpoch++
+		sys.bumpRevisionLocked()
+		result.Bindings, err = sys.nativeBindingsLocked("user", target)
+		if err != nil {
+			return ErrRelationshipCommitted
+		}
+		impact.Revision, err = sys.nativeRelationshipTokenLocked("user", target, impact.ExpiresAt)
+		if err != nil {
+			return ErrRelationshipCommitted
+		}
+		result.Impact = impact
+		result.Outcome = "confirmed"
+		return nil
+	})
+	return result, err
 }
 
 // The epoch is process-local: in-flight requests cannot survive a restart.
@@ -1428,7 +1552,7 @@ func (sys *Sys) CaptureNativeServiceParent(proof ServiceCreationProof, parent st
 	sys.store.rlock()
 	defer sys.store.runlock()
 	credential, ok := sys.iamUsersMap[parent]
-	if proof.epoch != sys.nativeIdentityEpoch || !ok || parent == sys.rootCreds.AccessKey || !credential.IsValid() || credential.Status == auth.AccountOff || credential.IsTemp() || credential.IsServiceAccount() || credential.ParentUser != "" {
+	if proof.epoch != sys.nativeIdentityEpoch || !ok || parent == sys.rootCreds.AccessKey || !credential.IsValid() || credential.Credentials.Status == auth.AccountOff || credential.IsTemp() || credential.IsServiceAccount() || credential.Credentials.ParentUser != "" {
 		return proof, types.ErrIAMActionNotAllowed
 	}
 	proof.parent = parent
@@ -1529,45 +1653,70 @@ func (sys *Sys) RotateSelfSecret(ctx context.Context, accessKey, expected, secre
 	if !ok {
 		return types.ErrIAMActionNotAllowed
 	}
-	ticker := time.NewTicker(5 * time.Millisecond)
-	defer ticker.Stop()
-	for !store.TryLock() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
+	return sys.withParentLock(ctx, "iam:"+accessKey, func(lockCtx context.Context) error {
+		// Acquire the parent (distributed) lock via withParentLock, then the local
+		// store lock with a cancellable TryLock spin so a held store lock still
+		// honors the caller's context deadline instead of deadlocking.
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for !store.TryLock() {
+			select {
+			case <-lockCtx.Done():
+				return lockCtx.Err()
+			case <-ticker.C:
+			}
 		}
-	}
-	defer store.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	cred, ok := sys.iamUsersMap[accessKey]
-	if !ok {
-		return types.ErrNoSuchUser
-	}
-	if cred.IsTemp() || cred.IsServiceAccount() || cred.Status == auth.AccountOff || !cred.IsValid() {
-		return types.ErrIAMActionNotAllowed
-	}
-	if subtle.ConstantTimeCompare([]byte(cred.SecretKey), []byte(expected)) != 1 {
-		return ErrSelfSecretConflict
-	}
-	// Re-evaluate native IAM policy mappings under this same store lock so
-	// revocation between HTTP authorization and persistence cannot be lost.
-	args.AccountName, args.Groups = accessKey, cred.Groups
-	args.Action, args.IsOwner, args.DenyOnly = iampolicy.CreateUserAdminAction, false, true
-	if !sys.selfSecretAllowedLocked(args) {
-		return types.ErrIAMActionNotAllowed
-	}
-	if subtle.ConstantTimeCompare([]byte(secret), []byte(expected)) == 1 {
-		return types.ErrInvalidArgument
-	}
-	cred.SecretKey = secret
-	if err := sys.store.saveUserIdentity(ctx, accessKey, RegularUser, NewUserIdentity(cred)); err != nil {
-		return err
-	}
-	sys.iamUsersMap[accessKey] = cred
-	return nil
+		defer store.Unlock()
+		if err := lockCtx.Err(); err != nil {
+			return err
+		}
+		cred, ok := sys.iamUsersMap[accessKey]
+		if !ok {
+			return types.ErrNoSuchUser
+		}
+		if cred.IsTemp() || cred.IsServiceAccount() || cred.Credentials.Status == auth.AccountOff || !cred.IsValid() {
+			return types.ErrIAMActionNotAllowed
+		}
+		if subtle.ConstantTimeCompare([]byte(cred.Credentials.SecretKey), []byte(expected)) != 1 {
+			return ErrSelfSecretConflict
+		}
+		// Re-evaluate native IAM policy mappings under this same store lock so
+		// revocation between HTTP authorization and persistence cannot be lost.
+		args.AccountName, args.Groups = accessKey, cred.Credentials.Groups
+		args.Action, args.IsOwner, args.DenyOnly = iampolicy.CreateUserAdminAction, false, true
+		if !sys.selfSecretAllowedLocked(args) {
+			return types.ErrIAMActionNotAllowed
+		}
+		if subtle.ConstantTimeCompare([]byte(secret), []byte(expected)) == 1 {
+			return types.ErrInvalidArgument
+		}
+		cred.Credentials.SecretKey = secret
+		// Rotate the parent epoch and purge temporary children so a self-service
+		// password change revokes existing sessions instead of leaving them valid.
+		epoch, err := newParentEpoch()
+		if err != nil {
+			return err
+		}
+		cred.ParentEpoch = epoch
+		if err := sys.store.saveUserIdentity(lockCtx, accessKey, RegularUser, cred); err != nil {
+			return err
+		}
+		sys.iamUsersMap[accessKey] = cred
+		var children []string
+		for k, id := range sys.iamUsersMap {
+			if id.IsTemp() && id.ParentKind == ParentKindIAM && id.Credentials.ParentUser == accessKey {
+				children = append(children, k)
+			}
+		}
+		for _, k := range children {
+			if _, purgeErr := sys.purgeTempExactLocked(lockCtx, k, sys.iamUsersMap[k].SessionGeneration); purgeErr != nil {
+				sys.logger.LogIf(sys.ctx, purgeErr)
+			}
+		}
+		sys.nativeIdentityEpoch++
+		sys.bumpRevisionLocked()
+		return nil
+	})
 }
 
 // Caller holds sys.store's write lock. Calling IsAllowed here would recursively

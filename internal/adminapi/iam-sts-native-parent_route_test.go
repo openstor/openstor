@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
+	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
 	serverauth "github.com/openstor/openstor/pkg/auth"
 )
@@ -38,19 +40,22 @@ func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
 	if err = serverState.iam.PolicyDBSet(parent, "signed-sts-policy", false); err != nil {
 		t.Fatal(err)
 	}
-	child, err := serverauth.GetNewCredentialsWithMetadata(map[string]interface{}{iamPolicyClaimNameOpenID(): "signed-sts-policy", expClaim: time.Now().Add(time.Hour).Unix()}, serverState.activeCred.SecretKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child.ParentUser = parent
-	if err = serverState.iam.SetTempUser(child.AccessKey, child, "signed-sts-policy"); err != nil {
-		t.Fatal(err)
+	issueChild := func() (auth.Credentials, error) {
+		child, err := serverauth.GetNewCredentialsWithMetadata(map[string]interface{}{iamPolicyClaimNameOpenID(): "signed-sts-policy", expClaim: time.Now().Add(time.Hour).Unix()}, serverState.activeCred.SecretKey)
+		if err != nil {
+			return auth.Credentials{}, err
+		}
+		child.ParentUser = parent
+		if child, err = serverState.iam.SetTempUserWithCredentials(child.AccessKey, child, "signed-sts-policy", iam.ParentProof{SecretKey: "signed-parent-secret"}); err != nil {
+			return auth.Credentials{}, err
+		}
+		return child, nil
 	}
 	const bucket = "signed-sts-native"
 	if err = bed.objLayer.MakeBucketWithLocation(ctx, bucket, types.BucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	request := func(want int) {
+	request := func(child auth.Credentials, want int) {
 		t.Helper()
 		req, e := newTestSignedRequestV4(http.MethodGet, "/"+bucket+"?location", 0, bytes.NewReader(nil), child.AccessKey, child.SecretKey, map[string]string{"X-Amz-Security-Token": child.SessionToken})
 		if e != nil {
@@ -62,32 +67,47 @@ func TestSTSNativeParentSignedRouteStatusAndPolicy(t *testing.T) {
 			t.Fatalf("signed native STS status=%d expected=%d", recorder.Code, want)
 		}
 	}
-	request(200)
+	first, err := issueChild()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(first, 200)
 	if err = serverState.iam.SetUserStatus(parent, admin.AccountDisabled); err != nil {
 		t.Fatal(err)
 	}
-	request(403)
+	request(first, 403)
 	if err = serverState.iam.SetUserStatus(parent, admin.AccountEnabled); err != nil {
 		t.Fatal(err)
 	}
-	request(200)
+	// Disable/enable rotates the parent epoch; the old generation stays revoked.
+	request(first, 403)
+	second, err := issueChild()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(second, 200)
 	if err = serverState.iam.PolicyDBSet(parent, "", false); err != nil {
 		t.Fatal(err)
 	}
-	request(403)
+	request(second, 403)
 	if err = serverState.iam.PolicyDBSet(parent, "signed-sts-policy", false); err != nil {
 		t.Fatal(err)
 	}
-	request(200)
+	request(second, 200)
 	if err = serverState.iam.DeleteUser(parent); err != nil {
 		t.Fatal(err)
 	}
-	request(403)
+	request(second, 403)
 	if err = serverState.iam.CreateUser(parent, admin.UserInfo{SecretKey: "signed-parent-secret", Status: admin.AccountEnabled}); err != nil {
 		t.Fatal(err)
 	}
 	if err = serverState.iam.PolicyDBSet(parent, "signed-sts-policy", false); err != nil {
 		t.Fatal(err)
 	}
-	request(403)
+	request(second, 403)
+	third, err := issueChild()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(third, 200)
 }

@@ -1,0 +1,3248 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fchecksums@3.1000.27",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/checksums",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fchecksums@3.1000.27",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1000.27"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fclient-s3@3.1108.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/client-s3",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fclient-s3@3.1108.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1108.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fclient-sts@3.1108.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/client-sts",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fclient-sts@3.1108.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1108.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcore@3.977.7",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/core",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcore@3.977.7",
+      "scope": "required",
+      "type": "library",
+      "version": "3.977.7"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcredential-provider-env@3.972.68",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/credential-provider-env",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcredential-provider-env@3.972.68",
+      "scope": "required",
+      "type": "library",
+      "version": "3.972.68"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcredential-provider-http@3.972.70",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/credential-provider-http",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcredential-provider-http@3.972.70",
+      "scope": "required",
+      "type": "library",
+      "version": "3.972.70"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcredential-provider-ini@3.973.13",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/credential-provider-ini",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcredential-provider-ini@3.973.13",
+      "scope": "required",
+      "type": "library",
+      "version": "3.973.13"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcredential-provider-login@3.972.75",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/credential-provider-login",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcredential-provider-login@3.972.75",
+      "scope": "required",
+      "type": "library",
+      "version": "3.972.75"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcredential-provider-node@3.972.79",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/credential-provider-node",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcredential-provider-node@3.972.79",
+      "scope": "required",
+      "type": "library",
+      "version": "3.972.79"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcredential-provider-process@3.972.68",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/credential-provider-process",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcredential-provider-process@3.972.68",
+      "scope": "required",
+      "type": "library",
+      "version": "3.972.68"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcredential-provider-sso@3.973.12",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/credential-provider-sso",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcredential-provider-sso@3.973.12",
+      "scope": "required",
+      "type": "library",
+      "version": "3.973.12"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fcredential-provider-web-identity@3.972.74",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/credential-provider-web-identity",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fcredential-provider-web-identity@3.972.74",
+      "scope": "required",
+      "type": "library",
+      "version": "3.972.74"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fmiddleware-sdk-s3@3.972.73",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/middleware-sdk-s3",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fmiddleware-sdk-s3@3.972.73",
+      "scope": "required",
+      "type": "library",
+      "version": "3.972.73"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fnested-clients@3.997.42",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/nested-clients",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fnested-clients@3.997.42",
+      "scope": "required",
+      "type": "library",
+      "version": "3.997.42"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fs3-request-presigner@3.1108.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/s3-request-presigner",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fs3-request-presigner@3.1108.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1108.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fsignature-v4-multi-region@3.996.44",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/signature-v4-multi-region",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fsignature-v4-multi-region@3.996.44",
+      "scope": "required",
+      "type": "library",
+      "version": "3.996.44"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Ftoken-providers@3.1108.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/token-providers",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Ftoken-providers@3.1108.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1108.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Ftypes@3.974.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/types",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Ftypes@3.974.3",
+      "scope": "required",
+      "type": "library",
+      "version": "3.974.3"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws-sdk%2Fxml-builder@3.972.38",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws-sdk/xml-builder",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws-sdk%2Fxml-builder@3.972.38",
+      "scope": "required",
+      "type": "library",
+      "version": "3.972.38"
+    },
+    {
+      "bom-ref": "pkg:npm/%40aws%2Flambda-invoke-store@0.3.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@aws/lambda-invoke-store",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40aws%2Flambda-invoke-store@0.3.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.3.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40babel%2Fruntime@7.29.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@babel/runtime",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40babel%2Fruntime@7.29.2",
+      "scope": "required",
+      "type": "library",
+      "version": "7.29.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40base-ui%2Freact@1.6.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@base-ui/react",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40base-ui%2Freact@1.6.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40base-ui%2Futils@0.3.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@base-ui/utils",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40base-ui%2Futils@0.3.1",
+      "scope": "required",
+      "type": "library",
+      "version": "0.3.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40date-fns%2Ftz@1.4.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@date-fns/tz",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40date-fns%2Ftz@1.4.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.4.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40floating-ui%2Fcore@1.7.5",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@floating-ui/core",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40floating-ui%2Fcore@1.7.5",
+      "scope": "required",
+      "type": "library",
+      "version": "1.7.5"
+    },
+    {
+      "bom-ref": "pkg:npm/%40floating-ui%2Fdom@1.7.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@floating-ui/dom",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40floating-ui%2Fdom@1.7.6",
+      "scope": "required",
+      "type": "library",
+      "version": "1.7.6"
+    },
+    {
+      "bom-ref": "pkg:npm/%40floating-ui%2Freact-dom@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@floating-ui/react-dom",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40floating-ui%2Freact-dom@2.1.8",
+      "scope": "required",
+      "type": "library",
+      "version": "2.1.8"
+    },
+    {
+      "bom-ref": "pkg:npm/%40floating-ui%2Futils@0.2.11",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@floating-ui/utils",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40floating-ui%2Futils@0.2.11",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.11"
+    },
+    {
+      "bom-ref": "pkg:npm/%40next%2Fenv@16.4.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@next/env",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40next%2Fenv@16.4.6",
+      "scope": "required",
+      "type": "library",
+      "version": "16.4.6"
+    },
+    {
+      "bom-ref": "pkg:npm/%40noble%2Fciphers@2.5.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@noble/ciphers",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40noble%2Fciphers@2.5.0",
+      "scope": "required",
+      "type": "library",
+      "version": "2.5.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40noble%2Fhashes@2.5.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@noble/hashes",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40noble%2Fhashes@2.5.1",
+      "scope": "required",
+      "type": "library",
+      "version": "2.5.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Fprimitive@1.1.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/primitive",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Fprimitive@1.1.3",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.3"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-compose-refs@1.1.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-compose-refs",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-compose-refs@1.1.2",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-context@1.1.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-context",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-context@1.1.2",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-dialog@1.1.15",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-dialog",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-dialog@1.1.15",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.15"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-dismissable-layer@1.1.11",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-dismissable-layer",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-dismissable-layer@1.1.11",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.11"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-focus-guards@1.1.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-focus-guards",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-focus-guards@1.1.3",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.3"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-focus-scope@1.1.7",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-focus-scope",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-focus-scope@1.1.7",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.7"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-id@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-id",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-id@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-portal@1.1.9",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-portal",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-portal@1.1.9",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.9"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-presence@1.1.5",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-presence",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-presence@1.1.5",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.5"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-primitive@2.1.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-primitive",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-primitive@2.1.3",
+      "scope": "required",
+      "type": "library",
+      "version": "2.1.3"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-slot@1.2.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-slot",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-slot@1.2.3",
+      "scope": "required",
+      "type": "library",
+      "version": "1.2.3"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-use-callback-ref@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-use-callback-ref",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-use-callback-ref@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-use-controllable-state@1.2.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-use-controllable-state",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-use-controllable-state@1.2.2",
+      "scope": "required",
+      "type": "library",
+      "version": "1.2.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-use-effect-event@0.0.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-use-effect-event",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-use-effect-event@0.0.2",
+      "scope": "required",
+      "type": "library",
+      "version": "0.0.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-use-escape-keydown@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-use-escape-keydown",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-use-escape-keydown@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40radix-ui%2Freact-use-layout-effect@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@radix-ui/react-use-layout-effect",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40radix-ui%2Freact-use-layout-effect@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40reduxjs%2Ftoolkit@2.11.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@reduxjs/toolkit",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40reduxjs%2Ftoolkit@2.11.2",
+      "scope": "required",
+      "type": "library",
+      "version": "2.11.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40remixicon%2Freact@4.9.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Remix Icon License 1.0"
+          }
+        }
+      ],
+      "name": "@remixicon/react",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40remixicon%2Freact@4.9.0",
+      "scope": "required",
+      "type": "library",
+      "version": "4.9.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40smithy%2Fcore@3.41.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@smithy/core",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40smithy%2Fcore@3.41.1",
+      "scope": "required",
+      "type": "library",
+      "version": "3.41.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40smithy%2Fcredential-provider-imds@4.5.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@smithy/credential-provider-imds",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40smithy%2Fcredential-provider-imds@4.5.0",
+      "scope": "required",
+      "type": "library",
+      "version": "4.5.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40smithy%2Ffetch-http-handler@5.7.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@smithy/fetch-http-handler",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40smithy%2Ffetch-http-handler@5.7.0",
+      "scope": "required",
+      "type": "library",
+      "version": "5.7.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40smithy%2Fnode-http-handler@4.10.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@smithy/node-http-handler",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40smithy%2Fnode-http-handler@4.10.0",
+      "scope": "required",
+      "type": "library",
+      "version": "4.10.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40smithy%2Fsignature-v4@5.7.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@smithy/signature-v4",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40smithy%2Fsignature-v4@5.7.0",
+      "scope": "required",
+      "type": "library",
+      "version": "5.7.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40smithy%2Ftypes@4.17.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@smithy/types",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40smithy%2Ftypes@4.17.0",
+      "scope": "required",
+      "type": "library",
+      "version": "4.17.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40smithy%2Ftypes@4.20.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@smithy/types",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40smithy%2Ftypes@4.20.0",
+      "scope": "required",
+      "type": "library",
+      "version": "4.20.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40standard-schema%2Fspec@1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@standard-schema/spec",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40standard-schema%2Fspec@1.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40standard-schema%2Futils@0.3.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@standard-schema/utils",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40standard-schema%2Futils@0.3.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.3.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40swc%2Fhelpers@0.5.23",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "@swc/helpers",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40swc%2Fhelpers@0.5.23",
+      "scope": "required",
+      "type": "library",
+      "version": "0.5.23"
+    },
+    {
+      "bom-ref": "pkg:npm/%40tanstack%2Freact-table@8.21.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@tanstack/react-table",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40tanstack%2Freact-table@8.21.3",
+      "scope": "required",
+      "type": "library",
+      "version": "8.21.3"
+    },
+    {
+      "bom-ref": "pkg:npm/%40tanstack%2Freact-virtual@3.14.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@tanstack/react-virtual",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40tanstack%2Freact-virtual@3.14.2",
+      "scope": "required",
+      "type": "library",
+      "version": "3.14.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40tanstack%2Ftable-core@8.21.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@tanstack/table-core",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40tanstack%2Ftable-core@8.21.3",
+      "scope": "required",
+      "type": "library",
+      "version": "8.21.3"
+    },
+    {
+      "bom-ref": "pkg:npm/%40tanstack%2Fvirtual-core@3.17.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@tanstack/virtual-core",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40tanstack%2Fvirtual-core@3.17.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.17.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-array@3.2.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-array",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-array@3.2.2",
+      "scope": "required",
+      "type": "library",
+      "version": "3.2.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-color@3.1.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-color",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-color@3.1.3",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.3"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-ease@3.0.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-ease",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-ease@3.0.2",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-interpolate@3.0.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-interpolate",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-interpolate@3.0.4",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.4"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-path@3.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-path",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-path@3.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-scale@4.0.9",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-scale",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-scale@4.0.9",
+      "scope": "required",
+      "type": "library",
+      "version": "4.0.9"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-shape@3.1.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-shape",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-shape@3.1.8",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.8"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-time@3.0.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-time",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-time@3.0.4",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.4"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fd3-timer@3.0.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/d3-timer",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fd3-timer@3.0.2",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types%2Fuse-sync-external-store@0.0.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "@types/use-sync-external-store",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/%40types%2Fuse-sync-external-store@0.0.6",
+      "scope": "required",
+      "type": "library",
+      "version": "0.0.6"
+    },
+    {
+      "bom-ref": "pkg:npm/aria-hidden@1.2.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "aria-hidden",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/aria-hidden@1.2.6",
+      "scope": "required",
+      "type": "library",
+      "version": "1.2.6"
+    },
+    {
+      "bom-ref": "pkg:npm/baseline-browser-mapping@2.11.41",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "baseline-browser-mapping",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/baseline-browser-mapping@2.11.41",
+      "scope": "required",
+      "type": "library",
+      "version": "2.11.41"
+    },
+    {
+      "bom-ref": "pkg:npm/bowser@2.14.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "bowser",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/bowser@2.14.1",
+      "scope": "required",
+      "type": "library",
+      "version": "2.14.1"
+    },
+    {
+      "bom-ref": "pkg:npm/caniuse-lite@1.0.30001829",
+      "licenses": [
+        {
+          "license": {
+            "name": "CC-BY-4.0"
+          }
+        }
+      ],
+      "name": "caniuse-lite",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/caniuse-lite@1.0.30001829",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.30001829"
+    },
+    {
+      "bom-ref": "pkg:npm/class-variance-authority@0.7.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "class-variance-authority",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/class-variance-authority@0.7.1",
+      "scope": "required",
+      "type": "library",
+      "version": "0.7.1"
+    },
+    {
+      "bom-ref": "pkg:npm/client-only@0.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "client-only",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/client-only@0.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "0.0.1"
+    },
+    {
+      "bom-ref": "pkg:npm/clsx@2.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "clsx",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/clsx@2.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "2.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/cmdk@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "cmdk",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/cmdk@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-array@3.2.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-array",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-array@3.2.4",
+      "scope": "required",
+      "type": "library",
+      "version": "3.2.4"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-color@3.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-color",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-color@3.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-ease@3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "d3-ease",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-ease@3.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.1"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-format@3.1.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-format",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-format@3.1.2",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.2"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-interpolate@3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-interpolate",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-interpolate@3.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.1"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-path@3.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-path",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-path@3.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-scale@4.0.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-scale",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-scale@4.0.2",
+      "scope": "required",
+      "type": "library",
+      "version": "4.0.2"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-shape@3.2.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-shape",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-shape@3.2.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.2.0"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-time@3.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-time",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-time@3.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-time-format@4.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-time-format",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-time-format@4.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "4.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/d3-timer@3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "d3-timer",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/d3-timer@3.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.1"
+    },
+    {
+      "bom-ref": "pkg:npm/date-fns@4.4.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "date-fns",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/date-fns@4.4.0",
+      "scope": "required",
+      "type": "library",
+      "version": "4.4.0"
+    },
+    {
+      "bom-ref": "pkg:npm/dayjs@1.11.21",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "dayjs",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/dayjs@1.11.21",
+      "scope": "required",
+      "type": "library",
+      "version": "1.11.21"
+    },
+    {
+      "bom-ref": "pkg:npm/decimal.js-light@2.5.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "decimal.js-light",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/decimal.js-light@2.5.1",
+      "scope": "required",
+      "type": "library",
+      "version": "2.5.1"
+    },
+    {
+      "bom-ref": "pkg:npm/detect-node-es@1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "detect-node-es",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/detect-node-es@1.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/embla-carousel@8.6.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "embla-carousel",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/embla-carousel@8.6.0",
+      "scope": "required",
+      "type": "library",
+      "version": "8.6.0"
+    },
+    {
+      "bom-ref": "pkg:npm/embla-carousel-react@8.6.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "embla-carousel-react",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/embla-carousel-react@8.6.0",
+      "scope": "required",
+      "type": "library",
+      "version": "8.6.0"
+    },
+    {
+      "bom-ref": "pkg:npm/embla-carousel-reactive-utils@8.6.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "embla-carousel-reactive-utils",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/embla-carousel-reactive-utils@8.6.0",
+      "scope": "required",
+      "type": "library",
+      "version": "8.6.0"
+    },
+    {
+      "bom-ref": "pkg:npm/es-toolkit@1.46.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "es-toolkit",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/es-toolkit@1.46.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.46.1"
+    },
+    {
+      "bom-ref": "pkg:npm/eventemitter3@5.0.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "eventemitter3",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/eventemitter3@5.0.4",
+      "scope": "required",
+      "type": "library",
+      "version": "5.0.4"
+    },
+    {
+      "bom-ref": "pkg:npm/fflate@0.8.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "fflate",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/fflate@0.8.4",
+      "scope": "required",
+      "type": "library",
+      "version": "0.8.4"
+    },
+    {
+      "bom-ref": "pkg:npm/fzstd@0.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "fzstd",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/fzstd@0.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "0.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/get-nonce@1.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "get-nonce",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/get-nonce@1.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.1"
+    },
+    {
+      "bom-ref": "pkg:npm/hls.js@1.7.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "hls.js",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/hls.js@1.7.4",
+      "scope": "required",
+      "type": "library",
+      "version": "1.7.4"
+    },
+    {
+      "bom-ref": "pkg:npm/html-parse-stringify@3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "html-parse-stringify",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/html-parse-stringify@3.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.1"
+    },
+    {
+      "bom-ref": "pkg:npm/hyparquet@1.26.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "hyparquet",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/hyparquet@1.26.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.26.0"
+    },
+    {
+      "bom-ref": "pkg:npm/hyparquet-compressors@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "hyparquet-compressors",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/hyparquet-compressors@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/hysnappy@1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "hysnappy",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/hysnappy@1.0.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.0"
+    },
+    {
+      "bom-ref": "pkg:npm/i18next@26.7.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "i18next",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/i18next@26.7.2",
+      "scope": "required",
+      "type": "library",
+      "version": "26.7.2"
+    },
+    {
+      "bom-ref": "pkg:npm/i18next-browser-languagedetector@8.2.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "i18next-browser-languagedetector",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/i18next-browser-languagedetector@8.2.1",
+      "scope": "required",
+      "type": "library",
+      "version": "8.2.1"
+    },
+    {
+      "bom-ref": "pkg:npm/immer@10.2.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "immer",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/immer@10.2.0",
+      "scope": "required",
+      "type": "library",
+      "version": "10.2.0"
+    },
+    {
+      "bom-ref": "pkg:npm/immer@11.1.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "immer",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/immer@11.1.8",
+      "scope": "required",
+      "type": "library",
+      "version": "11.1.8"
+    },
+    {
+      "bom-ref": "pkg:npm/input-otp@1.4.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "input-otp",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/input-otp@1.4.2",
+      "scope": "required",
+      "type": "library",
+      "version": "1.4.2"
+    },
+    {
+      "bom-ref": "pkg:npm/internmap@2.0.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "internmap",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/internmap@2.0.3",
+      "scope": "required",
+      "type": "library",
+      "version": "2.0.3"
+    },
+    {
+      "bom-ref": "pkg:npm/nanoid@3.3.20",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "nanoid",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/nanoid@3.3.20",
+      "scope": "required",
+      "type": "library",
+      "version": "3.3.20"
+    },
+    {
+      "bom-ref": "pkg:npm/next@16.4.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "next",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/next@16.4.6",
+      "scope": "required",
+      "type": "library",
+      "version": "16.4.6"
+    },
+    {
+      "bom-ref": "pkg:npm/next-themes@0.4.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "next-themes",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/next-themes@0.4.6",
+      "scope": "required",
+      "type": "library",
+      "version": "0.4.6"
+    },
+    {
+      "bom-ref": "pkg:npm/node-forge@1.4.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "(BSD-3-Clause OR GPL-2.0)"
+          }
+        }
+      ],
+      "name": "node-forge",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/node-forge@1.4.4",
+      "scope": "required",
+      "type": "library",
+      "version": "1.4.4"
+    },
+    {
+      "bom-ref": "pkg:npm/pako@1.0.11",
+      "licenses": [
+        {
+          "license": {
+            "name": "(MIT AND Zlib)"
+          }
+        }
+      ],
+      "name": "pako",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/pako@1.0.11",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.11"
+    },
+    {
+      "bom-ref": "pkg:npm/picocolors@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC"
+          }
+        }
+      ],
+      "name": "picocolors",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/picocolors@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/postcss@8.5.23",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "postcss",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/postcss@8.5.23",
+      "scope": "required",
+      "type": "library",
+      "version": "8.5.23"
+    },
+    {
+      "bom-ref": "pkg:npm/react@19.2.7",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/react@19.2.7",
+      "scope": "required",
+      "type": "library",
+      "version": "19.2.7"
+    },
+    {
+      "bom-ref": "pkg:npm/react-day-picker@10.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-day-picker",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/react-day-picker@10.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "10.0.1"
+    },
+    {
+      "bom-ref": "pkg:npm/react-dom@19.2.7",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-dom",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/react-dom@19.2.7",
+      "scope": "required",
+      "type": "library",
+      "version": "19.2.7"
+    },
+    {
+      "bom-ref": "pkg:npm/react-i18next@17.0.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-i18next",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/react-i18next@17.0.8",
+      "scope": "required",
+      "type": "library",
+      "version": "17.0.8"
+    },
+    {
+      "bom-ref": "pkg:npm/react-is@18.3.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-is",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/react-is@18.3.1",
+      "scope": "required",
+      "type": "library",
+      "version": "18.3.1"
+    },
+    {
+      "bom-ref": "pkg:npm/react-redux@9.2.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-redux",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/react-redux@9.2.0",
+      "scope": "required",
+      "type": "library",
+      "version": "9.2.0"
+    },
+    {
+      "bom-ref": "pkg:npm/react-remove-scroll@2.7.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-remove-scroll",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/react-remove-scroll@2.7.2",
+      "scope": "required",
+      "type": "library",
+      "version": "2.7.2"
+    },
+    {
+      "bom-ref": "pkg:npm/react-remove-scroll-bar@2.3.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-remove-scroll-bar",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/react-remove-scroll-bar@2.3.8",
+      "scope": "required",
+      "type": "library",
+      "version": "2.3.8"
+    },
+    {
+      "bom-ref": "pkg:npm/react-resizable-panels@4.5.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-resizable-panels",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/react-resizable-panels@4.5.6",
+      "scope": "required",
+      "type": "library",
+      "version": "4.5.6"
+    },
+    {
+      "bom-ref": "pkg:npm/react-style-singleton@2.2.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "react-style-singleton",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/react-style-singleton@2.2.3",
+      "scope": "required",
+      "type": "library",
+      "version": "2.2.3"
+    },
+    {
+      "bom-ref": "pkg:npm/recharts@3.8.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "recharts",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/recharts@3.8.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.8.0"
+    },
+    {
+      "bom-ref": "pkg:npm/redux@5.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "redux",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/redux@5.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "5.0.1"
+    },
+    {
+      "bom-ref": "pkg:npm/redux-thunk@3.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "redux-thunk",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/redux-thunk@3.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/reselect@5.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "reselect",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/reselect@5.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "5.1.1"
+    },
+    {
+      "bom-ref": "pkg:npm/reselect@5.2.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "reselect",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/reselect@5.2.0",
+      "scope": "required",
+      "type": "library",
+      "version": "5.2.0"
+    },
+    {
+      "bom-ref": "pkg:npm/scheduler@0.27.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "scheduler",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/scheduler@0.27.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.27.0"
+    },
+    {
+      "bom-ref": "pkg:npm/sonner@2.0.7",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "sonner",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/sonner@2.0.7",
+      "scope": "required",
+      "type": "library",
+      "version": "2.0.7"
+    },
+    {
+      "bom-ref": "pkg:npm/source-map-js@1.3.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "source-map-js",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/source-map-js@1.3.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.3.0"
+    },
+    {
+      "bom-ref": "pkg:npm/styled-jsx@5.1.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "styled-jsx",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/styled-jsx@5.1.6",
+      "scope": "required",
+      "type": "library",
+      "version": "5.1.6"
+    },
+    {
+      "bom-ref": "pkg:npm/tailwind-merge@3.6.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "tailwind-merge",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/tailwind-merge@3.6.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.6.0"
+    },
+    {
+      "bom-ref": "pkg:npm/tiny-invariant@1.3.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "tiny-invariant",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/tiny-invariant@1.3.3",
+      "scope": "required",
+      "type": "library",
+      "version": "1.3.3"
+    },
+    {
+      "bom-ref": "pkg:npm/tslib@2.8.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "0BSD"
+          }
+        }
+      ],
+      "name": "tslib",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/tslib@2.8.1",
+      "scope": "required",
+      "type": "library",
+      "version": "2.8.1"
+    },
+    {
+      "bom-ref": "pkg:npm/tw-animate-css@1.4.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "tw-animate-css",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/tw-animate-css@1.4.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.4.0"
+    },
+    {
+      "bom-ref": "pkg:npm/ufo@1.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "ufo",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/ufo@1.6.4",
+      "scope": "required",
+      "type": "library",
+      "version": "1.6.4"
+    },
+    {
+      "bom-ref": "pkg:npm/use-callback-ref@1.3.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "use-callback-ref",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/use-callback-ref@1.3.3",
+      "scope": "required",
+      "type": "library",
+      "version": "1.3.3"
+    },
+    {
+      "bom-ref": "pkg:npm/use-sidecar@1.1.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "use-sidecar",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/use-sidecar@1.1.3",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.3"
+    },
+    {
+      "bom-ref": "pkg:npm/use-sync-external-store@1.6.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "use-sync-external-store",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/use-sync-external-store@1.6.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "pkg:npm/utif@3.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "utif",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/utif@3.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/vaul@1.1.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "vaul",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/vaul@1.1.2",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.2"
+    },
+    {
+      "bom-ref": "pkg:npm/victory-vendor@37.3.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT AND ISC"
+          }
+        }
+      ],
+      "name": "victory-vendor",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/victory-vendor@37.3.6",
+      "scope": "required",
+      "type": "library",
+      "version": "37.3.6"
+    },
+    {
+      "bom-ref": "pkg:npm/void-elements@3.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "void-elements",
+      "properties": [
+        {
+          "name": "openstor:direct",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/void-elements@3.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.1.0"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "name": "@openstor/console",
+      "type": "application",
+      "version": "0.1.0"
+    }
+  },
+  "specVersion": "1.5",
+  "version": 1
+}

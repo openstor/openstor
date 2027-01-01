@@ -175,7 +175,7 @@ const (
 func (s3 *Handler) setRedirectHandler(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s3.shouldProxy() || s3.guessIsRPCReq(r) ||
-			s3.guessIsHealthCheckReq(r) || s3.guessIsMetricsReq(r) || s3.isAdminReq(r) {
+			s3.guessIsHealthCheckReq(r) || s3.guessIsMetricsReq(r) {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -238,12 +238,6 @@ func (s3 *Handler) guessIsRPCReq(req *http.Request) bool {
 	return false
 }
 
-// Check to allow access to the reserved "bucket" `/openstor` for Admin
-// API requests.
-func (s3 *Handler) isAdminReq(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, adminPathPrefix)
-}
-
 // guessIsSTSReq identifies STS calls that bypass S3 bucket federation.
 func (s3 *Handler) guessIsSTSReq(req *http.Request) bool {
 	if req == nil {
@@ -261,7 +255,7 @@ func (s3 *Handler) setReservedBucketHandler(h http.Handler) http.Handler {
 		// For all other requests reject access to reserved buckets
 		bucketName, _ := s3.request2BucketObjectName(r)
 		if types.IsOpenStorReservedBucket(bucketName) || types.IsOpenStorMetaBucket(bucketName) {
-			if !s3.guessIsRPCReq(r) && !s3.guessIsHealthCheckReq(r) && !s3.guessIsMetricsReq(r) && !s3.isAdminReq(r) {
+			if !s3.guessIsRPCReq(r) && !s3.guessIsHealthCheckReq(r) && !s3.guessIsMetricsReq(r) {
 				s3.writeErrorResponse(r.Context(), w, s3.errorCodes().ToAPIErr(ErrAllAccessDisabled), r.URL)
 				return
 			}

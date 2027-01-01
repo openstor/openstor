@@ -28,6 +28,8 @@ type PeerHooks struct {
 	LoadPolicy           func(context.Context, types.ObjectLayer, string) error
 	LoadPolicyMapping    func(context.Context, types.ObjectLayer, string, bool) error
 	DeleteServiceAccount func(context.Context, string) error
+	InvalidateTemp       func(context.Context, string, string, uint64) error
+	InvalidateParent     func(context.Context, string, string, string, string, uint64) error
 	LoadServiceAccount   func(string) error
 	DeleteUser           func(string) error
 	LoadUser             func(context.Context, types.ObjectLayer, string, bool) error

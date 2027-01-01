@@ -21,6 +21,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +31,7 @@ import (
 )
 
 func TestUpdateClaimsExpiry(t *testing.T) {
+	future := time.Now().Add(10 * time.Hour).Unix()
 	testCases := []struct {
 		exp             interface{}
 		dsecs           string
@@ -38,17 +40,18 @@ func TestUpdateClaimsExpiry(t *testing.T) {
 		{"", "", true},
 		{"-1", "0", true},
 		{"-1", "900", true},
-		{"1574812326", "900", false},
-		{1574812326, "900", false},
-		{int64(1574812326), "900", false},
-		{int(1574812326), "900", false},
-		{uint(1574812326), "900", false},
-		{uint64(1574812326), "900", false},
-		{json.Number("1574812326"), "900", false},
-		{1574812326.000, "900", false},
+		{strconv.FormatInt(future, 10), "900", false},
+		{future, "900", false},
+		{int64(future), "900", false},
+		{int(future), "900", false},
+		{uint(future), "900", false},
+		{uint64(future), "900", false},
+		{json.Number(strconv.FormatInt(future, 10)), "900", false},
+		{float64(future), "900", false},
 		{time.Duration(3) * time.Minute, "900", false},
+		{future, "43201", true},
+		{future, "", false},
 	}
-
 	for _, testCase := range testCases {
 		testCase := testCase
 		t.Run("", func(t *testing.T) {
@@ -227,7 +230,7 @@ func TestDefaultExpiryDuration(t *testing.T) {
 			expectErr: true,
 		},
 		{
-			reqURL:    "http://localhost:8443/?DurationSeconds=604801",
+			reqURL:    "http://localhost:8443/?DurationSeconds=43201",
 			expectErr: true,
 		},
 		{

@@ -144,6 +144,8 @@ func (rt *App) registerPeerRESTHandlersFiber(app *fiber.App) {
 	rt.registerInternalPOST(app, base+xl.PeerRESTMethodLoadPolicyMapping, rt.internalAll(server.LoadPolicyMappingHandler), rt.s3.QueryRules(xl.PeerRESTUserOrGroup))
 	rt.registerInternalPOST(app, base+xl.PeerRESTMethodDeleteUser, rt.internalAll(server.DeleteUserHandler), rt.s3.QueryRules(xl.PeerRESTUser))
 	rt.registerInternalPOST(app, base+xl.PeerRESTMethodDeleteServiceAccount, rt.internalAll(server.DeleteServiceAccountHandler), rt.s3.QueryRules(xl.PeerRESTUser))
+	rt.registerInternalPOST(app, base+xl.PeerRESTMethodInvalidateTemp, rt.internalAll(server.InvalidateTempHandler), rt.s3.QueryRules(xl.PeerRESTUser, xl.PeerRESTSessionGeneration, xl.PeerRESTRevision))
+	rt.registerInternalPOST(app, base+xl.PeerRESTMethodInvalidateParent, rt.internalAll(server.InvalidateParentHandler), rt.s3.QueryRules(xl.PeerRESTParentKind, xl.PeerRESTRevision))
 	rt.registerInternalPOST(app, base+xl.PeerRESTMethodLoadUser, rt.internalAll(server.LoadUserHandler), rt.s3.QueryRules(xl.PeerRESTUser, xl.PeerRESTUserTemp))
 	rt.registerInternalPOST(app, base+xl.PeerRESTMethodLoadServiceAccount, rt.internalAll(server.LoadServiceAccountHandler), rt.s3.QueryRules(xl.PeerRESTUser))
 	rt.registerInternalPOST(app, base+xl.PeerRESTMethodLoadGroup, rt.internalAll(server.LoadGroupHandler), rt.s3.QueryRules(xl.PeerRESTGroup))

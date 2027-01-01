@@ -1,90 +1,69 @@
-"""Keep publication manual, main-only and bound to the strict acceptance helper."""
-import json
-import os
+"""Keep server publication manual, main-only and bound to release-candidate.py."""
 from pathlib import Path
 import re
-import subprocess
-import sys
-import tempfile
-import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/publish-release.yml"
+PREPARE_WORKFLOW = ROOT / ".github/workflows/prepare-release.yml"
 
 
 def dispatch_checkout_errors(text):
-    matches = list(re.finditer(r'(?m)^      - uses: actions/checkout@[^\n]+\n', text))
+    matches = list(re.finditer(r"(?m)^      - uses: actions/checkout@[^\n]+\n", text))
     if len(matches) != 1:
-        return ['publication must have one exact dispatch checkout']
+        return ["publication must have one exact dispatch checkout"]
     rest = text[matches[0].end():]
-    block = re.split(r'(?m)^      - ', rest, maxsplit=1)[0]
-    refs = re.findall(r'(?m)^          ref: ([^\n]+)$', block)
-    if refs != ['${{ github.sha }}'] or re.search(r'(?m)^          repository:', block):
-        return ['publication helper must come from the exact dispatched main commit']
+    block = re.split(r"(?m)^      - ", rest, maxsplit=1)[0]
+    refs = re.findall(r"(?m)^          ref: ([^\n]+)$", block)
+    if refs != ["${{ github.sha }}"] or re.search(r"(?m)^          repository:", block):
+        return ["publication helper must come from the exact dispatched main commit"]
     return []
 
 
 class PublishWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.text = WORKFLOW.read_text()
+        self.text = WORKFLOW.read_text(encoding="utf-8")
 
     def test_only_manual_main_dispatch_can_publish(self):
-        self.assertIn("  workflow_dispatch:", self.text)
+        self.assertIn("  workflow_dispatch:\n", self.text)
         for event in ("push", "pull_request", "workflow_call", "workflow_run"):
             self.assertNotRegex(self.text, rf"(?m)^  {event}:")
         self.assertIn("    if: github.ref == 'refs/heads/main'", self.text)
         self.assertEqual(dispatch_checkout_errors(self.text), [])
-        for name in ("tag", "acceptance_run_id", "attestation_sha256"):
-            field = re.search(rf"(?ms)^      {name}:\n(.*?)(?=^      \w+:|\npermissions:)", self.text)
-            self.assertIsNotNone(field)
-            self.assertIn("        required: true", field[1])
+        field = re.search(r"(?ms)^      tag:\n(.*?)(?=^      \w+:|\npermissions:)", self.text)
+        self.assertIsNotNone(field)
+        self.assertIn("        required: true", field[1])
 
     def test_publication_rejects_moving_or_tag_controlled_checkout_refs(self):
-        for ref in ('main', '${{ github.ref }}', '${{ inputs.tag }}', 'a' * 40):
+        for ref in ("main", "${{ github.ref }}", "${{ inputs.tag }}", "a" * 40):
             with self.subTest(ref=ref):
-                changed = self.text.replace('ref: ${{ github.sha }}', 'ref: ' + ref)
+                changed = self.text.replace("ref: ${{ github.sha }}", "ref: " + ref)
                 self.assertTrue(dispatch_checkout_errors(changed))
 
     def test_publication_rejects_replacing_its_source_with_another_checkout(self):
-        second = self.text + '\n      - uses: actions/checkout@v7.0.1\n        with:\n          ref: main\n'
+        second = self.text + "\n      - uses: actions/checkout@v7.0.1\n        with:\n          ref: main\n"
         self.assertTrue(dispatch_checkout_errors(second))
-        other = self.text.replace('          ref: ${{ github.sha }}',
-                                  '          repository: untrusted/other\n          ref: ${{ github.sha }}')
+        other = self.text.replace("          ref: ${{ github.sha }}",
+                                  "          repository: untrusted/other\n          ref: ${{ github.sha }}")
         self.assertTrue(dispatch_checkout_errors(other))
 
     def test_publication_has_no_build_upload_or_latest_side_effects(self):
         for mutation in ("go build", "docker/build-push-action", "release upload", "release create",
-                         "release edit", "--latest", "promote_latest", "promote-release.yml"):
+                         "release edit", "--latest", "promote_latest", "promote-release.yml",
+                         "release-stage.py"):
             self.assertNotIn(mutation, self.text)
-        self.assertIn("  actions: read", self.text)
-        self.assertIn("  contents: write", self.text)
+        self.assertIn("  contents: write\n", self.text)
+        self.assertIn("  packages: read\n", self.text)
         self.assertNotIn("packages: write", self.text)
         self.assertIn("          GH_TOKEN: ${{ github.token }}", self.text)
-        self.assertIn("          RELEASE_ACCEPTANCE_TOKEN: ${{ secrets.RELEASE_ACCEPTANCE_TOKEN }}", self.text)
+        self.assertIn('python3 buildscripts/release-candidate.py "$RELEASE_TAG" \\', self.text)
 
-    def test_exact_helper_inputs_are_quoted_and_failure_propagates(self):
-        block = re.search(r"(?m)^        run: \|\n((?:^          .*\n|^\n)+)", self.text)[1]
-        script = textwrap.dedent(block)
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            fake = directory / "python3"
-            fake.write_text("#!" + sys.executable + "\nimport json,os,sys\n"
-                            "open(os.environ['CALLS'],'w').write(json.dumps(sys.argv[1:]))\n"
-                            "sys.exit(int(os.environ['EXIT']))\n")
-            fake.chmod(0o755)
-            env = dict(os.environ, PATH=str(directory) + os.pathsep + os.environ["PATH"],
-                       CALLS=str(directory / "calls"), GITHUB_REPOSITORY="openstor/openstor",
-                       RELEASE_TAG="tag with spaces;$(false)", ACCEPTANCE_RUN_ID="12345",
-                       ATTESTATION_SHA256="a" * 64)
-            for code in (0, 9):
-                result = subprocess.run(["bash", "-e", "-c", script], env=dict(env, EXIT=str(code)),
-                                        capture_output=True, text=True, timeout=10)
-                self.assertEqual(result.returncode, code)
-                self.assertEqual(json.loads((directory / "calls").read_text()),
-                                 ["buildscripts/release-stage.py", "publish", "--repository", "openstor/openstor",
-                                  "--tag", env["RELEASE_TAG"], "--acceptance-run-id", "12345",
-                                  "--attestation-sha256", "a" * 64])
+    def test_prepare_release_verifies_remote_and_embedded_console_before_tagging(self):
+        text = PREPARE_WORKFLOW.read_text(encoding="utf-8")
+        verify = text.index("fetch-console-asset.py --check --verify-extracted")
+        tag = text.index("prepare-release-tag.py")
+        self.assertLess(verify, tag)
+        self.assertIn('test "$GITHUB_REF" = refs/heads/main', text)
 
 
 if __name__ == "__main__":

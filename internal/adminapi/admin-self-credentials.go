@@ -36,7 +36,20 @@ func (a *Handler) selfCredentialsKind(cred auth.Credentials, owner bool) string 
 	case cred.IsServiceAccount():
 		return "service"
 	case cred.IsTemp():
-		return "sts"
+		if id, ok := a.proto.IAM.TempIdentity(cred.AccessKey); ok {
+			switch id.ParentKind {
+			case iam.ParentKindRoot:
+				return "root"
+			case iam.ParentKindOIDC:
+				return "oidc"
+			case iam.ParentKindIAM:
+				// Native IAM temporary credentials are persisted in sessionStorage.
+				return "iam"
+			}
+		}
+		// Fail closed: unclassified temporary credentials must not become
+		// recoverable sessionStorage sessions.
+		return "root"
 	default:
 		return "iam"
 	}
@@ -76,7 +89,7 @@ func (a *Handler) SelfCredentials(w http.ResponseWriter, r *http.Request) {
 		status = "disabled"
 	}
 	args := a.selfSecretArgs(r, cred, claims)
-	allowed := kind == "iam" && status == "enabled" && a.selfCredentialsRotationSupported() && a.proto.IAM.IsAllowed(args)
+	allowed := kind == "iam" && !cred.IsTemp() && !cred.IsServiceAccount() && status == "enabled" && a.selfCredentialsRotationSupported() && a.proto.IAM.IsAllowed(args)
 	if r.Method == http.MethodGet {
 		data, _ := json.Marshal(selfCredentialsInfo{Kind: kind, Status: status, CanRotateSecret: allowed})
 		a.proto.WriteSuccessResponseJSON(w, data)
@@ -136,13 +149,13 @@ func (a *Handler) SelfCredentials(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	// Persistence has committed. A peer reload failure is an uncertain global
-	// outcome, rather than an invitation to retry with the old secret.
-	for _, peer := range a.Peer.LoadUserWithContext(ctx, cred.AccessKey, false) {
-		if peer.Err != nil {
-			a.proto.WriteErrorResponseJSON(ctx, w, s3api.APIError{Code: "CredentialPropagationIncomplete", Description: "The credential was saved, but a peer reload could not be confirmed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
-			return
-		}
+	// Persistence has committed. Propagate both user reload and parent epoch
+	// invalidation (so peer caches drop sessions minted under the old secret).
+	// A peer failure is an uncertain global outcome, not a silent success.
+	if err := a.notifyIAMParentGenerationChanged(ctx, cred.AccessKey); err != nil {
+		a.proto.Logger.LogIf(ctx, err)
+		a.proto.WriteErrorResponseJSON(ctx, w, s3api.APIError{Code: "CredentialPropagationIncomplete", Description: "The credential was saved, but a peer reload could not be confirmed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
+		return
 	}
 	a.proto.WriteSuccessNoContent(w)
 }

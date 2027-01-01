@@ -47,7 +47,10 @@ class EntrypointHelpTests(unittest.TestCase):
             ("server", "--address", ":9000"),
             ("--quiet", "server"),
             ("server", "--address=:9000", "help"),
-            ("server", "--admin-certs-dir", "/certs", "help"),
+            ("server", "--console-certs-dir", "/certs", "help"),
+            ("server", "--console-address", ":9001"),
+            ("server", "--console-address=:9001", "help"),
+            ("server", "--console-address", "help"),
             ("server", "--certs-dir", "help"),
         ):
             with self.subTest(args=args):
@@ -71,6 +74,8 @@ class EntrypointHelpTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assert_gated(("server", "--certs-dir", value, "/data"))
                 self.assert_gated(("--certs-dir", value, "server", "/data"))
+                self.assert_gated(("server", "--console-address", value, "/data"))
+                self.assert_gated(("server", "--console-certs-dir", value, "/data"))
 
     def test_data_paths_do_not_bypass_startup(self):
         for args in (

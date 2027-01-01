@@ -43,8 +43,8 @@ func testIAMField[T any](sys *iam.Sys, name string) *T {
 	return (*T)(unsafe.Pointer(v.UnsafeAddr()))
 }
 
-func testIAMUsers(sys *iam.Sys) map[string]auth.Credentials {
-	return *testIAMField[map[string]auth.Credentials](sys, "iamUsersMap")
+func testIAMUsers(sys *iam.Sys) map[string]iam.UserIdentity {
+	return *testIAMField[map[string]iam.UserIdentity](sys, "iamUsersMap")
 }
 func testIAMGroups(sys *iam.Sys) map[string]iam.GroupInfo {
 	return *testIAMField[map[string]iam.GroupInfo](sys, "iamGroupsMap")

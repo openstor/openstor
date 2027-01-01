@@ -123,6 +123,8 @@ type AdminPeer interface {
 	LoadGroup(group string) []NotificationPeerErr
 	DeleteUser(accessKey string) []NotificationPeerErr
 	DeleteServiceAccount(accessKey string) []NotificationPeerErr
+	InvalidateTempWithContext(ctx context.Context, accessKey, generation string, revision uint64) []NotificationPeerErr
+	InvalidateParentWithContext(ctx context.Context, parentKind, parentUser, providerID, parentEpoch string, revision uint64) []NotificationPeerErr
 	DeletePolicy(policyName string) []NotificationPeerErr
 	LoadPolicy(policyName string) []NotificationPeerErr
 	LoadPolicyMapping(userOrGroup string, isGroup bool) []NotificationPeerErr

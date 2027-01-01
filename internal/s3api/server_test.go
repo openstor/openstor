@@ -32,7 +32,6 @@ import (
 	"time"
 
 	humanize "github.com/dustin/go-humanize"
-	"github.com/openstor/openstor-sdk/v8/pkg/set"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	"github.com/openstor/openstor/pkg/bucket/policy"
@@ -191,57 +190,24 @@ func (s *TestSuiteCommon) TestBucketSQSNotificationWebHook(c *check) {
 }
 
 func (s *TestSuiteCommon) TestCors(c *check) {
-	expectedMap := http.Header{}
-	expectedMap.Set("Access-Control-Allow-Credentials", "true")
-	expectedMap.Set("Access-Control-Allow-Origin", "http://foobar.com")
-	expectedMap["Access-Control-Expose-Headers"] = []string{
-		"Date",
-		"ETag",
-		"Server",
-		"Connection",
-		"Accept-Ranges",
-		"Content-Range",
-		"Content-Encoding",
-		"Content-Length",
-		"Content-Type",
-		"Content-Disposition",
-		"Last-Modified",
-		"Content-Language",
-		"Cache-Control",
-		"Retry-After",
-		"X-Amz-Bucket-Region",
-		"Expires",
-		"If-Match",
-		"If-None-Match",
-		conditionalWritesHeader,
-		conditionalMatchWritesHeader,
-		conditionalCopyWritesHeader,
-		conditionalDeleteHeader,
-		"X-Amz*",
-		"x-amz*",
-		"*",
-	}
-	expectedMap["Vary"] = []string{"Access-Control-Request-Method", "Access-Control-Request-Headers", "Origin"}
-
+	// Cross-origin requests are enabled only for the exact configured Console
+	// origin. This server has no Console origin configured, so preflights must
+	// fail closed without emitting any CORS headers.
 	req, _ := http.NewRequest(http.MethodOptions, s.endPoint, nil)
 	req.Header.Set("Origin", "http://foobar.com")
 	res, err := s.client.Do(req)
 	if err != nil {
 		c.Fatal(err)
 	}
-
-	for k := range expectedMap {
-		if v, ok := res.Header[k]; !ok {
-			c.Errorf("Expected key %s missing from %v", k, res.Header)
-		} else {
-			expectedSet := set.CreateStringSet(expectedMap[k]...)
-			gotSet := set.CreateStringSet(strings.Split(v[0], ", ")...)
-			if !expectedSet.Equals(gotSet) {
-				c.Errorf("Expected value %v, got %v", strings.Join(expectedMap[k], ", "), v)
-			}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		c.Fatalf("unexpected preflight status %d", res.StatusCode)
+	}
+	for _, name := range []string{"Access-Control-Allow-Origin", "Access-Control-Allow-Credentials", "Access-Control-Expose-Headers"} {
+		if value := res.Header.Get(name); value != "" {
+			c.Fatalf("unexpected CORS header %s=%q", name, value)
 		}
 	}
-
 }
 
 func (s *TestSuiteCommon) TestObjectDir(c *check) {

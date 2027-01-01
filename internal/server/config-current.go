@@ -233,7 +233,9 @@ func (rt *App) lookupConfigs(s config.Config, setDriveCounts []int) {
 	}
 	rt.openIDValidators = getOpenIDValidators(rt.openIDConfig)
 	if rt.iam != nil {
-		rt.iam.SetOIDCConfig(rt.openIDConfig)
+		if err := rt.iam.SetOIDCConfig(rt.openIDConfig); err != nil {
+			rt.logger.LogIf(ctx, fmt.Errorf("Unable to persist OIDC provider configuration: %w", err))
+		}
 	}
 
 	loggerCfg, err := logger.LookupConfig(s)

@@ -123,6 +123,7 @@ type Config struct {
 	Version             string
 	ReleaseTag          string
 	CommitID            string
+	ConsoleOrigin       string
 	REST                RESTConfig
 }
 

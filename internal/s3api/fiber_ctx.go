@@ -654,11 +654,6 @@ func (s3 *Handler) guessIsRPCReqFiber(c fiber.Ctx) bool {
 		strings.HasPrefix(c.Path(), openstorReservedBucketPath+types.SlashSeparator)
 }
 
-//nolint:unused
-func (s3 *Handler) isAdminReqFiber(c fiber.Ctx) bool {
-	return strings.HasPrefix(c.Path(), adminPathPrefix)
-}
-
 // fiberResponseWriter adapts fiber.Ctx to http.ResponseWriter for legacy helpers.
 type fiberResponseWriter struct {
 	s3h *Handler

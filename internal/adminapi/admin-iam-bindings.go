@@ -4,6 +4,7 @@ package adminapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -228,10 +229,31 @@ func (a *Handler) IAMUserSecret(w http.ResponseWriter, r *http.Request) {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
+	_ = a.notifyIAMParentGenerationChanged(ctx, target)
 	w.Header().Set("X-OpenStor-IAM-User-Secret", "v1")
 	a.proto.WriteSuccessNoContent(w)
 }
 
 func (a *Handler) newIAMMutationGuard(r *http.Request, credential auth.Credentials, action iampolicy.AdminAction) iam.MutationGuard {
 	return iam.NewMutationGuard(credential, authz.Args{AccountName: credential.AccessKey, Action: iampolicy.Action(action), ConditionValues: a.proto.GetConditionValues(r, "", credential.AccessKey, nil)})
+}
+
+// notifyIAMParentGenerationChanged propagates an updated parent secret/epoch to
+// peer caches and purges peer-cached temporary sessions from older epochs so a
+// rotated secret or status change takes effect cluster-wide without waiting for
+// the periodic IAM refresh.
+func (a *Handler) notifyIAMParentGenerationChanged(ctx context.Context, target string) error {
+	if a.Peer == nil || target == "" {
+		return nil
+	}
+	var errs []error
+	// InvalidateParent reloads the authoritative parent record (including new
+	// users) and purges stale-epoch children on each peer; a separate LoadUser
+	// fan-out is redundant and would cause false 503s when only it fails.
+	for _, perr := range a.Peer.InvalidateParentWithContext(ctx, string(iam.ParentKindIAM), target, "", "", a.proto.IAM.Revision()) {
+		if perr.Err != nil {
+			errs = append(errs, perr.Err)
+		}
+	}
+	return errors.Join(errs...)
 }

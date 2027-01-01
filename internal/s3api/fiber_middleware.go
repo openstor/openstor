@@ -143,7 +143,7 @@ func (s3 *Handler) setReservedBucketHandlerFiber(c fiber.Ctx) error {
 	}
 	bucketName, _ := s3.request2BucketObjectName(r)
 	if types.IsOpenStorReservedBucket(bucketName) || types.IsOpenStorMetaBucket(bucketName) {
-		if !s3.guessIsRPCReq(r) && !s3.guessIsHealthCheckReq(r) && !s3.guessIsMetricsReq(r) && !s3.isAdminReq(r) {
+		if !s3.guessIsRPCReq(r) && !s3.guessIsHealthCheckReq(r) && !s3.guessIsMetricsReq(r) {
 			s3.writeErrorResponseFiber(c.Context(), c, s3.errorCodes().ToAPIErr(ErrAllAccessDisabled))
 			return nil
 		}
@@ -278,7 +278,7 @@ func (s3 *Handler) setRedirectHandlerFiber(c fiber.Ctx) error {
 		return err
 	}
 	if !s3.shouldProxy() || s3.guessIsRPCReq(r) ||
-		s3.guessIsHealthCheckReq(r) || s3.guessIsMetricsReq(r) || s3.isAdminReq(r) {
+		s3.guessIsHealthCheckReq(r) || s3.guessIsMetricsReq(r) {
 		return c.Next()
 	}
 	// If this server is still initializing, proxy the request to any other

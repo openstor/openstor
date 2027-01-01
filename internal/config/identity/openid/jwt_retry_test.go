@@ -67,14 +67,18 @@ func TestJWTValidateAlgorithmsAfterJWKSRefresh(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.method.Alg(), func(t *testing.T) {
 			cfg := Config{
-				publicKeys:  make(map[string]crypto.PublicKey),
-				mutex:       &sync.Mutex{},
-				closeRespFn: func(body io.ReadCloser) { body.Close() },
+				publicKeys:   make(map[string]crypto.PublicKey),
+				mutex:        &sync.Mutex{},
+				closeRespFn:  func(body io.ReadCloser) { body.Close() },
+				ClientID:     "test-client",
+				DiscoveryDoc: DiscoveryDoc{Issuer: "https://issuer.example.test"},
 			}
 			cfg.JWKS.URL = jwksURL
 			validator := NewJWT(cfg)
 			token := jwtgo.NewWithClaims(test.method, jwtgo.MapClaims{
 				"sub": "test-user",
+				"iss": "https://issuer.example.test",
+				"aud": "test-client",
 				"exp": time.Now().Add(time.Hour).Unix(),
 			})
 			token.Header["kid"] = "rotated-key"

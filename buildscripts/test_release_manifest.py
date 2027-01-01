@@ -30,6 +30,16 @@ TESTED = {
              "version": "v1.0.0",
              "commit": "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f"},
 }
+CONSOLE = {
+    "version": "v0.1.52-openstor.4",
+    "sha256": "b" * 64,
+    "source_repository": "rustfs/console",
+    "source_tag": "v0.1.52",
+    "source_commit": "dea797f2e4e38a1295a9612aef96d7b9d3dacda7",
+    "console_repository": "openstor/console",
+    "console_tag": "v0.1.52-openstor.4",
+    "console_commit": "5ca742483863fcd11f806659152a427e410649fb",
+}
 
 
 def step_script(name):
@@ -49,14 +59,14 @@ def step_script(name):
 class ManifestTests(unittest.TestCase):
     def build(self, **kwargs):
         args = dict(tag=TAG, source_sha=SHA, repository="openstor/openstor",
-                    digest=DIGEST, tested_dependencies=TESTED)
+                    digest=DIGEST, tested_dependencies=TESTED, console_asset=CONSOLE)
         args.update(kwargs)
         return promotion.build_manifest(**args)
 
     def test_ghcr_only(self):
         self.assertEqual(self.build(), {
             "schema_version": 1, "tag": TAG, "source_sha": SHA,
-            "tested_dependencies": TESTED,
+            "tested_dependencies": TESTED, "console_asset": CONSOLE,
             "images": [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}],
         })
 
@@ -67,6 +77,12 @@ class ManifestTests(unittest.TestCase):
                       {"sdk": dict(TESTED["sdk"], commit="b" * 40), "kits": TESTED["kits"]}):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.build(tested_dependencies=value)
+
+    def test_console_evidence_is_required_and_validated(self):
+        for value in (None, {}, dict(CONSOLE, console_commit="bad"),
+                      dict(CONSOLE, console_repository="rustfs/console")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "console"):
+                self.build(console_asset=value)
 
     def test_repository_is_lowercase_ghcr_identity(self):
         manifest = self.build(repository="GitHub-Owner/OpenStor")
@@ -109,7 +125,7 @@ class ManifestTests(unittest.TestCase):
     def test_cli_writes_only_after_validation_and_preserves_schema(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "release-manifest.json"
-            output.write_text(json.dumps({"tested_dependencies": TESTED}))
+            output.write_text(json.dumps({"tested_dependencies": TESTED, "console_asset": CONSOLE}))
             command = [sys.executable, str(SCRIPT), TAG, "--write-manifest", str(output),
                        "--source-sha", SHA, "--repository", "openstor/openstor", "--digest"]
             result = subprocess.run(command + [DIGEST], capture_output=True, text=True, timeout=10)
@@ -134,6 +150,7 @@ class WorkflowManifestTests(unittest.TestCase):
         helpers = self.root / "buildscripts"
         helpers.mkdir()
         shutil.copyfile(SCRIPT, helpers / SCRIPT.name)
+        shutil.copyfile(ROOT / "buildscripts/release-candidate.py", helpers / "release-candidate.py")
         # The tag-selection step still runs its guard, but no registry is queried.
         (helpers / "check-new-image-tags.sh").write_text(
             '#!/bin/sh\nprintf "%s\\n" "$@" > "$MOCK_REFERENCES"\n'
@@ -146,11 +163,25 @@ class WorkflowManifestTests(unittest.TestCase):
             (dist / name).write_bytes(("offline release fixture: " + name + "\n").encode())
         (dist / "release-manifest.json").write_text(json.dumps({
             "schema_version": 1, "tag": TAG, "source_sha": SHA,
-            "tested_dependencies": TESTED, "images": [],
+            "tested_dependencies": TESTED, "console_asset": CONSOLE, "images": [],
         }))
+        for name in ("LICENSE", "NOTICE", "CREDITS"):
+            (dist / name).write_text(name + " fixture\n", encoding="utf-8")
+        (dist / ("openstor-" + TAG + "-sbom.spdx.json")).write_text(json.dumps({
+            "spdxVersion": "SPDX-2.3", "SPDXID": "SPDXRef-DOCUMENT", "packages": [], "files": [],
+        }), encoding="utf-8")
+        (dist / ("openstor-" + TAG + "-provenance.json")).write_text(json.dumps({
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": [{"name": names[0], "digest": {"sha256": "a" * 64}}],
+            "predicateType": "https://slsa.dev/provenance/v1", "predicate": {},
+        }), encoding="utf-8")
+        payload = set(names) | {
+            "release-manifest.json", "LICENSE", "NOTICE", "CREDITS",
+            "openstor-" + TAG + "-sbom.spdx.json", "openstor-" + TAG + "-provenance.json",
+        }
         (dist / ("openstor-" + TAG + "-checksums.txt")).write_text("".join(
             hashlib.sha256((dist / name).read_bytes()).hexdigest() + "  " + name + "\n"
-            for name in names
+            for name in sorted(payload)
         ))
         self.output = self.root / "outputs"
         self.env = dict(os.environ, GITHUB_REPOSITORY="openstor/openstor",
@@ -202,7 +233,9 @@ class WorkflowManifestTests(unittest.TestCase):
         ))
         expected = {"openstor-linux-amd64", "openstor-linux-arm64",
                     "openstor-darwin-arm64", "openstor-windows-amd64.exe",
-                    "release-manifest.json"}
+                    "release-manifest.json", "LICENSE", "NOTICE", "CREDITS",
+                    "openstor-" + TAG + "-sbom.spdx.json",
+                    "openstor-" + TAG + "-provenance.json"}
         self.assertEqual(set(entries), expected)
         for name, digest in entries.items():
             self.assertEqual(hashlib.sha256((dist / name).read_bytes()).hexdigest(), digest)

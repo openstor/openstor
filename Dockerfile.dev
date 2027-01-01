@@ -14,7 +14,7 @@ RUN microdnf clean all && \
     chmod +x /usr/bin/openstor  && \
     chmod +x /usr/bin/docker-entrypoint.sh
 
-EXPOSE 9000
+EXPOSE 9000 9001
 
 ENTRYPOINT ["/usr/bin/docker-entrypoint.sh"]
 

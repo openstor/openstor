@@ -1,0 +1,32 @@
+{
+  "basePath": "/openstor/console",
+  "build": {
+    "basePath": "/openstor/console",
+    "builtAt": "2027-01-01T01:30:33Z",
+    "commit": "e814d65a2f37096435ed55a865fcff3b21135fd4",
+    "node": "v22.24.0",
+    "version": "RELEASE.2027-01-01T01-28-43Z"
+  },
+  "license": "Apache-2.0",
+  "modifications": [
+    "Rebranded UI, assets and runtime paths to OpenStor.",
+    "Adapted retained management flows to OpenStor Admin v3 and S3/STS APIs.",
+    "Added /openstor/console/runtime-config.json bootstrap and explicit endpoint validation.",
+    "Replaced persistent credential storage with root memory-only and IAM/OIDC sessionStorage sessions.",
+    "Removed unsupported Admin V4/V5 and RustFS-only product surfaces.",
+    "Added static asset packaging with licenses, npm notices, SBOM, checksum and provenance."
+  ],
+  "name": "openstor-console",
+  "schemaVersion": 1,
+  "source": {
+    "commit": "e814d65a2f37096435ed55a865fcff3b21135fd4",
+    "repository": "https://github.com/openstor/console",
+    "tag": "RELEASE.2027-01-01T01-28-43Z"
+  },
+  "tag": "RELEASE.2027-01-01T01-28-43Z",
+  "upstream": {
+    "commit": "dea797f2e4e38a1295a9612aef96d7b9d3dacda7",
+    "repository": "https://github.com/rustfs/console",
+    "tag": "v0.1.52"
+  }
+}

@@ -94,6 +94,7 @@ const (
 	ErrSTSMalformedPolicyDocument
 	ErrSTSNotInitialized
 	ErrSTSInternalError
+	ErrSTSLimitExceeded
 )
 
 type stsErrorCodeMap map[STSErrorCode]STSError
@@ -153,5 +154,10 @@ var stsErrCodes = stsErrorCodeMap{
 		Code:           "InternalError",
 		Description:    "We encountered an internal error generating credentials, please try again.",
 		HTTPStatusCode: http.StatusInternalServerError,
+	},
+	ErrSTSLimitExceeded: {
+		Code:           "LimitExceeded",
+		Description:    "The maximum number of active temporary sessions for this parent has been reached; retry after an existing session expires or is revoked.",
+		HTTPStatusCode: http.StatusTooManyRequests,
 	},
 }

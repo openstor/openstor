@@ -59,16 +59,16 @@ func (rt *App) setHTTPServer(h *xhttp.Server) {
 	rt.objectLayerMu.Unlock()
 }
 
-func (rt *App) setConsoleHTTPServer(h *xhttp.Server) {
+func (rt *App) setManagementHTTPServer(h *managementHTTPServer) {
 	rt.objectLayerMu.Lock()
-	rt.adminHTTPServer = h
+	rt.managementServer = h
 	rt.objectLayerMu.Unlock()
 }
 
-func (rt *App) newConsoleHTTPServerFn() *xhttp.Server {
+func (rt *App) newManagementHTTPServerFn() *managementHTTPServer {
 	rt.objectLayerMu.RLock()
 	defer rt.objectLayerMu.RUnlock()
-	return rt.adminHTTPServer
+	return rt.managementServer
 }
 
 func (rt *App) shutdownAllHTTPServers() error {
@@ -78,8 +78,8 @@ func (rt *App) shutdownAllHTTPServers() error {
 			errs = append(errs, err)
 		}
 	}
-	if s := rt.newConsoleHTTPServerFn(); s != nil {
-		if err := s.Shutdown(); err != nil {
+	if s := rt.newManagementHTTPServerFn(); s != nil {
+		if err := s.Shutdown(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errs = append(errs, err)
 		}
 	}

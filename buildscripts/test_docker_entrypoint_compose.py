@@ -18,8 +18,15 @@ class SecureComposeCommandTests(unittest.TestCase):
         lexer.whitespace = ","
         lexer.whitespace_split = True
         args = [token.strip() for token in lexer]
-        self.assertEqual(args, ["server", "--admin-address", ":9001", "/data"],
+        self.assertEqual(args, ["server", "--console-address", ":9001", "/data"],
                          "the CLI stops parsing flags at the first storage endpoint")
+        text = profile.read_text()
+        for needle in (
+            "OPENSTOR_CONSOLE_PUBLIC_URL: ${OPENSTOR_CONSOLE_PUBLIC_URL:-http://127.0.0.1:9001}",
+            "OPENSTOR_CONSOLE_S3_PUBLIC_URL: ${OPENSTOR_CONSOLE_S3_PUBLIC_URL:-http://127.0.0.1:9000}",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
 
 
 if __name__ == "__main__":

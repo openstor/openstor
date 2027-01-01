@@ -34,12 +34,6 @@ var (
 			Type:        "duration",
 		},
 		config.HelpKV{
-			Key:         apiCorsAllowOrigin,
-			Description: `set comma separated list of origins allowed for CORS requests e.g. "https://example1.com,https://example2.com"`,
-			Optional:    true,
-			Type:        "csv",
-		},
-		config.HelpKV{
 			Key:         apiRemoteTransportDeadline,
 			Description: `set the deadline for API requests on remote transports while proxying between federated instances e.g. "2h"`,
 			Optional:    true,

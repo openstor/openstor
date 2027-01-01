@@ -27,6 +27,7 @@ import (
 	"github.com/openstor/openstor/pkg/ellipses"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	openstorgo "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 	"github.com/openstor/openstor/internal/storage/fs"
@@ -566,7 +567,15 @@ func configureServerHandlers(pools types.EndpointServerPools) (s3App, adminApp *
 	if err := ensureTestProtocolHandlersLocked(); err != nil {
 		return nil, nil, err
 	}
-	return testApp.configureServerHandlers(pools)
+	s3App, err = testApp.configureS3ServerHandler(pools)
+	if err != nil {
+		return nil, nil, err
+	}
+	if testApp.consoleAddr != "" {
+		adminApp = fiber.New()
+		adminApp.All("/", adaptor.HTTPHandler(testApp.serveManagement()))
+	}
+	return s3App, adminApp, nil
 }
 func newFiberApp() *fiber.App {
 	testProtocolMu.Lock()

@@ -1,5 +1,7 @@
 """Exercise release packaging through a fake compiler and a real clean Git tree."""
 import hashlib
+import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -7,14 +9,48 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+ASSET_SPEC = importlib.util.spec_from_file_location(
+    "release_build_console_asset", ROOT / "buildscripts/fetch-console-asset.py"
+)
+console_asset = importlib.util.module_from_spec(ASSET_SPEC)
+ASSET_SPEC.loader.exec_module(console_asset)
 SCRIPT = ROOT / "buildscripts/build-release.py"
 TAG = "RELEASE.2026-10-13T01-00-00Z"
 NAMES = {
     "openstor-linux-amd64", "openstor-linux-arm64",
     "openstor-darwin-arm64", "openstor-windows-amd64.exe",
 }
+SUPPORT_NAMES = {
+    "LICENSE", "NOTICE", "CREDITS",
+    "openstor-" + TAG + "-sbom.spdx.json",
+    "openstor-" + TAG + "-provenance.json",
+}
+CONSOLE_ENTRIES = {
+    "index.html": b"<html>release</html>",
+    "assets/app.js": b"console js",
+    "LICENSE": b"console license",
+    "NOTICE": b"console notice",
+    "CREDITS": b"console credits",
+    "provenance.json": b'{"schemaVersion": 1}',
+    "sbom.json": b'{"bomFormat": "CycloneDX"}',
+    "THIRD_PARTY_NOTICES.txt": b"notices",
+    "licenses/Archivo-OFL.txt": b"ofl",
+    "licenses/Geist-OFL.txt": b"ofl",
+    "licenses/Geist-Mono-OFL.txt": b"ofl",
+}
+
+
+def console_zip(entries=CONSOLE_ENTRIES):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
 STUB = r'''
 import json, os, pathlib, sys
 args = sys.argv[1:]
@@ -50,6 +86,27 @@ class ReleaseBuildTests(unittest.TestCase):
             "\tgithub.com/openstor/openstor-sdk/v8 v8.0.2-0.20261227005821-16355978ebdf\n)\n"
         )
         (self.source / "main.go").write_text("package main\nfunc main() {}\n")
+        for name in ("LICENSE", "NOTICE", "CREDITS"):
+            (self.source / name).write_text("release fixture " + name + "\n", encoding="utf-8")
+        (self.source / "buildscripts").mkdir()
+        archive_data = console_zip()
+        self.archive = self.root / "console.zip"
+        self.archive.write_bytes(archive_data)
+        self.console_pin = {
+            "schema_version": 1, "version": "v0.1.52-openstor.1",
+            "url": "https://github.com/openstor/console/releases/download/v0.1.52-openstor.1/openstor-console-v0.1.52-openstor.1.zip",
+            "sha256": hashlib.sha256(archive_data).hexdigest(),
+            "source_repository": "rustfs/console",
+            "source_tag": "v0.1.52", "source_commit": "d" * 40,
+            "console_repository": "openstor/console",
+            "console_tag": "v0.1.52-openstor.1", "console_commit": "c" * 40,
+            "archive_name": "openstor-console-v0.1.52-openstor.1.zip",
+        }
+        (self.source / "buildscripts/console-asset.json").write_text(json.dumps(self.console_pin))
+        console_asset.extract_archive(
+            archive_data, self.source / "internal/console/web/static",
+            self.source / "internal/console/web/asset_identity.go", self.console_pin,
+        )
         for args in (("init", "-q"), ("config", "user.email", "fixture@example.invalid"),
                      ("config", "user.name", "Release fixture"), ("add", "."),
                      ("-c", "commit.gpgsign=false", "commit", "-qm", "fixture")):
@@ -69,10 +126,13 @@ class ReleaseBuildTests(unittest.TestCase):
                         GOOS="windows", GOARCH="arm64", OPENSTOR_HOTFIX="unwanted",
                         OPENSTOR_BUILD_COMMIT="f" * 40)
 
-    def run_build(self, tag=TAG, output=None, **settings):
+    def run_build(self, tag=TAG, output=None, local_asset=True, **settings):
+        command = [sys.executable, str(SCRIPT), tag, "--output", str(output or self.output),
+                   "--source-dir", str(self.source)]
+        if local_asset:
+            command.extend(["--console-asset", str(self.archive)])
         return subprocess.run(
-            [sys.executable, str(SCRIPT), tag, "--output", str(output or self.output),
-             "--source-dir", str(self.source)],
+            command,
             env=dict(self.env, **settings), text=True, capture_output=True, timeout=20,
         )
 
@@ -83,10 +143,13 @@ class ReleaseBuildTests(unittest.TestCase):
         result = self.run_build()
         self.assertEqual(result.returncode, 0, result.stderr)
         checksum = f"openstor-{TAG}-checksums.txt"
-        self.assertEqual({p.name for p in self.output.iterdir()}, NAMES | {checksum, "release-manifest.json"})
+        self.assertEqual(
+            {p.name for p in self.output.iterdir()},
+            NAMES | SUPPORT_NAMES | {checksum, "release-manifest.json"},
+        )
         entries = dict((name, digest) for digest, name in
                        (line.split("  ") for line in (self.output / checksum).read_text().splitlines()))
-        self.assertEqual(set(entries), NAMES | {"release-manifest.json"})
+        self.assertEqual(set(entries), NAMES | SUPPORT_NAMES | {"release-manifest.json"})
         for name, digest in entries.items():
             self.assertEqual(hashlib.sha256((self.output / name).read_bytes()).hexdigest(), digest)
         manifest = json.loads((self.output / "release-manifest.json").read_text())
@@ -99,6 +162,16 @@ class ReleaseBuildTests(unittest.TestCase):
                 "kits": {"module": "github.com/openstor/openstor-kits",
                          "version": "v1.0.0",
                          "commit": "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f"},
+            },
+            "console_asset": {
+                "version": "v0.1.52-openstor.1",
+                "sha256": self.console_pin["sha256"],
+                "source_repository": "rustfs/console",
+                "source_tag": "v0.1.52",
+                "source_commit": "d" * 40,
+                "console_repository": "openstor/console",
+                "console_tag": "v0.1.52-openstor.1",
+                "console_commit": "c" * 40,
             },
             "images": [],
         })
@@ -121,6 +194,40 @@ class ReleaseBuildTests(unittest.TestCase):
             self.assertEqual(call["env"]["CGO_ENABLED"], "0")
             self.assertEqual(call["env"]["GO111MODULE"], "on")
         self.assertEqual(subprocess.check_output(["git", "status", "--porcelain"], cwd=self.source), b"")
+
+    def test_legal_sbom_and_provenance_describe_the_built_candidate(self):
+        result = self.run_build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("LICENSE", "NOTICE", "CREDITS"):
+            self.assertEqual((self.output / name).read_bytes(), (self.source / name).read_bytes())
+        sbom = json.loads((self.output / ("openstor-" + TAG + "-sbom.spdx.json")).read_text())
+        self.assertEqual(sbom["spdxVersion"], "SPDX-2.3")
+        self.assertEqual(sbom["name"], "openstor-" + TAG)
+        self.assertEqual({row["fileName"].removeprefix("./") for row in sbom["files"]}, NAMES)
+        for row in sbom["files"]:
+            name = row["fileName"].removeprefix("./")
+            checksum = next(item for item in row["checksums"] if item["algorithm"] == "SHA256")
+            self.assertEqual(checksum["checksumValue"], hashlib.sha256((self.output / name).read_bytes()).hexdigest())
+        packages = {row["name"]: row for row in sbom["packages"]}
+        self.assertEqual(
+            packages["openstor-console"]["externalRefs"][0]["referenceLocator"],
+            "git+https://github.com/openstor/console@" + "c" * 40,
+        )
+        provenance = json.loads((self.output / ("openstor-" + TAG + "-provenance.json")).read_text())
+        self.assertEqual(provenance["_type"], "https://in-toto.io/Statement/v1")
+        self.assertEqual(provenance["predicateType"], "https://slsa.dev/provenance/v1")
+        definition = provenance["predicate"]["buildDefinition"]
+        self.assertEqual(definition["externalParameters"]["tag"], TAG)
+        dependencies = definition["resolvedDependencies"]
+        self.assertEqual(dependencies[0]["digest"]["gitCommit"], self.sha)
+        self.assertEqual(dependencies[1]["uri"], self.console_pin["url"])
+        self.assertEqual(dependencies[1]["digest"]["sha256"], self.console_pin["sha256"])
+        subjects = {row["name"]: row["digest"]["sha256"] for row in provenance["subject"]}
+        for name in NAMES | SUPPORT_NAMES:
+            if name.endswith("-provenance.json"):
+                continue
+            self.assertEqual(subjects[name], hashlib.sha256((self.output / name).read_bytes()).hexdigest())
+        self.assertNotIn("release-manifest.json", subjects)
 
     def test_invalid_tag_is_rejected_before_compilation_or_output(self):
         result = self.run_build("RELEASE.invalid")
@@ -149,6 +256,44 @@ class ReleaseBuildTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls(), [])
         self.assertEqual(stale.read_bytes(), b"retained")
+
+    def commit_source_change(self):
+        subprocess.run(["git", "add", "."], cwd=self.source, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-qm", "console change"],
+                       cwd=self.source, check=True, capture_output=True)
+        self.sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.source, text=True).strip()
+
+    def test_stale_embedded_static_file_fails_before_compilation(self):
+        (self.source / "internal/console/web/static/index.html").write_bytes(b"stale")
+        self.commit_source_change()
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs from the pinned archive", result.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.output.exists())
+
+    def test_extra_embedded_static_file_fails_before_compilation(self):
+        (self.source / "internal/console/web/static/stale.js").write_bytes(b"stale")
+        self.commit_source_change()
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("inventory", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_stale_embedded_identity_fails_before_compilation(self):
+        (self.source / "internal/console/web/asset_identity.go").write_text("stale identity")
+        self.commit_source_change()
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("identity", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_mismatched_local_archive_fails_before_compilation(self):
+        self.archive.write_bytes(self.archive.read_bytes() + b"stale")
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SHA-256 mismatch", result.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_failed_compile_does_not_emit_a_complete_inventory(self):
         result = self.run_build(FAIL_TARGET="linux/arm64")

@@ -83,6 +83,8 @@ func (a *Handler) IAMRelationshipUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, iam.ErrRelationshipCommitted) {
+		// Partial mutation may have committed: converge peers with current generation.
+		_ = a.notifyIAMParentGenerationChanged(ctx, args.Target)
 		a.proto.WriteErrorResponseJSON(ctx, w, s3api.APIError{Code: "IAMPropagationIncomplete", Description: "The mutation may have committed but its acknowledgement could not be completed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
 		return
 	}
@@ -90,6 +92,7 @@ func (a *Handler) IAMRelationshipUsers(w http.ResponseWriter, r *http.Request) {
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
+	_ = a.notifyIAMParentGenerationChanged(ctx, args.Target)
 	w.Header().Set(iamRelationshipsCapability, "v1")
 	w.Header().Set(iamRelationshipsRevision, result.Impact.Revision)
 	data, _ = json.Marshal(result)

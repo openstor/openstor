@@ -22,8 +22,9 @@ import (
 	"github.com/openstor/openstor/internal/storage/types"
 )
 
-// configureServerHandler registers all routers and middleware on a Fiber app.
-func (rt *App) configureServerHandler(endpointServerPools types.EndpointServerPools) (*fiber.App, error) {
+// configureS3ServerHandler registers S3, STS, internode REST, health and
+// metrics routes on the S3 listener. Admin and Console are never mounted here.
+func (rt *App) configureS3ServerHandler(endpointServerPools types.EndpointServerPools) (*fiber.App, error) {
 	app := rt.s3.NewFiberApp()
 	rt.s3.InstallMiddleware(app)
 
@@ -31,37 +32,9 @@ func (rt *App) configureServerHandler(endpointServerPools types.EndpointServerPo
 		rt.registerDistErasureRoutersFiber(app, endpointServerPools)
 	}
 
-	rt.admin.RegisterAdminRouterFiber(app, true, true)
 	rt.admin.RegisterHealthCheckRouterFiber(app)
 	rt.admin.RegisterMetricsRouterFiber(app)
 	rt.s3.RegisterRoutes(app)
 
 	return app, nil
-}
-
-// configureServerHandlers builds two separate Fiber apps: one for S3 traffic
-// and one for the admin API. It is used when the operator opts
-// into a dedicated management listener via --admin-address. adminApp is nil
-// in single-port mode and the caller should fall back to configureServerHandler.
-func (rt *App) configureServerHandlers(endpointServerPools types.EndpointServerPools) (s3App, adminApp *fiber.App, err error) {
-	if rt.adminAddr == "" {
-		s3App, err = rt.configureServerHandler(endpointServerPools)
-		return s3App, nil, err
-	}
-
-	s3App = rt.s3.NewFiberApp()
-	rt.s3.InstallMiddleware(s3App)
-	if rt.isDistErasure {
-		rt.registerDistErasureRoutersFiber(s3App, endpointServerPools)
-	}
-	rt.admin.RegisterHealthCheckRouterFiber(s3App)
-	rt.admin.RegisterMetricsRouterFiber(s3App)
-	rt.s3.RegisterRoutes(s3App)
-
-	adminApp = rt.s3.NewFiberApp()
-	rt.s3.InstallMiddleware(adminApp)
-	rt.admin.RegisterAdminRouterFiber(adminApp, true, true)
-	rt.admin.RegisterHealthCheckRouterFiber(adminApp)
-
-	return s3App, adminApp, nil
 }

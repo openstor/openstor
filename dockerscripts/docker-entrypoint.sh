@@ -85,11 +85,11 @@ credential_check_required() (
                 [ -z "$command" ] && exit 1
                 exit 0
                 ;;
-            --config-dir|-C|--certs-dir|-S|--address|--admin-address|--admin-certs-dir)
+            --config-dir|-C|--certs-dir|-S|--address|--console-address|--console-certs-dir)
                 [ "$#" -ge 2 ] || exit 0
                 shift # consume the value, even if it is "help" or "--help"
                 ;;
-            --config-dir=*|--certs-dir=*|--address=*|--admin-address=*|--admin-certs-dir=*|--quiet|--anonymous|--json) ;;
+            --config-dir=*|--certs-dir=*|--address=*|--console-address=*|--console-certs-dir=*|--quiet|--anonymous|--json) ;;
             --)
                 shift
                 if [ -z "$command" ] && [ "$#" -gt 0 ]; then

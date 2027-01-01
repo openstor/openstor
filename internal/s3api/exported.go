@@ -96,6 +96,15 @@ func (s3 *Handler) GetConditionValues(r *http.Request, lc string, username strin
 
 func (s3 *Handler) URLVar(r *http.Request, key string) string { return s3.urlVar(r, key) }
 
+// TraceHTTPHandler applies the configured admin HTTP trace policy to a
+// native net/http handler.
+func (s3 *Handler) TraceHTTPHandler(h http.HandlerFunc, traceHeaders bool) http.HandlerFunc {
+	if traceHeaders {
+		return s3.httpTraceHdrs(h)
+	}
+	return s3.httpTraceAll(h)
+}
+
 func (s3 *Handler) URLVars(r *http.Request) map[string]string { return s3.urlVars(r) }
 
 func (s3 *Handler) SetURLVarsOnRequest(r *http.Request, vars map[string]string) *http.Request {
@@ -145,24 +154,6 @@ func (s3 *Handler) DispatchRulesFiber(c fiber.Ctx, rules []RouteRule) (bool, err
 		return true, h(c)
 	}
 	return false, nil
-}
-
-func (s3 *Handler) AdminRouteRule(method string, h func(http.ResponseWriter, *http.Request), traceHdrs bool, queries map[string]string) RouteRule {
-	return s3.adminRouteRule(method, h, traceHdrs, queries)
-}
-
-func (s3 *Handler) AdminStreamRouteRule(method string, h func(http.ResponseWriter, *http.Request), queries map[string]string) RouteRule {
-	return s3.adminStreamRouteRule(method, h, queries)
-}
-
-func (s3 *Handler) RegisterRouteGroup(app *fiber.App, routePath string, rules []RouteRule) {
-	app.All(routePath, func(c fiber.Ctx) error {
-		matched, err := s3.DispatchRulesFiber(c, rules)
-		if !matched {
-			return s3.MethodNotAllowedHandlerFiber("Admin")(c)
-		}
-		return err
-	})
 }
 
 func (s3 *Handler) SetCommonHeaders(w http.ResponseWriter) { s3.setCommonHeaders(w) }

@@ -22,8 +22,8 @@ Before adding, changing, or removing a feature, perform an explicit impact analy
 
 - `openstor/openstor`: S3 and Admin protocols, IAM/STS, storage and metadata formats, FS/Erasure/Server Pool behavior, replication/ILM, healing, notifications, local encryption, startup, and release assets.
 - `openstor/openstor-cli`: commands, help, data operations, Admin/IAM/Replication/ILM flows, capability discovery, and CLI release assets. The browser management UI is not part of this repository.
-- `openstor/dashboard`: the independent browser management service (`github.com/openstor/dashboard`) and UI, including JavaScript/HTML/CSS, UI APIs, i18n, permission and capability checks, native/OIDC HTTPS authentication, upload/download/rename/sharing flows, and browser acceptance tests. Dashboard depends only on the OpenStor SDK `/v8` plus transitive kits primitives and third-party modules; it never imports server or CLI modules and has no local CLI alias mode.
-- `openstor/openstor-sdk`: an internal library consumed only by OpenStor application repositories (`openstor`, `openstor-cli`, `dashboard`, and migrator E2E). It has public client APIs, request/response models, signing and streaming behavior, checksum and upload limits, replication metadata transport, examples, tests, and module version consumers. It has no independent release flow, release tags, release artifacts, release images, or release notes; CI on `main` is its quality gate. Applications pin it by Go commit pseudo-version in `go.mod`; the `/v8` module path remains and breaking changes follow Go module path rules.
+- `openstor/console`: the pure Next.js/React static Console frontend derived from RustFS Console v0.1.52, branded OpenStor and built as a pinned `openstor-console-<tag>.zip` static asset embedded into the OpenStor server binary. It has no Go backend, runtime service, service image, deployment controller, independent release train, generic S3 proxy, in-process dispatch or second session implementation. The active branch contains only frontend source, build configuration, frontend tests, static-asset release files and license/provenance files.
+- `openstor/openstor-sdk`: an internal library consumed only by OpenStor application repositories (`openstor`, `openstor-cli`, and migrator E2E). It has public client APIs, request/response models, signing and streaming behavior, checksum and upload limits, replication metadata transport, examples, tests, and module version consumers. It has no independent release flow, release tags, release artifacts, release images, or release notes; CI on `main` is its quality gate. Applications pin it by Go commit pseudo-version in `go.mod`; the `/v8` module path remains and breaking changes follow Go module path rules.
 - `openstor/openstor-kits`: an internal library with one root module containing checksum/crypto primitives, supported architectures, cgo/assembly behavior, and licenses. It has no independent release flow, release tags, release artifacts, release images, or release notes; CI on `main` is its quality gate. Applications pin it by Go commit pseudo-version in `go.mod`.
 - `openstor/migrator`: source and target metadata schemas, semantic conversion and validation, fail-closed handling of new fields, transaction/recovery behavior, and real-source E2E. Do not assume an unknown metadata key can be copied or ignored safely. It pins the SDK and kits libraries by Go commit pseudo-version and records the tested commits in its release manifest/evidence.
 - `openstor/website`: user guides, compatibility/limits documentation, deployment/migration guidance, navigation, examples, and generated documentation links.
@@ -41,7 +41,7 @@ OpenStor is a **greenfield** object storage project. It borrows code from OtterI
 
 - Standard `openstor server`, FS, Erasure, static-endpoint Distributed Erasure, and multiple Server Pools
 - Standard S3 API, AWS SigV4, versioning, Object Lock, basic lifecycle, and RestoreObject
-- Admin, native IAM, service accounts, OIDC, Dashboard, and browser UI
+- Admin, native IAM, service accounts, OIDC, and the embedded browser Console
 - Replication and ILM remote tier, including their legitimate shared remote-target abstractions
 - Persistent bucket notifications with Webhook as the only target type, plus the ephemeral `listen-notification` stream (including `BucketCreated:*`/`BucketRemoved:*`) as an OpenStor extension
 - Local master keys, SSE-S3, SSE-C, and local encryption
@@ -110,14 +110,16 @@ AWS/S3 standard names, SigV4, `X-Amz-*`, and standard `arn:aws:*` are protocol i
 - Preserve original copyright and attribution. Describe modifications through current implementation documentation and provenance, not invented authors or legal entities.
 - Do not abstract merely to remove duplication. Abstract only when the shared meaning is stable and at least two real consumers exist.
 
-## 7. Dashboard and UI
+## 7. Console and management listener
 
-Dashboard and its UI live in the independent `openstor/dashboard` repository and must use the same capability model as the server:
+The Console is a pure static frontend embedded in the OpenStor server; there is no separate browser service, image or deployment:
 
-- Removed features must not leave menus, buttons, forms, status text, hidden routes, or entries that fail only after a user selects them.
-- Keep policy/versioning/lifecycle settings, native/OIDC account and IAM flows, version history, and object/ZIP/sharing operations working. Replication and ILM management live in `openstor-cli` and Server Admin APIs; do not invent Dashboard pages for them during cleanup.
-- Capability discovery must describe FS, single-pool, multi-pool, and direct-backend behavior precisely. Never replace it with "allow everything".
-- Dashboard supports native IAM and OIDC over HTTPS only, with no CLI alias mode or shared CLI configuration-file contract. Update its UI APIs, i18n, help documentation, and browser acceptance tests in the same change as the backend.
+- The optional `--console-address` native `net/http` management listener serves `/openstor/admin/v3/*`, embedded Console assets under `/openstor/console/`, OIDC browser routes under `/openstor/console/api/oidc/*` and the public `GET /openstor/console/runtime-config.json` bootstrap. `--console-certs-dir` supplies its optional dedicated TLS keypair. Legacy admin listener flags, the Fiber Admin adapter and the single-port Admin fallback do not exist.
+- The S3 listener (`--address`) serves S3, STS, internode RPC, health and metrics only. It never serves Admin, Console static assets, runtime-config, OIDC routes, management CORS or crossdomain policy for the management listener.
+- Browser clients talk directly to real S3/STS and Admin APIs with short-lived STS credentials and SigV4. Root temporary credentials are memory-only; IAM/OIDC credentials use sessionStorage only. No SecretAccessKey or SessionToken is stored in localStorage/IndexedDB.
+- Keep policy/versioning/lifecycle settings, native/OIDC account and IAM flows, standard S3 Object Lock (retention and legal hold), version history, and object/ZIP/sharing operations working. Removed features must not leave menus, buttons, forms, status text, hidden routes or API calls behind. Replication, ILM and OpenStor event hold management live in `openstor-cli` and Server Admin/S3 APIs, not Console pages. Per-bucket CORS configuration is unimplemented on the server (compatibility GET returns `NoSuchCORSConfiguration`) and has no Console editor.
+- The Console uses `/openstor/admin/v3/*` and actual OpenStor capability responses. Native root/IAM/OIDC temporary credentials use the one versioned `UserIdentity` registry with `ParentKind`, `ParentEpoch`, `SessionGeneration` and `ProviderRevision`; revocation is exact and generation checked. OIDC includes Back-Channel Logout 1.0 with retained historical validation profiles.
+- The Console build is released only as a pinned `openstor-console-<tag>.zip` with version/URL/SHA-256, verified and embedded at build time. There is no floating latest, Dashboard image or triple-dashboard publishing gate.
 
 ## 8. Dependencies, licensing, and history
 
@@ -137,7 +139,7 @@ Dashboard and its UI live in the independent `openstor/dashboard` repository and
 
 Every change requires evidence proportional to its risk:
 
-- Unit tests, real S3/Admin/Dashboard integration, applicable race/cgo tests, and native platform checks
+- Unit tests, real S3/Admin/Console integration, applicable race/cgo tests, and native platform checks
 - FS, Erasure, static Server Pool, Webhook, Replication/ILM, RestoreObject, and local SSE regressions
 - Negative tests proving removed routes, commands, providers, configuration, and UI entries are absent or explicitly rejected
 - Release verification proving `go.mod` and `go.sum` pin both internal libraries and that release manifests/evidence record the tested SDK and kits commits

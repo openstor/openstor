@@ -15,23 +15,18 @@ import (
 
 func TestConditionalMatchCORS(t *testing.T) {
 	const origin = "https://conditional-client.example"
-	globalAPIConfig.mu.Lock()
-	previousOrigins := globalAPIConfig.corsAllowOrigins
-	globalAPIConfig.corsAllowOrigins = []string{origin}
-	globalAPIConfig.mu.Unlock()
 	objectLayer, distributed := newObjectLayerFn(), globalIsDistErasure
 	t.Cleanup(func() {
-		globalAPIConfig.mu.Lock()
-		globalAPIConfig.corsAllowOrigins = previousOrigins
-		globalAPIConfig.mu.Unlock()
 		setObjectLayer(objectLayer)
 		globalIsDistErasure = distributed
 	})
 	setObjectLayer(&fs.FSObjects{})
 	globalIsDistErasure = false
+	handler := rebuildTestHandler()
+	handler.Config.ConsoleOrigin = origin
 
-	app := newFiberApp()
-	app.Use(corsMiddlewareFiber())
+	app := handler.NewFiberApp()
+	app.Use(handler.corsMiddlewareFiber())
 	app.Get("/bucket/object", func(c fiber.Ctx) error {
 		writeSuccessResponseHeadersOnlyFiber(c)
 		return nil
@@ -47,8 +42,14 @@ func TestConditionalMatchCORS(t *testing.T) {
 	}
 	assertCredentials := func(header http.Header) {
 		t.Helper()
-		if header.Get("Access-Control-Allow-Origin") != origin || header.Get("Access-Control-Allow-Credentials") != "true" {
-			t.Errorf("credentialed CORS response missing exact origin or credentials: %v", header)
+		if header.Get("Access-Control-Allow-Origin") != origin {
+			t.Errorf("CORS response missing exact origin: %v", header)
+		}
+		if header.Get("Access-Control-Allow-Credentials") != "" {
+			t.Errorf("CORS response must not enable cookie credentials: %v", header)
+		}
+		if !strings.Contains(header.Get("Vary"), "Origin") {
+			t.Errorf("CORS response missing Vary: Origin: %v", header)
 		}
 	}
 	for _, method := range []string{http.MethodPut, http.MethodPost, http.MethodDelete} {

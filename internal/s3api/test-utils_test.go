@@ -545,17 +545,12 @@ func UnstartedTestServer(t TestErrHandler, instanceType string) TestServer {
 	testServer.AccessKey = credentials.AccessKey
 	testServer.SecretKey = credentials.SecretKey
 
-	httpHandler, err := configureServerHandler(testServer.Disks)
-	if err != nil {
-		t.Fatalf("Failed to configure one of the RPC services <ERROR> %s", err)
-	}
-
-	// Run TestServer.
-	testServer.Server = httptest.NewUnstartedServer(adaptor.FiberApp(httpHandler))
-
 	globalObjLayerMutex.Lock()
 	globalObjectAPI = objLayer
 	globalObjLayerMutex.Unlock()
+
+	// Run TestServer.
+	testServer.Server = httptest.NewUnstartedServer(http.NotFoundHandler())
 
 	// initialize peer rpc
 	host, port := mustSplitHostPort(testServer.Server.Listener.Addr().String())
@@ -563,7 +558,18 @@ func UnstartedTestServer(t TestErrHandler, instanceType string) TestServer {
 	globalOpenStorPort = port
 	globalOpenStorAddr = getEndpointsLocalAddr(testServer.Disks)
 
-	newAllSubsystems()
+	// Initialize bucket/notify/IAM subsystems before building the handler so the
+	// handler never captures nil subsystem references (regardless of which test
+	// runs first in the process).
+	if err := newAllSubsystems(); err != nil {
+		t.Fatalf("Failed to initialize subsystems <ERROR> %s", err)
+	}
+
+	httpHandler, err := configureServerHandler(testServer.Disks)
+	if err != nil {
+		t.Fatalf("Failed to configure one of the RPC services <ERROR> %s", err)
+	}
+	testServer.Server.Config.Handler = adaptor.FiberApp(httpHandler)
 
 	initAllSubsystems(ctx, objLayer)
 

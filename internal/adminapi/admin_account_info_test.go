@@ -26,6 +26,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
+	storagelock "github.com/openstor/openstor/internal/storage/lock"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	serverauth "github.com/openstor/openstor/pkg/auth"
@@ -45,6 +46,18 @@ func (o accountInfoTestObjectLayer) ListBuckets(context.Context) ([]types.Bucket
 
 func (o accountInfoTestObjectLayer) GetObjectNInfo(_ context.Context, bucket, object string, _ *types.HTTPRangeSpec, _ http.Header, _ types.LockType, _ types.ObjectOptions) (*types.GetObjectReader, error) {
 	return nil, types.ObjectNotFound{Bucket: bucket, Object: object}
+}
+
+func (o accountInfoTestObjectLayer) NewNSLock(bucket string, objects ...string) storagelock.RWLocker {
+	return storagelock.NewNSLockMap(false).NewNSLock(nil, bucket, objects...)
+}
+
+func (o accountInfoTestObjectLayer) PutObject(context.Context, string, string, *types.PutObjReader, types.ObjectOptions) (types.ObjectInfo, error) {
+	return types.ObjectInfo{}, nil
+}
+
+func (o accountInfoTestObjectLayer) DeleteObject(_ context.Context, bucket, object string, _ types.ObjectOptions) (types.ObjectInfo, error) {
+	return types.ObjectInfo{}, types.ObjectNotFound{Bucket: bucket, Object: object}
 }
 
 func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
@@ -95,9 +108,13 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 	testIAMPolicyDocs(serverState.iam)["consoleAdmin"] = scopedPolicy
 	regular := auth.Credentials{AccessKey: "account-info-user", SecretKey: "account-info-user-secret"}
 	parent := auth.Credentials{AccessKey: "account-info-parent", SecretKey: "account-info-parent-secret"}
-	testIAMUsers(serverState.iam)[regular.AccessKey] = regular
+	regularID := iam.NewUserIdentity(regular)
+	regularID.ParentEpoch = "account-info-user-epoch"
+	testIAMUsers(serverState.iam)[regular.AccessKey] = regularID
 	testIAMUserPolicy(serverState.iam)[regular.AccessKey] = iam.NewMappedPolicy("account-info-scoped")
-	testIAMUsers(serverState.iam)[parent.AccessKey] = parent
+	parentID := iam.NewUserIdentity(parent)
+	parentID.ParentEpoch = "account-info-parent-epoch"
+	testIAMUsers(serverState.iam)[parent.AccessKey] = parentID
 	testIAMUserPolicy(serverState.iam)[parent.AccessKey] = iam.NewMappedPolicy("account-info-parent")
 
 	request := func(t *testing.T, cred auth.Credentials, wantOwner bool) *httptest.ResponseRecorder {
@@ -212,9 +229,13 @@ func TestAccountInfoOwnerAndScopedPrincipals(t *testing.T) {
 			t.Fatal(err)
 		}
 		cred.ParentUser = parent.AccessKey
-		testIAMUsers(serverState.iam)[cred.AccessKey] = cred
-		if !service {
-			testIAMUserPolicy(serverState.iam)[cred.AccessKey] = iam.NewMappedPolicy("account-info-parent")
+		if service {
+			testIAMUsers(serverState.iam)[cred.AccessKey] = iam.NewUserIdentity(cred)
+		} else {
+			cred, err = serverState.iam.SetTempUserWithCredentials(cred.AccessKey, cred, "account-info-parent", iam.ParentProof{SecretKey: parent.SecretKey})
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		return cred
 	}

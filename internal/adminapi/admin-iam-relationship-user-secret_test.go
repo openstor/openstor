@@ -55,7 +55,7 @@ func TestConsoleIAMRelationshipUserSecretSignedHandler(t *testing.T) {
 	if response.Code != 200 || strings.Contains(response.Body.String(), "router-new-secret") {
 		t.Fatalf("encrypted signed rotation rejected/leaked: %d %s", response.Code, response.Body.String())
 	}
-	credential := testIAMUsers(serverState.iam)["secret-router-target"]
+	credential := testIAMUsers(serverState.iam)["secret-router-target"].Credentials
 	if credential.Status != auth.AccountOff || credential.SecretKey != "router-new-secret" {
 		t.Fatal("rotation changed disabled status")
 	}

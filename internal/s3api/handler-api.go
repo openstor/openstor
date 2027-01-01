@@ -34,7 +34,6 @@ type APIConfig struct {
 	clusterDeadline  time.Duration
 	listQuorum       int
 	extendListLife   time.Duration
-	corsAllowOrigins []string
 	// total drives per erasure set across pools.
 	totalDriveCount    int
 	replicationWorkers int
@@ -56,7 +55,6 @@ func (t *APIConfig) InitWithEndpoints(cfg api.Config, setDriveCounts []int, endp
 		endpointHosts = 1
 	}
 	t.clusterDeadline = cfg.ClusterDeadline
-	t.corsAllowOrigins = cfg.CorsAllowOrigin
 	for _, setDriveCount := range setDriveCounts {
 		t.totalDriveCount += setDriveCount
 	}
@@ -102,15 +100,6 @@ func (t *APIConfig) GetExtendListLife() time.Duration {
 	defer t.mu.RUnlock()
 
 	return t.extendListLife
-}
-
-func (t *APIConfig) GetCorsAllowOrigins() []string {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-
-	corsAllowOrigins := make([]string, len(t.corsAllowOrigins))
-	copy(corsAllowOrigins, t.corsAllowOrigins)
-	return corsAllowOrigins
 }
 
 func (t *APIConfig) GetClusterDeadline() time.Duration {

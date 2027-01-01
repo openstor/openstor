@@ -315,6 +315,20 @@ func (p adminPeerAdapter) LoadGroup(group string) []adminapi.NotificationPeerErr
 	return convertPeerErr(p.app.notify.LoadGroup(group))
 }
 
+func (p adminPeerAdapter) InvalidateTempWithContext(ctx context.Context, accessKey, generation string, revision uint64) []adminapi.NotificationPeerErr {
+	if p.app.notify == nil {
+		return nil
+	}
+	return convertPeerErr(p.app.notify.InvalidateTempWithContext(ctx, accessKey, generation, revision))
+}
+
+func (p adminPeerAdapter) InvalidateParentWithContext(ctx context.Context, parentKind, parentUser, providerID, parentEpoch string, revision uint64) []adminapi.NotificationPeerErr {
+	if p.app.notify == nil {
+		return nil
+	}
+	return convertPeerErr(p.app.notify.InvalidateParentWithContext(ctx, parentKind, parentUser, providerID, parentEpoch, revision))
+}
+
 func (p adminPeerAdapter) DeleteUser(accessKey string) []adminapi.NotificationPeerErr {
 	if p.app.notify == nil {
 		return nil

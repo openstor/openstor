@@ -1,9 +1,4 @@
-"""Pin publication/promotion lock scopes in the checked-in workflows, offline.
-
-These are configuration regressions, not an emulator of the Actions scheduler.
-They intentionally inspect the small literal concurrency mappings without adding
-an external YAML dependency to the existing hermetic release tests.
-"""
+"""Pin publication/promotion lock scopes in server-only release workflows, offline."""
 from pathlib import Path
 import re
 import unittest
@@ -43,7 +38,7 @@ class ReleaseSerializationTests(unittest.TestCase):
         self.publication = (WORKFLOWS / "publish-release.yml").read_text(encoding="utf-8")
         self.stage = job_block(self.release, "release")
 
-    def test_publication_and_promotion_share_one_literal_global_lock(self):
+    def test_publication_promotion_and_draft_staging_share_one_global_lock(self):
         publication = literal_concurrency(self.publication.split("\njobs:\n")[0], 0)
         promotion = literal_concurrency(self.promotion.split("\njobs:\n")[0], 0)
         self.assertEqual(publication["group"], GROUP)
@@ -60,26 +55,24 @@ class ReleaseSerializationTests(unittest.TestCase):
                 self.assertEqual(concurrency["cancel-in-progress"], "false")
                 self.assertEqual(concurrency["queue"], "max")
 
-    def test_tag_pushes_and_manual_builds_cannot_publish_or_promote(self):
-        self.assertEqual(literal_concurrency(self.stage, 4)["group"], GROUP)
+    def test_build_workflow_never_publishes_latest_or_promotes(self):
         self.assertIsNone(re.search(r"(?m)^    if:", self.stage))
-        self.assertNotIn("promote_latest", self.release)
         self.assertNotIn("--draft=false", self.release)
-        self.assertNotIn("uses: ./.github/workflows/promote-release.yml", self.release)
+        self.assertNotIn("--latest ", self.release)
+        self.assertIn("--latest=false", self.release)
+        self.assertNotIn("promote_latest", self.release)
+        self.assertNotIn("promote-release.yml", self.release)
+        self.assertNotIn("publish-release.yml", self.release)
         self.assertNotRegex(self.release, r"(?m)^  promote:")
 
-    def test_manual_workflows_do_not_call_each_other_while_holding_the_lock(self):
+    def test_outer_build_lock_is_distinct_and_build_jobs_stay_outside_global_lock(self):
         outer = literal_concurrency(self.release.split("\njobs:\n")[0], 0)
         self.assertNotEqual(outer["group"], GROUP)
-        self.assertIn("release-${{", outer["group"])
+        self.assertIn("release-", outer["group"])
         self.assertNotIn("workflow_call:", self.promotion)
         self.assertNotIn("workflow_call:", self.publication)
-        self.assertNotRegex(self.release + self.promotion + self.publication,
-                            r"uses: \./\.github/workflows/(?:promote|publish)-release.yml")
         self.assertNotIn("concurrency:", job_block(self.promotion, "promote"))
         self.assertNotIn("concurrency:", job_block(self.publication, "publish"))
-
-    def test_builds_remain_outside_the_global_lock(self):
         for name in ("prepare", "binaries", "docker"):
             with self.subTest(job=name):
                 self.assertNotIn(GROUP, job_block(self.release, name))
@@ -89,24 +82,30 @@ class ReleaseSerializationTests(unittest.TestCase):
         pattern = r"gh release (?:create|upload|edit)\b"
         self.assertEqual(len(re.findall(pattern, self.release)), 3)
         self.assertEqual(len(re.findall(pattern, self.stage)), 3)
-        self.assertEqual(literal_concurrency(self.stage, 4)["group"], GROUP)
-        self.assertRegex(self.stage, r'gh release edit "\$RELEASE_TAG"[^\n]*\\\n\s+--notes-file "\$RUNNER_TEMP/release-notes.md"')
+        self.assertRegex(self.stage, r"gh release create[\s\S]*--draft")
         self.assertNotIn("--draft=false", self.stage)
+        # Staging must verify the uploaded draft before exiting its lock.
+        verify_download = self.stage.index('gh release download "$RELEASE_TAG"')
+        upload = self.stage.index("gh release upload")
+        self.assertLess(upload, verify_download)
 
-    def test_promotion_lock_covers_listing_checks_and_both_alias_writes(self):
-        self.assertEqual(literal_concurrency(self.promotion.split("\njobs:\n")[0], 0)["group"], GROUP)
+    def test_promotion_requires_published_release_and_monotonic_ordering(self):
         steps = job_block(self.promotion, "promote")
-        listing = steps.index("gh api --paginate --slurp")
-        validation = steps.index('python3 buildscripts/release-promotion.py "$RELEASE_TAG" \\\n')
-        image_check = steps.index('imagetools inspect "$repository:$RELEASE_TAG"')
-        registry_write = steps.index('imagetools create --tag "$repository:latest"')
-        github_write = steps.index('gh release edit "$RELEASE_TAG"')
-        self.assertLess(listing, validation)
-        self.assertLess(validation, image_check)
-        self.assertLess(image_check, registry_write)
-        self.assertLess(registry_write, github_write)
-        self.assertIn("workflow_dispatch:", self.promotion)
-        self.assertIn("if: github.ref == 'refs/heads/main'", steps)
+        self.assertIn('if: github.ref == \'refs/heads/main\'', steps)
+        self.assertIn('python3 buildscripts/release-promotion.py "$RELEASE_TAG" --validate-tag', steps)
+        self.assertIn('python3 buildscripts/release-promotion.py "$RELEASE_TAG" \\', steps)
+        self.assertNotIn("publish-release.yml", self.promotion)
+        self.assertNotIn("--draft=false", self.promotion)
+        self.assertNotIn("gh release upload", self.promotion)
+        self.assertNotIn("gh release create", self.promotion)
+        # Monotonic plan check precedes all latest alias writes.
+        plan_idx = steps.index("promotion-plan.json")
+        verify_idx = steps.index("Verify all immutable version tags before changing any aliases")
+        alias_idx = steps.index('imagetools create --tag "$repository:latest"')
+        github_latest_idx = steps.index('gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --latest')
+        self.assertLess(plan_idx, verify_idx)
+        self.assertLess(verify_idx, alias_idx)
+        self.assertLess(alias_idx, github_latest_idx)
 
     def test_release_checks_discover_this_regression(self):
         checks = (WORKFLOWS / "release-checks.yml").read_text(encoding="utf-8")

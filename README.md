@@ -33,11 +33,13 @@ export OPENSTOR_ROOT_PASSWORD
 docker run --rm \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
   -e OPENSTOR_ROOT_USER -e OPENSTOR_ROOT_PASSWORD \
+  -e OPENSTOR_CONSOLE_PUBLIC_URL=http://127.0.0.1:9001 \
+  -e OPENSTOR_CONSOLE_S3_PUBLIC_URL=http://127.0.0.1:9000 \
   -v /mnt/data:/data \
-  ghcr.io/openstor/openstor:latest server --admin-address ":9001" /data
+  ghcr.io/openstor/openstor:latest server --console-address ":9001" /data
 ```
 
-Port `9000` serves the S3 API and port `9001` serves the Admin API in split-listener mode. The S3 API accepts AWS SigV4 only.
+Port `9000` serves S3/STS/internode/health/metrics and port `9001` serves the native management listener (Admin v3, embedded Console, OIDC, and runtime bootstrap). The S3 API accepts AWS SigV4 only.
 
 ## Installation
 
@@ -75,30 +77,67 @@ mkdir -p "$HOME/openstor-data"
 
 Release binaries are named `openstor-<os>-<arch>` and are verified with `openstor-<TAG>-checksums.txt`.
 
+### Release artifacts and the Console pin
+
+Before compiling, `buildscripts/build-release.py` verifies the pinned Console
+archive SHA-256, every embedded static file, and the generated asset identity.
+It downloads the durable pin URL by default; `--console-asset <path>` selects a
+local archive for an offline or rehearsed build. A pin update requires the
+OpenStor Console asset to exist at its durable release URL and pass this
+non-mutating preflight first:
+
+```sh
+python3 buildscripts/fetch-console-asset.py --check --verify-extracted
+```
+
+`--check --verify-extracted` downloads (or, with `--asset <path>`, reads) the
+pinned archive, validates its SHA-256 and required members, and confirms
+without modifying any files that `internal/console/web/static/` and
+`asset_identity.go` match that archive byte for byte.
+
+The server draft contains the four binaries, final manifest, complete checksum
+file, `LICENSE`, `NOTICE`, `CREDITS`, an `openstor-<TAG>-sbom.spdx.json` SBOM,
+and an unsigned `openstor-<TAG>-provenance.json` in-toto/SLSA statement. The
+build generates the SBOM for its binaries and direct source/dependency
+identities and generates provenance for the built artifacts. The release
+workflow publishes those files unchanged after the publisher rechecks their
+checksums, source tag, GHCR digest, and immutable draft state. Container images
+are GHCR-only; no Docker Hub or triple-application publication gate exists.
+
+The Console repository owns the full frontend dependency SBOM. The server does
+not synthesize that inventory; its fetcher requires the pinned archive to carry
+`index.html`, `LICENSE`, `NOTICE`, `CREDITS`, `provenance.json`, `sbom.json`,
+`THIRD_PARTY_NOTICES.txt`, and the bundled font licenses
+`licenses/Archivo-OFL.txt`, `licenses/Geist-OFL.txt`, and
+`licenses/Geist-Mono-OFL.txt`, and its manifest records both the upstream RustFS
+baseline and the OpenStor Console repository/tag/commit.
+
 ## Configuration
 
 ### Management listener
 
-By default the S3 API and Admin API share the listener bound to `--address`. To expose Admin on a dedicated listener, use `--admin-address`.
+The S3 listener bound to `--address` serves S3, STS, internode RPC, health and metrics. The optional native management listener is enabled with `--console-address` and serves `/openstor/admin/v3/...`, the embedded static Console at `/openstor/console/`, browser OIDC routes under `/openstor/console/api/oidc/*`, and the public `/openstor/console/runtime-config.json` bootstrap. When `--console-address` is omitted there is no management listener and no Admin API; Admin is never mounted on the S3 listener.
+
+For plain-HTTP loopback access, bind both listeners to explicit loopback addresses:
 
 ```sh
-openstor server --address ":9000" --admin-address ":9001" /data
+openstor server --address "127.0.0.1:9000" --console-address "127.0.0.1:9001" /data
 ```
 
-The management listener serves `/openstor/admin/v3/...`. Browser access is provided by the independent `dashboard` application in the [OpenStor Dashboard](https://github.com/openstor/dashboard) repository; the server does not embed a web UI.
+Browser access uses the embedded Console. Configure `OPENSTOR_CONSOLE_PUBLIC_URL` and `OPENSTOR_CONSOLE_S3_PUBLIC_URL` to the exact browser origins used to reach the management listener and the S3/STS listener. On non-loopback deployments both must use HTTPS. On wildcard HTTP listeners (such as `--address ":9000" --console-address ":9001"`) the server fails closed unless both origins are explicitly configured to literal loopback HTTP URLs (for example `http://127.0.0.1:9001` and `http://127.0.0.1:9000`); omitting them does not fall back to loopback for non-loopback access.
 
-### Dedicated TLS certificates for the Admin listener
+### Dedicated TLS certificates for the management listener
 
-The S3 listener and the management listener can use independent TLS keypairs and CA trust.
+The S3 listener and the management listener can use independent TLS keypairs.
 
-- The S3 listener always uses `--certs-dir`; the management listener uses `--admin-certs-dir` when supplied.
+- The S3 listener uses `--certs-dir`; the management listener uses `--console-certs-dir` when supplied, otherwise it reuses the S3 TLS keypair.
 
 ```sh
 openstor server \
   --address ":9000" \
-  --admin-address ":9001" \
+  --console-address ":9001" \
   --certs-dir /etc/openstor/certs/s3 \
-  --admin-certs-dir /etc/openstor/certs/admin \
+  --console-certs-dir /etc/openstor/certs/console \
   /data
 ```
 
@@ -113,7 +152,6 @@ openstor server \
 Use the root credentials configured at startup. Other S3 clients and the OpenStor CLI/SDK can target the S3 endpoint with SigV4; Admin operations use `/openstor/admin/v3/...`.
 
 - [OpenStor CLI](https://github.com/openstor/openstor-cli)
-- [OpenStor Dashboard](https://github.com/openstor/dashboard)
 - [OpenStor Go SDK](https://github.com/openstor/openstor-sdk)
 
 ## Documentation
@@ -142,4 +180,4 @@ Issues and pull requests are welcome at <https://github.com/openstor/openstor>. 
 
 ## License and provenance
 
-OpenStor is licensed under the [Apache License, Version 2.0](./LICENSE). Attribution and third-party notices are retained in [`NOTICE`](./NOTICE) and [`CREDITS`](./CREDITS). "OpenStor" is a trademark of any upstream project; OpenStor is not affiliated with, endorsed by, or sponsored by any upstream project
+OpenStor is licensed under the [Apache License, Version 2.0](./LICENSE). Attribution and third-party notices are retained in [`NOTICE`](./NOTICE) and [`CREDITS`](./CREDITS). OpenStor is not affiliated with, endorsed by, or sponsored by any upstream project.

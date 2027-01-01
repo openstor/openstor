@@ -585,6 +585,45 @@ func (client *PeerRESTClient) DeleteServiceAccount(accessKey string) (err error)
 	return nil
 }
 
+// InvalidateTempWithContext sends one generation-checked temporary credential
+// invalidation to a peer.
+func (client *PeerRESTClient) InvalidateTempWithContext(ctx context.Context, accessKey, generation string, revision uint64) error {
+	values := make(url.Values)
+	values.Set(PeerRESTUser, accessKey)
+	values.Set(PeerRESTSessionGeneration, generation)
+	values.Set(PeerRESTRevision, strconv.FormatUint(revision, 10))
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodInvalidateTemp, values, nil, -1)
+	if err != nil {
+		return err
+	}
+	defer http.DrainBody(respBody)
+	return nil
+}
+
+// InvalidateParentWithContext sends a parent/root/provider generation mutation
+// to a peer.
+func invalidateParentValues(parentKind, parentUser, providerID, parentEpoch string, revision uint64) url.Values {
+	values := make(url.Values)
+	values.Set(PeerRESTParentKind, parentKind)
+	values.Set(PeerRESTParentUser, parentUser)
+	values.Set(PeerRESTProviderID, providerID)
+	values.Set(PeerRESTRevision, strconv.FormatUint(revision, 10))
+	if parentEpoch != "" {
+		values.Set(PeerRESTParentEpoch, parentEpoch)
+	}
+	return values
+}
+
+func (client *PeerRESTClient) InvalidateParentWithContext(ctx context.Context, parentKind, parentUser, providerID, parentEpoch string, revision uint64) error {
+	values := invalidateParentValues(parentKind, parentUser, providerID, parentEpoch, revision)
+	respBody, err := client.callWithContext(ctx, PeerRESTMethodInvalidateParent, values, nil, -1)
+	if err != nil {
+		return err
+	}
+	defer http.DrainBody(respBody)
+	return nil
+}
+
 // LoadUser - reload a specific user.
 func (client *PeerRESTClient) LoadUser(accessKey string, temp bool) error {
 	return client.LoadUserWithContext(client.ctx(), accessKey, temp)

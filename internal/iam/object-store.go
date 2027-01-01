@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"path"
 	"strings"
 	"sync"
@@ -121,7 +122,7 @@ func (iamOS *IAMObjectStore) loadPolicyDocs(ctx context.Context, m map[string]ia
 	return nil
 }
 
-func (iamOS *IAMObjectStore) loadUser(ctx context.Context, user string, userType UserType, m map[string]auth.Credentials) error {
+func (iamOS *IAMObjectStore) loadUser(ctx context.Context, user string, userType UserType, m map[string]UserIdentity) error {
 	var u UserIdentity
 	err := iamOS.loadIAMConfig(ctx, &u, getUserIdentityPath(user, userType))
 	if err != nil {
@@ -141,12 +142,29 @@ func (iamOS *IAMObjectStore) loadUser(ctx context.Context, user string, userType
 	if u.Credentials.AccessKey == "" {
 		u.Credentials.AccessKey = user
 	}
+	if !u.normalizeLegacy(userType) {
+		// Records missing required versioned identity fields fail closed.
+		return nil
+	}
+	if userType == RegularUser && u.ParentEpoch == "" {
+		epoch, genErr := newParentEpoch()
+		if genErr != nil {
+			return genErr
+		}
+		u.ParentEpoch = epoch
+		if saveErr := iamOS.saveUserIdentity(ctx, user, userType, u); saveErr != nil {
+			return saveErr
+		}
+	}
+	if userType == STSUser && u.IssuedAt.IsZero() {
+		u.IssuedAt = u.Credentials.Expiration.Add(-time.Hour)
+	}
 
-	m[user] = u.Credentials
+	m[user] = u
 	return nil
 }
 
-func (iamOS *IAMObjectStore) loadUsers(ctx context.Context, userType UserType, m map[string]auth.Credentials) error {
+func (iamOS *IAMObjectStore) loadUsers(ctx context.Context, userType UserType, m map[string]UserIdentity) error {
 	var basePrefix string
 	switch userType {
 	case ServiceAccountUser:
@@ -166,6 +184,10 @@ func (iamOS *IAMObjectStore) loadUsers(ctx context.Context, userType UserType, m
 		if err := iamOS.loadUser(ctx, userName, userType, m); err != nil && err != types.ErrNoSuchUser {
 			return err
 		}
+	}
+	// A cancelled context mid-walk must never return partial results as success.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -304,7 +326,10 @@ type itemOrErr struct {
 // only objects are listed. All returned items have the pathPrefix
 // removed from their names.
 func listIAMConfigItems(ctx context.Context, objAPI types.ObjectLayer, pathPrefix string) <-chan itemOrErr {
-	ch := make(chan itemOrErr)
+	// Buffer the terminal error slot so that when ctx is cancelled and the
+	// consumer returns early, delivering the cancellation error never blocks
+	// and leaks this producer goroutine.
+	ch := make(chan itemOrErr, 16)
 
 	go func() {
 		defer close(ch)
@@ -315,8 +340,12 @@ func listIAMConfigItems(ctx context.Context, objAPI types.ObjectLayer, pathPrefi
 		if err := objAPI.Walk(ctx, types.OpenStorMetaBucket, pathPrefix, objInfoCh, types.ObjectOptions{}); err != nil {
 			select {
 			case ch <- itemOrErr{Err: err}:
-			case <-ctx.Done():
+			default:
 			}
+			return
+		}
+		if ctx.Err() != nil {
+			ch <- itemOrErr{Err: ctx.Err()}
 			return
 		}
 
@@ -326,6 +355,7 @@ func listIAMConfigItems(ctx context.Context, objAPI types.ObjectLayer, pathPrefi
 			select {
 			case ch <- itemOrErr{Item: item}:
 			case <-ctx.Done():
+				ch <- itemOrErr{Err: ctx.Err()}
 				return
 			}
 		}
@@ -335,11 +365,26 @@ func listIAMConfigItems(ctx context.Context, objAPI types.ObjectLayer, pathPrefi
 }
 
 func (iamOS *IAMObjectStore) watch(ctx context.Context, sys *Sys) {
-	// Refresh Sys.
+	// Refresh Sys and periodically purge expired temporary credentials.
+	const cleanupInterval = time.Minute
+	refreshTimer := time.NewTimer(sys.refreshInterval)
+	cleanupTimer := time.NewTimer(cleanupInterval)
+	defer refreshTimer.Stop()
+	defer cleanupTimer.Stop()
 	for {
-		time.Sleep(sys.refreshInterval)
-		if err := iamOS.loadAll(ctx, sys); err != nil {
-			sys.logger.LogIf(ctx, err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-refreshTimer.C:
+			if err := iamOS.loadAll(ctx, sys); err != nil {
+				sys.logger.LogIf(ctx, err)
+			}
+			refreshTimer.Reset(sys.refreshInterval)
+		case <-cleanupTimer.C:
+			if err := sys.PurgeExpiredTemp(ctx); err != nil && ctx.Err() == nil {
+				sys.logger.LogIf(ctx, fmt.Errorf("iam periodic expired-temp cleanup: %w", err))
+			}
+			cleanupTimer.Reset(cleanupInterval)
 		}
 	}
 }

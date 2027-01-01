@@ -376,7 +376,7 @@ func testBucketConfigTransactions(obj types.ObjectLayer, instance string, t Test
 	}
 	// Explicit deny is checked before exposing the current document/revision.
 	user := auth.Credentials{AccessKey: "config-denied", SecretKey: "config-denied-secret"}
-	testIAMUsers(serverState.iam)[user.AccessKey] = user
+	testIAMUsers(serverState.iam)[user.AccessKey] = iam.NewUserIdentity(user)
 	testIAMPolicyDocs(serverState.iam)["config-deny"] = *parseTestPolicy(t.(*testing.T), `{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["s3:GetBucketPolicy","s3:PutBucketPolicy"],"Resource":["arn:aws:s3:::config-transactions"]}]}`)
 	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("config-deny")
 	r, err := newTestSignedRequestV4(http.MethodGet, "/"+bucket+"?policy", 0, nil, user.AccessKey, user.SecretKey, nil)

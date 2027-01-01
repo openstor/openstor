@@ -5,8 +5,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
-
-	"github.com/gofiber/fiber/v3"
 )
 
 func TestAdminHealWildcardPrefixPreserved(t *testing.T) {
@@ -17,21 +15,23 @@ func TestAdminHealWildcardPrefixPreserved(t *testing.T) {
 		{"dir/a%252Fb", "dir/a%2Fb"},
 		{"dir/a%25b", "dir/a%b"},
 	} {
-		app := newFiberApp()
+		a := testAdminHandler()
 		captured := false
-		app.Use(func(c fiber.Ctx) error {
-			err := c.Next()
-			vars := allPathParams(c)
-			hi, code := extractHealInitParams(vars, url.Values{mgmtClientToken: {"test"}}, nil)
-			if code != ErrNone || hi.bucket != "mybucket" || hi.objPrefix != tc.prefix {
-				t.Errorf("heal %s: bucket %q prefix %q code %v, want %q", tc.encoded, hi.bucket, hi.objPrefix, code, tc.prefix)
-			}
-			captured = true
-			return err
+		r := &adminHTTPRouter{a: a}
+		r.routes = append(r.routes, adminHTTPRoute{
+			method: http.MethodPost, path: "/openstor/admin/v3/heal/", heal: true,
+			handler: func(w http.ResponseWriter, rq *http.Request) {
+				vars := a.proto.URLVars(rq)
+				hi, code := extractHealInitParams(vars, url.Values{mgmtClientToken: {"test"}}, nil)
+				if code != ErrNone || hi.bucket != "mybucket" || hi.objPrefix != tc.prefix {
+					t.Errorf("heal %s: bucket %q prefix %q code %v, want %q", tc.encoded, hi.bucket, hi.objPrefix, code, tc.prefix)
+				}
+				captured = true
+				w.WriteHeader(http.StatusOK)
+			},
 		})
-		registerAdminHealRoutes(app, "/admin-test", testAdminHandler())
-		handler := fiberHTTPTestHandler(app)
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/admin-test/heal/mybucket/"+tc.encoded, nil))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/openstor/admin/v3/heal/mybucket/"+tc.encoded, nil))
 		if !captured {
 			t.Fatal("heal route did not dispatch")
 		}

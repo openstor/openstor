@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -30,6 +31,7 @@ import (
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/config/identity/openid"
+	"github.com/openstor/openstor/internal/iam"
 	"github.com/openstor/openstor/internal/storage/types"
 	xhttp "github.com/openstor/openstor/internal/xhttp"
 	serverauth "github.com/openstor/openstor/pkg/auth"
@@ -60,37 +62,32 @@ const (
 	parentClaim = "parent"
 )
 
-func (s3 *Handler) checkAssumeRoleAuth(ctx context.Context, r *http.Request) (user auth.Credentials, isErrCodeSTS bool, stsErr STSErrorCode) {
+func (s3 *Handler) checkAssumeRoleAuth(ctx context.Context, r *http.Request) (user auth.Credentials, owner bool, isErrCodeSTS bool, stsErr STSErrorCode) {
 	switch s3.getRequestAuthType(r) {
 	default:
-		return user, true, ErrSTSAccessDenied
+		return user, false, true, ErrSTSAccessDenied
 	case authTypeSigned:
 		s3Err := s3.isReqAuthenticated(ctx, r, s3.Config.ServerRegion, serviceSTS)
 		if APIErrorCode(s3Err) != ErrNone {
-			return user, false, STSErrorCode(s3Err)
+			return user, false, false, STSErrorCode(s3Err)
 		}
-		var owner bool
 		user, owner, s3Err = s3.getReqAccessKeyV4(r, s3.Config.ServerRegion, serviceSTS)
 		if APIErrorCode(s3Err) != ErrNone {
-			return user, false, STSErrorCode(s3Err)
-		}
-		// Root credentials are not allowed to use STS API
-		if owner {
-			return user, true, ErrSTSAccessDenied
+			return user, false, false, STSErrorCode(s3Err)
 		}
 	}
 
 	// Session tokens are not allowed in STS AssumeRole requests.
 	if s3.getSessionToken(r) != "" {
-		return user, true, ErrSTSAccessDenied
+		return user, owner, true, ErrSTSAccessDenied
 	}
 
 	// Temporary credentials or Service accounts cannot generate further temporary credentials.
 	if user.IsTemp() || user.IsServiceAccount() {
-		return user, true, ErrSTSAccessDenied
+		return user, owner, true, ErrSTSAccessDenied
 	}
 
-	return user, true, ErrSTSNone
+	return user, owner, true, ErrSTSNone
 }
 
 // AssumeRole - implementation of AWS STS API AssumeRole to get temporary
@@ -99,7 +96,7 @@ func (s3 *Handler) checkAssumeRoleAuth(ctx context.Context, r *http.Request) (us
 func (sts *Handler) AssumeRole(w http.ResponseWriter, r *http.Request) {
 	ctx := sts.newContext(r, w, "AssumeRole")
 
-	user, isErrCodeSTS, stsErr := sts.checkAssumeRoleAuth(ctx, r)
+	user, owner, isErrCodeSTS, stsErr := sts.checkAssumeRoleAuth(ctx, r)
 	if stsErr != ErrSTSNone {
 		sts.writeSTSErrorResponse(ctx, w, isErrCodeSTS, stsErr, nil)
 		return
@@ -156,18 +153,20 @@ func (sts *Handler) AssumeRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	policies, err := sts.IAM.PolicyDBGet(user.AccessKey, false)
-	if err != nil {
-		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, err)
-		return
+	policyName := ""
+	parentKind := string(iam.ParentKindIAM)
+	if owner {
+		parentKind = string(iam.ParentKindRoot)
+	} else {
+		policies, policyErr := sts.IAM.PolicyDBGet(user.AccessKey, false)
+		if policyErr != nil {
+			sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, policyErr)
+			return
+		}
+		policyName = strings.Join(policies, ",")
 	}
-
-	policyName := strings.Join(policies, ",")
-
-	// This policy is the policy associated with the user
-	// requesting for temporary credentials. The temporary
-	// credentials will inherit the same policy requirements.
 	m[sts.iamPolicyClaimNameOpenID()] = policyName
+	m[iam.ClaimParentKind] = parentKind
 
 	if len(sessionPolicyStr) > 0 {
 		m[iampolicy.SessionPolicyName] = base64.StdEncoding.EncodeToString([]byte(sessionPolicyStr))
@@ -185,8 +184,8 @@ func (sts *Handler) AssumeRole(w http.ResponseWriter, r *http.Request) {
 	cred.ParentUser = user.AccessKey
 
 	// Set the newly generated credentials.
-	if err = sts.IAM.SetTempUser(cred.AccessKey, cred, policyName); err != nil {
-		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
+	if cred, err = sts.IAM.SetTempUserWithCredentials(cred.AccessKey, cred, policyName, iam.ParentProof{SecretKey: user.SecretKey}); err != nil {
+		sts.writeSTSSetTempUserError(ctx, w, err)
 		return
 	}
 
@@ -309,21 +308,56 @@ func (sts *Handler) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Request) {
 		m[iampolicy.SessionPolicyName] = base64.StdEncoding.EncodeToString([]byte(sessionPolicyStr))
 	}
 
+	issuer, _ := m["iss"].(string)
+	var tokenAudiences []string
+	switch aud := m["aud"].(type) {
+	case string:
+		tokenAudiences = []string{aud}
+	case []interface{}:
+		for _, item := range aud {
+			if s, ok := item.(string); ok {
+				tokenAudiences = append(tokenAudiences, s)
+			}
+		}
+	}
+	clientID := sts.OpenIDConfig.ClientID
+	if clientID == "" && len(tokenAudiences) > 0 {
+		clientID = tokenAudiences[0]
+	}
+	var subFromToken string
+	if v, ok := m[subClaim]; ok {
+		subFromToken, _ = v.(string)
+	}
+	providerRevision := sts.IAM.CurrentOIDCProviderRevision()
+	if issuer == "" || clientID == "" || subFromToken == "" || providerRevision == "" {
+		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, fmt.Errorf("web identity token lacks a valid OIDC provider binding"))
+		return
+	}
+	// Extract validated session id, then strip server-controlled lifecycle
+	// claims supplied by the external IdP before signing session metadata.
+	sid, _ := m[iam.ClaimSID].(string)
+	for _, k := range []string{iam.ClaimSessionGeneration, iam.ClaimParentKind, iam.ClaimParentEpoch, iam.ClaimProviderID, iam.ClaimProviderRevision, iam.ClaimIssuedAt, iam.ClaimSID} {
+		delete(m, k)
+	}
+	virtualParent := iam.OIDCVirtualParent(issuer, clientID, subFromToken)
+	m[iam.ClaimParentKind] = string(iam.ParentKindOIDC)
+	m[iam.ClaimProviderID] = "default"
+	m[iam.ClaimProviderRevision] = providerRevision
+	if sid != "" {
+		m[iam.ClaimSID] = sid
+	}
+
 	secret := sts.ActiveCred.SecretKey
 	cred, err := serverauth.GetNewCredentialsWithMetadata(m, secret)
 	if err != nil {
 		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
 		return
 	}
-
-	var subFromToken string
-	if v, ok := m[subClaim]; ok {
-		subFromToken, _ = v.(string)
-	}
+	cred.ParentUser = virtualParent
 
 	// Set the newly generated credentials.
-	if err = sts.IAM.SetTempUser(cred.AccessKey, cred, policyName); err != nil {
-		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
+	if cred, err = sts.IAM.SetTempUserWithCredentials(cred.AccessKey, cred, policyName, iam.ParentProof{ProviderRevision: providerRevision}); err != nil {
+		sts.writeSTSSetTempUserError(ctx, w, err)
 		return
 	}
 
@@ -357,6 +391,17 @@ func (sts *Handler) AssumeRoleWithSSO(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sts.writeSuccessResponseXML(w, encodedSuccessResponse)
+}
+
+func (sts *Handler) writeSTSSetTempUserError(ctx context.Context, w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, iam.ErrSessionLimitExceeded):
+		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSLimitExceeded, err)
+	case errors.Is(err, iam.ErrInvalidTempCredential), errors.Is(err, iam.ErrInvalidIdentity), errors.Is(err, types.ErrNoSuchUser):
+		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInvalidParameterValue, err)
+	default:
+		sts.writeSTSErrorResponse(ctx, w, true, ErrSTSInternalError, err)
+	}
 }
 
 // AssumeRoleWithWebIdentity - implementation of AWS STS API supporting OAuth2.0

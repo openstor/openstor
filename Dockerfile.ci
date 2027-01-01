@@ -30,7 +30,7 @@ COPY dist/openstor-linux-${TARGETARCH} /usr/bin/openstor
 
 RUN chmod +x /usr/bin/openstor /usr/bin/docker-entrypoint.sh
 
-EXPOSE 9000
+EXPOSE 9000 9001
 
 ENTRYPOINT ["/usr/bin/docker-entrypoint.sh"]
 

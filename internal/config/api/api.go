@@ -20,7 +20,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/openstor/openstor/internal/config"
@@ -32,7 +31,6 @@ const (
 	apiRequestsMax             = "requests_max"
 	apiRequestsDeadline        = "requests_deadline"
 	apiClusterDeadline         = "cluster_deadline"
-	apiCorsAllowOrigin         = "cors_allow_origin"
 	apiRemoteTransportDeadline = "remote_transport_deadline"
 	apiListQuorum              = "list_quorum"
 	apiExtendListCacheLife     = "extend_list_cache_life"
@@ -41,7 +39,6 @@ const (
 	EnvAPIRequestsMax             = "OPENSTOR_API_REQUESTS_MAX"
 	EnvAPIRequestsDeadline        = "OPENSTOR_API_REQUESTS_DEADLINE"
 	EnvAPIClusterDeadline         = "OPENSTOR_API_CLUSTER_DEADLINE"
-	EnvAPICorsAllowOrigin         = "OPENSTOR_API_CORS_ALLOW_ORIGIN"
 	EnvAPIRemoteTransportDeadline = "OPENSTOR_API_REMOTE_TRANSPORT_DEADLINE"
 	EnvAPIListQuorum              = "OPENSTOR_API_LIST_QUORUM"
 	EnvAPIExtendListCacheLife     = "OPENSTOR_API_EXTEND_LIST_CACHE_LIFE"
@@ -71,10 +68,6 @@ var (
 			Value: "10s",
 		},
 		config.KV{
-			Key:   apiCorsAllowOrigin,
-			Value: "*",
-		},
-		config.KV{
 			Key:   apiRemoteTransportDeadline,
 			Value: "2h",
 		},
@@ -98,7 +91,6 @@ type Config struct {
 	RequestsMax             int           `json:"requests_max"`
 	RequestsDeadline        time.Duration `json:"requests_deadline"`
 	ClusterDeadline         time.Duration `json:"cluster_deadline"`
-	CorsAllowOrigin         []string      `json:"cors_allow_origin"`
 	RemoteTransportDeadline time.Duration `json:"remote_transport_deadline"`
 	ListQuorum              string        `json:"list_strict_quorum"`
 	ExtendListLife          time.Duration `json:"extend_list_cache_life"`
@@ -161,8 +153,6 @@ func LookupConfig(kvs config.KVS) (cfg Config, err error) {
 		return cfg, err
 	}
 
-	corsAllowOrigin := strings.Split(env.Get(EnvAPICorsAllowOrigin, kvs.Get(apiCorsAllowOrigin)), ",")
-
 	remoteTransportDeadline, err := time.ParseDuration(env.Get(EnvAPIRemoteTransportDeadline, kvs.Get(apiRemoteTransportDeadline)))
 	if err != nil {
 		return cfg, err
@@ -193,7 +183,6 @@ func LookupConfig(kvs config.KVS) (cfg Config, err error) {
 		RequestsMax:             requestsMax,
 		RequestsDeadline:        requestsDeadline,
 		ClusterDeadline:         clusterDeadline,
-		CorsAllowOrigin:         corsAllowOrigin,
 		RemoteTransportDeadline: remoteTransportDeadline,
 		ListQuorum:              listQuorum,
 		ExtendListLife:          listLife,

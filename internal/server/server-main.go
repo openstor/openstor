@@ -96,13 +96,13 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	rt.profiler = make(map[string]s3api.OpenStorProfiler)
 	rt.debugLog = env.Get("_OPENSTOR_SERVER_DEBUG", config.EnableOff) == config.EnableOn
 	rt.cli = cliContext{
-		JSON:           cfg.JSON,
-		Quiet:          cfg.Quiet,
-		Anonymous:      cfg.Anonymous,
-		Addr:           cfg.Addr,
-		AdminAddr:      cfg.AdminAddr,
-		AdminCertsDir:  cfg.AdminCertsDir,
-		StrictS3Compat: cfg.StrictS3Compat,
+		JSON:            cfg.JSON,
+		Quiet:           cfg.Quiet,
+		Anonymous:       cfg.Anonymous,
+		Addr:            cfg.Addr,
+		ConsoleAddr:     cfg.ConsoleAddr,
+		ConsoleCertsDir: cfg.ConsoleCertsDir,
+		StrictS3Compat:  cfg.StrictS3Compat,
 	}
 	if rt.cli.StrictS3Compat == false {
 		rt.cli.StrictS3Compat = true
@@ -264,8 +264,14 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 
 	go rt.iam.Init(rt.ctx, newObject)
 
+	if err := rt.validateDefaultCredentialBindings(); err != nil {
+		_ = boot.Rollback(context.Background())
+		rt.cancel()
+		return nil, err
+	}
+
 	// Configure and start listeners after all services and workers are ready.
-	s3App, adminApp, err := rt.configureServerHandlers(rt.endpoints)
+	s3App, err := rt.configureS3ServerHandler(rt.endpoints)
 	if err != nil {
 		_ = boot.Rollback(context.Background())
 		rt.cancel()
@@ -291,28 +297,22 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	}()
 	rt.setHTTPServer(httpServer)
 
-	if adminApp != nil {
-		adminScheme := rt.getURLScheme(rt.isTLS)
-		adminGetCert := getCert
-		if rt.adminTLSCerts != nil {
-			adminGetCert = rt.adminTLSCerts.GetCertificate
-			adminScheme = rt.getURLScheme(true)
+	if rt.consoleAddr != "" {
+		managementGetCert := getCert
+		if rt.consoleTLSCerts != nil {
+			managementGetCert = rt.consoleTLSCerts.GetCertificate
 		}
-		adminHost := rt.adminHost
-		if adminHost == "" {
-			ips := sortIPs(rt.localIP4.ToSlice())
-			if len(ips) > 0 {
-				adminHost = ips[0]
-			}
+		rt.consoleEndpoint = rt.management.adminOrigin
+		managementServer, err := newManagementHTTPServer([]string{rt.consoleAddr}, rt.serveManagement(), managementGetCert, func(_ net.Listener) context.Context { return rt.ctx })
+		if err != nil {
+			_ = boot.Rollback(context.Background())
+			rt.cancel()
+			return nil, err
 		}
-		rt.adminEndpoint = fmt.Sprintf("%s://%s", adminScheme, net.JoinHostPort(adminHost, rt.adminPort))
-
-		adminServer := xhttp.NewServer([]string{rt.adminAddr}, adminApp, adminGetCert)
-		adminServer.BaseContext = func(_ net.Listener) context.Context { return rt.ctx }
+		rt.setManagementHTTPServer(managementServer)
 		go func() {
-			rt.httpServerErrorCh <- adminServer.Start()
+			rt.httpServerErrorCh <- managementServer.Start()
 		}()
-		rt.setConsoleHTTPServer(adminServer)
 	}
 
 	rt.printStartupMessage(rt.getAPIEndpoints(), nil)
@@ -321,6 +321,19 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		rt.logger.StartupMessage(color.RedBold(msg))
 	}
 	return rt, nil
+}
+
+func (rt *App) validateDefaultCredentialBindings() error {
+	if !rt.activeCred.Equal(auth.DefaultCredentials) {
+		return nil
+	}
+	if !isLiteralLoopbackHost(hostFromAddr(rt.openStorAddr)) {
+		return errors.New("default root credentials require --address to bind a literal loopback IP")
+	}
+	if rt.consoleAddr != "" && !isLiteralLoopbackHost(hostFromAddr(rt.consoleAddr)) {
+		return errors.New("default root credentials require --console-address to bind a literal loopback IP")
+	}
+	return nil
 }
 
 func (rt *App) prepareRuntime() error {
@@ -358,12 +371,12 @@ func (rt *App) prepareRuntime() error {
 	if err := mkdirAllIgnorePerm(rt.certsCADir.Get()); err != nil {
 		return err
 	}
-	if dir := strings.TrimSpace(rt.cfg.AdminCertsDir); dir != "" {
+	if dir := strings.TrimSpace(rt.cfg.ConsoleCertsDir); dir != "" {
 		abs, err := filepath.Abs(dir)
 		if err != nil {
 			return err
 		}
-		rt.adminCertsDir = NewConfigDir(abs)
+		rt.consoleCertsDir = NewConfigDir(abs)
 	}
 
 	if err := rt.CheckLocalServerAddr(rt.cli.Addr); err != nil {
@@ -374,7 +387,7 @@ func (rt *App) prepareRuntime() error {
 	if err != nil {
 		return err
 	}
-	if err := rt.loadAdminTLSConfig(); err != nil {
+	if err := rt.loadConsoleTLSConfig(); err != nil {
 		return err
 	}
 	rt.rootCAs, err = certs.GetRootCAs(rt.certsCADir.Get())
@@ -421,16 +434,16 @@ func (rt *App) prepareRuntime() error {
 	if err := checkPortAvailability(rt.openStorHost, rt.openStorPort); err != nil {
 		return err
 	}
-	if adminAddr := strings.TrimSpace(rt.cli.AdminAddr); adminAddr != "" {
-		if err := rt.CheckLocalServerAddr(adminAddr); err != nil {
+	if consoleAddr := strings.TrimSpace(rt.cli.ConsoleAddr); consoleAddr != "" {
+		if err := rt.CheckLocalServerAddr(consoleAddr); err != nil {
 			return err
 		}
-		rt.adminAddr = adminAddr
-		rt.adminHost, rt.adminPort = rt.mustSplitHostPort(adminAddr)
-		if rt.adminPort == rt.openStorPort {
-			return errors.New("--admin-address must use a port different from --address")
+		rt.consoleAddr = consoleAddr
+		rt.consoleHost, rt.consolePort = rt.mustSplitHostPort(consoleAddr)
+		if rt.consolePort == rt.openStorPort {
+			return errors.New("--console-address must use a port different from --address")
 		}
-		if err := checkPortAvailability(rt.adminHost, rt.adminPort); err != nil {
+		if err := checkPortAvailability(rt.consoleHost, rt.consolePort); err != nil {
 			return err
 		}
 	}
@@ -438,6 +451,9 @@ func (rt *App) prepareRuntime() error {
 	rt.isDistErasure = setupType == DistErasureSetupType
 	rt.caps = s3api.Capabilities{IsFS: setupType == FSSetupType, IsErasure: rt.isErasure, IsDistErasure: rt.isDistErasure, MultiPool: len(rt.endpoints) > 1}
 	rt.localIP4 = rt.mustGetLocalIP4()
+	if err := rt.loadManagementSettings(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -488,6 +504,7 @@ func (rt *App) newAllSubsystems() error {
 		Logger:          rt.logger,
 		Context:         rt.ctx,
 		IsDistErasure:   rt.isDistErasure,
+		OIDCTransport:   rt.NewHTTPTransport(),
 		RetriableError:  configRetriableErrors,
 		AcquireInitLock: rt.acquireIAMInitLock,
 	})
@@ -501,7 +518,9 @@ func (rt *App) newAllSubsystems() error {
 func configRetriableErrors(err error) bool {
 	rquorum := types.InsufficientReadQuorum{}
 	wquorum := types.InsufficientWriteQuorum{}
+	opTimeout := storagelock.OperationTimedOut{}
 	return errors.Is(err, types.ErrDiskNotFound) ||
+		errors.As(err, &opTimeout) ||
 		errors.Is(err, types.ErrConfigNotFound) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, types.ErrErasureWriteQuorum) ||
@@ -645,6 +664,7 @@ func (rt *App) initProtocolHandlers() error {
 			Version:             rt.cfg.Version,
 			ReleaseTag:          rt.cfg.ReleaseTag,
 			CommitID:            rt.cfg.CommitID,
+			ConsoleOrigin:       rt.management.corsOrigin,
 			REST:                restCfg,
 		},
 		ActiveCred:              rt.activeCred,

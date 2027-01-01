@@ -6,7 +6,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor/internal/logger"
 	"github.com/openstor/openstor/internal/storage/types"
@@ -36,10 +35,10 @@ func (s *testMemoryStore) loadPolicyDoc(context.Context, string, map[string]iamp
 func (s *testMemoryStore) loadPolicyDocs(context.Context, map[string]iampolicy.Policy) error {
 	return nil
 }
-func (s *testMemoryStore) loadUser(context.Context, string, UserType, map[string]auth.Credentials) error {
+func (s *testMemoryStore) loadUser(context.Context, string, UserType, map[string]UserIdentity) error {
 	return types.ErrNoSuchUser
 }
-func (s *testMemoryStore) loadUsers(context.Context, UserType, map[string]auth.Credentials) error {
+func (s *testMemoryStore) loadUsers(context.Context, UserType, map[string]UserIdentity) error {
 	return nil
 }
 func (s *testMemoryStore) loadGroup(context.Context, string, map[string]GroupInfo) error {

@@ -1,0 +1,20 @@
+OpenStor Console is derived from RustFS Console v0.1.52
+(commit dea797f2e4e38a1295a9612aef96d7b9d3dacda7), licensed under the
+Apache License, Version 2.0. The upstream LICENSE and source copyright headers
+are preserved.
+
+Bundled font assets retain their full SIL Open Font License texts:
+- Archivo: licenses/Archivo-OFL.txt in release archives (assets/licenses/Archivo-OFL.txt in source)
+- Geist and Geist Mono: licenses/Geist-OFL.txt and licenses/Geist-Mono-OFL.txt in release archives (assets/licenses/ in source)
+
+Frontend third-party dependencies and their exact versions are recorded by
+package.json and pnpm-lock.yaml. Major runtime libraries include Next.js, React,
+AWS SDK for JavaScript v3, Base UI, Remix Icon, TanStack Table/Virtual,
+i18next/react-i18next, Radix/Base primitives, Tailwind CSS, node-forge,
+@noble/hashes, @noble/ciphers, and fflate. Each package remains under its own
+license. Release archives include a CycloneDX sbom.json and
+THIRD_PARTY_NOTICES.txt containing the production dependency notices, in
+addition to the bundled font OFL texts.
+
+OpenStor modifications are recorded in NOTICE, README.md and the packaged
+provenance.json.

@@ -63,32 +63,32 @@ const (
 
 // Config carries the immutable process options supplied by the CLI.
 type Config struct {
-	Addr           string
-	AdminAddr      string
-	ConfigDir      string
-	CertsDir       string
-	AdminCertsDir  string
-	JSON           bool
-	Quiet          bool
-	Anonymous      bool
-	StrictS3Compat bool
-	Args           []string
-	GOPATH         string
-	GOROOT         string
-	Version        string
-	ReleaseTag     string
-	CommitID       string
-	ShortCommitID  string
+	Addr            string
+	ConsoleAddr     string
+	ConfigDir       string
+	CertsDir        string
+	ConsoleCertsDir string
+	JSON            bool
+	Quiet           bool
+	Anonymous       bool
+	StrictS3Compat  bool
+	Args            []string
+	GOPATH          string
+	GOROOT          string
+	Version         string
+	ReleaseTag      string
+	CommitID        string
+	ShortCommitID   string
 }
 
 type cliContext struct {
-	JSON           bool
-	Quiet          bool
-	Anonymous      bool
-	Addr           string
-	AdminAddr      string
-	AdminCertsDir  string
-	StrictS3Compat bool
+	JSON            bool
+	Quiet           bool
+	Anonymous       bool
+	Addr            string
+	ConsoleAddr     string
+	ConsoleCertsDir string
+	StrictS3Compat  bool
 }
 
 // App owns the assembled server runtime: immutable configuration snapshots,
@@ -119,10 +119,10 @@ type App struct {
 	openStorHost     string
 	openStorEndpoint string
 
-	adminAddr     string
-	adminHost     string
-	adminPort     string
-	adminEndpoint string
+	consoleAddr     string
+	consoleHost     string
+	consolePort     string
+	consoleEndpoint string
 
 	configSys        *ConfigSys
 	configTargetList *event.TargetList
@@ -150,13 +150,13 @@ type App struct {
 	rootCAs *x509.CertPool
 	isTLS   bool
 
-	tlsCerts         *certs.Manager
-	adminTLSCerts    *certs.Manager
-	adminPublicCerts []*x509.Certificate
-	adminIsTLS       bool
+	tlsCerts           *certs.Manager
+	consoleTLSCerts    *certs.Manager
+	consolePublicCerts []*x509.Certificate
+	consoleIsTLS       bool
 
 	httpServer        *xhttp.Server
-	adminHTTPServer   *xhttp.Server
+	managementServer  *managementHTTPServer
 	httpServerErrorCh chan error
 	osSignalCh        chan os.Signal
 	serviceSignalCh   chan serviceSignal
@@ -209,10 +209,17 @@ type App struct {
 	serverConfig   config.Config
 
 	// directories
-	configDir     *ConfigDir
-	certsDir      *ConfigDir
-	certsCADir    *ConfigDir
-	adminCertsDir *ConfigDir
+	configDir        *ConfigDir
+	certsDir         *ConfigDir
+	certsCADir       *ConfigDir
+	consoleCertsDir  *ConfigDir
+	management       managementSettings
+	oidcTxMu         sync.Mutex
+	oidcTransactions map[string]*oidcTransaction
+	oidcRateMu       sync.Mutex
+	oidcRate         map[string]oidcRateWindow
+	oidcValidatorsMu sync.Mutex
+	oidcValidators   map[string]*openid.JWT
 
 	// control-plane services
 	iam             *iam.Sys

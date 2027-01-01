@@ -40,18 +40,18 @@ func TestEmbeddedWebRemovalReservedRPCNamespaces(t *testing.T) {
 	}
 }
 
-// Use the production server/gateway routers so stripping Web routes cannot
-// accidentally remove management, STS, metrics or the separate listener.
+// Use the production S3 and native management handlers so removed routes stay
+// absent from both listeners.
 func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	savedObject := newObjectLayerFn()
 	savedIAM, savedCred, savedNotification := testApp.iam, testApp.activeCred, testApp.notify
 	savedDist, savedErasure := testApp.isDistErasure, testApp.isErasure
-	savedAdmin := testApp.adminAddr
+	savedConsole := testApp.consoleAddr
 	t.Cleanup(func() {
 		setObjectLayer(savedObject)
 		testApp.iam, testApp.activeCred, testApp.notify = savedIAM, savedCred, savedNotification
 		testApp.isDistErasure, testApp.isErasure = savedDist, savedErasure
-		testApp.adminAddr = savedAdmin
+		testApp.consoleAddr = savedConsole
 	})
 	obj, fsDir, err := prepareFS(t)
 	if err != nil {
@@ -66,87 +66,114 @@ func TestEmbeddedWebRemovalProtocolRoutes(t *testing.T) {
 	testApp.iam.InitStore(obj)
 	testIAMEnsureLoaded(testApp.iam)
 	t.Setenv(EnvPrometheusAuthType, "jwt")
+	testProtocolMu.Lock()
+	if err := ensureTestProtocolHandlersLocked(); err != nil {
+		testProtocolMu.Unlock()
+		t.Fatal(err)
+	}
+	testProtocolMu.Unlock()
+	testApp.consoleAddr = "127.0.0.1:9001"
+	t.Setenv("OPENSTOR_CONSOLE_PUBLIC_URL", "http://127.0.0.1:9001")
+	t.Setenv("OPENSTOR_CONSOLE_S3_PUBLIC_URL", "http://127.0.0.1:9000")
+	if err := testApp.loadManagementSettings(); err != nil {
+		t.Fatal(err)
+	}
 
-	for _, split := range []bool{false, true} {
-		name := "server"
-		if split {
-			name += "-split"
-		}
-		t.Run(name, func(t *testing.T) {
-			testApp.adminAddr = ""
-			if split {
-				testApp.adminAddr = "127.0.0.1:9001"
-			}
-			a, b, err := configureServerHandlers(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s3 := fiberHTTPTestHandler(a)
-			management := http.Handler(nil)
-			if b != nil {
-				management = fiberHTTPTestHandler(b)
-			}
-			if split && management == nil {
-				t.Fatal("management listener removed")
-			}
-			if !split {
-				management = s3
-			}
-			for _, h := range []http.Handler{s3, management} {
-				for _, route := range []struct{ method, path string }{
-					{http.MethodGet, "/openstor/"},
-					{http.MethodGet, "/openstor/index_bundle.js"},
-					{http.MethodGet, "/openstor/login"},
-					{http.MethodPost, "/openstor/webrpc"},
-					{http.MethodPut, "/openstor/upload/bucket/object"},
-					{http.MethodGet, "/openstor/download/bucket/object?token=legacy"},
-					{http.MethodPost, "/openstor/zip?token=legacy"},
-				} {
-					req := httptest.NewRequest(route.method, route.path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"web.Login"}`))
-					req.Header.Set("User-Agent", "Mozilla/5.0")
-					rec := httptest.NewRecorder()
-					h.ServeHTTP(rec, req)
-					if rec.Code < 400 || rec.Header().Get("Location") != "" || strings.Contains(strings.ToLower(rec.Body.String()), "<html") {
-						t.Errorf("legacy %s %s available: code=%d body=%q", route.method, route.path, rec.Code, rec.Body.String())
-					}
-				}
-				rec := httptest.NewRecorder()
-				h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/health/live", nil))
-				if rec.Code != http.StatusOK {
-					t.Errorf("health removed: %d %s", rec.Code, rec.Body.String())
-				}
-			}
-			req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+	a, err := testApp.configureS3ServerHandler(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s3 := fiberHTTPTestHandler(a)
+	management := testApp.serveManagement()
+
+	for _, h := range []http.Handler{s3, management} {
+		for _, route := range []struct{ method, path string }{
+			{http.MethodGet, "/openstor/"},
+			{http.MethodGet, "/openstor/index_bundle.js"},
+			{http.MethodGet, "/openstor/login"},
+			{http.MethodPost, "/openstor/webrpc"},
+			{http.MethodPut, "/openstor/upload/bucket/object"},
+			{http.MethodGet, "/openstor/download/bucket/object?token=legacy"},
+			{http.MethodPost, "/openstor/zip?token=legacy"},
+		} {
+			req := httptest.NewRequest(route.method, route.path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"web.Login"}`))
 			req.Header.Set("User-Agent", "Mozilla/5.0")
-			req.Header.Set("X-Amz-Content-Sha256", emptySHA256)
-			if err := signRequestV4(req, testApp.activeCred.AccessKey, testApp.activeCred.SecretKey); err != nil {
-				t.Fatal(err)
-			}
 			rec := httptest.NewRecorder()
-			s3.ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ListAllMyBucketsResult") {
-				t.Errorf("S3 list removed: %d %s", rec.Code, rec.Body.String())
+			h.ServeHTTP(rec, req)
+			if rec.Code < 400 || rec.Header().Get("Location") != "" || strings.Contains(strings.ToLower(rec.Body.String()), "<html") {
+				t.Errorf("legacy %s %s available: code=%d body=%q", route.method, route.path, rec.Code, rec.Body.String())
 			}
-			rec = httptest.NewRecorder()
-			management.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/admin/v3/info", nil))
-			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
-				t.Errorf("Admin auth route removed: %d %s", rec.Code, rec.Body.String())
-			}
-			req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("Action=AssumeRoleWithWebIdentity&Version=invalid"))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			rec = httptest.NewRecorder()
-			s3.ServeHTTP(rec, req)
-			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "MissingParameter") {
-				t.Errorf("STS route removed: %d %s", rec.Code, rec.Body.String())
-			}
-			for _, path := range []string{prometheusMetricsV2ClusterPath, prometheusMetricsV2NodePath} {
-				rec = httptest.NewRecorder()
-				s3.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, openstorReservedBucketPath+path, nil))
-				if rec.Code != http.StatusForbidden {
-					t.Errorf("metrics auth route %s changed: %d", path, rec.Code)
-				}
-			}
-		})
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/health/live", nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("health removed: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	// S3 listener serves S3/STS/health/metrics only.
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("X-Amz-Content-Sha256", emptySHA256)
+	if err := signRequestV4(req, testApp.activeCred.AccessKey, testApp.activeCred.SecretKey); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s3.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ListAllMyBucketsResult") {
+		t.Errorf("S3 list removed: %d %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("Action=AssumeRoleWithWebIdentity&Version=invalid"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	s3.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "MissingParameter") {
+		t.Errorf("STS route removed: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, path := range []string{prometheusMetricsV2ClusterPath, prometheusMetricsV2NodePath} {
+		rec = httptest.NewRecorder()
+		s3.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, openstorReservedBucketPath+path, nil))
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("metrics auth route %s changed: %d", path, rec.Code)
+		}
+	}
+	// S3 must never mount Admin or Console runtime bootstrap.
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/openstor/admin/v3/info"},
+		{http.MethodGet, consoleRuntimeConfigPath},
+	} {
+		rec = httptest.NewRecorder()
+		s3.ServeHTTP(rec, httptest.NewRequest(route.method, route.path, nil))
+		if rec.Code == http.StatusOK {
+			t.Errorf("S3 listener unexpectedly serves %s", route.path)
+		}
+	}
+
+	// Management listener serves Admin and public runtime bootstrap, not S3.
+	rec = httptest.NewRecorder()
+	management.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openstor/admin/v3/info", nil))
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
+		t.Errorf("Admin auth route removed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	management.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, consoleRuntimeConfigPath, nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("runtime bootstrap invalid: %d %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+	rec = httptest.NewRecorder()
+	management.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/crossdomain.xml", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("management crossdomain must be absent: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/?list-type=2", nil)
+	req.Header.Set("X-Amz-Content-Sha256", emptySHA256)
+	if err := signRequestV4(req, testApp.activeCred.AccessKey, testApp.activeCred.SecretKey); err != nil {
+		t.Fatal(err)
+	}
+	management.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), "ListAllMyBucketsResult") {
+		t.Error("management listener served S3")
 	}
 }
 

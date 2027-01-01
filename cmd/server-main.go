@@ -37,15 +37,15 @@ func ServerFlags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Local: true,
-			Name:  "admin-address",
+			Name:  "console-address",
 			Value: "",
-			Usage: "bind the admin API to a separate ADDRESS:PORT (default: same as --address)",
+			Usage: "bind the native management listener (Admin, Console, OIDC) to ADDRESS:PORT; omitted disables management",
 		},
 		&cli.StringFlag{
 			Local: true,
-			Name:  "admin-certs-dir",
+			Name:  "console-certs-dir",
 			Value: "",
-			Usage: "path to a separate certs directory for the management listener (requires --admin-address)",
+			Usage: "path to a separate certs directory for the management listener (requires --console-address)",
 		},
 	}
 }
@@ -92,13 +92,13 @@ EXAMPLES:
      {{.Prompt}} {{.HelpName}} http://node{1...16}.example.com/mnt/export{1...32} \
             http://node{17...64}.example.com/mnt/export{1...64}
 
-  5. Start openstor server with the admin API listening on a separate port.
-     {{.Prompt}} {{.HelpName}} --address ":9000" --admin-address ":9001" /home/shared
+  5. Start openstor server with the native management listener on a separate port.
+     {{.Prompt}} {{.HelpName}} --address ":9000" --console-address ":9001" /home/shared
 
   6. Same as above, with a dedicated TLS keypair for the management listener.
-     {{.Prompt}} {{.HelpName}} --address ":9000" --admin-address ":9001" \
+     {{.Prompt}} {{.HelpName}} --address ":9000" --console-address ":9001" \
             --certs-dir /etc/openstor/certs/s3 \
-            --admin-certs-dir /etc/openstor/certs/console /home/shared
+            --console-certs-dir /etc/openstor/certs/console /home/shared
 `,
 	}
 }
@@ -130,13 +130,13 @@ func buildServerConfig(ctx *cli.Command) (server.Config, error) {
 	if cfg.Addr == "" || cfg.Addr == ":"+server.GlobalOpenStorDefaultPort {
 		cfg.Addr = ctx.String("address")
 	}
-	cfg.AdminAddr = cliParentString(ctx, "admin-address")
-	if cfg.AdminAddr == "" {
-		cfg.AdminAddr = ctx.String("admin-address")
+	cfg.ConsoleAddr = cliParentString(ctx, "console-address")
+	if cfg.ConsoleAddr == "" {
+		cfg.ConsoleAddr = ctx.String("console-address")
 	}
-	cfg.AdminCertsDir = cliParentString(ctx, "admin-certs-dir")
-	if cfg.AdminCertsDir == "" {
-		cfg.AdminCertsDir = ctx.String("admin-certs-dir")
+	cfg.ConsoleCertsDir = cliParentString(ctx, "console-certs-dir")
+	if cfg.ConsoleCertsDir == "" {
+		cfg.ConsoleCertsDir = ctx.String("console-certs-dir")
 	}
 
 	cfg.StrictS3Compat = true
@@ -163,12 +163,12 @@ func buildServerConfig(ctx *cli.Command) (server.Config, error) {
 			cfg.CertsDir = filepath.Join(cfg.ConfigDir, "certs")
 		}
 	}
-	if dir := strings.TrimSpace(cfg.AdminCertsDir); dir != "" {
+	if dir := strings.TrimSpace(cfg.ConsoleCertsDir); dir != "" {
 		abs, err := filepath.Abs(dir)
 		if err != nil {
 			return cfg, err
 		}
-		cfg.AdminCertsDir = abs
+		cfg.ConsoleCertsDir = abs
 	}
 	return cfg, nil
 }

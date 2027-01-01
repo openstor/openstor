@@ -45,7 +45,7 @@ func TestConsoleIAMRelationshipsSignedReadAuthorization(t *testing.T) {
 		bed.router.ServeHTTP(response, r)
 		return response
 	}
-	reader := testIAMUsers(serverState.iam)["relations-reader"]
+	reader := testIAMUsers(serverState.iam)["relations-reader"].Credentials
 	denied := request(reader)
 	if denied.Code != 403 || denied.Header().Get(iamRelationshipsCapability) != "" {
 		t.Fatalf("unauthorized read advertised relations: %d", denied.Code)
@@ -94,7 +94,7 @@ func TestConsoleIAMServiceRelationshipsRequireServicePermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader := testIAMUsers(serverState.iam)["service-reader"]
+	reader := testIAMUsers(serverState.iam)["service-reader"].Credentials
 	for _, servicePermission := range []bool{false, true} {
 		actions := `"admin:GetUser","admin:ListUsers"`
 		if servicePermission {

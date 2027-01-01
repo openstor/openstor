@@ -23,6 +23,16 @@ TESTED = {
              "version": "v1.0.0",
              "commit": "7ea2b7e3d320b0caaed9daa60c69ad4b38cf967f"},
 }
+CONSOLE = {
+    "version": "v0.1.52-openstor.4",
+    "sha256": "b" * 64,
+    "source_repository": "rustfs/console",
+    "source_tag": "v0.1.52",
+    "source_commit": "dea797f2e4e38a1295a9612aef96d7b9d3dacda7",
+    "console_repository": "openstor/console",
+    "console_tag": "v0.1.52-openstor.4",
+    "console_commit": "5ca742483863fcd11f806659152a427e410649fb",
+}
 
 
 def published(tag, **kwargs):
@@ -32,7 +42,7 @@ def published(tag, **kwargs):
 class PromotionTests(unittest.TestCase):
     def setUp(self):
         self.manifest = {"schema_version": 1, "tag": TAG, "source_sha": SHA,
-                         "tested_dependencies": TESTED,
+                         "tested_dependencies": TESTED, "console_asset": CONSOLE,
                          "images": [{"repository": "ghcr.io/openstor/openstor", "digest": DIGEST}]}
 
     def plan(self, releases=None):
@@ -103,6 +113,55 @@ class PromotionTests(unittest.TestCase):
         self.manifest["schema_version"] = True
         with self.assertRaises(ValueError):
             self.plan()
+
+    def test_console_evidence_is_required_and_complete(self):
+        original = copy.deepcopy(self.manifest)
+        for key in ("console_asset", "tested_dependencies"):
+            del self.manifest[key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                self.plan()
+            self.manifest = copy.deepcopy(original)
+        for key in CONSOLE:
+            self.manifest["console_asset"] = dict(CONSOLE)
+            del self.manifest["console_asset"][key]
+            with self.subTest(console_field=key), self.assertRaises(ValueError):
+                self.plan()
+        self.manifest = copy.deepcopy(original)
+
+    def test_malformed_console_evidence_is_rejected(self):
+        cases = {
+            "version": (None, "", "other"),
+            "sha256": (None, "0" * 64, "A" * 64),
+            "source_repository": (None, "", "https://github.com/rustfs/console"),
+            "source_tag": (None, ""),
+            "source_commit": (None, "0" * 40, "A" * 40),
+            "console_repository": (None, "", "rustfs/console"),
+            "console_tag": (None, "", "other"),
+            "console_commit": (None, "0" * 40, "A" * 40),
+        }
+        original = copy.deepcopy(self.manifest)
+        for key, values in cases.items():
+            for value in values:
+                self.manifest["console_asset"] = dict(CONSOLE, **{key: value})
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    self.plan()
+                self.manifest = copy.deepcopy(original)
+
+    def test_unknown_manifest_dependency_and_image_fields_are_rejected(self):
+        original = copy.deepcopy(self.manifest)
+        self.manifest["unexpected"] = True
+        with self.assertRaisesRegex(ValueError, "schema"):
+            self.plan()
+        self.manifest = copy.deepcopy(original)
+        self.manifest["tested_dependencies"] = copy.deepcopy(TESTED)
+        self.manifest["tested_dependencies"]["sdk"]["unexpected"] = True
+        with self.assertRaisesRegex(ValueError, "sdk"):
+            self.plan()
+        self.manifest = copy.deepcopy(original)
+        self.manifest["images"][0]["unexpected"] = True
+        with self.assertRaisesRegex(ValueError, "image"):
+            self.plan()
+        self.manifest = original
 
     def test_newer_release_on_later_api_page_is_seen(self):
         self.assertFalse(self.plan([[published(TAG)], [published(OLDER)], [published(NEWER)]])["promote"])

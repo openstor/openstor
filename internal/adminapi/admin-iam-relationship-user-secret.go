@@ -89,6 +89,8 @@ func (a *Handler) IAMRelationshipUserSecret(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if errors.Is(err, iam.ErrRelationshipCommitted) {
+		// Partial cascade may have committed: converge peers with current generation.
+		_ = a.notifyIAMParentGenerationChanged(ctx, target)
 		a.proto.WriteErrorResponseJSON(ctx, w, s3api.APIError{Code: "IAMPropagationIncomplete", Description: "The mutation committed but its acknowledgement could not be completed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
 		return
 	}
@@ -96,6 +98,7 @@ func (a *Handler) IAMRelationshipUserSecret(w http.ResponseWriter, r *http.Reque
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
+	_ = a.notifyIAMParentGenerationChanged(ctx, target)
 	w.Header().Set(iamRelationshipsCapability, "v1")
 	w.Header().Set(iamRelationshipsRevision, result.Impact.Revision)
 	w.Header().Set(iamBindingCapability, "v1")

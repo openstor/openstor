@@ -52,7 +52,7 @@ func (rt *App) printStartupMessage(apiEndpoints []string, err error) {
 	if err != nil {
 		rt.logStartupMessage(color.RedBold("Server startup failed with '%v'", err))
 		rt.logStartupMessage(color.RedBold("Not all features may be available on this server"))
-		rt.logStartupMessage(color.RedBold("Please use 'oc admin' commands to further investigate this issue"))
+		rt.logStartupMessage(color.RedBold("Please use 'openstor-cli admin' commands to further investigate this issue"))
 	}
 
 	strippedAPIEndpoints := rt.stripStandardPorts(apiEndpoints)
@@ -78,8 +78,8 @@ func (rt *App) printStartupMessage(apiEndpoints []string, err error) {
 		if rt.isTLS {
 			rt.printCertificateMsg(rt.publicCerts)
 		}
-		if rt.adminIsTLS && len(rt.adminPublicCerts) > 0 {
-			rt.printAdminCertificateMsg(rt.adminPublicCerts)
+		if rt.consoleIsTLS && len(rt.consolePublicCerts) > 0 {
+			rt.printConsoleCertificateMsg(rt.consolePublicCerts)
 		}
 	}
 }
@@ -138,8 +138,8 @@ func (rt *App) printServerCommonMsg(apiEndpoints []string) {
 	}
 	rt.printEventNotifiers()
 
-	if rt.adminEndpoint != "" {
-		rt.logStartupMessage(color.Blue("Admin API: ") + color.Bold(rt.adminEndpoint))
+	if rt.consoleEndpoint != "" {
+		rt.logStartupMessage(color.Blue("Console: ") + color.Bold(rt.consoleEndpoint))
 	}
 }
 
@@ -174,8 +174,14 @@ func (rt *App) printCLIAccessMsg(endPoint string, alias string) {
 		if runtime.GOOS == globalWindowsOSName {
 			command = "openstor-cli.exe"
 		}
-		message := fmt.Sprintf("$ %s alias set %s %s %s <secret>", command, alias,
-			endPoint, cred.AccessKey)
+		var message string
+		if rt.consoleEndpoint != "" {
+			message = fmt.Sprintf("$ %s alias set %s %s %s <secret> --admin-url %s", command, alias,
+				endPoint, cred.AccessKey, rt.consoleEndpoint)
+		} else {
+			message = fmt.Sprintf("$ %s alias set %s %s %s <secret>", command, alias,
+				endPoint, cred.AccessKey)
+		}
 		rt.logStartupMessage(fmt.Sprintf(getFormatStr(len(message), 3), message))
 	}
 }
@@ -222,14 +228,14 @@ func (rt *App) printCertificateMsg(certs []*x509.Certificate) {
 	}
 }
 
-// printAdminCertificateMsg renders the dedicated admin listener's
+// printConsoleCertificateMsg renders the dedicated admin listener's
 // certificate(s) under a clear heading so operators can tell them apart from
 // the S3 listener's certificate chain.
-func (rt *App) printAdminCertificateMsg(certs []*x509.Certificate) {
+func (rt *App) printConsoleCertificateMsg(certs []*x509.Certificate) {
 	if len(certs) == 0 {
 		return
 	}
-	rt.logStartupMessage(color.Blue("%s", "Admin TLS certificates:"))
+	rt.logStartupMessage(color.Blue("%s", "Console TLS certificates:"))
 	for _, cert := range certs {
 		rt.logStartupMessage(config.CertificateText(cert))
 	}

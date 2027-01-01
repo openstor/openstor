@@ -33,5 +33,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the durable pinned Console asset and embedded tree without changing files
+        run: python3 buildscripts/fetch-console-asset.py --check --verify-extracted
       - name: Validate source, create an immutable tag and dispatch draft build
         run: python3 buildscripts/prepare-release-tag.py "$RELEASE_TAG"

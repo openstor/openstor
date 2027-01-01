@@ -30,7 +30,7 @@ LABEL org.opencontainers.image.source="https://github.com/openstor/openstor" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.licenses="Apache-2.0"
 
-EXPOSE 9000
+EXPOSE 9000 9001
 COPY --from=builder /out/openstor /usr/bin/openstor
 COPY CREDITS /licenses/CREDITS
 COPY LICENSE /licenses/LICENSE

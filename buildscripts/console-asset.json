@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "version": "RELEASE.2027-01-01T01-28-43Z",
+  "url": "https://github.com/openstor/console/releases/download/RELEASE.2027-01-01T01-28-43Z/openstor-console-RELEASE.2027-01-01T01-28-43Z.zip",
+  "sha256": "1cc9dbbbb2528b79b178a5945e98abfc4bfe38898956aafaab4c07651893e7cd",
+  "source_repository": "rustfs/console",
+  "source_tag": "v0.1.52",
+  "source_commit": "dea797f2e4e38a1295a9612aef96d7b9d3dacda7",
+  "console_repository": "openstor/console",
+  "console_tag": "RELEASE.2027-01-01T01-28-43Z",
+  "console_commit": "e814d65a2f37096435ed55a865fcff3b21135fd4",
+  "archive_name": "openstor-console-RELEASE.2027-01-01T01-28-43Z.zip"
+}

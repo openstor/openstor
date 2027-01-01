@@ -255,11 +255,11 @@ func TestConsoleIAMBindingsSecretRotationPreservesCurrentStatusAndExistingType(t
 	if err := sys.RotateNativeIAMSecret("rotate-user", "recreate-secret"); !errors.Is(err, types.ErrNoSuchUser) {
 		t.Fatalf("rotation recreated deleted target: %v", err)
 	}
-	sys.iamUsersMap["rotate-user"] = auth.Credentials{AccessKey: "rotate-user", SecretKey: "service-secret", ParentUser: "parent-user", SessionToken: "service-token"}
+	sys.iamUsersMap["rotate-user"] = NewUserIdentity(auth.Credentials{AccessKey: "rotate-user", SecretKey: "service-secret", ParentUser: "parent-user", SessionToken: "service-token"})
 	if err := sys.RotateNativeIAMSecret("rotate-user", "convert-service-secret"); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("rotation converted service account: %v", err)
 	}
-	sys.iamUsersMap["rotate-user"] = auth.Credentials{AccessKey: "rotate-user", SecretKey: "sts-secret", SessionToken: "sts-token", Expiration: time.Now().Add(time.Hour)}
+	sys.iamUsersMap["rotate-user"] = NewUserIdentity(auth.Credentials{AccessKey: "rotate-user", SecretKey: "sts-secret", SessionToken: "sts-token", Expiration: time.Now().Add(time.Hour)})
 	if err := sys.RotateNativeIAMSecret("rotate-user", "convert-temp-secret"); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("rotation converted temporary credential: %v", err)
 	}
@@ -281,7 +281,7 @@ func TestConsoleIAMMutationGuardRejectsCredentialAndPolicyChanges(t *testing.T) 
 	if err := sys.PolicyDBSet("guard-user", "guard-policy", false); err != nil {
 		t.Fatal(err)
 	}
-	guard := MutationGuard{Credential: sys.iamUsersMap["guard-user"], Args: authz.Args{AccountName: "guard-user", Action: iampolicy.CreateUserAdminAction}}
+	guard := MutationGuard{Credential: sys.iamUsersMap["guard-user"].Credentials, Args: authz.Args{AccountName: "guard-user", Action: iampolicy.CreateUserAdminAction}}
 	if err := sys.CreateNativeIAM("user", "guard-created", CreateRequest{SecretKey: "created-user-secret"}, guard); err != nil {
 		t.Fatalf("authorized guard: %v", err)
 	}
@@ -299,13 +299,13 @@ func TestConsoleIAMMutationGuardRejectsCredentialAndPolicyChanges(t *testing.T) 
 		t.Fatal(err)
 	}
 	cred := sys.iamUsersMap["guard-user"]
-	cred.SecretKey = "changed-user-secret"
+	cred.Credentials.SecretKey = "changed-user-secret"
 	sys.iamUsersMap["guard-user"] = cred
 	if err := sys.RotateNativeIAMSecret("guard-created", "new-created-secret", guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("stale signed credential accepted: %v", err)
 	}
-	cred.SecretKey = guard.Credential.SecretKey
-	cred.Status = auth.AccountOff
+	cred.Credentials.SecretKey = guard.Credential.SecretKey
+	cred.Credentials.Status = auth.AccountOff
 	sys.iamUsersMap["guard-user"] = cred
 	if err := sys.CreateNativeIAM("user", "disabled-denied", CreateRequest{SecretKey: "created-user-secret"}, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatalf("disabled caller accepted: %v", err)
@@ -338,7 +338,7 @@ func TestConsoleIAMMutationGuardGroupDenyAndRoot(t *testing.T) {
 	if err := sys.PolicyDBSet("guard-group", "group-allow", true); err != nil {
 		t.Fatal(err)
 	}
-	guard := MutationGuard{Credential: sys.iamUsersMap["group-guard-user"], Args: authz.Args{AccountName: "group-guard-user", Action: iampolicy.CreateUserAdminAction}}
+	guard := MutationGuard{Credential: sys.iamUsersMap["group-guard-user"].Credentials, Args: authz.Args{AccountName: "group-guard-user", Action: iampolicy.CreateUserAdminAction}}
 	if err := sys.ValidateMutationGuard(guard); err != nil {
 		t.Fatalf("group allow rejected: %v", err)
 	}
@@ -384,8 +384,8 @@ func relationshipGroupFixture(t *testing.T) (*Sys, MutationGuard) {
 			t.Fatal(err)
 		}
 	}
-	sys.iamUsersMap["parent-service"] = auth.Credentials{AccessKey: "parent-service", SecretKey: "parent-service-secret", ParentUser: "group-parent", Status: auth.AccountOn}
-	sys.iamUsersMap["added-sts"] = auth.Credentials{AccessKey: "added-sts", SecretKey: "added-sts-secret", ParentUser: "group-added", SessionToken: "token", Expiration: time.Now().Add(time.Hour), Status: auth.AccountOn}
+	sys.iamUsersMap["parent-service"] = NewUserIdentity(auth.Credentials{AccessKey: "parent-service", SecretKey: "parent-service-secret", ParentUser: "group-parent", Status: auth.AccountOn})
+	sys.iamUsersMap["added-sts"] = NewUserIdentity(auth.Credentials{AccessKey: "added-sts", SecretKey: "added-sts-secret", ParentUser: "group-added", SessionToken: "token", Expiration: time.Now().Add(time.Hour), Status: auth.AccountOn})
 	sys.AddUsersToGroup("mutable-group", []string{"group-parent"})
 	old := sys.rootCreds
 	t.Cleanup(func() { sys.rootCreds = old })
@@ -497,7 +497,7 @@ func TestConsoleIAMRelationshipGroupsDenyAndUnknownNativeMembers(t *testing.T) {
 	json.Unmarshal([]byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["admin:DisableGroup","admin:GetGroup","admin:ListUsers"],"Resource":["arn:aws:s3:::*"]}]}`), &policy)
 	sys.SetPolicy("group-manager-allow", policy)
 	sys.PolicyDBSet("group-manager", "group-manager-allow", false)
-	nativeGuard := MutationGuard{Credential: sys.iamUsersMap["group-manager"], Args: authz.Args{AccountName: "group-manager"}}
+	nativeGuard := MutationGuard{Credential: sys.iamUsersMap["group-manager"].Credentials, Args: authz.Args{AccountName: "group-manager"}}
 	relation := groupRelation(t, sys, "mutable-group")
 	if _, err := sys.MutateNativeRelationshipGroup(context.Background(), RelationshipGroupRequest{Action: "group.disable", Target: "mutable-group"}, relation.Revision, relation.ExpiresAt, nativeGuard); err != nil {
 		t.Fatal(err)
@@ -515,7 +515,7 @@ func TestConsoleIAMRelationshipGroupsDenyAndUnknownNativeMembers(t *testing.T) {
 		t.Fatal("service child became native group member")
 	}
 	bad := guard
-	bad.Credential = sys.iamUsersMap["parent-service"]
+	bad.Credential = sys.iamUsersMap["parent-service"].Credentials
 	if _, err := sys.MutateNativeRelationshipGroup(context.Background(), RelationshipGroupRequest{Action: "group.disable", Target: "mutable-group"}, relation.Revision, relation.ExpiresAt, bad); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("service child inherited manager role")
 	}
@@ -564,7 +564,7 @@ func TestConsoleIAMRelationshipMutationCouplesGraphAndBindingRevision(t *testing
 	sys.store = &consoleIAMBindingMemoryStore{}
 	sys.CreateUser("impact-parent", admin.UserInfo{SecretKey: "impact-parent-secret", Status: admin.AccountEnabled})
 	sys.AddUsersToGroup("impact-group", []string{"impact-parent"})
-	sys.iamUsersMap["impact-service"] = auth.Credentials{AccessKey: "impact-service", SecretKey: "impact-service-secret", ParentUser: "impact-parent", Status: auth.AccountOn}
+	sys.iamUsersMap["impact-service"] = NewUserIdentity(auth.Credentials{AccessKey: "impact-service", SecretKey: "impact-service-secret", ParentUser: "impact-parent", Status: auth.AccountOn})
 	sys.SetPolicy("impact-policy", iampolicy.ReadOnly)
 	oldRoot := sys.rootCreds
 	defer func() { sys.rootCreds = oldRoot }()
@@ -578,8 +578,8 @@ func TestConsoleIAMRelationshipMutationCouplesGraphAndBindingRevision(t *testing
 	// but must conflict with the coupled graph snapshot and leave bindings intact.
 	sys.store.lock()
 	cred := sys.iamUsersMap["impact-service"]
-	cred.SecretKey = "changed-impact-secret"
-	sys.iamUsersMap[cred.AccessKey] = cred
+	cred.Credentials.SecretKey = "changed-impact-secret"
+	sys.iamUsersMap[cred.Credentials.AccessKey] = cred
 	sys.store.unlock()
 	if _, err := sys.ReplaceNativeRelationshipBindings("group", "impact-group", bindings.Revision, relation.Revision, relation.ExpiresAt, []string{"impact-policy"}, guard); !errors.Is(err, ErrBindingConflict) {
 		t.Fatalf("child race accepted: %v", err)
@@ -674,7 +674,7 @@ func TestConsoleIAMRelationshipServiceStatusSecretDelete(t *testing.T) {
 		}
 		if action == "service-account.rotate" {
 			current := sys.iamUsersMap["managed-service"]
-			if current.Status != auth.AccountOff || current.SessionToken != original.SessionToken || current.SecretKey != args.NewSecretKey {
+			if current.Credentials.Status != auth.AccountOff || current.Credentials.SessionToken != original.Credentials.SessionToken || current.Credentials.SecretKey != args.NewSecretKey {
 				t.Fatal("rotation changed status/restriction")
 			}
 		}
@@ -723,7 +723,7 @@ func TestConsoleIAMRelationshipServiceCASAndRevokedActor(t *testing.T) {
 	}
 	sys.store.lock()
 	c := sys.iamUsersMap["group-parent"]
-	c.SecretKey = "changed-parent-secret"
+	c.Credentials.SecretKey = "changed-parent-secret"
 	sys.iamUsersMap["group-parent"] = c
 	sys.store.unlock()
 	if _, err := sys.MutateNativeRelationshipServiceAccount(context.Background(), RelationshipServiceRequest{Action: "service-account.disable", Target: "managed-service"}, relation.Revision, relation.ExpiresAt, guard); !errors.Is(err, ErrBindingConflict) {
@@ -748,19 +748,19 @@ func TestConsoleIAMRelationshipServicePolicyRestriction(t *testing.T) {
 	if sys.iamUserPolicyMap["group-parent"].Policies != "parent-data" {
 		t.Fatal("parent policy changed")
 	}
-	token := sys.iamUsersMap["managed-service"].SessionToken
+	token := sys.iamUsersMap["managed-service"].Credentials.SessionToken
 	relation = serviceRelation(t, sys)
 	widened := strings.ReplaceAll(allowed, "allowed/*", "forbidden/*")
 	if _, err := sys.MutateNativeRelationshipServiceAccount(context.Background(), RelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: widened}, relation.Revision, relation.ExpiresAt, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("parent escalation accepted")
 	}
-	if sys.iamUsersMap["managed-service"].SessionToken != token {
+	if sys.iamUsersMap["managed-service"].Credentials.SessionToken != token {
 		t.Fatal("rejected restriction changed credential")
 	}
 	sys.store.lock()
 	c := sys.iamUsersMap["managed-service"]
-	c.ParentUser = "external-subject"
-	sys.iamUsersMap[c.AccessKey] = c
+	c.Credentials.ParentUser = "external-subject"
+	sys.iamUsersMap[c.Credentials.AccessKey] = c
 	sys.store.unlock()
 	sys.store.rlock()
 	_, err = sys.nativeRelationshipsLocked("service-account", "managed-service", time.Now())
@@ -779,7 +779,7 @@ func TestConsoleIAMRelationshipServiceNativeManagerDeny(t *testing.T) {
 	}
 	sys.SetPolicy("service-manager-allow", *policy)
 	sys.PolicyDBSet("service-manager", "service-manager-allow", false)
-	manager := MutationGuard{Credential: sys.iamUsersMap["service-manager"], Args: authz.Args{AccountName: "service-manager"}}
+	manager := MutationGuard{Credential: sys.iamUsersMap["service-manager"].Credentials, Args: authz.Args{AccountName: "service-manager"}}
 	relation := serviceRelation(t, sys)
 	args := RelationshipServiceRequest{Action: "service-account.disable", Target: "managed-service"}
 	if _, err := sys.MutateNativeRelationshipServiceAccount(context.Background(), args, relation.Revision, relation.ExpiresAt, manager); err != nil {
@@ -797,7 +797,7 @@ func TestConsoleIAMRelationshipServiceNativeManagerDeny(t *testing.T) {
 		t.Fatal("inherited native deny ignored")
 	}
 	child := guard
-	child.Credential = sys.iamUsersMap["sibling-service"]
+	child.Credential = sys.iamUsersMap["sibling-service"].Credentials
 	child.Args.AccountName = child.Credential.AccessKey
 	if _, err := sys.MutateNativeRelationshipServiceAccount(context.Background(), args, relation.Revision, relation.ExpiresAt, child); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("service actor gained management")
@@ -813,7 +813,7 @@ func TestConsoleIAMRelationshipServicePolicyDelegationRequiresParent(t *testing.
 	}
 	sys.SetPolicy("parent-full", *parsed)
 	sys.PolicyDBSet("group-parent", "parent-full", false)
-	parent := MutationGuard{Credential: sys.iamUsersMap["group-parent"], Args: authz.Args{AccountName: "group-parent"}}
+	parent := MutationGuard{Credential: sys.iamUsersMap["group-parent"].Credentials, Args: authz.Args{AccountName: "group-parent"}}
 	candidate := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::allowed/foo*"]}]}`
 	for _, actor := range []MutationGuard{parent, root} {
 		relation := serviceRelation(t, sys)
@@ -832,20 +832,20 @@ func TestConsoleIAMRelationshipServicePolicyDelegationRequiresParent(t *testing.
 		}
 		sys.SetPolicy("delegate-limited", *policy)
 		sys.PolicyDBSet("delegation-manager", "delegate-limited", false)
-		manager := MutationGuard{Credential: sys.iamUsersMap["delegation-manager"], Args: authz.Args{AccountName: "delegation-manager", ConditionValues: map[string][]string{"SecureTransport": {"true"}}}}
+		manager := MutationGuard{Credential: sys.iamUsersMap["delegation-manager"].Credentials, Args: authz.Args{AccountName: "delegation-manager", ConditionValues: map[string][]string{"SecureTransport": {"true"}}}}
 		relation := serviceRelation(t, sys)
-		before := sys.iamUsersMap["managed-service"].SessionToken
+		before := sys.iamUsersMap["managed-service"].Credentials.SessionToken
 		if _, err := sys.MutateNativeRelationshipServiceAccount(context.Background(), RelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: candidate}, relation.Revision, relation.ExpiresAt, manager); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatal("nonparent manager delegated wildcard/condition scope")
 		}
-		if sys.iamUsersMap["managed-service"].SessionToken != before {
+		if sys.iamUsersMap["managed-service"].Credentials.SessionToken != before {
 			t.Fatal("refused policy changed JWT")
 		}
 	}
 	relation := serviceRelation(t, sys)
 	sys.store.lock()
 	disabled := sys.iamUsersMap["group-parent"]
-	disabled.Status = auth.AccountOff
+	disabled.Credentials.Status = auth.AccountOff
 	sys.iamUsersMap["group-parent"] = disabled
 	sys.store.unlock()
 	if _, err := sys.MutateNativeRelationshipServiceAccount(context.Background(), RelationshipServiceRequest{Action: "service-account.policy", Target: "managed-service", Policy: candidate}, relation.Revision, relation.ExpiresAt, parent); !errors.Is(err, types.ErrIAMActionNotAllowed) {
@@ -917,7 +917,7 @@ func TestNativeServiceCreationRejectsDeletedServiceProof(t *testing.T) {
 	for _, deletion := range []string{"legacy", "conditional"} {
 		t.Run(deletion, func(t *testing.T) {
 			sys, guard := relationshipServiceFixture(t)
-			actor := sys.iamUsersMap["group-parent"]
+			actor := sys.iamUsersMap["group-parent"].Credentials
 			proof, err := sys.CaptureNativeServiceCreation(actor)
 			if err != nil {
 				t.Fatal(err)
@@ -960,8 +960,8 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 	sys.SetPolicy("secret-admin", allowed)
 	sys.PolicyDBSet("secret-manager", "secret-admin", false)
 	sys.SetUserStatus("secret-target", admin.AccountDisabled)
-	sys.iamUsersMap["secret-child"] = auth.Credentials{AccessKey: "secret-child", SecretKey: "child-old-secret", ParentUser: "secret-target", Status: auth.AccountOn}
-	guard := MutationGuard{Credential: sys.iamUsersMap["secret-manager"], Args: authz.Args{AccountName: "secret-manager", Action: iampolicy.CreateUserAdminAction}}
+	sys.iamUsersMap["secret-child"] = NewUserIdentity(auth.Credentials{AccessKey: "secret-child", SecretKey: "child-old-secret", ParentUser: "secret-target", Status: auth.AccountOn})
+	guard := MutationGuard{Credential: sys.iamUsersMap["secret-manager"].Credentials, Args: authz.Args{AccountName: "secret-manager", Action: iampolicy.CreateUserAdminAction}}
 	snapshots := func(target string) (BindingSnapshot, RelationshipsSnapshot) {
 		binding, err := sys.NativeBindings("user", target)
 		if err != nil {
@@ -977,7 +977,7 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 	}
 	binding, relation := snapshots("secret-target")
 	result, err := sys.RotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "target-new-secret", guard)
-	if err != nil || result.Outcome != "confirmed" || len(result.Impact.AffectedAccessKeys) != 2 || sys.iamUsersMap["secret-target"].Status != auth.AccountOff || sys.iamUsersMap["secret-target"].SecretKey != "target-new-secret" {
+	if err != nil || result.Outcome != "confirmed" || len(result.Impact.AffectedAccessKeys) != 2 || sys.iamUsersMap["secret-target"].Credentials.Status != auth.AccountOff || sys.iamUsersMap["secret-target"].Credentials.SecretKey != "target-new-secret" {
 		t.Fatalf("disabled target not preserved: %v", err)
 	}
 	serialized, _ := json.Marshal(result)
@@ -989,20 +989,20 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 	}
 	// Caller secret rotation after HTTP authentication is a conclusive rejection.
 	binding, relation = snapshots("secret-target")
-	caller := sys.iamUsersMap["secret-manager"]
-	caller.SecretKey = "manager-changed-secret"
-	sys.iamUsersMap[caller.AccessKey] = caller
+	callerIdentity := sys.iamUsersMap["secret-manager"]
+	callerIdentity.Credentials.SecretKey = "manager-changed-secret"
+	sys.iamUsersMap[callerIdentity.Credentials.AccessKey] = callerIdentity
 	if _, err := sys.RotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "rejected-secret", guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("stale caller accepted")
 	}
-	guard.Credential = caller
+	guard.Credential = callerIdentity.Credentials
 	binding, relation = snapshots("secret-target")
 	// A new child invalidates the graph even if target bindings did not change.
-	sys.iamUsersMap["new-child"] = auth.Credentials{AccessKey: "new-child", SecretKey: "new-child-secret", ParentUser: "secret-target", Status: auth.AccountOn}
+	sys.iamUsersMap["new-child"] = NewUserIdentity(auth.Credentials{AccessKey: "new-child", SecretKey: "new-child-secret", ParentUser: "secret-target", Status: auth.AccountOn})
 	if _, err := sys.RotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "rejected-secret", guard); !errors.Is(err, ErrBindingConflict) {
 		t.Fatal("child creation raced through target CAS")
 	}
-	if sys.iamUsersMap["secret-target"].SecretKey != "target-new-secret" {
+	if sys.iamUsersMap["secret-target"].Credentials.SecretKey != "target-new-secret" {
 		t.Fatal("rejected rotation persisted")
 	}
 	// Two simultaneous rotations using one authoritative plan cannot both commit.
@@ -1035,7 +1035,7 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 	if _, err := sys.RotateNativeRelationshipUserSecret(context.Background(), "secret-manager", binding.Revision, relation.Revision, relation.ExpiresAt, "manager-self-secret", guard); err != nil {
 		t.Fatalf("self rotation: %v", err)
 	}
-	guard.Credential = sys.iamUsersMap["secret-manager"]
+	guard.Credential = sys.iamUsersMap["secret-manager"].Credentials
 	var deny iampolicy.Policy
 	json.Unmarshal([]byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["admin:CreateUser"],"Resource":["arn:aws:s3:::*"]}]}`), &deny)
 	sys.SetPolicy("secret-deny", deny)
@@ -1046,7 +1046,7 @@ func TestConsoleIAMRelationshipUserSecretAtomicStatusAndCaller(t *testing.T) {
 		t.Fatal("group deny lost to direct allow")
 	}
 	service := guard
-	service.Credential = sys.iamUsersMap["secret-child"]
+	service.Credential = sys.iamUsersMap["secret-child"].Credentials
 	if _, err := sys.RotateNativeRelationshipUserSecret(context.Background(), "secret-target", binding.Revision, relation.Revision, relation.ExpiresAt, "service-secret", service); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("service child inherited manager capability")
 	}
@@ -1065,7 +1065,7 @@ func userRelation(t *testing.T, sys *Sys) RelationshipsSnapshot {
 
 func userFixture(t *testing.T) (*Sys, MutationGuard) {
 	sys, guard := relationshipServiceFixture(t)
-	sys.iamUsersMap["parent-sts"] = auth.Credentials{AccessKey: "parent-sts", SecretKey: "parent-sts-secret", ParentUser: "group-parent", SessionToken: "sts-token", Expiration: time.Now().Add(time.Hour), Status: auth.AccountOn}
+	sys.iamUsersMap["parent-sts"] = NewUserIdentity(auth.Credentials{AccessKey: "parent-sts", SecretKey: "parent-sts-secret", ParentUser: "group-parent", SessionToken: "sts-token", Expiration: time.Now().Add(time.Hour), Status: auth.AccountOn})
 	return sys, guard
 }
 
@@ -1083,7 +1083,7 @@ func TestConsoleIAMRelationshipUserStatusAndCascade(t *testing.T) {
 		}
 		if action != "user.delete" {
 			current := sys.iamUsersMap["group-parent"]
-			if current.SecretKey != original.SecretKey || current.SessionToken != original.SessionToken || len(sys.iamGroupsMap["mutable-group"].Members) != 1 {
+			if current.Credentials.SecretKey != original.Credentials.SecretKey || current.Credentials.SessionToken != original.Credentials.SessionToken || len(sys.iamGroupsMap["mutable-group"].Members) != 1 {
 				t.Fatal("status changed secret/token/group")
 			}
 		}
@@ -1171,7 +1171,7 @@ func TestConsoleIAMRelationshipUserCASAndFreshActor(t *testing.T) {
 	}
 	sys.SetPolicy("status-manager-allow", *p)
 	sys.PolicyDBSet("status-manager", "status-manager-allow", false)
-	manager := MutationGuard{Credential: sys.iamUsersMap["status-manager"], Args: authz.Args{AccountName: "status-manager"}}
+	manager := MutationGuard{Credential: sys.iamUsersMap["status-manager"].Credentials, Args: authz.Args{AccountName: "status-manager"}}
 	r = userRelation(t, sys)
 	if _, err := sys.MutateNativeRelationshipUser(context.Background(), RelationshipUserRequest{Action: "user.enable", Target: "group-parent"}, r.Revision, r.ExpiresAt, manager); err != nil {
 		t.Fatal(err)
@@ -1181,13 +1181,13 @@ func TestConsoleIAMRelationshipUserCASAndFreshActor(t *testing.T) {
 		old := sys.iamUsersMap["status-manager"]
 		if change == "secret" {
 			c := old
-			c.SecretKey = "revoked-manager-secret"
-			sys.iamUsersMap[c.AccessKey] = c
+			c.Credentials.SecretKey = "revoked-manager-secret"
+			sys.iamUsersMap[c.Credentials.AccessKey] = c
 		}
 		if change == "status" {
 			c := old
-			c.Status = auth.AccountOff
-			sys.iamUsersMap[c.AccessKey] = c
+			c.Credentials.Status = auth.AccountOff
+			sys.iamUsersMap[c.Credentials.AccessKey] = c
 		}
 		if change == "deny" {
 			p, _ := iampolicy.ParseConfig(strings.NewReader(`{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["admin:DisableUser"],"Resource":["arn:aws:s3:::*"]}]}`))
@@ -1198,18 +1198,18 @@ func TestConsoleIAMRelationshipUserCASAndFreshActor(t *testing.T) {
 		if _, err := sys.MutateNativeRelationshipUser(context.Background(), RelationshipUserRequest{Action: "user.disable", Target: "group-parent"}, r.Revision, r.ExpiresAt, manager); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 			t.Fatalf("stale %s actor authorized: %v", change, err)
 		}
-		sys.iamUsersMap[old.AccessKey] = old
+		sys.iamUsersMap[old.Credentials.AccessKey] = old
 	}
 }
 
 func TestConsoleIAMRelationshipUserRejectsUnknownCascadeAndNonNative(t *testing.T) {
 	sys, guard := userFixture(t)
-	sys.iamUsersMap["unrecognized-child"] = auth.Credentials{AccessKey: "unrecognized-child", SecretKey: "unrecognized-child-secret", ParentUser: "group-parent", Status: auth.AccountOn, Expiration: time.Now().Add(time.Hour)}
+	sys.iamUsersMap["unrecognized-child"] = NewUserIdentity(auth.Credentials{AccessKey: "unrecognized-child", SecretKey: "unrecognized-child-secret", ParentUser: "group-parent", Status: auth.AccountOn, Expiration: time.Now().Add(time.Hour)})
 	// A linked temporary identity is valid; a malformed linked identity must not
 	// be silently dropped or reclassified as a native user by the cascade.
 	child := sys.iamUsersMap["unrecognized-child"]
-	child.SessionToken = ""
-	sys.iamUsersMap[child.AccessKey] = child
+	child.Credentials.SessionToken = ""
+	sys.iamUsersMap[child.Credentials.AccessKey] = child
 	r := userRelation(t, sys)
 	for _, action := range []string{"user.enable", "user.disable", "user.delete"} {
 		if _, err := sys.MutateNativeRelationshipUser(context.Background(), RelationshipUserRequest{Action: action, Target: "group-parent"}, r.Revision, r.ExpiresAt, guard); !errors.Is(err, types.ErrIAMActionNotAllowed) {
@@ -1220,10 +1220,10 @@ func TestConsoleIAMRelationshipUserRejectsUnknownCascadeAndNonNative(t *testing.
 	if len(sys.iamGroupsMap["mutable-group"].Members) != 1 {
 		t.Fatal("preflight rejection changed group")
 	}
-	delete(sys.iamUsersMap, child.AccessKey)
+	delete(sys.iamUsersMap, child.Credentials.AccessKey)
 	for _, target := range []string{"managed-service", "parent-sts", sys.rootCreds.AccessKey} {
 		if target == sys.rootCreds.AccessKey {
-			sys.iamUsersMap[target] = sys.rootCreds
+			sys.iamUsersMap[target] = NewUserIdentity(sys.rootCreds)
 		}
 		// Exact token expiry must be retained; mutation still refuses target kind.
 		expiry := time.Now().Add(20 * time.Second)
@@ -1257,15 +1257,15 @@ func TestConsoleIAMRelationshipUserEnableDisablePermissions(t *testing.T) {
 				if err := sys.PolicyDBSet("status-delegate", "delegate-status", false); err != nil {
 					t.Fatal(err)
 				}
-				guard := MutationGuard{Credential: sys.iamUsersMap["status-delegate"], Args: authz.Args{AccountName: "status-delegate"}}
+				guard := MutationGuard{Credential: sys.iamUsersMap["status-delegate"].Credentials, Args: authz.Args{AccountName: "status-delegate"}}
 				relation := userRelation(t, sys)
-				before := sys.iamUsersMap["group-parent"].Status
+				before := sys.iamUsersMap["group-parent"].Credentials.Status
 				_, err = sys.MutateNativeRelationshipUser(context.Background(), RelationshipUserRequest{Action: action, Target: "group-parent"}, relation.Revision, relation.ExpiresAt, guard)
 				allowed := (granted == "admin:EnableUser" && action == "user.enable") || (granted == "admin:DisableUser" && action == "user.disable")
 				if allowed && err != nil {
 					t.Fatalf("matching permission denied: %v", err)
 				}
-				if !allowed && (!errors.Is(err, types.ErrIAMActionNotAllowed) || sys.iamUsersMap["group-parent"].Status != before) {
+				if !allowed && (!errors.Is(err, types.ErrIAMActionNotAllowed) || sys.iamUsersMap["group-parent"].Credentials.Status != before) {
 					t.Fatalf("wrong permission changed status: %v", err)
 				}
 			})
@@ -1308,8 +1308,8 @@ func TestConsoleIAMRelationshipsNativeGraphAndKnownEmpty(t *testing.T) {
 	if err != nil || initial.AffectedAccessKeys == nil || len(initial.AffectedAccessKeys) != 0 || len(initial.Revision) != 64 {
 		t.Fatal("known empty lost")
 	}
-	sys.iamUsersMap["relation-service"] = auth.Credentials{AccessKey: "relation-service", SecretKey: "relation-service-secret", ParentUser: "relation-parent", Status: auth.AccountOn}
-	sys.iamUsersMap["relation-sts"] = auth.Credentials{AccessKey: "relation-sts", SecretKey: "relation-sts-secret", SessionToken: "token", ParentUser: "relation-parent", Expiration: now.Add(time.Hour), Status: auth.AccountOn}
+	sys.iamUsersMap["relation-service"] = NewUserIdentity(auth.Credentials{AccessKey: "relation-service", SecretKey: "relation-service-secret", ParentUser: "relation-parent", Status: auth.AccountOn})
+	sys.iamUsersMap["relation-sts"] = NewUserIdentity(auth.Credentials{AccessKey: "relation-sts", SecretKey: "relation-sts-secret", SessionToken: "token", ParentUser: "relation-parent", Expiration: now.Add(time.Hour), Status: auth.AccountOn})
 	parent, err := sys.nativeRelationshipsLocked("user", "relation-parent", now)
 	if err != nil || len(parent.AffectedAccessKeys) != 3 || parent.Revision == initial.Revision {
 		t.Fatalf("child impact omitted: %+v %v", parent, err)
@@ -1327,7 +1327,7 @@ func TestConsoleIAMRelationshipsNativeGraphAndKnownEmpty(t *testing.T) {
 	}
 	for _, change := range []func(){func() {
 		cred := sys.iamUsersMap["relation-service"]
-		cred.SecretKey = "new-child-secret"
+		cred.Credentials.SecretKey = "new-child-secret"
 		sys.iamUsersMap["relation-service"] = cred
 	}, func() { sys.iamUserPolicyMap["relation-parent"] = NewMappedPolicy("policy") }, func() { sys.iamPolicyDocsMap["policy"] = iampolicy.ReadOnly }, func() { sys.iamGroupPolicyMap["empty-relations"] = NewMappedPolicy("policy") }} {
 		before, _ := sys.nativeRelationshipsRevisionLocked()
@@ -1337,7 +1337,7 @@ func TestConsoleIAMRelationshipsNativeGraphAndKnownEmpty(t *testing.T) {
 			t.Fatal("IAM graph change did not invalidate revision")
 		}
 	}
-	sys.iamUsersMap["unknown-service"] = auth.Credentials{AccessKey: "unknown-service", ParentUser: "external-subject", SecretKey: "unknown-service-secret"}
+	sys.iamUsersMap["unknown-service"] = NewUserIdentity(auth.Credentials{AccessKey: "unknown-service", ParentUser: "external-subject", SecretKey: "unknown-service-secret"})
 	if _, err := sys.nativeRelationshipsLocked("service-account", "unknown-service", now); !errors.Is(err, types.ErrIAMActionNotAllowed) {
 		t.Fatal("unknown external parent inferred native")
 	}
@@ -1447,7 +1447,7 @@ func TestNativeServiceCreationRejectsStaleParentAndActor(t *testing.T) {
 	for _, change := range []string{"parent-disable", "parent-rotate", "parent-delete", "parent-recreate", "parent-disable-enable", "actor-rotate", "actor-disable", "collision"} {
 		t.Run(change, func(t *testing.T) {
 			sys, _ := relationshipGroupFixture(t)
-			actor := sys.iamUsersMap["group-parent"]
+			actor := sys.iamUsersMap["group-parent"].Credentials
 			proof, err := sys.CaptureNativeServiceCreation(actor)
 			if err != nil {
 				t.Fatal(err)
@@ -1474,7 +1474,7 @@ func TestNativeServiceCreationRejectsStaleParentAndActor(t *testing.T) {
 					err = sys.SetUserStatus("group-parent", admin.AccountEnabled)
 				}
 			case "collision":
-				sys.iamUsersMap["new-service-key"] = auth.Credentials{AccessKey: "new-service-key", SecretKey: "existing-secret", Status: auth.AccountOn}
+				sys.iamUsersMap["new-service-key"] = NewUserIdentity(auth.Credentials{AccessKey: "new-service-key", SecretKey: "existing-secret", Status: auth.AccountOn})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -1484,7 +1484,7 @@ func TestNativeServiceCreationRejectsStaleParentAndActor(t *testing.T) {
 			if err == nil {
 				t.Fatal("stale identity or existing key accepted")
 			}
-			if c, ok := sys.iamUsersMap["new-service-key"]; ok && (change != "collision" || c.SecretKey != "existing-secret") {
+			if c, ok := sys.iamUsersMap["new-service-key"]; ok && (change != "collision" || c.Credentials.SecretKey != "existing-secret") {
 				t.Fatal("failed creation changed identity")
 			}
 		})
@@ -1493,7 +1493,7 @@ func TestNativeServiceCreationRejectsStaleParentAndActor(t *testing.T) {
 
 func TestNativeServiceCreationSelfDenyOnlyAndMissingParent(t *testing.T) {
 	sys, _ := relationshipGroupFixture(t)
-	actor := sys.iamUsersMap["group-parent"]
+	actor := sys.iamUsersMap["group-parent"].Credentials
 	proof, err := sys.CaptureNativeServiceCreation(actor)
 	if err != nil {
 		t.Fatal(err)
@@ -1540,7 +1540,7 @@ func TestNativeRelationshipRevisionRejectsIdenticalRecreate(t *testing.T) {
 
 func TestNativeServiceCreationLockedCurrentGroupDeny(t *testing.T) {
 	sys, _ := relationshipGroupFixture(t)
-	actor := sys.iamUsersMap["group-parent"]
+	actor := sys.iamUsersMap["group-parent"].Credentials
 	proof, err := sys.CaptureNativeServiceCreation(actor)
 	if err != nil {
 		t.Fatal(err)
@@ -1569,7 +1569,7 @@ func TestNativeServiceCreationLockedCurrentGroupDeny(t *testing.T) {
 func TestNativeServiceCreationLegacyTemporarySelfBoundary(t *testing.T) {
 	sys, _ := relationshipGroupFixture(t)
 	temporary := auth.Credentials{AccessKey: "external-temp", SecretKey: "external-temp-secret", SessionToken: "token", Expiration: time.Now().Add(time.Hour), Status: auth.AccountOn}
-	sys.iamUsersMap[temporary.AccessKey] = temporary
+	sys.iamUsersMap[temporary.AccessKey] = NewUserIdentity(temporary)
 	if _, err := sys.NewServiceAccount(context.Background(), temporary.AccessKey, nil, NewServiceAccountOpts{}); err == nil {
 		t.Fatal("arbitrary temporary parent accepted")
 	}
@@ -1577,7 +1577,7 @@ func TestNativeServiceCreationLegacyTemporarySelfBoundary(t *testing.T) {
 		t.Fatalf("legacy temporary self rejected: %v", err)
 	}
 	temporary.Expiration = time.Now().Add(-time.Hour)
-	sys.iamUsersMap[temporary.AccessKey] = temporary
+	sys.iamUsersMap[temporary.AccessKey] = NewUserIdentity(temporary)
 	if _, err := sys.NewServiceAccount(context.Background(), temporary.AccessKey, nil, NewServiceAccountOpts{AllowExternalParent: true}); err == nil {
 		t.Fatal("expired temporary self accepted")
 	}

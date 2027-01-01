@@ -1,0 +1,9 @@
+:HL["/openstor/console/_next/static/chunks/396ags42sbft3.css","style"]
+:HL["/openstor/console/_next/static/chunks/2c46bsa_88v3x.css","style"]
+:HL["/openstor/console/_next/static/media/archivo_variable-s.p.3e7bum3qpoi16.ttf","font",{"crossOrigin":"","type":"font/ttf"}]
+:HL["/openstor/console/_next/static/media/geist_mono_variable-s.p.3a2hehrog31xb.ttf","font",{"crossOrigin":"","type":"font/ttf"}]
+:HL["/openstor/console/_next/static/media/geist_variable-s.p.0g01a3qrdkj5_.ttf","font",{"crossOrigin":"","type":"font/ttf"}]
+3:[["children",{"s":"__PAGE__","h":160}]]
+2:[["children",{"s":"access-keys","h":96,"c":"$Q3"}]]
+1:[["children",{"s":"(dashboard)","h":96,"c":"$Q2"}]]
+0:{"b":"6eiYaYNMR_hwMokJhgs-i","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

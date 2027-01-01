@@ -228,6 +228,38 @@ func (sys *NotificationSys) DeleteServiceAccount(accessKey string) []Notificatio
 	return ng.Wait()
 }
 
+// InvalidateTemp sends an exact generation-checked temporary credential
+// invalidation to every peer and returns aggregated acknowledgement errors.
+func (sys *NotificationSys) InvalidateTempWithContext(ctx context.Context, accessKey, generation string, revision uint64) []NotificationPeerErr {
+	ng := sys.app.withNPeers(len(sys.peerClients))
+	for idx, client := range sys.peerClients {
+		if client == nil {
+			continue
+		}
+		client := client
+		ng.Go(ctx, func() error {
+			return client.InvalidateTempWithContext(ctx, accessKey, generation, revision)
+		}, idx, *client.Host)
+	}
+	return ng.Wait()
+}
+
+// InvalidateParentWithContext sends a parent/root/provider generation mutation
+// to every peer and returns aggregated acknowledgement errors.
+func (sys *NotificationSys) InvalidateParentWithContext(ctx context.Context, parentKind, parentUser, providerID, parentEpoch string, revision uint64) []NotificationPeerErr {
+	ng := sys.app.withNPeers(len(sys.peerClients))
+	for idx, client := range sys.peerClients {
+		if client == nil {
+			continue
+		}
+		client := client
+		ng.Go(ctx, func() error {
+			return client.InvalidateParentWithContext(ctx, parentKind, parentUser, providerID, parentEpoch, revision)
+		}, idx, *client.Host)
+	}
+	return ng.Wait()
+}
+
 // LoadServiceAccount - reloads a specific service account across all peers
 func (sys *NotificationSys) LoadServiceAccount(accessKey string) []NotificationPeerErr {
 	ng := sys.app.withNPeers(len(sys.peerClients))

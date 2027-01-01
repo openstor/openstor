@@ -197,6 +197,61 @@ func (s *PeerRESTServer) LoadServiceAccountHandler(w http.ResponseWriter, r *htt
 	w.(http.Flusher).Flush()
 }
 
+// InvalidateTempHandler applies a generation-checked temporary credential
+// invalidation from a peer.
+func (s *PeerRESTServer) InvalidateTempHandler(w http.ResponseWriter, r *http.Request) {
+	if !s.IsValid(w, r) {
+		s.writeErrorResponse(w, errors.New("Invalid request"))
+		return
+	}
+	objAPI := s.rt.objectLayer()
+	if objAPI == nil {
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
+		return
+	}
+	accessKey := r.URL.Query().Get(PeerRESTUser)
+	generation := r.URL.Query().Get(PeerRESTSessionGeneration)
+	if accessKey == "" || generation == "" {
+		s.writeErrorResponse(w, errors.New("access key or generation is missing"))
+		return
+	}
+	revision, err := strconv.ParseUint(r.URL.Query().Get(PeerRESTRevision), 10, 64)
+	if err != nil {
+		s.writeErrorResponse(w, err)
+		return
+	}
+	if err = s.rt.peerHook().InvalidateTemp(r.Context(), accessKey, generation, revision); err != nil {
+		s.writeErrorResponse(w, err)
+		return
+	}
+	w.(http.Flusher).Flush()
+}
+
+// InvalidateParentHandler applies a parent/root/provider generation mutation
+// from a peer, purging every matching cached generation independently of any
+// individual session message.
+func (s *PeerRESTServer) InvalidateParentHandler(w http.ResponseWriter, r *http.Request) {
+	if !s.IsValid(w, r) {
+		s.writeErrorResponse(w, errors.New("Invalid request"))
+		return
+	}
+	objAPI := s.rt.objectLayer()
+	if objAPI == nil {
+		s.writeErrorResponse(w, types.ErrServerNotInitialized)
+		return
+	}
+	revision, err := strconv.ParseUint(r.URL.Query().Get(PeerRESTRevision), 10, 64)
+	if err != nil {
+		s.writeErrorResponse(w, err)
+		return
+	}
+	if err = s.rt.peerHook().InvalidateParent(r.Context(), r.URL.Query().Get(PeerRESTParentKind), r.URL.Query().Get(PeerRESTParentUser), r.URL.Query().Get(PeerRESTProviderID), r.URL.Query().Get(PeerRESTParentEpoch), revision); err != nil {
+		s.writeErrorResponse(w, err)
+		return
+	}
+	w.(http.Flusher).Flush()
+}
+
 // DeleteUserHandler - deletes a user on the server.
 func (s *PeerRESTServer) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.IsValid(w, r) {

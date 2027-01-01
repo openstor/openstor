@@ -45,7 +45,9 @@ func selfCredentialsFixture(t *testing.T) auth.Credentials {
 	serverState.iam.InitStore(obj)
 	testIAMEnsureLoaded(serverState.iam)
 	user := auth.Credentials{AccessKey: "self-user", SecretKey: "self-original-secret", Status: auth.AccountOn, Groups: []string{"retained-group"}}
-	testIAMUsers(serverState.iam)[user.AccessKey] = user
+	userID := iam.NewUserIdentity(user)
+	userID.ParentEpoch = "self-user-epoch"
+	testIAMUsers(serverState.iam)[user.AccessKey] = userID
 	testIAMGroups(serverState.iam)["retained-group"] = iam.GroupInfo{Status: iam.StatusEnabled}
 	testIAMPolicyDocs(serverState.iam)["self-readonly"] = iampolicy.ReadOnly
 	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("self-readonly")
@@ -103,7 +105,7 @@ func TestSelfCredentialsHTTPContract(t *testing.T) {
 		if rec.Code != 400 {
 			t.Fatalf("invalid secret document accepted: status=%d", rec.Code)
 		}
-		if testIAMUsers(serverState.iam)[user.AccessKey].SecretKey != user.SecretKey {
+		if testIAMUsers(serverState.iam)[user.AccessKey].Credentials.SecretKey != user.SecretKey {
 			t.Fatal("invalid secret encoding changed the credential")
 		}
 	}
@@ -122,7 +124,7 @@ func TestSelfCredentialsHTTPContract(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		api.SelfCredentials(rec, r)
-		if rec.Code != 400 || get(user).Code != 200 || testIAMUsers(serverState.iam)[user.AccessKey].SecretKey != user.SecretKey {
+		if rec.Code != 400 || get(user).Code != 200 || testIAMUsers(serverState.iam)[user.AccessKey].Credentials.SecretKey != user.SecretKey {
 			t.Fatalf("invalid encrypted-body digest accepted: %d", rec.Code)
 		}
 	}
@@ -162,7 +164,7 @@ func TestSelfCredentialsHTTPContract(t *testing.T) {
 	if fresh := get(updated); fresh.Code != 200 {
 		t.Fatalf("new secret GET=%d %s", fresh.Code, fresh.Body.String())
 	}
-	actual := testIAMUsers(serverState.iam)[user.AccessKey]
+	actual := testIAMUsers(serverState.iam)[user.AccessKey].Credentials
 	mapped := testIAMUserPolicy(serverState.iam)[user.AccessKey]
 	if !reflect.DeepEqual(actual, updated) || !reflect.DeepEqual(mapped, iam.NewMappedPolicy("self-readonly")) {
 		t.Fatal("rotation changed status, groups or policy")
@@ -185,11 +187,15 @@ func TestSelfCredentialsIdentityClasses(t *testing.T) {
 			t.Fatal(err)
 		}
 		cred.ParentUser = user.AccessKey
-		testIAMUsers(serverState.iam)[cred.AccessKey] = cred
-		if !service {
-			testIAMUserPolicy(serverState.iam)[cred.AccessKey] = iam.NewMappedPolicy("self-readonly")
+		if service {
+			testIAMUsers(serverState.iam)[cred.AccessKey] = iam.NewUserIdentity(cred)
+		} else {
+			cred, err = serverState.iam.SetTempUserWithCredentials(cred.AccessKey, cred, "self-readonly", iam.ParentProof{SecretKey: user.SecretKey})
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
-		name := "sts"
+		name := "iam"
 		if service {
 			name = "service"
 		}
@@ -247,7 +253,7 @@ func TestSelfCredentialsRevocationAndUnsupportedTopology(t *testing.T) {
 	}
 	globalIsDistErasure = false
 	testIAMSetDistributed(serverState.iam, false)
-	actual := testIAMUsers(serverState.iam)[user.AccessKey]
+	actual := testIAMUsers(serverState.iam)[user.AccessKey].Credentials
 	if actual.SecretKey != user.SecretKey {
 		t.Fatal("rejected operation changed persisted secret")
 	}

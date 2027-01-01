@@ -1,8 +1,9 @@
-name: Publish accepted release candidate
+name: Publish verified draft release
 
-# Consume the verified candidate bytes and successful triple draft acceptance.
-# Publication order is dashboard -> openstor-cli -> openstor. This workflow does
-# not build, upload assets, change tags, or promote latest.
+# Manual main-only publication of one verified OpenStor Server stable draft.
+# The verifier binds downloaded assets, source tag and GHCR digest, then rechecks
+# immutable state immediately before publication. It never builds, uploads assets,
+# changes tags, promotes latest, or consumes CLI/Console runtime release evidence.
 on:
   workflow_dispatch:
     inputs:
@@ -10,18 +11,9 @@ on:
         description: 'Existing verified stable draft RELEASE tag'
         required: true
         type: string
-      acceptance_run_id:
-        description: 'Successful openstor/dashboard triple-release-acceptance.yml main run'
-        required: true
-        type: string
-      attestation_sha256:
-        description: 'SHA-256 of triple-release-acceptance attestation'
-        required: true
-        type: string
 
 permissions:
   contents: write
-  actions: read
   packages: read
 
 concurrency:
@@ -45,15 +37,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Publish only the accepted existing candidate
+      - name: Verify the unchanged server candidate and publish it
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_ACCEPTANCE_TOKEN: ${{ secrets.RELEASE_ACCEPTANCE_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag }}
-          ACCEPTANCE_RUN_ID: ${{ inputs.acceptance_run_id }}
-          ATTESTATION_SHA256: ${{ inputs.attestation_sha256 }}
         run: |
-          python3 buildscripts/release-stage.py publish \
-            --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" \
-            --acceptance-run-id "$ACCEPTANCE_RUN_ID" \
-            --attestation-sha256 "$ATTESTATION_SHA256"
+          set -euo pipefail
+          python3 buildscripts/release-candidate.py "$RELEASE_TAG" \
+            --repository "$GITHUB_REPOSITORY" --publish

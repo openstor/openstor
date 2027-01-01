@@ -1191,7 +1191,7 @@ func selfCredentialsFixture(t *testing.T) auth.Credentials {
 	serverState.iam.InitStore(obj)
 	testIAMEnsureLoaded(serverState.iam)
 	user := auth.Credentials{AccessKey: "self-user", SecretKey: "self-original-secret", Status: auth.AccountOn, Groups: []string{"retained-group"}}
-	testIAMUsers(serverState.iam)[user.AccessKey] = user
+	testIAMUsers(serverState.iam)[user.AccessKey] = iam.NewUserIdentity(user)
 	testIAMGroups(serverState.iam)["retained-group"] = iam.GroupInfo{Status: iam.StatusEnabled}
 	testIAMPolicyDocs(serverState.iam)["self-readonly"] = iampolicy.ReadOnly
 	testIAMUserPolicy(serverState.iam)[user.AccessKey] = iam.NewMappedPolicy("self-readonly")

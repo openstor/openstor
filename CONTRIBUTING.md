@@ -13,7 +13,7 @@ upstream OpenStor instructions may refer to different commands, APIs or dependen
 - `pkg/` contains lifecycle, notification, encryption and other supporting
   packages, plus public storage and migration contracts such as `pkg/osxl`,
   `pkg/migration` and `pkg/s3/checksum`.
-- The standalone Dashboard is maintained in [OpenStor Dashboard](https://github.com/openstor/dashboard),
+- The pure frontend Console is maintained in `openstor/console` and embedded into the server as a pinned static asset,
   the CLI in [OpenStor CLI](https://github.com/openstor/openstor-cli), and the Go
   client in [OpenStor SDK](https://github.com/openstor/openstor-sdk), all outside
   this server repository.
@@ -36,9 +36,7 @@ make build
 ./openstor server --help
 ```
 
-`make build` builds the server binary. Build and run the independent `dashboard` application from
-[OpenStor Dashboard](https://github.com/openstor/dashboard) separately for browser access; the
-server does not embed a web UI.
+`make build` builds the server binary including the embedded Console. Browser access uses the embedded Console through the optional `--console-address` management listener.
 Configure your own root credentials before starting a manual deployment. Follow
 [Quick Start](README.md#quick-start) for the credential and listener setup.
 
@@ -86,11 +84,7 @@ For CLI behavior changes, use the archived contract and fixture checks in
 [CLI migration notes](https://openstor.dev/topics/). Do not regenerate a baseline merely
 to hide a compatibility failure.
 
-For Dashboard changes, follow the contribution and test instructions in
-[OpenStor Dashboard](https://github.com/openstor/dashboard). Server integration changes should preserve
-the S3, Admin and STS protocols, authentication, separate listener addresses and
-independent S3/Admin CA configuration. Verify the affected operations using
-the actual backend identity and permissions.
+For Console frontend changes, follow the contribution and test instructions in `openstor/console`; server integration uses the pinned static asset build. Server integration changes should preserve the S3, Admin and STS protocols, authentication, the single native management listener and independent S3/Admin CA configuration. Verify the affected operations using the actual backend identity and permissions.
 
 Linux CI runs the full Go suite and race checks. Windows runs a build, focused
 directory regressions and a real server startup/S3 smoke test; it does not run

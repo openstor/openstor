@@ -40,6 +40,12 @@ func (rt *App) cmdPeerHooks() xl.PeerHooks {
 		DeleteServiceAccount: func(ctx context.Context, accessKey string) error {
 			return rt.iam.DeleteServiceAccount(ctx, accessKey)
 		},
+		InvalidateTemp: func(ctx context.Context, accessKey, generation string, revision uint64) error {
+			return rt.iam.InvalidateTemp(ctx, accessKey, generation, revision)
+		},
+		InvalidateParent: func(ctx context.Context, parentKind, parentUser, providerID, parentEpoch string, revision uint64) error {
+			return rt.iam.InvalidateParent(ctx, parentKind, parentUser, providerID, parentEpoch, revision)
+		},
 		LoadServiceAccount: func(accessKey string) error {
 			return rt.iam.LoadServiceAccount(accessKey)
 		},

@@ -23,6 +23,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	authz "github.com/openstor/openstor/internal/iamauthz"
 	"github.com/openstor/openstor/internal/s3api"
@@ -148,18 +149,17 @@ func (a *Handler) GetUserInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accessKey := cred.AccessKey
-	if cred.ParentUser != "" {
-		accessKey = cred.ParentUser
-	}
-
-	implicitPerm := name == accessKey
+	// Only a long-term user may read its own info implicitly. Temporary and
+	// service-account credentials (including root/IAM/OIDC children) must be
+	// authorized through the typed branch using the authenticated child access
+	// key, never by borrowing the parent identity.
+	implicitPerm := !cred.IsTemp() && !cred.IsServiceAccount() && name == cred.AccessKey
 	if !implicitPerm {
 		if !a.proto.IAM.IsAllowed(authz.Args{
-			AccountName:     accessKey,
+			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.GetUserAdminAction,
-			ConditionValues: a.proto.GetConditionValues(r, "", accessKey, claims),
+			ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
 			IsOwner:         owner,
 			Claims:          claims,
 		}) {
@@ -343,12 +343,13 @@ func (a *Handler) SetUserStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Notify all other OpenStor peers to reload user.
-	for _, nerr := range a.Peer.LoadUser(accessKey, false) {
-		if nerr.Err != nil {
-			logger.GetReqInfo(ctx).SetTags("peerAddress", nerr.Host.String())
-			a.proto.Logger.LogIf(ctx, nerr.Err)
-		}
+	// Propagate updated parent status and epoch to all peers and purge stale children.
+	// Local persistence already committed; if peers cannot confirm propagation,
+	// report honest 503 propagation-incomplete rather than false cluster success.
+	if perr := a.notifyIAMParentGenerationChanged(ctx, accessKey); perr != nil {
+		a.proto.Logger.LogIf(ctx, perr)
+		a.proto.WriteErrorResponseJSON(ctx, w, s3api.APIError{Code: "CredentialPropagationIncomplete", Description: "The user change was saved, but a peer propagation could not be confirmed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
+		return
 	}
 }
 
@@ -386,17 +387,15 @@ func (a *Handler) AddUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	implicitPerm := accessKey == cred.AccessKey
+	implicitPerm := !cred.IsTemp() && !cred.IsServiceAccount() && accessKey == cred.AccessKey
 	if !implicitPerm {
-		parentUser := cred.ParentUser
-		if parentUser == "" {
-			parentUser = cred.AccessKey
-		}
+		// Authorize the authenticated child credential (typed root/IAM/OIDC
+		// temporary branch) rather than borrowing the parent identity.
 		if !a.proto.IAM.IsAllowed(authz.Args{
-			AccountName:     parentUser,
+			AccountName:     cred.AccessKey,
 			Groups:          cred.Groups,
 			Action:          iampolicy.CreateUserAdminAction,
-			ConditionValues: a.proto.GetConditionValues(r, "", parentUser, claims),
+			ConditionValues: a.proto.GetConditionValues(r, "", cred.AccessKey, claims),
 			IsOwner:         owner,
 			Claims:          claims,
 		}) {
@@ -455,17 +454,26 @@ func (a *Handler) AddUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = a.proto.IAM.CreateUser(accessKey, uinfo); err != nil {
+	createOnly := r.URL.Query().Get("createOnly") == "true"
+	if createOnly {
+		err = a.proto.IAM.CreateUserIfAbsent(accessKey, uinfo)
+	} else {
+		err = a.proto.IAM.CreateUser(accessKey, uinfo)
+	}
+	if err != nil {
+		if errors.Is(err, iam.ErrUserAlreadyExists) {
+			a.proto.WriteErrorResponseJSON(ctx, w, s3api.APIError{Code: "UserAlreadyExists", Description: "The specified user already exists.", HTTPStatusCode: http.StatusConflict}, r.URL)
+			return
+		}
 		a.proto.WriteErrorResponseJSON(ctx, w, a.ToAdminAPIErr(ctx, err), r.URL)
 		return
 	}
 
-	// Notify all other OpenStor peers to reload user
-	for _, nerr := range a.Peer.LoadUser(accessKey, false) {
-		if nerr.Err != nil {
-			logger.GetReqInfo(ctx).SetTags("peerAddress", nerr.Host.String())
-			a.proto.Logger.LogIf(ctx, nerr.Err)
-		}
+	// Propagate new/updated parent secret/epoch to all peers and purge stale children.
+	if perr := a.notifyIAMParentGenerationChanged(ctx, accessKey); perr != nil {
+		a.proto.Logger.LogIf(ctx, perr)
+		a.proto.WriteErrorResponseJSON(ctx, w, s3api.APIError{Code: "CredentialPropagationIncomplete", Description: "The user was saved, but a peer propagation could not be confirmed.", HTTPStatusCode: http.StatusServiceUnavailable}, r.URL)
+		return
 	}
 }
 
@@ -550,6 +558,13 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rootChild := false
+	if cred.IsTemp() {
+		if id, ok := a.proto.IAM.TempIdentity(cred.AccessKey); ok && id.ParentKind == iam.ParentKindRoot {
+			rootChild = true
+		}
+	}
+
 	var (
 		targetUser   string
 		targetGroups []string
@@ -606,11 +621,17 @@ func (a *Handler) AddServiceAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if targetUser == "" {
-		targetUser = cred.AccessKey
+		// Default self target: native IAM temporary credentials mint service
+		// accounts under their parent user; root children under self access key.
+		if cred.ParentUser != "" && !rootChild {
+			targetUser = cred.ParentUser
+		} else {
+			targetUser = cred.AccessKey
+		}
 	}
-	if cred.ParentUser != "" {
-		targetUser = cred.ParentUser
-	}
+	// An explicit targetUser (e.g., an IAM admin creating a key for another user)
+	// is preserved after the positive authorization check above; it must never
+	// be silently rewritten to the caller's parent.
 	targetGroups = cred.Groups
 
 	opts := iam.NewServiceAccountOpts{SessionPolicy: createReq.Policy, AccessKey: createReq.AccessKey, SecretKey: createReq.SecretKey, AllowExternalParent: cred.IsTemp() && cred.ParentUser == "" && targetUser == cred.AccessKey}
@@ -1110,7 +1131,20 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 		accountPolicy = a.proto.IAM.GetCombinedPolicy(policies...)
 	}
 
-	acctInfo := admin.AccountInfo{
+	// Omit "size" when usage measurement is unavailable so Console renders an
+	// unknown state instead of a fabricated 0 bytes; preserve real measured 0.
+	type bucketAccessInfoJSON struct {
+		Name    string              `json:"name"`
+		Size    *uint64             `json:"size,omitempty"`
+		Created time.Time           `json:"created"`
+		Access  admin.AccountAccess `json:"access"`
+	}
+	type accountInfoJSON struct {
+		AccountName string
+		Policy      iampolicy.Policy
+		Buckets     []bucketAccessInfoJSON
+	}
+	acctInfo := accountInfoJSON{
 		AccountName: accountName,
 		Policy:      accountPolicy,
 	}
@@ -1118,15 +1152,17 @@ func (a *Handler) AccountInfoHandler(w http.ResponseWriter, r *http.Request) {
 	for _, bucket := range buckets {
 		rd, wr := isAllowedAccess(bucket.Name)
 		if rd || wr {
-			var size uint64
-			// Fetch the data usage of the current bucket
-			if !dataUsageInfo.LastUpdate.IsZero() {
-				size = dataUsageInfo.BucketsUsage[bucket.Name].Size
+			var sizePtr *uint64
+			if err == nil && !dataUsageInfo.LastUpdate.IsZero() {
+				if bu, ok := dataUsageInfo.BucketsUsage[bucket.Name]; ok {
+					sz := bu.Size
+					sizePtr = &sz
+				}
 			}
-			acctInfo.Buckets = append(acctInfo.Buckets, admin.BucketAccessInfo{
+			acctInfo.Buckets = append(acctInfo.Buckets, bucketAccessInfoJSON{
 				Name:    bucket.Name,
 				Created: bucket.Created,
-				Size:    size,
+				Size:    sizePtr,
 				Access: admin.AccountAccess{
 					Read:  rd,
 					Write: wr,
