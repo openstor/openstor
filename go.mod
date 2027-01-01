@@ -26,7 +26,7 @@ require (
 	github.com/miekg/dns v1.1.74
 	github.com/montanaflynn/stats v0.16.2
 	github.com/ncw/directio v1.0.5
-	github.com/openstor/openstor-kits v0.0.0-20261229100925-93b7a7183354
+	github.com/openstor/openstor-kits v1.0.0
 	github.com/openstor/openstor-sdk/v8 v8.0.0-20261229104359-d9dda230e307
 	github.com/philhofer/fwd v1.2.1
 	github.com/pierrec/lz4/v4 v4.2.0
@@ -36,8 +36,8 @@ require (
 	github.com/rjeczalik/notify v0.9.3
 	github.com/shirou/gopsutil/v3 v3.24.5
 	github.com/tinylib/msgp v1.6.5
-	github.com/urfave/cli/v3 v3.16.3
-	github.com/valyala/fasthttp v1.84.0
+	github.com/urfave/cli/v3 v3.17.1
+	github.com/valyala/fasthttp v1.85.0
 	github.com/valyala/tcplisten v1.0.0
 	github.com/zeebo/xxh3 v1.2.1
 	go.yaml.in/yaml/v3 v3.0.6
